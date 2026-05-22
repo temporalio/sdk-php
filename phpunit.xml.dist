@@ -86,6 +86,9 @@
             <exclude>tests/Parity/Framework</exclude>
         </testsuite>
     </testsuites>
+    <extensions>
+        <bootstrap class="Temporal\Tests\Acceptance\AcceptanceBootExtension"/>
+    </extensions>
     <groups>
         <exclude>
             <group>skip-on-test-server</group>
