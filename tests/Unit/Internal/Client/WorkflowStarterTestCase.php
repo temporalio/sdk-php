@@ -16,6 +16,7 @@ use Temporal\Client\GRPC\StatusCode;
 use Temporal\Client\WorkflowOptions;
 use Temporal\Common\WorkflowIdConflictPolicy;
 use Temporal\DataConverter\DataConverter;
+use Temporal\Exception\Client\WorkflowExecutionAlreadyStartedException;
 use Temporal\Exception\Client\ServiceClientException;
 use Temporal\Internal\Client\OnConflictOptions;
 use Temporal\Internal\Client\WorkflowStarter;
@@ -126,7 +127,7 @@ final class WorkflowStarterTestCase extends TestCase
         self::assertSame(WorkflowIdConflictPolicy::UseExisting->value, $request->getWorkflowIdConflictPolicy());
     }
 
-    public function testAlreadyStartedWithUseExistingReturnsExistingExecution(): void
+    public function testAlreadyStartedThrowsEvenWithUseExisting(): void
     {
         $exception = $this->alreadyStartedException('existing-run-id');
 
@@ -151,10 +152,8 @@ final class WorkflowStarterTestCase extends TestCase
             ->withWorkflowId('my-wf-id')
             ->withWorkflowIdConflictPolicy(WorkflowIdConflictPolicy::UseExisting);
 
-        $execution = $starter->start('test-workflow', $options, []);
-
-        self::assertSame('my-wf-id', $execution->getID());
-        self::assertSame('existing-run-id', $execution->getRunID());
+        $this->expectException(WorkflowExecutionAlreadyStartedException::class);
+        $starter->start('test-workflow', $options, []);
     }
 
     private function alreadyStartedException(string $runId): ServiceClientException
