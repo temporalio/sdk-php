@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Marshaller;
 
+use Google\Protobuf\Timestamp;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Temporal\Api\Common\V1\Payload;
@@ -63,6 +64,15 @@ final class ProtoToArrayConverterTestCase extends TestCase
         $result = $this->converter()->convert(new ScheduleSpec());
 
         $this->assertSame([], $result['structured_calendar']);
+    }
+
+    public function testTimestampKeepsLeadingZerosOfMicroseconds(): void
+    {
+        $timestamp = (new Timestamp())->setSeconds(1700000000)->setNanos(5_000_000);
+
+        $result = $this->converter()->convert($timestamp);
+
+        $this->assertSame('1700000000.005000', $result->format('U.u'));
     }
 
     public function testMapFieldIsConvertedToArray(): void

@@ -50,7 +50,7 @@ final class ProtoToArrayConverter
         $mapper = match ($message::class) {
             Timestamp::class => static fn(Timestamp $input): \DateTimeImmutable => \DateTimeImmutable::createFromFormat(
                 'U.u',
-                \sprintf('%d.%d', $input->getSeconds(), $input->getNanos() / 1000),
+                \sprintf('%d.%06d', $input->getSeconds(), $input->getNanos() / 1000),
             ),
             Duration::class => static function (Duration $input): \DateInterval {
                 $now = new \DateTimeImmutable('@0');
