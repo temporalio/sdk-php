@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Internal\Client;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Temporal\Api\Common\V1\Payload;
@@ -83,6 +84,44 @@ final class WorkflowStubTestCase extends TestCase
         static::expectException(WorkflowServiceException::class);
 
         $this->workflowStub->signal('signalName');
+    }
+
+    public static function provideServiceErrors(): iterable
+    {
+        foreach (['cancel', 'terminate', 'describe'] as $method) {
+            yield "$method not found" => [$method, StatusCode::NOT_FOUND, WorkflowNotFoundException::class];
+            yield "$method internal" => [$method, StatusCode::INTERNAL, WorkflowServiceException::class];
+        }
+    }
+
+    #[DataProvider('provideServiceErrors')]
+    public function testServiceErrorIsMappedToWorkflowException(string $method, int $code, string $exception): void
+    {
+        $status = new \stdClass();
+        $status->details = 'status details';
+        $status->code = $code;
+        $serviceClientException = new ServiceClientException($status);
+        $rpc = [
+            'cancel' => 'RequestCancelWorkflowExecution',
+            'terminate' => 'TerminateWorkflowExecution',
+            'describe' => 'DescribeWorkflowExecution',
+        ][$method];
+        $this->serviceClient
+            ->expects(static::once())
+            ->method($rpc)
+            ->willThrowException($serviceClientException);
+
+        try {
+            match ($method) {
+                'cancel' => $this->workflowStub->cancel(),
+                'terminate' => $this->workflowStub->terminate('reason'),
+                'describe' => $this->workflowStub->describe(),
+            };
+            static::fail('Exception expected');
+        } catch (WorkflowServiceException|WorkflowNotFoundException $e) {
+            static::assertSame($exception, $e::class);
+            static::assertSame($serviceClientException, $e->getPrevious());
+        }
     }
 
     public function testEmptyHistoryContinuesWaitingForHistoryEvents(): void

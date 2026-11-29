@@ -392,16 +392,25 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
 
         $serviceClient = $this->serviceClient;
         $clientOptions = $this->clientOptions;
+        $workflowType = $this->workflowType;
 
         $this->interceptors->with(
-            static function (CancelInput $input) use ($serviceClient, $clientOptions): void {
+            static function (CancelInput $input) use ($serviceClient, $clientOptions, $workflowType): void {
                 $request = new RequestCancelWorkflowExecutionRequest();
                 $request->setRequestId(Uuid::v4());
                 $request->setIdentity($clientOptions->identity);
                 $request->setNamespace($clientOptions->namespace);
                 $request->setWorkflowExecution($input->workflowExecution->toProtoWorkflowExecution());
 
-                $serviceClient->RequestCancelWorkflowExecution($request);
+                try {
+                    $serviceClient->RequestCancelWorkflowExecution($request);
+                } catch (ServiceClientException $e) {
+                    if ($e->getCode() === StatusCode::NOT_FOUND) {
+                        throw WorkflowNotFoundException::withoutMessage($input->workflowExecution, $workflowType, $e);
+                    }
+
+                    throw WorkflowServiceException::withoutMessage($input->workflowExecution, $workflowType, $e);
+                }
             },
             /** @see WorkflowClientCallsInterceptor::cancel() */
             'cancel',
@@ -418,11 +427,12 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
         $clientOptions = $this->clientOptions;
         $converter = $this->converter;
         $context = $this->getSerializationContext();
+        $workflowType = $this->workflowType;
 
         $this->interceptors->with(
             static function (
                 TerminateInput $input,
-            ) use ($serviceClient, $clientOptions, $details, $converter, $context): void {
+            ) use ($serviceClient, $clientOptions, $details, $converter, $context, $workflowType): void {
                 $request = new TerminateWorkflowExecutionRequest();
                 $request->setNamespace($clientOptions->namespace);
                 $request->setIdentity($clientOptions->identity);
@@ -435,7 +445,15 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                     $request->setDetails($values->toPayloads());
                 }
 
-                $serviceClient->TerminateWorkflowExecution($request);
+                try {
+                    $serviceClient->TerminateWorkflowExecution($request);
+                } catch (ServiceClientException $e) {
+                    if ($e->getCode() === StatusCode::NOT_FOUND) {
+                        throw WorkflowNotFoundException::withoutMessage($input->workflowExecution, $workflowType, $e);
+                    }
+
+                    throw WorkflowServiceException::withoutMessage($input->workflowExecution, $workflowType, $e);
+                }
             },
             /** @see WorkflowClientCallsInterceptor::terminate() */
             'terminate',
@@ -488,7 +506,23 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                 $request->setNamespace($input->namespace);
                 $request->setExecution($input->workflowExecution->toProtoWorkflowExecution());
 
-                $response = $this->serviceClient->DescribeWorkflowExecution($request);
+                try {
+                    $response = $this->serviceClient->DescribeWorkflowExecution($request);
+                } catch (ServiceClientException $e) {
+                    if ($e->getCode() === StatusCode::NOT_FOUND) {
+                        throw WorkflowNotFoundException::withoutMessage(
+                            $input->workflowExecution,
+                            $this->workflowType,
+                            $e,
+                        );
+                    }
+
+                    throw WorkflowServiceException::withoutMessage(
+                        $input->workflowExecution,
+                        $this->workflowType,
+                        $e,
+                    );
+                }
 
                 $activityMapper = new PendingActivityInfoMapper(
                     $this->converter,
