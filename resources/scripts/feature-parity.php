@@ -33,18 +33,21 @@ const SDKS = [
         'roots' => ['src'],
         'extensions' => ['php'],
         'exclude' => ['#^src/Client/GRPC/(ServiceClient|OperatorClient|CloudClient)(Interface)?\.php$#'],
+        'functionStart' => '\bfunction\b',
         'engine' => true,
     ],
     'go' => [
         'roots' => ['.'],
         'extensions' => ['go'],
         'exclude' => ['#_test\.go$#', '#^(mocks|test|contrib|internal/cmd)/#'],
+        'functionStart' => '^func\s',
         'engine' => false,
     ],
     'java' => [
         'roots' => ['temporal-sdk/src/main', 'temporal-serviceclient/src/main/java', 'temporal-testing/src/main'],
         'extensions' => ['java', 'kt'],
         'exclude' => [],
+        'functionStart' => '^\s*(?:(?:public|protected|private|static|final|synchronized|abstract|default)\s+)+[\w<>\[\], ?.]+\s+\w+\s*\(|\bfun\s+\w+',
         'engine' => false,
     ],
     'python' => [
@@ -55,6 +58,7 @@ const SDKS = [
             '#^temporalio/bridge/(proto|sdk-core)/#',
             '#^temporalio/bridge/services_generated\.py$#',
         ],
+        'functionStart' => '^\s*(?:async\s+)?def\s',
         'engine' => true,
     ],
     'typescript' => [
@@ -65,6 +69,7 @@ const SDKS = [
             '#^packages/(proto|core-bridge/sdk-core|test|test-helpers|docs|create-project|nyc-test-coverage)/#',
             '#\.d\.ts$#',
         ],
+        'functionStart' => '\bfunction\b|^\s*(?:(?:public|private|protected|static|async)\s+)+[\w$]+\s*[<(]|^\s*(?:export\s+)?const\s+[\w$]+\s*=\s*(?:async\s*)?\(',
         'engine' => true,
     ],
 ];
@@ -260,7 +265,7 @@ function buildItems(array $spec): array
 function indexSdk(string $dir, array $profile): array
 {
     $index = [];
-    $fileId = 0;
+    $chunkId = 0;
     foreach ($profile['roots'] as $root) {
         $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$dir/$root", FilesystemIterator::SKIP_DOTS));
         foreach ($iterator as $file) {
@@ -269,10 +274,13 @@ function indexSdk(string $dir, array $profile): array
             if (!\in_array($file->getExtension(), $profile['extensions'], true) || matchesAny($relative, $profile['exclude'])) {
                 continue;
             }
-            \preg_match_all('/[A-Za-z_][A-Za-z0-9_]*/', \file_get_contents($file->getPathname()), $matches);
-            ++$fileId;
-            foreach (\array_unique($matches[0]) as $token) {
-                $index[$token][$fileId] = true;
+            $functions = \preg_split('/(?=' . $profile['functionStart'] . ')/m', \file_get_contents($file->getPathname()));
+            foreach ($functions as $function) {
+                \preg_match_all('/[A-Za-z_][A-Za-z0-9_]*/', $function, $matches);
+                ++$chunkId;
+                foreach (\array_unique($matches[0]) as $token) {
+                    $index[$token][$chunkId] = true;
+                }
             }
         }
     }
@@ -309,7 +317,7 @@ function status(array $item, string $lang, array $index, bool $engine): string
         'enum' => enumStatus($item, $lang, $index),
     };
 
-    if ($status === 'missing' && $engine && $item['workerOnly']) {
+    if ($status !== 'covered' && $engine && $item['workerOnly']) {
         return 'engine';
     }
 
@@ -354,7 +362,7 @@ function render(array $items, array $statuses, array $dirs, string $apiDir): str
     foreach ($dirs as $lang => $dir) {
         $out .= "- $lang: `" . gitHead($dir) . "`\n";
     }
-    $out .= "\nCell: covered/scored, `~` weak (accessor found, owner type not in the same file), "
+    $out .= "\nCell: covered/scored, `~` weak (accessor found, owner type not in the same function), "
         . "`engine` worker-side items that the core or RoadRunner engine handles (not scored).\n\n";
     $out .= '| kind | ' . \implode(' | ', $langs) . " |\n|---|" . \str_repeat('---|', \count($langs)) . "\n";
     foreach (['rpc', 'field', 'enum'] as $kind) {
@@ -380,8 +388,9 @@ function render(array $items, array $statuses, array $dirs, string $apiDir): str
             }
             $group = &$groups[$item['kind']][$item['group'] ?? $item['id']];
             $group['scored'] = ($group['scored'] ?? 0) + 1;
-            if ($statuses[$lang][$i] === 'missing') {
-                $group['missing'] = ($group['missing'] ?? 0) + 1;
+            $group['covered'] = ($group['covered'] ?? 0) + ($statuses[$lang][$i] === 'covered' ? 1 : 0);
+            if ($statuses[$lang][$i] !== 'covered') {
+                $group['weak'][$item['id']] = $statuses[$lang][$i] === 'weak';
                 $group['gaps'][$item['id']] = \array_filter(
                     $langs,
                     static fn(string $other): bool => $statuses[$other][$i] === 'covered',
@@ -389,7 +398,7 @@ function render(array $items, array $statuses, array $dirs, string $apiDir): str
             }
             unset($group);
         }
-        $out .= "\n## Gaps in $lang\n\nSpec items that $lang does not use, when another SDK uses them "
+        $out .= "\n## Gaps in $lang\n\nSpec items that $lang does not use (`~` weak), when another SDK uses them "
             . "or when $lang uses other members of the same message or enum.\n";
         foreach ($groups as $kind => $kindGroups) {
             $lines = ['used by another SDK' => [], 'used by no SDK' => []];
@@ -397,7 +406,7 @@ function render(array $items, array $statuses, array $dirs, string $apiDir): str
                 if (!isset($group['gaps'])) {
                     continue;
                 }
-                if ($group['missing'] === $group['scored']) {
+                if ($group['covered'] === 0) {
                     $others = \array_unique(\array_merge(...\array_values($group['gaps'])));
                     if ($others !== [] && $group['scored'] === 1) {
                         $lines['used by another SDK'][] = '- `' . \array_key_first($group['gaps']) . '`: ' . \implode(', ', $others);
@@ -407,10 +416,11 @@ function render(array $items, array $statuses, array $dirs, string $apiDir): str
                     continue;
                 }
                 foreach ($group['gaps'] as $id => $others) {
+                    $weak = $group['weak'][$id] ? ' ~' : '';
                     if ($others === []) {
-                        $lines['used by no SDK'][] = "- `$id`";
+                        $lines['used by no SDK'][] = "- `$id`$weak";
                     } else {
-                        $lines['used by another SDK'][] = "- `$id`: " . \implode(', ', $others);
+                        $lines['used by another SDK'][] = "- `$id`$weak: " . \implode(', ', $others);
                     }
                 }
             }
