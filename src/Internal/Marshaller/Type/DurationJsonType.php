@@ -64,9 +64,7 @@ class DurationJsonType extends Type implements DetectableTypeInterface, RuleFact
             $value instanceof \DateInterval => DateInterval::toDuration($value),
             \is_int($value) => (new Duration())->setSeconds($value),
             \is_string($value) => (new Duration())->setSeconds((int) $value),
-            \is_float($value) => (new Duration())
-                ->setSeconds((int) $value)
-                ->setNanos(($value * 1000000000) % 1000000000),
+            \is_float($value) => DateInterval::secondsToDuration($value),
             default => throw new \InvalidArgumentException('Invalid value type.'),
         };
 
@@ -76,9 +74,7 @@ class DurationJsonType extends Type implements DetectableTypeInterface, RuleFact
     public function parse($value, $current): CarbonInterval
     {
         if (\is_array($value) && isset($value['seconds']) && isset($value['nanos'])) {
-            // The highest precision is milliseconds either way.
-            $value = $value['seconds'] * 1_000_000 + (int) \round($value['nanos'] / 1000);
-            return DateInterval::parse($value, DateInterval::FORMAT_MICROSECONDS);
+            return DateInterval::parse(new Duration($value));
         }
 
         if ($value === null) {
