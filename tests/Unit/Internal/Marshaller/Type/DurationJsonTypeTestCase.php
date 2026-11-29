@@ -7,6 +7,7 @@ namespace Temporal\Tests\Unit\Internal\Marshaller\Type;
 use Carbon\CarbonInterval;
 use Google\Protobuf\Duration;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Marshaller\Type\DurationJsonType;
@@ -86,6 +87,23 @@ final class DurationJsonTypeTestCase extends TestCase
         $this->assertIsArray($result);
         $this->assertSame(10, $result['seconds']);
         $this->assertSame(500000000, $result['nanos']);
+    }
+
+    public static function provideFloatSeconds(): iterable
+    {
+        yield 'binary fraction below the decimal value' => [8.2, 8, 200_000_000];
+        yield 'fraction of nanoseconds' => [1.0000005, 1, 500];
+        yield 'rounds up to the next second' => [1.9999999999, 2, 0];
+        yield 'negative' => [-1.5, -1, -500_000_000];
+        yield 'more seconds than nanoseconds fit in an integer' => [10_000_000_000.5, 10_000_000_000, 500_000_000];
+    }
+
+    #[DataProvider('provideFloatSeconds')]
+    public function testSerializeFloatKeepsNanoseconds(float $value, int $seconds, int $nanos): void
+    {
+        $type = new DurationJsonType($this->createMock(MarshallerInterface::class));
+
+        $this->assertSame(['seconds' => $seconds, 'nanos' => $nanos], $type->serialize($value));
     }
 
     public function testSerializeInvalidTypeThrows(): void
