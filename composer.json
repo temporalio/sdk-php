@@ -59,6 +59,7 @@
     "require-dev": {
         "ext-simplexml": "*",
         "buggregator/trap": "^1.13.0",
+        "carthage-software/mago": "^1.61.0",
         "composer/composer": "^2.8.4",
         "cweagans/composer-patches": "^2.0",
         "dereuromark/composer-prefer-lowest": "^0.1.10",
@@ -101,6 +102,15 @@
         "cs:fix": "php-cs-fixer fix -v",
         "psalm": "psalm",
         "psalm:baseline": "psalm --set-baseline=psalm-baseline.xml",
+        "mago:lint": "mago lint",
+        "mago:analyze": "mago analyze",
+        "mago:guard": "mago guard",
+        "mago:format": "mago format --check",
+        "mago:baseline": [
+            "mago lint --generate-baseline",
+            "mago analyze --generate-baseline",
+            "mago guard --generate-baseline"
+        ],
         "bench": "phpbench run --report=aggregate",
         "test:unit": "tests/runner.php vendor/bin/phpunit --testsuite=Unit --color=always --testdox",
         "test:func": "tests/runner.php vendor/bin/phpunit --testsuite=Functional --color=always --testdox",

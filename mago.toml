@@ -1,0 +1,114 @@
+#:schema vendor/carthage-software/mago/schema.json
+version = "1"
+php-version = "8.2"
+
+[source]
+paths = ["src", "testing/src"]
+includes = ["vendor", "testing/api"]
+
+[source.glob]
+literal-separator = true
+
+[linter]
+integrations = ["carbon", "phpunit"]
+baseline = "lint-baseline.toml"
+
+[analyzer]
+baseline = "analysis-baseline.toml"
+check-property-initialization = true
+check-missing-type-hints = true
+check-closure-missing-type-hints = true
+check-arrow-function-missing-type-hints = true
+strict-array-index-existence = true
+find-unused-parameters = true
+find-overly-wide-return-types = true
+check-use-statements = true
+check-name-casing = true
+check-experimental = true
+
+[formatter]
+print-width = 120
+excludes = [
+    "src/Client/GRPC/CloudClient.php",
+    "src/Client/GRPC/CloudClientInterface.php",
+    "src/Client/GRPC/OperatorClient.php",
+    "src/Client/GRPC/OperatorClientInterface.php",
+    "src/Client/GRPC/ServiceClient.php",
+    "src/Client/GRPC/ServiceClientInterface.php",
+]
+preserve-breaking-argument-list = true
+preserve-breaking-parameter-list = true
+preserve-breaking-member-access-chain = true
+preserve-breaking-conditional-expression = true
+break-promoted-properties-list = false
+sort-uses = "preserve"
+
+[guard]
+mode = "perimeter"
+baseline = "guard-baseline.toml"
+
+[guard.perimeter.layers]
+runtime = [
+    "@native",
+    "Carbon\\**",
+    "Composer\\InstalledVersions",
+    "GPBMetadata\\**",
+    "Google\\Protobuf\\**",
+    "Google\\Rpc\\**",
+    "Grpc\\**",
+    "Internal\\Destroy\\**",
+    "Psr\\Log\\**",
+    "Ramsey\\Uuid\\**",
+    "React\\Promise\\**",
+    "RoadRunner\\Temporal\\**",
+    "RoadRunner\\VersionChecker\\**",
+    "Spiral\\Attributes\\**",
+    "Spiral\\Goridge\\**",
+    "Spiral\\RoadRunner\\**",
+    "Symfony\\Component\\Filesystem\\**",
+    "Symfony\\Component\\HttpClient\\**",
+    "Symfony\\Component\\Process\\**",
+    "Symfony\\Contracts\\HttpClient\\**",
+]
+optional = [
+    "Composer\\Script\\Event",
+    "Doctrine\\Common\\Annotations\\**",
+    "Internal\\Toml\\**",
+]
+
+[[guard.perimeter.rules]]
+namespace = "Temporal\\"
+permit = [
+    "@self",
+    "@layer:runtime",
+    "@layer:optional",
+    "JetBrains\\PhpStorm\\**",
+]
+reason = "Runtime code may use only the packages from the require and suggest sections of composer.json."
+
+[[guard.perimeter.rules]]
+namespace = "Temporal\\Testing\\"
+permit = [
+    "Temporal\\**",
+    "@layer:runtime",
+    "@layer:optional",
+    "PHPUnit\\**",
+    "JetBrains\\PhpStorm\\**",
+]
+reason = "The testing package may also use PHPUnit."
+
+[[guard.perimeter.restrictions]]
+dependency = "Temporal\\Testing\\**"
+allow-from = ["Temporal\\Testing\\**"]
+reason = "Runtime code must not depend on the testing package."
+
+[[guard.perimeter.restrictions]]
+dependency = "Temporal\\Tests\\**"
+deny-from = ["Temporal\\**"]
+reason = "Shipped code must not depend on the test suite."
+
+[[guard.perimeter.restrictions]]
+dependency = "{dump,trap,tr,td,var_dump}"
+deny-from = ["Temporal\\**"]
+kinds = ["function"]
+reason = "Remove the forgotten debug function."
