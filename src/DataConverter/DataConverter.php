@@ -13,6 +13,8 @@ namespace Temporal\DataConverter;
 
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Exception\DataConverterException;
+use Temporal\Exception\Failure\DefaultFailureConverter;
+use Temporal\Exception\Failure\FailureConverterInterface;
 
 /**
  * @psalm-import-type TType from Type
@@ -25,15 +27,18 @@ final class DataConverter implements DataConverterInterface, SerializationContex
     private array $converters = [];
 
     private ?SerializationContext $serializationContext = null;
+    private FailureConverterInterface $failureConverter;
 
     public function __construct(PayloadConverterInterface ...$converter)
     {
         foreach ($converter as $c) {
             $this->converters[$c->getEncodingType()] = $c;
         }
+
+        $this->failureConverter = new DefaultFailureConverter();
     }
 
-    public static function createDefault(): DataConverterInterface
+    public static function createDefault(): self
     {
         return new DataConverter(
             new NullConverter(),
@@ -42,6 +47,19 @@ final class DataConverter implements DataConverterInterface, SerializationContex
             new ProtoConverter(),
             new JsonConverter(),
         );
+    }
+
+    public function getFailureConverter(): FailureConverterInterface
+    {
+        return $this->failureConverter;
+    }
+
+    public function withFailureConverter(FailureConverterInterface $failureConverter): self
+    {
+        $clone = clone $this;
+        $clone->failureConverter = $failureConverter;
+
+        return $clone;
     }
 
     public function getSerializationContext(): ?SerializationContext

@@ -11,13 +11,19 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Functional\Client;
 
+use Temporal\Api\Enums\V1\EventType;
 use Temporal\Api\Workflow\V1\PendingActivityInfo;
 use Temporal\Api\Workflowservice\V1\DescribeWorkflowExecutionRequest;
+use Temporal\Client\GRPC\ServiceClient;
+use Temporal\Client\WorkflowClient;
+use Temporal\DataConverter\DataConverter;
 use Temporal\Exception\Client\ActivityCompletionFailureException;
 use Temporal\Exception\Client\ActivityNotExistsException;
 use Temporal\Exception\Client\WorkflowFailedException;
 use Temporal\Exception\Failure\ActivityFailure;
 use Temporal\Exception\Failure\ApplicationFailure;
+use Temporal\Exception\Failure\DefaultFailureConverter;
+use Temporal\Testing\TemporalServer;
 use Temporal\Tests\Activity\ExternalActivityFixturePaths;
 
 /**
@@ -173,6 +179,60 @@ class ActivityCompletionClientTestCase extends AbstractClient
 
             $this->assertInstanceOf(ApplicationFailure::class, $e->getPrevious());
             $this->assertStringContainsString('manually triggered', $e->getPrevious()->getMessage());
+        }
+    }
+
+    public function testCompleteAsyncActivityExceptionallyWithEncodedFailureAttributes()
+    {
+        $client = $this->createClient();
+        $encodingClient = new WorkflowClient(
+            ServiceClient::create(TemporalServer::address()),
+            converter: DataConverter::createDefault()
+                ->withFailureConverter(new DefaultFailureConverter(encodeCommonAttributes: true)),
+        );
+        $simple = $client->newUntypedWorkflowStub('AsyncActivityWorkflow');
+
+        $run = $client->start($simple, 'hello world');
+
+        sleep(1);
+        $this->assertFileExists(ExternalActivityFixturePaths::tokenPath());
+        $taskToken = file_get_contents(ExternalActivityFixturePaths::tokenPath());
+        unlink(ExternalActivityFixturePaths::tokenPath());
+        unlink(ExternalActivityFixturePaths::idPath());
+
+        $encodingClient->newActivityCompletionClient()
+            ->completeExceptionallyByToken($taskToken, new \Error('manually triggered encoded'));
+
+        try {
+            $simple->getResult();
+            $this->fail('Workflow must fail');
+        } catch (WorkflowFailedException $e) {
+            $activityFailure = $e->getPrevious();
+            $this->assertInstanceOf(ActivityFailure::class, $activityFailure);
+            $this->assertInstanceOf(ApplicationFailure::class, $activityFailure->getPrevious());
+            $this->assertSame('manually triggered encoded', $activityFailure->getPrevious()->getOriginalMessage());
+        }
+
+        $failures = [];
+        foreach ($client->getWorkflowHistory($run->getExecution()) as $event) {
+            $failures[] = match ($event->getEventType()) {
+                EventType::EVENT_TYPE_ACTIVITY_TASK_FAILED => $event->getActivityTaskFailedEventAttributes()
+                    ->getFailure(),
+                EventType::EVENT_TYPE_WORKFLOW_EXECUTION_FAILED => $event->getWorkflowExecutionFailedEventAttributes()
+                    ->getFailure()->getCause(),
+                default => null,
+            };
+        }
+        $failures = \array_values(\array_filter($failures));
+
+        $this->assertCount(2, $failures);
+        foreach ($failures as $failure) {
+            $this->assertSame('Encoded failure', $failure->getMessage());
+            $this->assertSame('', $failure->getStackTrace());
+            $this->assertSame(
+                'manually triggered encoded',
+                DataConverter::createDefault()->fromPayload($failure->getEncodedAttributes(), 'array')['message'],
+            );
         }
     }
 

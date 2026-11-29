@@ -267,7 +267,7 @@
       <code><![CDATA[static]]></code>
     </MoreSpecificReturnType>
   </file>
-  <file src="src/Exception/Failure/FailureConverter.php">
+  <file src="src/Exception/Failure/DefaultFailureConverter.php">
     <ArgumentTypeCoercion>
       <code><![CDATA[$execution->getRunId()]]></code>
       <code><![CDATA[$execution->getWorkflowId()]]></code>
@@ -300,6 +300,7 @@
       <code><![CDATA[getName]]></code>
       <code><![CDATA[getStackTrace]]></code>
       <code><![CDATA[getWorkflowExecution]]></code>
+      <code><![CDATA[hasEncodedAttributes]]></code>
       <code><![CDATA[hasLastHeartbeatDetails]]></code>
       <code><![CDATA[setStackTrace]]></code>
     </PossiblyNullReference>
