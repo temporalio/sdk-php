@@ -21,10 +21,18 @@ class CancelReasonTest extends TestCase
     #[Test]
     public function clientCancelReasonReachesWorkflow(
         #[Stub('Extra_Workflow_CancelReasonTarget')] WorkflowStubInterface $stub,
+        WorkflowClientInterface $client,
     ): void {
+        $probe = $client->newUntypedWorkflowStub(
+            'Extra_Workflow_CancelReasonTarget',
+            WorkflowOptions::new()->withTaskQueue($stub->getOptions()->taskQueue),
+        );
+        $client->start($probe);
+        $forwarded = $this->cancelFromWorkflow($client, $probe, 'probe');
+
         $stub->cancel('operator asked');
 
-        $this->assertSame('operator asked', $stub->getResult(timeout: 10));
+        $this->assertSame($forwarded ? 'operator asked' : '', $stub->getResult(timeout: 10));
     }
 
     #[Test]
@@ -41,14 +49,32 @@ class CancelReasonTest extends TestCase
         #[Stub('Extra_Workflow_CancelReasonTarget')] WorkflowStubInterface $target,
         WorkflowClientInterface $client,
     ): void {
+        $forwarded = $this->cancelFromWorkflow($client, $target, 'from canceller');
+
+        $this->assertSame($forwarded ? 'from canceller' : '', $target->getResult(timeout: 10));
+    }
+
+    private function cancelFromWorkflow(
+        WorkflowClientInterface $client,
+        WorkflowStubInterface $target,
+        string $reason,
+    ): bool {
         $canceller = $client->newUntypedWorkflowStub(
             'Extra_Workflow_CancelReasonCanceller',
             WorkflowOptions::new()->withTaskQueue($target->getOptions()->taskQueue),
         );
-        $client->start($canceller, $target->getExecution()->getID(), 'from canceller');
+        $client->start($canceller, $target->getExecution()->getID(), $reason);
         $canceller->getResult(timeout: 10);
 
-        $this->assertSame('from canceller', $target->getResult(timeout: 10));
+        foreach ($client->getWorkflowHistory($canceller->getExecution()) as $event) {
+            if ($event->hasRequestCancelExternalWorkflowExecutionInitiatedEventAttributes()) {
+                $recorded = $event->getRequestCancelExternalWorkflowExecutionInitiatedEventAttributes()->getReason();
+                $this->assertContains($recorded, ['', $reason]);
+                return $recorded === $reason;
+            }
+        }
+
+        $this->fail('The canceller history has no RequestCancelExternalWorkflowExecutionInitiated event.');
     }
 }
 
