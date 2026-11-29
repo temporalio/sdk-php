@@ -7,6 +7,7 @@ namespace Temporal\Tests\Acceptance\App;
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Activity\ActivityInterface;
 use Temporal\DataConverter\PayloadConverterInterface;
+use Temporal\Exception\Failure\FailureConverterInterface;
 use Temporal\Testing\Command;
 use Temporal\Testing\DeprecationCollector;
 use Temporal\Tests\Acceptance\App\Input\Feature;
@@ -39,6 +40,10 @@ final class RuntimeBuilder
 
                     if ($class->implementsInterface(PayloadConverterInterface::class)) {
                         $runtime->addConverter($feature, $classString);
+                    }
+
+                    if ($class->implementsInterface(FailureConverterInterface::class)) {
+                        $runtime->addFailureConverter($feature, $classString);
                     }
 
                     foreach ($class->getMethods() as $method) {

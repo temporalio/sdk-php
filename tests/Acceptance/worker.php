@@ -95,6 +95,9 @@ try {
         \array_unshift($converters, $container->get($converter));
     }
     $converter = new DataConverter(...$converters);
+    foreach ($runtime->failureConverters() as $feature => $failureConverter) {
+        $converter = $converter->withFailureConverter($container->get($failureConverter));
+    }
     $container->bindSingleton(DataConverter::class, $converter);
 
     $plugins = [new TranscriptPlugin($workerTranscript)];

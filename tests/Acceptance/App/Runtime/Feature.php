@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Temporal\Tests\Acceptance\App\Runtime;
 
 use Temporal\DataConverter\PayloadConverterInterface;
+use Temporal\Exception\Failure\FailureConverterInterface;
 
 final class Feature
 {
@@ -19,6 +20,9 @@ final class Feature
 
     /** @var list<class-string<PayloadConverterInterface>> Lazy callables */
     public array $converters = [];
+
+    /** @var list<class-string<FailureConverterInterface>> */
+    public array $failureConverters = [];
 
     /**
      * @param non-empty-string $taskQueue

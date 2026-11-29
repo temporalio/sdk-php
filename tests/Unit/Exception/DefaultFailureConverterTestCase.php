@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Exception;
 
 use Temporal\Api\Common\V1\Payload;
+use Temporal\Api\Enums\V1\TimeoutType;
 use Temporal\Api\Failure\V1\ApplicationFailureInfo;
 use Temporal\Api\Failure\V1\Failure;
 use Temporal\DataConverter\DataConverter;
@@ -17,6 +18,7 @@ use Temporal\Exception\Failure\DefaultFailureConverter;
 use Temporal\Exception\Failure\FailureConverter;
 use Temporal\Exception\Failure\FailureConverterInterface;
 use Temporal\Exception\Failure\TemporalFailure;
+use Temporal\Exception\Failure\TimeoutFailure;
 use Temporal\Tests\Unit\AbstractUnit;
 
 final class DefaultFailureConverterTestCase extends AbstractUnit
@@ -31,6 +33,36 @@ final class DefaultFailureConverterTestCase extends AbstractUnit
 
         self::assertEncoded($plain, $failure);
         self::assertEncoded($plain->getCause(), $failure->getCause());
+    }
+
+    public function testFailureMessageIsTheOriginalMessage(): void
+    {
+        $converter = DataConverter::createDefault();
+
+        $application = (new DefaultFailureConverter())->exceptionToFailure(self::exceptionWithCause(), $converter);
+        $timeout = (new DefaultFailureConverter())->exceptionToFailure(
+            new TimeoutFailure('timeout error', EncodedValues::empty(), TimeoutType::TIMEOUT_TYPE_START_TO_CLOSE),
+            $converter,
+        );
+
+        self::assertSame('main error', $application->getMessage());
+        self::assertSame('cause error', $application->getCause()->getMessage());
+        self::assertSame('timeout error', $timeout->getMessage());
+    }
+
+    public function testOriginalMessageSurvivesTheRoundTrip(): void
+    {
+        $converter = DataConverter::createDefault();
+        $exception = self::exceptionWithCause();
+
+        $decoded = (new DefaultFailureConverter())->failureToException(
+            (new DefaultFailureConverter())->exceptionToFailure($exception, $converter),
+            $converter,
+        );
+
+        self::assertInstanceOf(ApplicationFailure::class, $decoded);
+        self::assertSame('main error', $decoded->getOriginalMessage());
+        self::assertSame('cause error', $decoded->getPrevious()->getOriginalMessage());
     }
 
     public function testDecodeRestoresMessageAndStackTrace(): void

@@ -87,7 +87,11 @@ final class DefaultFailureConverter implements FailureConverterInterface
             }
         }
 
-        $failure->setMessage($e->getMessage());
+        $failure->setMessage(
+            $e instanceof ApplicationFailure || $e instanceof TimeoutFailure
+                ? $e->getOriginalMessage()
+                : $e->getMessage(),
+        );
 
         $failure->setSource('PHP_SDK')->setStackTrace(self::generateStackTraceString($e));
 

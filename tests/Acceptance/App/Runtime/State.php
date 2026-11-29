@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Temporal\Tests\Acceptance\App\Runtime;
 
 use Temporal\DataConverter\PayloadConverterInterface;
+use Temporal\Exception\Failure\FailureConverterInterface;
 use Temporal\Testing\Command;
 
 final class State
@@ -84,6 +85,18 @@ final class State
     }
 
     /**
+     * @return \Traversable<Feature, class-string<FailureConverterInterface>>
+     */
+    public function failureConverters(): \Traversable
+    {
+        foreach ($this->features as $feature) {
+            foreach ($feature->failureConverters as $converter) {
+                yield $feature => $converter;
+            }
+        }
+    }
+
+    /**
      * Iterate over all the Checks.
      *
      * @return \Traversable<Feature, array{class-string, non-empty-string}>
@@ -103,6 +116,14 @@ final class State
     public function addConverter(\Temporal\Tests\Acceptance\App\Input\Feature $inputFeature, string $class): void
     {
         $this->getFeature($inputFeature)->converters[] = $class;
+    }
+
+    /**
+     * @param class-string<FailureConverterInterface> $class
+     */
+    public function addFailureConverter(\Temporal\Tests\Acceptance\App\Input\Feature $inputFeature, string $class): void
+    {
+        $this->getFeature($inputFeature)->failureConverters[] = $class;
     }
 
     /**
