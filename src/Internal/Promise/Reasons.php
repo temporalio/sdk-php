@@ -52,7 +52,7 @@ final class Reasons extends \RuntimeException implements \Iterator, \ArrayAccess
 
     public function offsetExists(mixed $offset): bool
     {
-        return isset($this->collection[$offset]);
+        return ($this->collection[$offset] ?? null) !== null;
     }
 
     /**

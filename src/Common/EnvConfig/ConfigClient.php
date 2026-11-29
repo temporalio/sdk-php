@@ -164,7 +164,9 @@ final class ConfigClient
     public function getProfile(string $name): ConfigProfile
     {
         $lower = \strtolower($name);
-        isset($this->profiles[$lower]) or throw new ProfileNotFoundException($name);
+        if (!\array_key_exists($lower, $this->profiles)) {
+            throw new ProfileNotFoundException($name);
+        }
 
         return $this->profiles[$lower];
     }
@@ -176,7 +178,7 @@ final class ConfigClient
      */
     public function hasProfile(string $name): bool
     {
-        return isset($this->profiles[\strtolower($name)]);
+        return \array_key_exists(\strtolower($name), $this->profiles);
     }
 
     /**
@@ -191,7 +193,9 @@ final class ConfigClient
         $normalized = [];
         foreach ($profiles as $name => $profile) {
             $lower = \strtolower($name);
-            isset($normalized[$lower]) and throw new DuplicateProfileException($name, $lower);
+            if (\array_key_exists($lower, $normalized)) {
+                throw new DuplicateProfileException($name, $lower);
+            }
             $normalized[$lower] = $profile;
         }
         return $normalized;

@@ -247,7 +247,9 @@ class Process extends Scope implements ProcessInterface
                     $context->isReplaying(),
                 ));
         } catch (\Throwable $e) {
-            isset($this->context) or $this->setContext($context);
+            if (($this->context ?? null) === null) {
+                $this->setContext($context);
+            }
             $context->setReadonly(false);
             $this->complete($e);
         } finally {

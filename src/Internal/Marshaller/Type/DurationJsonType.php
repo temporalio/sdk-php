@@ -75,9 +75,11 @@ class DurationJsonType extends Type implements DetectableTypeInterface, RuleFact
 
     public function parse($value, $current): CarbonInterval
     {
-        if (\is_array($value) && isset($value['seconds']) && isset($value['nanos'])) {
+        $seconds = \is_array($value) ? ($value['seconds'] ?? null) : null;
+        $nanos = \is_array($value) ? ($value['nanos'] ?? null) : null;
+        if ($seconds !== null && $nanos !== null) {
             // The highest precision is milliseconds either way.
-            $value = $value['seconds'] * 1_000_000 + (int) \round($value['nanos'] / 1000);
+            $value = $seconds * 1_000_000 + (int) \round($nanos / 1000);
             return DateInterval::parse($value, DateInterval::FORMAT_MICROSECONDS);
         }
 

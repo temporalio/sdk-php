@@ -48,7 +48,7 @@ class OneOfType extends Type
         $dtoClass = null;
         // Detect class
         foreach ($this->cases as $field => $class) {
-            if (!isset($value[$field])) {
+            if (($value[$field] ?? null) === null) {
                 continue;
             }
 

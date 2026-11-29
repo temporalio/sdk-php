@@ -23,12 +23,16 @@ class TemporalException extends \RuntimeException
         $body = '';
         $result = [];
 
-        if (isset($values['type'], $values['message'])) {
-            $body = "{$values['type']}: {$values['message']}\n";
+        $type = $values['type'] ?? null;
+        $message = $values['message'] ?? null;
+        if ($type !== null && $message !== null) {
+            $body = "{$type}: {$message}\n";
             unset($values['type'], $values['message']);
 
-            if (isset($values['file'], $values['line'])) {
-                $body .= "in {$values['file']}:{$values['line']}\n";
+            $file = $values['file'] ?? null;
+            $line = $values['line'] ?? null;
+            if ($file !== null && $line !== null) {
+                $body .= "in {$file}:{$line}\n";
                 unset($values['file'], $values['line']);
             }
 

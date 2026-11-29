@@ -306,11 +306,12 @@ final class FailureConverter
                 continue;
             }
 
+            $frameLine = $frame['line'] ?? null;
             $renderer = static fn(): string => \sprintf(
                 "%s%s%s\n%s%s%s%s(%s)",
                 \str_pad("#$i", $numPad, ' '),
                 $frame['file'] ?? '[internal function]',
-                isset($frame['line']) ? ":{$frame['line']}" : '',
+                $frameLine !== null ? ":{$frameLine}" : '',
                 \str_repeat(' ', $numPad),
                 $frame['class'] ?? '',
                 $frame['type'] ?? '',

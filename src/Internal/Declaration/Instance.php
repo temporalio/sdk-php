@@ -47,7 +47,9 @@ abstract class Instance implements InstanceInterface, Destroyable
 
     public function destroy(): void
     {
-        isset($this->context) and $this->context instanceof Destroyable and $this->context->destroy();
+        if (($this->context ?? null) instanceof Destroyable) {
+            $this->context->destroy();
+        }
         unset($this->handler, $this->context);
     }
 

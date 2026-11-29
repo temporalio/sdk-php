@@ -151,7 +151,7 @@ class TemporalFailure extends TemporalException implements \Stringable
 
         $result = [];
         foreach ($values as $key => $value) {
-            if (isset($mapped[$key])) {
+            if (\array_key_exists($key, $mapped)) {
                 $value = ($mapped[$key])($value);
             }
 

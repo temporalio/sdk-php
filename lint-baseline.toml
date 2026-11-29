@@ -7,40 +7,10 @@ message = "Unused import: `Type`."
 count = 1
 
 [[issues]]
-file = "src/Activity/ActivityOptions.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 8
-
-[[issues]]
-file = "src/Activity/LocalActivityOptions.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 4
-
-[[issues]]
 file = "src/Client/Activity/ActivityExecutionDescription.php"
 code = "excessive-parameter-list"
 message = "Parameter list is too long."
 count = 1
-
-[[issues]]
-file = "src/Client/Activity/ActivityHandle.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 3
-
-[[issues]]
-file = "src/Client/Activity/StartActivityOptions.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 2
-
-[[issues]]
-file = "src/Client/ActivityClient.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 3
 
 [[issues]]
 file = "src/Client/ActivityCompletionClientInterface.php"
@@ -49,34 +19,10 @@ message = "Parameters that may contain sensitive information should be marked wi
 count = 4
 
 [[issues]]
-file = "src/Client/ClientOptions.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Client/Common/BackoffThrottler.php"
-code = "literal-named-argument"
-message = "Literal argument `1000` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Client/GRPC/BaseClient.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
 file = "src/Client/GRPC/BaseClient.php"
 code = "braced-string-interpolation"
 message = "Unbraced variable in string interpolation."
 count = 2
-
-[[issues]]
-file = "src/Client/GRPC/BaseClient.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
 
 [[issues]]
 file = "src/Client/GRPC/BaseClient.php"
@@ -97,12 +43,6 @@ message = "Avoid `else` clauses."
 count = 1
 
 [[issues]]
-file = "src/Client/Schedule/Policy/SchedulePolicies.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 2
-
-[[issues]]
 file = "src/Client/Schedule/ScheduleHandle.php"
 code = "sensitive-parameter"
 message = "Parameters that may contain sensitive information should be marked with the `#[SensitiveParameter]` attribute."
@@ -113,30 +53,6 @@ file = "src/Client/Schedule/Spec/CalendarSpec.php"
 code = "excessive-parameter-list"
 message = "Parameter list is too long."
 count = 1
-
-[[issues]]
-file = "src/Client/Schedule/Spec/IntervalSpec.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 4
-
-[[issues]]
-file = "src/Client/Schedule/Spec/Range.php"
-code = "literal-named-argument"
-message = "Literal argument `'End must be greater than or equal to start.'` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Client/Schedule/Spec/Range.php"
-code = "literal-named-argument"
-message = "Literal argument `'Step must be greater than 0.'` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Client/Schedule/Spec/ScheduleSpec.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 2
 
 [[issues]]
 file = "src/Client/Schedule/Spec/ScheduleSpec.php"
@@ -157,28 +73,10 @@ message = "Unsafe use of error control operator `@`."
 count = 2
 
 [[issues]]
-file = "src/Client/Update/UpdateHandle.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Client/Workflow/WorkflowExecutionHistory.php"
-code = "literal-named-argument"
-message = "Literal argument `false` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
 file = "src/Client/WorkflowClientInterface.php"
 code = "no-boolean-flag-parameter"
 message = "Avoid boolean flag parameters."
 count = 2
-
-[[issues]]
-file = "src/Client/WorkflowOptions.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 7
 
 [[issues]]
 file = "src/Client/WorkflowOptions.php"
@@ -188,21 +86,9 @@ count = 1
 
 [[issues]]
 file = "src/Common/EnvConfig/Client/ConfigEnv.php"
-code = "literal-named-argument"
-message = "Literal argument `'-'` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Common/EnvConfig/Client/ConfigEnv.php"
 code = "no-boolean-flag-parameter"
 message = "Avoid boolean flag parameters."
 count = 1
-
-[[issues]]
-file = "src/Common/EnvConfig/Client/ConfigEnv.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 3
 
 [[issues]]
 file = "src/Common/EnvConfig/Client/ConfigEnv.php"
@@ -223,22 +109,10 @@ message = "Class has high complexity."
 count = 1
 
 [[issues]]
-file = "src/Common/EnvConfig/Client/ConfigToml.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 7
-
-[[issues]]
 file = "src/Common/EnvConfig/ConfigClient.php"
 code = "no-else-clause"
 message = "Avoid `elseif` clauses."
 count = 1
-
-[[issues]]
-file = "src/Common/EnvConfig/ConfigClient.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 3
 
 [[issues]]
 file = "src/Common/EnvConfig/ConfigClient.php"
@@ -259,81 +133,9 @@ message = "Unbraced variable in string interpolation."
 count = 1
 
 [[issues]]
-file = "src/Common/RetryOptions.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 5
-
-[[issues]]
-file = "src/Common/TypedSearchAttributes.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
 file = "src/Common/TypedSearchAttributes.php"
 code = "no-empty-catch-clause"
 message = "Do not use empty `catch` blocks."
-count = 1
-
-[[issues]]
-file = "src/Common/Uuid.php"
-code = "literal-named-argument"
-message = "Literal argument `0` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Common/Uuid.php"
-code = "literal-named-argument"
-message = "Literal argument `12` should be passed as a named argument for clarity."
-count = 2
-
-[[issues]]
-file = "src/Common/Uuid.php"
-code = "literal-named-argument"
-message = "Literal argument `16` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Common/Uuid.php"
-code = "literal-named-argument"
-message = "Literal argument `20` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Common/Uuid.php"
-code = "literal-named-argument"
-message = "Literal argument `2` should be passed as a named argument for clarity."
-count = 4
-
-[[issues]]
-file = "src/Common/Uuid.php"
-code = "literal-named-argument"
-message = "Literal argument `4` should be passed as a named argument for clarity."
-count = 3
-
-[[issues]]
-file = "src/Common/Uuid.php"
-code = "literal-named-argument"
-message = "Literal argument `6` should be passed as a named argument for clarity."
-count = 2
-
-[[issues]]
-file = "src/Common/Uuid.php"
-code = "literal-named-argument"
-message = "Literal argument `8` should be passed as a named argument for clarity."
-count = 4
-
-[[issues]]
-file = "src/Common/Versioning/WorkerDeploymentVersion.php"
-code = "literal-named-argument"
-message = "Literal argument `2` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/DataConverter/DataConverter.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
 count = 1
 
 [[issues]]
@@ -350,18 +152,6 @@ count = 2
 
 [[issues]]
 file = "src/DataConverter/EncodedValues.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/DataConverter/EncodedValues.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/DataConverter/EncodedValues.php"
 code = "no-empty"
 message = "Use of the `empty` construct."
 count = 1
@@ -374,27 +164,9 @@ count = 1
 
 [[issues]]
 file = "src/DataConverter/JsonConverter.php"
-code = "literal-named-argument"
-message = "Literal argument `512` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/DataConverter/JsonConverter.php"
 code = "prefer-early-continue"
 message = "Consider using early continue pattern to reduce nesting."
 count = 1
-
-[[issues]]
-file = "src/Exception/Client/ServiceClientException.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 2
-
-[[issues]]
-file = "src/Exception/Failure/FailureConverter.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 6
 
 [[issues]]
 file = "src/Exception/Failure/FailureConverter.php"
@@ -410,24 +182,6 @@ count = 2
 
 [[issues]]
 file = "src/Exception/Failure/FailureConverter.php"
-code = "literal-named-argument"
-message = "Literal argument `' '` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Exception/Failure/FailureConverter.php"
-code = "literal-named-argument"
-message = "Literal argument `0` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Exception/Failure/FailureConverter.php"
-code = "literal-named-argument"
-message = "Literal argument `50` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Exception/Failure/FailureConverter.php"
 code = "no-boolean-flag-parameter"
 message = "Avoid boolean flag parameters."
 count = 1
@@ -439,34 +193,10 @@ message = "Avoid `else` clauses."
 count = 1
 
 [[issues]]
-file = "src/Exception/Failure/FailureConverter.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "src/Exception/Failure/TemporalFailure.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
 file = "src/Exception/Failure/TemporalFailure.php"
 code = "prefer-first-class-callable"
 message = "Use first-class callable syntax `...` instead of a arrow function."
 count = 3
-
-[[issues]]
-file = "src/Exception/TemporalException.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Exception/TemporalException.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 2
 
 [[issues]]
 file = "src/Exception/TemporalException.php"
@@ -481,34 +211,10 @@ message = "Parameter list is too long."
 count = 1
 
 [[issues]]
-file = "src/Internal/Activity/ActivityContext.php"
-code = "literal-named-argument"
-message = "Literal argument `'Activity instance is not available'` should be passed as a named argument for clarity."
-count = 2
-
-[[issues]]
-file = "src/Internal/Assert.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
 file = "src/Internal/Client/ActivityCompletionClient.php"
 code = "identity-comparison"
 message = "Use identity comparison `===` instead of equality comparison `==`."
 count = 4
-
-[[issues]]
-file = "src/Internal/Client/ActivityCompletionClient.php"
-code = "literal-named-argument"
-message = "Literal argument `1` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Client/ActivityCompletionClient.php"
-code = "literal-named-argument"
-message = "Literal argument `3` should be passed as a named argument for clarity."
-count = 1
 
 [[issues]]
 file = "src/Internal/Client/ActivityCompletionClient.php"
@@ -535,12 +241,6 @@ message = "Do not use empty `catch` blocks."
 count = 1
 
 [[issues]]
-file = "src/Internal/Client/ResponseToResultMapper.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
 file = "src/Internal/Client/WorkflowProxy.php"
 code = "prefer-early-continue"
 message = "Consider using early continue pattern to reduce nesting."
@@ -551,12 +251,6 @@ file = "src/Internal/Client/WorkflowProxy.php"
 code = "tagged-todo"
 message = "TODO should be tagged with (@username) or (#issue)."
 count = 2
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStarter.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 7
 
 [[issues]]
 file = "src/Internal/Client/WorkflowStarter.php"
@@ -572,20 +266,8 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Client/WorkflowStarter.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStarter.php"
 code = "no-redundant-parentheses"
 message = "Redundant parentheses around expression."
-count = 1
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStub.php"
-code = "assert-description"
-message = "Missing description in assert function."
 count = 1
 
 [[issues]]
@@ -608,12 +290,6 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Declaration/Graph/ClassNode.php"
-code = "literal-named-argument"
-message = "Literal argument `false` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Graph/ClassNode.php"
 code = "no-assign-in-condition"
 message = "Avoid assignments in conditions."
 count = 3
@@ -631,58 +307,10 @@ message = "Consider using early continue pattern to reduce nesting."
 count = 1
 
 [[issues]]
-file = "src/Internal/Declaration/Instance.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Instantiator/ActivityInstantiator.php"
-code = "literal-named-argument"
-message = "Literal argument `'Precondition failed'` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Instantiator/WorkflowInstantiator.php"
-code = "literal-named-argument"
-message = "Literal argument `'Precondition failed'` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Prototype/ActivityPrototype.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Prototype/Prototype.php"
-code = "literal-named-argument"
-message = '''Literal argument `'\\'` should be passed as a named argument for clarity.'''
-count = 1
-
-[[issues]]
 file = "src/Internal/Declaration/Reader/ActivityReader.php"
 code = "no-empty-comment"
 message = "Empty comments are not allowed."
 count = 7
-
-[[issues]]
-file = "src/Internal/Declaration/Reader/ActivityReader.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Reader/Reader.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Reader/WorkflowReader.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
 
 [[issues]]
 file = "src/Internal/Declaration/Reader/WorkflowReader.php"
@@ -694,12 +322,6 @@ count = 1
 file = "src/Internal/Declaration/Reader/WorkflowReader.php"
 code = "kan-defect"
 message = "Class has a high kan defect score."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Reader/WorkflowReader.php"
-code = "literal-named-argument"
-message = "Literal argument `false` should be passed as a named argument for clarity."
 count = 1
 
 [[issues]]
@@ -728,39 +350,9 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Declaration/WorkflowInstance/SignalDispatcher.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/WorkflowInstance/SignalDispatcher.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/WorkflowInstance/SignalDispatcher.php"
 code = "prefer-early-continue"
 message = "Consider using early continue pattern to reduce nesting."
 count = 1
-
-[[issues]]
-file = "src/Internal/Mapper/ScheduleMapper.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Internal/Mapper/ScheduleMapper.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "src/Internal/Mapper/WorkflowExecutionInfoMapper.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 2
 
 [[issues]]
 file = "src/Internal/Marshaller/Mapper/AttributeMapper.php"
@@ -769,30 +361,6 @@ message = "Avoid `elseif` clauses."
 count = 1
 
 [[issues]]
-file = "src/Internal/Marshaller/ProtoToArrayConverter.php"
-code = "literal-named-argument"
-message = "Literal argument `''` should be passed as a named argument for clarity."
-count = 2
-
-[[issues]]
-file = "src/Internal/Marshaller/ProtoToArrayConverter.php"
-code = "literal-named-argument"
-message = "Literal argument `'_'` should be passed as a named argument for clarity."
-count = 2
-
-[[issues]]
-file = "src/Internal/Marshaller/Type/ArrayType.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Marshaller/Type/DateIntervalType.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
 file = "src/Internal/Marshaller/Type/DateIntervalType.php"
 code = "readable-literal"
 message = "Numeric literal could use underscore separators for readability."
@@ -800,39 +368,9 @@ count = 2
 
 [[issues]]
 file = "src/Internal/Marshaller/Type/DurationJsonType.php"
-code = "combine-consecutive-issets"
-message = "Consecutive isset calls can be combined."
-count = 1
-
-[[issues]]
-file = "src/Internal/Marshaller/Type/DurationJsonType.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Marshaller/Type/DurationJsonType.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 2
-
-[[issues]]
-file = "src/Internal/Marshaller/Type/DurationJsonType.php"
 code = "readable-literal"
 message = "Numeric literal could use underscore separators for readability."
 count = 2
-
-[[issues]]
-file = "src/Internal/Marshaller/Type/EnumType.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 2
-
-[[issues]]
-file = "src/Internal/Marshaller/Type/EnumValueType.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
 
 [[issues]]
 file = "src/Internal/Marshaller/Type/EnumValueType.php"
@@ -841,33 +379,9 @@ message = "Use of the shorthand ternary operator."
 count = 1
 
 [[issues]]
-file = "src/Internal/Marshaller/Type/OneOfType.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "src/Internal/Marshaller/TypeFactory.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 2
-
-[[issues]]
 file = "src/Internal/Promise/CancellationQueue.php"
 code = "no-empty-catch-clause"
 message = "Do not use empty `catch` blocks."
-count = 1
-
-[[issues]]
-file = "src/Internal/Promise/CancellationQueue.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "src/Internal/Promise/Reasons.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
 count = 1
 
 [[issues]]
@@ -883,21 +397,9 @@ message = "Avoid boolean flag parameters."
 count = 1
 
 [[issues]]
-file = "src/Internal/Repository/ArrayRepository.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 2
-
-[[issues]]
 file = "src/Internal/Repository/RepositoryInterface.php"
 code = "no-boolean-flag-parameter"
 message = "Avoid boolean flag parameters."
-count = 1
-
-[[issues]]
-file = "src/Internal/Support/DateInterval.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
 count = 1
 
 [[issues]]
@@ -926,32 +428,8 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Support/DateTime.php"
-code = "literal-named-argument"
-message = "Literal argument `'.'` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Support/DateTime.php"
-code = "literal-named-argument"
-message = "Literal argument `0` should be passed as a named argument for clarity."
-count = 2
-
-[[issues]]
-file = "src/Internal/Support/DateTime.php"
-code = "literal-named-argument"
-message = "Literal argument `8` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Support/DateTime.php"
 code = "tagged-todo"
 message = "TODO should be tagged with (@username) or (#issue)."
-count = 1
-
-[[issues]]
-file = "src/Internal/Support/Diff.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
 count = 1
 
 [[issues]]
@@ -974,21 +452,9 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Support/StackRenderer.php"
-code = "literal-named-argument"
-message = "Literal argument `2` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Support/StackRenderer.php"
 code = "no-error-control-operator"
 message = "Unsafe use of error control operator `@`."
 count = 1
-
-[[issues]]
-file = "src/Internal/Support/StackRenderer.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 2
 
 [[issues]]
 file = "src/Internal/Support/StackRenderer.php"
@@ -1009,21 +475,9 @@ message = "Avoid `else` clauses."
 count = 1
 
 [[issues]]
-file = "src/Internal/Transport/Client.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 2
-
-[[issues]]
 file = "src/Internal/Transport/Router.php"
 code = "no-boolean-flag-parameter"
 message = "Avoid boolean flag parameters."
-count = 1
-
-[[issues]]
-file = "src/Internal/Transport/Router.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
 count = 1
 
 [[issues]]
@@ -1043,18 +497,6 @@ file = "src/Internal/Transport/Router/InvokeActivity.php"
 code = "strict-behavior"
 message = "Call to `base64_decode` must enforce strict comparison."
 count = 1
-
-[[issues]]
-file = "src/Internal/Transport/Router/InvokeQuery.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Internal/Transport/Router/InvokeSignal.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 2
 
 [[issues]]
 file = "src/Internal/Transport/Router/InvokeUpdate.php"
@@ -1090,12 +532,6 @@ count = 1
 file = "src/Internal/Workflow/ChildWorkflowProxy.php"
 code = "prefer-early-continue"
 message = "Consider using early continue pattern to reduce nesting."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/ChildWorkflowStub.php"
-code = "assert-description"
-message = "Missing description in assert function."
 count = 1
 
 [[issues]]
@@ -1144,12 +580,6 @@ count = 1
 file = "src/Internal/Workflow/Process/Process.php"
 code = "no-else-clause"
 message = "Avoid `elseif` clauses."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/Process/Process.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
 count = 1
 
 [[issues]]
@@ -1214,12 +644,6 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Workflow/WorkflowContext.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/WorkflowContext.php"
 code = "cyclomatic-complexity"
 message = "Class has high complexity."
 count = 1
@@ -1240,12 +664,6 @@ count = 1
 file = "src/Internal/Workflow/WorkflowContext.php"
 code = "no-empty-catch-clause"
 message = "Do not use empty `catch` blocks."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/WorkflowContext.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
 count = 1
 
 [[issues]]
@@ -1273,106 +691,16 @@ message = "Use a compound assignment for clarity and performance."
 count = 1
 
 [[issues]]
-file = "src/Plugin/CompositePipelineProvider.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "src/Plugin/PluginRegistry.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
 file = "src/Plugin/PluginRegistry.php"
 code = "prefer-early-continue"
 message = "Consider using early continue pattern to reduce nesting."
 count = 1
 
 [[issues]]
-file = "src/Worker/ActivityInvocationCache/InMemoryActivityInvocationCache.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Worker/ActivityInvocationCache/InMemoryActivityInvocationCache.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "src/Worker/ActivityInvocationCache/RoadRunnerActivityInvocationCache.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Worker/ChildWorkflowInvocationCache/InMemoryChildWorkflowInvocationCache.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 4
-
-[[issues]]
-file = "src/Worker/InvocationResultQueue.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Worker/Logger/StderrLogger.php"
-code = "literal-named-argument"
-message = "Literal argument `'wb'` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Worker/Transport/Codec/JsonCodec.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 2
-
-[[issues]]
-file = "src/Worker/Transport/Codec/JsonCodec.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Worker/Transport/Codec/JsonCodec/Decoder.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 6
-
-[[issues]]
 file = "src/Worker/Transport/Codec/JsonCodec/Decoder.php"
 code = "strict-behavior"
 message = "Call to `base64_decode` must enforce strict comparison."
 count = 4
-
-[[issues]]
-file = "src/Worker/Transport/Codec/JsonCodec/Encoder.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Worker/Transport/Codec/ProtoCodec.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Worker/Transport/Codec/ProtoCodec/Decoder.php"
-code = "literal-named-argument"
-message = "Literal argument `256` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Worker/Transport/Codec/ProtoCodec/Decoder.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
 
 [[issues]]
 file = "src/Worker/Transport/Codec/ProtoCodec/Decoder.php"
@@ -1382,21 +710,9 @@ count = 1
 
 [[issues]]
 file = "src/Worker/Transport/Codec/ProtoCodec/Encoder.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Worker/Transport/Codec/ProtoCodec/Encoder.php"
 code = "halstead"
 message = "Method has a high halstead difficulty"
 count = 1
-
-[[issues]]
-file = "src/Worker/WorkerOptions.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 20
 
 [[issues]]
 file = "src/Worker/WorkerOptions.php"
@@ -1417,18 +733,6 @@ message = "Avoid assignments in conditions."
 count = 1
 
 [[issues]]
-file = "src/WorkerFactory.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "src/Workflow.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 5
-
-[[issues]]
 file = "src/Workflow.php"
 code = "too-many-methods"
 message = "Class has too many methods."
@@ -1439,18 +743,6 @@ file = "src/Workflow/ActivityStubInterface.php"
 code = "no-boolean-flag-parameter"
 message = "Avoid boolean flag parameters."
 count = 1
-
-[[issues]]
-file = "src/Workflow/ChildWorkflowOptions.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 6
-
-[[issues]]
-file = "src/Workflow/ContinueAsNewOptions.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 4
 
 [[issues]]
 file = "src/Workflow/ContinueAsNewOptions.php"
@@ -1508,30 +800,6 @@ count = 5
 
 [[issues]]
 file = "testing/src/Command.php"
-code = "literal-named-argument"
-message = "Literal argument `10` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Command.php"
-code = "literal-named-argument"
-message = "Literal argument `1` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Command.php"
-code = "literal-named-argument"
-message = "Literal argument `8` should be passed as a named argument for clarity."
-count = 2
-
-[[issues]]
-file = "testing/src/Command.php"
-code = "literal-named-argument"
-message = "Literal argument `9` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Command.php"
 code = "no-empty"
 message = "Use of the `empty` construct."
 count = 2
@@ -1580,74 +848,14 @@ count = 1
 
 [[issues]]
 file = "testing/src/Interactions/WorkflowInteractions.php"
-code = "literal-named-argument"
-message = "Literal argument `1_000_000` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Interactions/WorkflowInteractions.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Interactions/WorkflowInteractions.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "testing/src/Interactions/WorkflowInteractions.php"
 code = "prefer-early-continue"
 message = "Consider using early continue pattern to reduce nesting."
 count = 2
 
 [[issues]]
-file = "testing/src/MockChildWorkflowInterceptor.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "testing/src/Replay/WorkflowReplayer.php"
-code = "assert-description"
-message = "Missing description in assert function."
-count = 1
-
-[[issues]]
 file = "testing/src/Replay/WorkflowReplayer.php"
 code = "no-empty"
 message = "Use of the `empty` construct."
-count = 1
-
-[[issues]]
-file = "testing/src/TimeSkipDriver.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/MalformedTranscriptException.php"
-code = "literal-named-argument"
-message = "Literal argument `0` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/MalformedTranscriptException.php"
-code = "literal-named-argument"
-message = "Literal argument `200` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptPaths.php"
-code = "literal-named-argument"
-message = "Literal argument `0` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptPaths.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
 count = 1
 
 [[issues]]
@@ -1664,44 +872,14 @@ count = 1
 
 [[issues]]
 file = "testing/src/Transcript/TranscriptReader.php"
-code = "literal-named-argument"
-message = 'Literal argument `"\n"` should be passed as a named argument for clarity.'
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptReader.php"
-code = "literal-named-argument"
-message = "Literal argument `'rb'` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptReader.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptReader.php"
 code = "no-error-control-operator"
 message = "Unsafe use of error control operator `@`."
 count = 1
 
 [[issues]]
 file = "testing/src/Transcript/TranscriptRun.php"
-code = "literal-named-argument"
-message = "Literal argument `'wb'` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptRun.php"
 code = "no-error-control-operator"
 message = "Unsafe use of error control operator `@`."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptStore.php"
-code = "literal-named-argument"
-message = "Literal argument `4` should be passed as a named argument for clarity."
 count = 1
 
 [[issues]]
@@ -1718,30 +896,6 @@ count = 1
 
 [[issues]]
 file = "testing/src/Transcript/TranscriptWriter.php"
-code = "literal-named-argument"
-message = "Literal argument `'ab'` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptWriter.php"
-code = "literal-named-argument"
-message = "Literal argument `0` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptWriter.php"
-code = "literal-named-argument"
-message = "Literal argument `512` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptWriter.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptWriter.php"
 code = "no-error-control-operator"
 message = "Unsafe use of error control operator `@`."
 count = 6
@@ -1754,24 +908,6 @@ count = 1
 
 [[issues]]
 file = "testing/src/Transcript/WireFrameDecoder.php"
-code = "literal-named-argument"
-message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 2
-
-[[issues]]
-file = "testing/src/Transcript/WireFrameDecoder.php"
-code = "no-isset"
-message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/WireFrameDecoder.php"
 code = "no-multi-assignments"
 message = "Avoid multiple assignments in a single statement."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/WorkflowHistoryDumper.php"
-code = "literal-named-argument"
-message = "Literal argument `6` should be passed as a named argument for clarity."
 count = 1

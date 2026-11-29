@@ -530,7 +530,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
     ): ActivityProxy {
         $activities = $this->services->activitiesReader->fromClass($class);
 
-        if (isset($activities[0]) && $activities[0]->isLocalActivity() && !$options instanceof LocalActivityOptions) {
+        if (($activities[0] ?? null) !== null && $activities[0]->isLocalActivity() && !$options instanceof LocalActivityOptions) {
             throw new \RuntimeException("Local activity can be used only with LocalActivityOptions");
         }
 

@@ -113,7 +113,7 @@ final class MockChildWorkflowInterceptor implements WorkflowOutboundRequestInter
     {
         $id = $request->getOptions()['id'] ?? null;
 
-        if (!\is_int($id) || !isset($this->mockedRequestIds[$id])) {
+        if (!\is_int($id) || !\array_key_exists($id, $this->mockedRequestIds)) {
             return $next($request);
         }
 

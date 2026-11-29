@@ -106,15 +106,21 @@ final class ConfigEnv
         }
 
         // Check for conflicts: *_PATH and *_DATA cannot be used together
-        isset($tlsVars['SERVER_CA_CERT_PATH'], $tlsVars['SERVER_CA_CERT_DATA']) and throw new \InvalidArgumentException(
-            'Cannot specify both TEMPORAL_TLS_SERVER_CA_CERT_PATH and TEMPORAL_TLS_SERVER_CA_CERT_DATA.',
-        );
-        isset($tlsVars['CLIENT_KEY_PATH'], $tlsVars['CLIENT_KEY_DATA']) and throw new \InvalidArgumentException(
-            'Cannot specify both TEMPORAL_TLS_CLIENT_KEY_PATH and TEMPORAL_TLS_CLIENT_KEY_DATA.',
-        );
-        isset($tlsVars['CLIENT_CERT_PATH'], $tlsVars['CLIENT_CERT_DATA']) and throw new \InvalidArgumentException(
-            'Cannot specify both TEMPORAL_TLS_CLIENT_CERT_PATH and TEMPORAL_TLS_CLIENT_CERT_DATA.',
-        );
+        if (\array_key_exists('SERVER_CA_CERT_PATH', $tlsVars) && \array_key_exists('SERVER_CA_CERT_DATA', $tlsVars)) {
+            throw new \InvalidArgumentException(
+                'Cannot specify both TEMPORAL_TLS_SERVER_CA_CERT_PATH and TEMPORAL_TLS_SERVER_CA_CERT_DATA.',
+            );
+        }
+        if (\array_key_exists('CLIENT_KEY_PATH', $tlsVars) && \array_key_exists('CLIENT_KEY_DATA', $tlsVars)) {
+            throw new \InvalidArgumentException(
+                'Cannot specify both TEMPORAL_TLS_CLIENT_KEY_PATH and TEMPORAL_TLS_CLIENT_KEY_DATA.',
+            );
+        }
+        if (\array_key_exists('CLIENT_CERT_PATH', $tlsVars) && \array_key_exists('CLIENT_CERT_DATA', $tlsVars)) {
+            throw new \InvalidArgumentException(
+                'Cannot specify both TEMPORAL_TLS_CLIENT_CERT_PATH and TEMPORAL_TLS_CLIENT_CERT_DATA.',
+            );
+        }
 
         // Priority: *_PATH over *_DATA (same as ConfigToml)
         return new ConfigTls(

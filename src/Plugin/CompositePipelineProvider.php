@@ -38,7 +38,7 @@ final class CompositePipelineProvider implements PipelineProvider
 
     public function getPipeline(string $interceptorClass): Pipeline
     {
-        if (isset($this->cache[$interceptorClass])) {
+        if (($this->cache[$interceptorClass] ?? null) !== null) {
             return $this->cache[$interceptorClass];
         }
 

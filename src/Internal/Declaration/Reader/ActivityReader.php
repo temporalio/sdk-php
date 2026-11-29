@@ -175,7 +175,7 @@ class ActivityReader extends Reader
         \ReflectionClass $class,
         \ReflectionMethod $method,
     ): void {
-        if (!isset($activities[$name])) {
+        if (!\array_key_exists($name, $activities)) {
             return;
         }
 

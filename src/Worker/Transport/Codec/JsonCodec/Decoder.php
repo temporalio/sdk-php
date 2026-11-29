@@ -39,8 +39,8 @@ class Decoder
     public function decode(array $command, TickInfo $info): ServerRequestInterface|ServerResponse
     {
         return match (true) {
-            isset($command['command']) => $this->parseRequest($command, $info),
-            isset($command['failure']) => $this->parseFailureResponse($command, $info),
+            ($command['command'] ?? null) !== null => $this->parseRequest($command, $info),
+            ($command['failure'] ?? null) !== null => $this->parseFailureResponse($command, $info),
             default => $this->parseResponse($command, $info),
         };
     }
@@ -48,13 +48,15 @@ class Decoder
     private function parseRequest(array $data, TickInfo $info): ServerRequestInterface
     {
         $payloads = new Payloads();
-        if (isset($data['payloads'])) {
-            $payloads->mergeFromString(\base64_decode($data['payloads']));
+        $encodedPayloads = $data['payloads'] ?? null;
+        if ($encodedPayloads !== null) {
+            $payloads->mergeFromString(\base64_decode($encodedPayloads));
         }
 
         $headers = new \Temporal\Api\Common\V1\Header();
-        if (isset($data['header'])) {
-            $headers->mergeFromString(\base64_decode($data['header']));
+        $encodedHeader = $data['header'] ?? null;
+        if ($encodedHeader !== null) {
+            $headers->mergeFromString(\base64_decode($encodedHeader));
         }
 
         return new ServerRequest(
@@ -86,8 +88,9 @@ class Decoder
         $this->assertCommandID($data);
 
         $payloads = new Payloads();
-        if (isset($data['payloads'])) {
-            $payloads->mergeFromString(\base64_decode($data['payloads']));
+        $encodedPayloads = $data['payloads'] ?? null;
+        if ($encodedPayloads !== null) {
+            $payloads->mergeFromString(\base64_decode($encodedPayloads));
         }
 
         return new SuccessResponse(EncodedValues::fromPayloads($payloads, $this->dataConverter), $data['id'], $info);
@@ -95,11 +98,12 @@ class Decoder
 
     private function assertCommandID(array $data): void
     {
-        if (!isset($data['id'])) {
+        $id = $data['id'] ?? null;
+        if ($id === null) {
             throw new \InvalidArgumentException('An "id" command argument required');
         }
 
-        if (!$this->isUInt32($data['id'])) {
+        if (!$this->isUInt32($id)) {
             throw new \OutOfBoundsException('Command identifier must be a type of uint32');
         }
     }

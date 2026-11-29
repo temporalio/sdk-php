@@ -51,7 +51,9 @@ final class ScheduleMapper
         $array['policies'] = new SchedulePolicies($array['policies'] ?? []);
         $array['spec'] = $this->prepareSpec($array['spec'] ?? []);
         $array['state'] = new ScheduleState($array['state'] ?? []);
-        isset($array['action']) and $array['action'] = $this->prepareAction($dto->action, $array['action']);
+        if (($array['action'] ?? null) !== null) {
+            $array['action'] = $this->prepareAction($dto->action, $array['action']);
+        }
 
         return new \Temporal\Api\Schedule\V1\Schedule(self::cleanArray($array));
     }

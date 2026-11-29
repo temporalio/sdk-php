@@ -41,7 +41,7 @@ class CancellationQueue
 
     private function drain(): void
     {
-        for ($i = \key($this->queue); isset($this->queue[$i]); $i++) {
+        for ($i = \key($this->queue); $i !== null && ($this->queue[$i] ?? null) !== null; $i++) {
             $cancellable = $this->queue[$i];
 
             $exception = null;

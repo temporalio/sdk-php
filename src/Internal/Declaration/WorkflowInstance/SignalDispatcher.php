@@ -174,7 +174,7 @@ final class SignalDispatcher implements Destroyable
      */
     private function push(string $signal, ValuesInterface $values): void
     {
-        if (isset($this->consumers[$signal])) {
+        if (\array_key_exists($signal, $this->consumers)) {
             $this->consume($signal, $values, $this->consumers[$signal]);
             return;
         }

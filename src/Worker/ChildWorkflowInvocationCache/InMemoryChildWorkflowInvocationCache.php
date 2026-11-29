@@ -58,7 +58,7 @@ final class InMemoryChildWorkflowInvocationCache implements ChildWorkflowInvocat
 
     public function wasInvoked(string $workflowType): bool
     {
-        return isset($this->invoked[$workflowType]);
+        return \array_key_exists($workflowType, $this->invoked);
     }
 
     public function saveCompletion(string $workflowType, mixed $value): void
@@ -88,12 +88,12 @@ final class InMemoryChildWorkflowInvocationCache implements ChildWorkflowInvocat
 
     public function has(string $workflowType): bool
     {
-        return isset($this->cache[$workflowType]);
+        return \array_key_exists($workflowType, $this->cache);
     }
 
     public function get(string $workflowType): InvocationResult|InvocationFailure|InvocationMatched
     {
-        if (!isset($this->cache[$workflowType])) {
+        if (!\array_key_exists($workflowType, $this->cache)) {
             throw new \LogicException(\sprintf('No mock stored for child workflow "%s"', $workflowType));
         }
 
@@ -107,7 +107,7 @@ final class InMemoryChildWorkflowInvocationCache implements ChildWorkflowInvocat
 
     public function hasVersion(string $changeId): bool
     {
-        return isset($this->versions[$changeId]);
+        return \array_key_exists($changeId, $this->versions);
     }
 
     public function getVersion(string $changeId): int

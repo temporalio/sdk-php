@@ -87,7 +87,7 @@ final class InMemoryActivityInvocationCache implements ActivityInvocationCacheIn
 
         $activityMethodName = $request->getOptions()['name'] ?? '';
 
-        return isset($this->cache[$activityMethodName]);
+        return ($this->cache[$activityMethodName] ?? null) !== null;
     }
 
     public function execute(ServerRequestInterface $request): PromiseInterface

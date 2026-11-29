@@ -89,7 +89,7 @@ final class WorkflowInteractions
     {
         $unexpected = [];
         foreach ($this->calls as $call) {
-            if ($call->kind === RecordedCallKind::Activity && !isset($this->queriedActivityTypes[$call->name])) {
+            if ($call->kind === RecordedCallKind::Activity && !\array_key_exists($call->name, $this->queriedActivityTypes)) {
                 $unexpected[] = $call->name;
             }
         }

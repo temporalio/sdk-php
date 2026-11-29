@@ -118,7 +118,7 @@ final class WireFrameDecoder
     {
         /** @var MapField<string, string> $meta */
         $meta = $payload->getMetadata();
-        if (!isset($meta[EncodingKeys::METADATA_ENCODING_KEY])) {
+        if (!$meta->offsetExists(EncodingKeys::METADATA_ENCODING_KEY)) {
             return self::payloadFallback($payload);
         }
         try {

@@ -83,7 +83,7 @@ final class DataConverter implements DataConverterInterface, SerializationContex
 
         $encoding = $meta[EncodingKeys::METADATA_ENCODING_KEY];
 
-        if (!isset($this->converters[$encoding])) {
+        if (($this->converters[$encoding] ?? null) === null) {
             throw new DataConverterException(\sprintf('Undefined payload encoding "%s"', $encoding));
         }
 

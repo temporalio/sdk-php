@@ -387,7 +387,7 @@ class WorkerFactory implements WorkerFactoryInterface, LoopInterface
 
     private function onRequest(ServerRequestInterface $request, array $headers): PromiseInterface
     {
-        if (!isset($headers[self::HEADER_TASK_QUEUE])) {
+        if (($headers[self::HEADER_TASK_QUEUE] ?? null) === null) {
             return $this->router->dispatch($request, $headers);
         }
 

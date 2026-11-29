@@ -117,7 +117,7 @@ final class ConfigToml
                 apiKey: $apiKey,
                 tlsConfig: $tlsConfig,
                 grpcMeta: $config['grpc_meta'] ?? [],
-                codecConfig: isset($config['codec']) && \is_array($config['codec']) ? self::parseCodec($config['codec']) : null,
+                codecConfig: \is_array($config['codec'] ?? null) ? self::parseCodec($config['codec']) : null,
             );
         }
 
@@ -132,15 +132,15 @@ final class ConfigToml
         $certChain = $tls['client_cert_path'] ?? $tls['client_cert_data'] ?? null;
 
         $rootCert === null or self::assert(
-            isset($tls['server_ca_cert_path']) xor isset($tls['server_ca_cert_data']),
+            ($tls['server_ca_cert_path'] ?? null) !== null xor ($tls['server_ca_cert_data'] ?? null) !== null,
             'Cannot specify both `server_ca_cert_path` and `server_ca_cert_data`.',
         );
         $privateKey === null or self::assert(
-            isset($tls['client_key_path']) xor isset($tls['client_key_data']),
+            ($tls['client_key_path'] ?? null) !== null xor ($tls['client_key_data'] ?? null) !== null,
             'Cannot specify both `client_key_path` and `client_key_data`.',
         );
         $certChain === null or self::assert(
-            isset($tls['client_cert_path']) xor isset($tls['client_cert_data']),
+            ($tls['client_cert_path'] ?? null) !== null xor ($tls['client_cert_data'] ?? null) !== null,
             'Cannot specify both `client_cert_path` and `client_cert_data`.',
         );
         self::assert(

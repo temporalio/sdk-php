@@ -27,13 +27,13 @@ class ServiceClientException extends \RuntimeException
     {
         $this->status = new Status();
 
-        if (isset($status->metadata['grpc-status-details-bin'][0])) {
+        if (($status->metadata['grpc-status-details-bin'][0] ?? null) !== null) {
             $this->status->mergeFromString($status->metadata['grpc-status-details-bin'][0]);
         }
 
         parent::__construct(\sprintf(
             "%s (code: %d)",
-            isset($status->details) ? (string) $status->details : '',
+            (string) ($status->details ?? ''),
             $status->code,
         ), $status->code, $previous);
     }

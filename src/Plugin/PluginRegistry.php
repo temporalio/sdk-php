@@ -38,7 +38,7 @@ final class PluginRegistry
     public function add(PluginInterface $plugin): void
     {
         $name = $plugin->getName();
-        if (isset($this->plugins[$name])) {
+        if (\array_key_exists($name, $this->plugins)) {
             throw new \RuntimeException(\sprintf(
                 'Duplicate plugin "%s": a plugin with this name is already registered.',
                 $name,

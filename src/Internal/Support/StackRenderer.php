@@ -126,14 +126,18 @@ class StackRenderer
                 }
             }
 
-            isset($line['line']) and $location->setLine($line['line']);
+            $lineNumber = $line['line'] ?? null;
+            if ($lineNumber !== null) {
+                $location->setLine($lineNumber);
+            }
 
-            if (isset($line['function'])) {
+            $function = $line['function'] ?? null;
+            if ($function !== null) {
                 $location->setFunctionName(\sprintf(
                     '%s%s%s',
                     ($line['class'] ?? ''),
                     ($line['type'] ?? ''),
-                    $line['function'],
+                    $function,
                 ));
             }
 

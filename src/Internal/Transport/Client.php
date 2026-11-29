@@ -50,7 +50,7 @@ final class Client implements ClientInterface
     public function dispatch(ServerResponseInterface $response): void
     {
         $id = $response->getID();
-        if (!isset($this->requests[$id])) {
+        if (!\array_key_exists($id, $this->requests)) {
             $this->send(new UndefinedResponse(
                 \sprintf('Got the response to undefined request %s', $id),
             ));
@@ -151,7 +151,7 @@ final class Client implements ClientInterface
 
     private function get(int $id): Deferred
     {
-        if (!isset($this->requests[$id])) {
+        if (!\array_key_exists($id, $this->requests)) {
             throw new \UnderflowException(\sprintf(self::ERROR_REQUEST_NOT_FOUND, $id));
         }
 

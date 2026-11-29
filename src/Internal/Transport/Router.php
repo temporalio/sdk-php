@@ -37,7 +37,7 @@ final class Router implements RouterInterface
 
     public function add(RouteInterface $route, bool $overwrite = false): void
     {
-        if ($overwrite === false && isset($this->routes[$route->getName()])) {
+        if ($overwrite === false && \array_key_exists($route->getName(), $this->routes)) {
             throw new \InvalidArgumentException(\sprintf(self::ERROR_ROUTE_UNIQUENESS, $route->getName()));
         }
 

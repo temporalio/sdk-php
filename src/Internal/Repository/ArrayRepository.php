@@ -58,7 +58,7 @@ class ArrayRepository implements RepositoryInterface
     {
         $name = $entry->getID();
 
-        if ($overwrite === false && isset($this->entries[$name])) {
+        if ($overwrite === false && \array_key_exists($name, $this->entries)) {
             throw new \OutOfBoundsException(\sprintf(self::ERROR_ALREADY_EXISTS, $name));
         }
 
@@ -72,7 +72,7 @@ class ArrayRepository implements RepositoryInterface
 
     public function has($id): bool
     {
-        return isset($this->entries[$id]);
+        return \array_key_exists($id, $this->entries);
     }
 
     public function remove($id): void

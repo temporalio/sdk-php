@@ -27,6 +27,8 @@ excessive-parameter-list = { threshold = 6, constructor-threshold = 12 }
 cyclomatic-complexity = { threshold = 40 }
 halstead = { difficulty-threshold = 18.0, effort-threshold = 10000.0 }
 kan-defect = { threshold = 2.5 }
+literal-named-argument = { enabled = false }
+assert-description = { enabled = false }
 
 [analyzer]
 baseline = "analysis-baseline.toml"

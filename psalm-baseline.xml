@@ -453,8 +453,11 @@
   </file>
   <file src="src/Internal/Declaration/Instance.php">
     <RedundantCondition>
-      <code><![CDATA[isset($this->context)]]></code>
+      <code><![CDATA[$this->context]]></code>
     </RedundantCondition>
+    <TypeDoesNotContainType>
+      <code><![CDATA[null]]></code>
+    </TypeDoesNotContainType>
   </file>
   <file src="src/Internal/Declaration/Instantiator/ActivityInstantiator.php">
     <InvalidDocblock>
@@ -730,11 +733,6 @@
     <MoreSpecificReturnType>
       <code><![CDATA[?string]]></code>
     </MoreSpecificReturnType>
-  </file>
-  <file src="src/Internal/Promise/CancellationQueue.php">
-    <PossiblyNullArrayOffset>
-      <code><![CDATA[$this->queue]]></code>
-    </PossiblyNullArrayOffset>
   </file>
   <file src="src/Internal/Queue/ArrayQueue.php">
     <InvalidDocblock>
@@ -1131,8 +1129,8 @@
   <file src="src/Worker/Transport/Codec/JsonCodec/Decoder.php">
     <InvalidReturnStatement>
       <code><![CDATA[match (true) {
-            isset($command['command']) => $this->parseRequest($command, $info),
-            isset($command['failure']) => $this->parseFailureResponse($command, $info),
+            ($command['command'] ?? null) !== null => $this->parseRequest($command, $info),
+            ($command['failure'] ?? null) !== null => $this->parseFailureResponse($command, $info),
             default => $this->parseResponse($command, $info),
         }]]></code>
     </InvalidReturnStatement>

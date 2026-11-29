@@ -199,7 +199,7 @@ final class WorkflowStarter
                     /** @var \ArrayAccess<MultiOperationExecutionFailure\OperationStatus> $fails */
                     $fails = $failure->getStatuses();
 
-                    $updateStatus = isset($fails[1]) ? OperationStatus::fromMessage($fails[1]) : null;
+                    $updateStatus = ($fails[1] ?? null) !== null ? OperationStatus::fromMessage($fails[1]) : null;
                     if ($updateStatus?->getFailure(MultiOperationExecutionAborted::class)) {
                         $startStatus = OperationStatus::fromMessage($fails[0]);
                         if ($f = $startStatus?->getFailure(WorkflowExecutionAlreadyStartedFailure::class)) {
