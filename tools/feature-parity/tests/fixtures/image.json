@@ -1,0 +1,108 @@
+{
+    "file": [
+        {
+            "name": "temporal/api/enums/v1/status.proto",
+            "package": "temporal.api.enums.v1",
+            "enumType": [
+                {
+                    "name": "Status",
+                    "value": [
+                        {"name": "STATUS_UNSPECIFIED", "number": 0},
+                        {"name": "STATUS_RUNNING", "number": 1},
+                        {"name": "STATUS_OLD", "number": 2, "options": {"deprecated": true}}
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "temporal/api/workflowservice/v1/service.proto",
+            "package": "temporal.api.workflowservice.v1",
+            "messageType": [
+                {
+                    "name": "StartRequest",
+                    "field": [
+                        {"name": "namespace", "jsonName": "namespace", "type": "TYPE_STRING"},
+                        {"name": "status", "jsonName": "status", "type": "TYPE_ENUM", "typeName": ".temporal.api.enums.v1.Status"},
+                        {"name": "labels", "jsonName": "labels", "type": "TYPE_MESSAGE", "typeName": ".temporal.api.workflowservice.v1.StartRequest.LabelsEntry"},
+                        {"name": "old_field", "jsonName": "oldField", "type": "TYPE_STRING", "options": {"deprecated": true}},
+                        {"name": "started_at", "jsonName": "startedAt", "type": "TYPE_MESSAGE", "typeName": ".google.protobuf.Timestamp"},
+                        {"name": "nested_options", "jsonName": "nestedOptions", "type": "TYPE_MESSAGE", "typeName": ".temporal.api.workflowservice.v1.StartRequest.Options"}
+                    ],
+                    "nestedType": [
+                        {
+                            "name": "LabelsEntry",
+                            "options": {"mapEntry": true},
+                            "field": [
+                                {"name": "key", "jsonName": "key", "type": "TYPE_STRING"},
+                                {"name": "value", "jsonName": "value", "type": "TYPE_STRING"}
+                            ]
+                        },
+                        {
+                            "name": "Options",
+                            "field": [
+                                {"name": "mode", "jsonName": "mode", "type": "TYPE_ENUM", "typeName": ".temporal.api.workflowservice.v1.StartRequest.Options.Mode"}
+                            ],
+                            "enumType": [
+                                {
+                                    "name": "Mode",
+                                    "value": [
+                                        {"name": "MODE_UNSPECIFIED", "number": 0},
+                                        {"name": "MODE_FAST_TRACK", "number": 1}
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "name": "StartResponse",
+                    "field": [
+                        {"name": "run_id", "jsonName": "runId", "type": "TYPE_STRING"},
+                        {"name": "shared", "jsonName": "shared", "type": "TYPE_MESSAGE", "typeName": ".temporal.api.workflowservice.v1.Shared"}
+                    ]
+                },
+                {
+                    "name": "PollRequest",
+                    "field": [
+                        {"name": "task_queue", "jsonName": "taskQueue", "type": "TYPE_STRING"},
+                        {"name": "shared", "jsonName": "shared", "type": "TYPE_MESSAGE", "typeName": ".temporal.api.workflowservice.v1.Shared"}
+                    ]
+                },
+                {
+                    "name": "PollResponse",
+                    "field": [
+                        {"name": "task", "jsonName": "task", "type": "TYPE_MESSAGE", "typeName": ".temporal.api.workflowservice.v1.WorkerTask"}
+                    ]
+                },
+                {
+                    "name": "Shared",
+                    "field": [
+                        {"name": "value", "jsonName": "value", "type": "TYPE_STRING"}
+                    ]
+                },
+                {
+                    "name": "WorkerTask",
+                    "field": [
+                        {"name": "token", "jsonName": "token", "type": "TYPE_BYTES"}
+                    ]
+                }
+            ],
+            "service": [
+                {
+                    "name": "WorkflowService",
+                    "method": [
+                        {"name": "Start", "inputType": ".temporal.api.workflowservice.v1.StartRequest", "outputType": ".temporal.api.workflowservice.v1.StartResponse"},
+                        {"name": "Poll", "inputType": ".temporal.api.workflowservice.v1.PollRequest", "outputType": ".temporal.api.workflowservice.v1.PollResponse"},
+                        {"name": "Legacy", "inputType": ".temporal.api.workflowservice.v1.Shared", "outputType": ".temporal.api.workflowservice.v1.Shared", "options": {"deprecated": true}}
+                    ]
+                },
+                {
+                    "name": "OtherService",
+                    "method": [
+                        {"name": "Other", "inputType": ".temporal.api.workflowservice.v1.Shared", "outputType": ".temporal.api.workflowservice.v1.Shared"}
+                    ]
+                }
+            ]
+        }
+    ]
+}

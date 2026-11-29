@@ -1,0 +1,29 @@
+{
+    "name": "temporal/feature-parity",
+    "description": "Feature parity of Temporal SDKs against the temporalio/api spec",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.2",
+        "ext-json": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Temporal\\FeatureParity\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Temporal\\FeatureParity\\Tests\\": "tests/"
+        }
+    },
+    "bin": [
+        "bin/feature-parity"
+    ],
+    "config": {
+        "sort-packages": true
+    }
+}

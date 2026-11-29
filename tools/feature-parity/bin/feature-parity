@@ -1,0 +1,73 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use Temporal\FeatureParity\Analysis\Matcher;
+use Temporal\FeatureParity\Backtest\Backtest;
+use Temporal\FeatureParity\Backtest\Trees;
+use Temporal\FeatureParity\Git;
+use Temporal\FeatureParity\Parity\GapFinder;
+use Temporal\FeatureParity\Report\BacktestReport;
+use Temporal\FeatureParity\Report\MarkdownReport;
+use Temporal\FeatureParity\Source\TokenIndex;
+use Temporal\FeatureParity\Spec\Buf;
+use Temporal\FeatureParity\Spec\ProtoSource;
+use Temporal\FeatureParity\Spec\SpecBuilder;
+
+$root = \dirname(__DIR__);
+require $root . '/vendor/autoload.php';
+
+$catalog = require $root . '/config/sdks.php';
+$usage = "Usage: feature-parity report|backtest --api=<temporalio/api dir> <sdk>=<sdk dir>...\n"
+    . 'SDKs: ' . \implode(', ', \array_keys($catalog)) . "\n";
+
+$command = $argv[1] ?? '';
+$apiDir = null;
+$sdks = [];
+foreach (\array_slice($argv, 2) as $argument) {
+    if (\str_starts_with($argument, '--api=')) {
+        $apiDir = \rtrim(\substr($argument, 6), '/');
+        continue;
+    }
+    [$name, $dir] = \explode('=', $argument, 2) + [1 => null];
+    if (!isset($catalog[$name]) || $dir === null) {
+        \fwrite(\STDERR, $usage);
+        exit(1);
+    }
+    $sdks[$name] = $catalog[$name](\rtrim($dir, '/'));
+}
+if (!\in_array($command, ['report', 'backtest'], true) || $apiDir === null || $sdks === []) {
+    \fwrite(\STDERR, $usage);
+    exit(1);
+}
+
+$source = ProtoSource::temporalApi($apiDir);
+$items = (new SpecBuilder())->build(Buf::image($source->dir), $source);
+$matcher = new Matcher();
+$gapFinder = new GapFinder();
+$columns = [];
+foreach ($sdks as $name => $sdk) {
+    $columns[$name] = $matcher->column($items, $sdk, TokenIndex::fromSdk($sdk));
+}
+
+if ($command === 'report') {
+    $revisions = ['spec' => Git::head($source->dir)];
+    $gaps = [];
+    foreach ($sdks as $name => $sdk) {
+        $revisions[$name] = Git::head($sdk->dir);
+        $gaps[$name] = $gapFinder->find($items, $columns, $name);
+    }
+    echo (new MarkdownReport())->render($source->name, $revisions, $items, $columns, $gaps);
+    exit(0);
+}
+
+$backtest = new Backtest($items, $matcher, $gapFinder, new Trees(\sys_get_temp_dir() . '/feature-parity-backtest-' . \getmypid()));
+$results = $backtest->run(require $root . '/config/backtest-cases.php', $sdks, $columns);
+echo (new BacktestReport())->render($results);
+foreach ($results as $result) {
+    if (!$result->passed()) {
+        exit(1);
+    }
+}
+exit(0);
