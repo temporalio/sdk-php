@@ -1,21 +1,9 @@
 variant = "loose"
 
 [[issues]]
-file = "src/Activity/ActivityCancellationDetails.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
 file = "src/Activity/ActivityCancellationType.php"
 code = "no-redundant-use"
 message = "Unused import: `Type`."
-count = 1
-
-[[issues]]
-file = "src/Activity/ActivityInfo.php"
-code = "too-many-properties"
-message = "Class has too many properties."
 count = 1
 
 [[issues]]
@@ -23,12 +11,6 @@ file = "src/Activity/ActivityOptions.php"
 code = "assert-description"
 message = "Missing description in assert function."
 count = 8
-
-[[issues]]
-file = "src/Activity/ActivityOptions.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
 
 [[issues]]
 file = "src/Activity/LocalActivityOptions.php"
@@ -43,40 +25,10 @@ message = "Parameter list is too long."
 count = 1
 
 [[issues]]
-file = "src/Client/Activity/ActivityExecutionInfo.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
 file = "src/Client/Activity/ActivityHandle.php"
 code = "assert-description"
 message = "Missing description in assert function."
 count = 3
-
-[[issues]]
-file = "src/Client/Activity/ActivityHandle.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Client/Activity/ActivityHandle.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Client/Activity/ActivityHandle.php"
-code = "halstead"
-message = "Method has a high halstead difficulty"
-count = 1
-
-[[issues]]
-file = "src/Client/Activity/ActivityHandle.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
 
 [[issues]]
 file = "src/Client/Activity/StartActivityOptions.php"
@@ -85,40 +37,10 @@ message = "Missing description in assert function."
 count = 2
 
 [[issues]]
-file = "src/Client/Activity/StartActivityOptions.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Client/Activity/StartActivityOptions.php"
-code = "too-many-properties"
-message = "Class has too many properties."
-count = 1
-
-[[issues]]
 file = "src/Client/ActivityClient.php"
 code = "assert-description"
 message = "Missing description in assert function."
 count = 3
-
-[[issues]]
-file = "src/Client/ActivityClient.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Client/ActivityClient.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 2
-
-[[issues]]
-file = "src/Client/ActivityClient.php"
-code = "halstead"
-message = "Method has a high halstead difficulty and effort"
-count = 1
 
 [[issues]]
 file = "src/Client/ActivityCompletionClientInterface.php"
@@ -139,12 +61,6 @@ message = "Literal argument `1000` should be passed as a named argument for clar
 count = 1
 
 [[issues]]
-file = "src/Client/Common/ServerCapabilities.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
 file = "src/Client/GRPC/BaseClient.php"
 code = "assert-description"
 message = "Missing description in assert function."
@@ -155,24 +71,6 @@ file = "src/Client/GRPC/BaseClient.php"
 code = "braced-string-interpolation"
 message = "Unbraced variable in string interpolation."
 count = 2
-
-[[issues]]
-file = "src/Client/GRPC/BaseClient.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Client/GRPC/BaseClient.php"
-code = "halstead"
-message = "Method has a high halstead difficulty and effort"
-count = 1
-
-[[issues]]
-file = "src/Client/GRPC/BaseClient.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
-count = 1
 
 [[issues]]
 file = "src/Client/GRPC/BaseClient.php"
@@ -193,63 +91,9 @@ message = "This closure can be simplified to a more concise arrow function."
 count = 1
 
 [[issues]]
-file = "src/Client/GRPC/BaseClient.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Client/GRPC/CloudClient.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Client/GRPC/CloudClientInterface.php"
-code = "too-many-methods"
-message = "Interface has too many methods."
-count = 1
-
-[[issues]]
 file = "src/Client/GRPC/Connection/Connection.php"
 code = "no-else-clause"
 message = "Avoid `else` clauses."
-count = 1
-
-[[issues]]
-file = "src/Client/GRPC/OperatorClient.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Client/GRPC/OperatorClientInterface.php"
-code = "too-many-methods"
-message = "Interface has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Client/GRPC/ServiceClient.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Client/GRPC/ServiceClientInterface.php"
-code = "too-many-methods"
-message = "Interface has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Client/Schedule/Action/StartWorkflowAction.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Client/Schedule/Action/StartWorkflowAction.php"
-code = "too-many-properties"
-message = "Class has too many properties."
 count = 1
 
 [[issues]]
@@ -257,12 +101,6 @@ file = "src/Client/Schedule/Policy/SchedulePolicies.php"
 code = "assert-description"
 message = "Missing description in assert function."
 count = 2
-
-[[issues]]
-file = "src/Client/Schedule/ScheduleHandle.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
 
 [[issues]]
 file = "src/Client/Schedule/ScheduleHandle.php"
@@ -274,7 +112,7 @@ count = 1
 file = "src/Client/Schedule/Spec/CalendarSpec.php"
 code = "excessive-parameter-list"
 message = "Parameter list is too long."
-count = 2
+count = 1
 
 [[issues]]
 file = "src/Client/Schedule/Spec/IntervalSpec.php"
@@ -319,39 +157,9 @@ message = "Unsafe use of error control operator `@`."
 count = 2
 
 [[issues]]
-file = "src/Client/Schedule/Spec/ScheduleSpec.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Client/Schedule/Spec/ScheduleSpec.php"
-code = "too-many-properties"
-message = "Class has too many properties."
-count = 1
-
-[[issues]]
-file = "src/Client/Schedule/Spec/StructuredCalendarSpec.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
 file = "src/Client/Update/UpdateHandle.php"
 code = "assert-description"
 message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Client/Update/UpdateHandle.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Client/Update/UpdateHandle.php"
-code = "halstead"
-message = "Method has a high halstead difficulty"
 count = 1
 
 [[issues]]
@@ -361,46 +169,10 @@ message = "Literal argument `false` should be passed as a named argument for cla
 count = 1
 
 [[issues]]
-file = "src/Client/WorkflowClient.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Client/WorkflowClient.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 3
-
-[[issues]]
-file = "src/Client/WorkflowClient.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
-count = 1
-
-[[issues]]
-file = "src/Client/WorkflowClient.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Client/WorkflowClientInterface.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
 file = "src/Client/WorkflowClientInterface.php"
 code = "no-boolean-flag-parameter"
 message = "Avoid boolean flag parameters."
 count = 2
-
-[[issues]]
-file = "src/Client/WorkflowClientInterface.php"
-code = "too-many-methods"
-message = "Interface has too many methods."
-count = 1
 
 [[issues]]
 file = "src/Client/WorkflowOptions.php"
@@ -412,24 +184,6 @@ count = 7
 file = "src/Client/WorkflowOptions.php"
 code = "too-many-methods"
 message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Client/WorkflowOptions.php"
-code = "too-many-properties"
-message = "Class has too many properties."
-count = 1
-
-[[issues]]
-file = "src/Client/WorkflowStubInterface.php"
-code = "too-many-methods"
-message = "Interface has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Common/EnvConfig/Client/ConfigEnv.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
 count = 1
 
 [[issues]]
@@ -458,18 +212,6 @@ count = 1
 
 [[issues]]
 file = "src/Common/EnvConfig/Client/ConfigProfile.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Common/EnvConfig/Client/ConfigProfile.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Common/EnvConfig/Client/ConfigProfile.php"
 code = "sensitive-parameter"
 message = "Parameters that may contain sensitive information should be marked with the `#[SensitiveParameter]` attribute."
 count = 1
@@ -485,24 +227,6 @@ file = "src/Common/EnvConfig/Client/ConfigToml.php"
 code = "no-isset"
 message = "Use of the `isset` construct."
 count = 7
-
-[[issues]]
-file = "src/Common/EnvConfig/Client/ConfigToml.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Common/EnvConfig/ConfigClient.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Common/EnvConfig/ConfigClient.php"
-code = "halstead"
-message = "Method has a high halstead difficulty"
-count = 1
 
 [[issues]]
 file = "src/Common/EnvConfig/ConfigClient.php"
@@ -541,12 +265,6 @@ message = "Missing description in assert function."
 count = 5
 
 [[issues]]
-file = "src/Common/SearchAttributes/SearchAttributeKey.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
 file = "src/Common/TypedSearchAttributes.php"
 code = "assert-description"
 message = "Missing description in assert function."
@@ -554,20 +272,8 @@ count = 1
 
 [[issues]]
 file = "src/Common/TypedSearchAttributes.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
-count = 1
-
-[[issues]]
-file = "src/Common/TypedSearchAttributes.php"
 code = "no-empty-catch-clause"
 message = "Do not use empty `catch` blocks."
-count = 1
-
-[[issues]]
-file = "src/Common/TypedSearchAttributes.php"
-code = "too-many-methods"
-message = "Class has too many methods."
 count = 1
 
 [[issues]]
@@ -625,12 +331,6 @@ message = "Literal argument `2` should be passed as a named argument for clarity
 count = 1
 
 [[issues]]
-file = "src/DataConverter/ActivitySerializationContext.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
 file = "src/DataConverter/DataConverter.php"
 code = "no-isset"
 message = "Use of the `isset` construct."
@@ -644,38 +344,14 @@ count = 1
 
 [[issues]]
 file = "src/DataConverter/EncodedCollection.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/DataConverter/EncodedCollection.php"
 code = "no-empty"
 message = "Use of the `empty` construct."
 count = 2
 
 [[issues]]
-file = "src/DataConverter/EncodedCollection.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
 file = "src/DataConverter/EncodedValues.php"
 code = "assert-description"
 message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/DataConverter/EncodedValues.php"
-code = "halstead"
-message = "Method has a high halstead difficulty"
-count = 1
-
-[[issues]]
-file = "src/DataConverter/EncodedValues.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
 count = 1
 
 [[issues]]
@@ -691,33 +367,9 @@ message = "Use of the `empty` construct."
 count = 1
 
 [[issues]]
-file = "src/DataConverter/EncodedValues.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/DataConverter/JsonConverter.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/DataConverter/JsonConverter.php"
-code = "halstead"
-message = "Method has a high halstead difficulty"
-count = 1
-
-[[issues]]
 file = "src/DataConverter/JsonConverter.php"
 code = "halstead"
 message = "Method has a high halstead difficulty and effort"
-count = 1
-
-[[issues]]
-file = "src/DataConverter/JsonConverter.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
 count = 1
 
 [[issues]]
@@ -739,30 +391,6 @@ message = "Use of the `isset` construct."
 count = 2
 
 [[issues]]
-file = "src/Exception/Client/WorkflowUpdateException.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Exception/Failure/ActivityFailure.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Exception/Failure/ApplicationFailure.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Exception/Failure/ChildWorkflowFailure.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
 file = "src/Exception/Failure/FailureConverter.php"
 code = "assert-description"
 message = "Missing description in assert function."
@@ -776,21 +404,9 @@ count = 1
 
 [[issues]]
 file = "src/Exception/Failure/FailureConverter.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Exception/Failure/FailureConverter.php"
 code = "halstead"
 message = "Method has a high halstead difficulty and effort"
 count = 2
-
-[[issues]]
-file = "src/Exception/Failure/FailureConverter.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
-count = 1
 
 [[issues]]
 file = "src/Exception/Failure/FailureConverter.php"
@@ -859,39 +475,9 @@ message = "Consider using early continue pattern to reduce nesting."
 count = 1
 
 [[issues]]
-file = "src/Interceptor/Trait/WorkflowOutboundCallsInterceptorTrait.php"
-code = "too-many-methods"
-message = "Trait has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Interceptor/Trait/WorkflowOutboundRequestInterceptorTrait.php"
-code = "too-many-methods"
-message = "Trait has too many methods."
-count = 1
-
-[[issues]]
 file = "src/Interceptor/WorkflowClient/UpdateInput.php"
 code = "excessive-parameter-list"
 message = "Parameter list is too long."
-count = 2
-
-[[issues]]
-file = "src/Interceptor/WorkflowInbound/UpdateInput.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Interceptor/WorkflowOutboundCalls/SignalExternalWorkflowInput.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 2
-
-[[issues]]
-file = "src/Interceptor/WorkflowOutboundCallsInterceptor.php"
-code = "too-many-methods"
-message = "Interface has too many methods."
 count = 1
 
 [[issues]]
@@ -901,21 +487,9 @@ message = "Literal argument `'Activity instance is not available'` should be pas
 count = 2
 
 [[issues]]
-file = "src/Internal/Activity/ActivityContext.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
 file = "src/Internal/Assert.php"
 code = "literal-named-argument"
 message = "Literal argument `true` should be passed as a named argument for clarity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Client/ActivityCompletionClient.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
 count = 1
 
 [[issues]]
@@ -947,12 +521,6 @@ file = "src/Internal/Client/ActivityCompletionClient.php"
 code = "sensitive-parameter"
 message = "Parameters that may contain sensitive information should be marked with the `#[SensitiveParameter]` attribute."
 count = 4
-
-[[issues]]
-file = "src/Internal/Client/ActivityCompletionClient.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
 
 [[issues]]
 file = "src/Internal/Client/PayloadSizeChecker.php"
@@ -992,30 +560,6 @@ count = 7
 
 [[issues]]
 file = "src/Internal/Client/WorkflowStarter.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStarter.php"
-code = "halstead"
-message = "Closure has a high halstead effort"
-count = 1
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStarter.php"
-code = "halstead"
-message = "Method has a high halstead difficulty and effort"
-count = 1
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStarter.php"
-code = "halstead"
-message = "Method has a high halstead effort"
-count = 1
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStarter.php"
 code = "no-assign-in-condition"
 message = "Avoid assignments in conditions."
 count = 1
@@ -1046,48 +590,6 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Client/WorkflowStub.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStub.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStub.php"
-code = "halstead"
-message = "Closure has a high halstead difficulty"
-count = 2
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStub.php"
-code = "halstead"
-message = "Method has a high halstead difficulty"
-count = 3
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStub.php"
-code = "halstead"
-message = "Method has a high halstead difficulty and effort"
-count = 1
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStub.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
-count = 1
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStub.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Dispatcher/Dispatcher.php"
 code = "halstead"
 message = "Method has a high halstead difficulty"
 count = 1
@@ -1096,12 +598,6 @@ count = 1
 file = "src/Internal/Declaration/EntityNameValidator.php"
 code = "braced-string-interpolation"
 message = "Unbraced variable in string interpolation."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Graph/ClassNode.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
 count = 1
 
 [[issues]]
@@ -1135,12 +631,6 @@ message = "Consider using early continue pattern to reduce nesting."
 count = 1
 
 [[issues]]
-file = "src/Internal/Declaration/Graph/ClassNode.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
 file = "src/Internal/Declaration/Instance.php"
 code = "no-isset"
 message = "Use of the `isset` construct."
@@ -1171,30 +661,6 @@ message = '''Literal argument `'\\'` should be passed as a named argument for cl
 count = 1
 
 [[issues]]
-file = "src/Internal/Declaration/Prototype/UpdateDefinition.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Prototype/WorkflowPrototype.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Reader/ActivityReader.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Reader/ActivityReader.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
-count = 1
-
-[[issues]]
 file = "src/Internal/Declaration/Reader/ActivityReader.php"
 code = "no-empty-comment"
 message = "Empty comments are not allowed."
@@ -1222,12 +688,6 @@ count = 1
 file = "src/Internal/Declaration/Reader/WorkflowReader.php"
 code = "cyclomatic-complexity"
 message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Reader/WorkflowReader.php"
-code = "halstead"
-message = "Method has a high halstead effort"
 count = 1
 
 [[issues]]
@@ -1285,27 +745,9 @@ message = "Consider using early continue pattern to reduce nesting."
 count = 1
 
 [[issues]]
-file = "src/Internal/Declaration/WorkflowInstance/SignalDispatcher.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Internal/Mapper/PendingActivityInfoMapper.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
 file = "src/Internal/Mapper/ScheduleMapper.php"
 code = "assert-description"
 message = "Missing description in assert function."
-count = 1
-
-[[issues]]
-file = "src/Internal/Mapper/ScheduleMapper.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
 count = 1
 
 [[issues]]
@@ -1319,24 +761,6 @@ file = "src/Internal/Mapper/WorkflowExecutionInfoMapper.php"
 code = "assert-description"
 message = "Missing description in assert function."
 count = 2
-
-[[issues]]
-file = "src/Internal/Mapper/WorkflowExecutionInfoMapper.php"
-code = "halstead"
-message = "Method has a high halstead difficulty"
-count = 1
-
-[[issues]]
-file = "src/Internal/Marshaller/Mapper/AttributeMapper.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Marshaller/Mapper/AttributeMapper.php"
-code = "halstead"
-message = "Method has a high halstead difficulty"
-count = 1
 
 [[issues]]
 file = "src/Internal/Marshaller/Mapper/AttributeMapper.php"
@@ -1400,12 +824,6 @@ count = 2
 
 [[issues]]
 file = "src/Internal/Marshaller/Type/EnumType.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Marshaller/Type/EnumType.php"
 code = "literal-named-argument"
 message = "Literal argument `true` should be passed as a named argument for clarity."
 count = 2
@@ -1420,12 +838,6 @@ count = 1
 file = "src/Internal/Marshaller/Type/EnumValueType.php"
 code = "no-shorthand-ternary"
 message = "Use of the shorthand ternary operator."
-count = 1
-
-[[issues]]
-file = "src/Internal/Marshaller/Type/OneOfType.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
 count = 1
 
 [[issues]]
@@ -1459,12 +871,6 @@ message = "Use of the `isset` construct."
 count = 1
 
 [[issues]]
-file = "src/Internal/Promise/Reasons.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
 file = "src/Internal/Queue/ArrayQueue.php"
 code = "prefer-early-continue"
 message = "Consider using early continue pattern to reduce nesting."
@@ -1486,24 +892,6 @@ count = 2
 file = "src/Internal/Repository/RepositoryInterface.php"
 code = "no-boolean-flag-parameter"
 message = "Avoid boolean flag parameters."
-count = 1
-
-[[issues]]
-file = "src/Internal/ServiceContainer.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Internal/Support/DateInterval.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Support/DateInterval.php"
-code = "halstead"
-message = "Method has a high halstead effort"
 count = 1
 
 [[issues]]
@@ -1586,18 +974,6 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Support/StackRenderer.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Support/StackRenderer.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
-count = 1
-
-[[issues]]
-file = "src/Internal/Support/StackRenderer.php"
 code = "literal-named-argument"
 message = "Literal argument `2` should be passed as a named argument for clarity."
 count = 1
@@ -1639,30 +1015,6 @@ message = "Use of the `isset` construct."
 count = 2
 
 [[issues]]
-file = "src/Internal/Transport/Client.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Internal/Transport/CompletableResult.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Internal/Transport/Request/ExecuteChildWorkflow.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Internal/Transport/Request/SignalExternalWorkflow.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
 file = "src/Internal/Transport/Router.php"
 code = "no-boolean-flag-parameter"
 message = "Avoid boolean flag parameters."
@@ -1678,12 +1030,6 @@ count = 1
 file = "src/Internal/Transport/Router/DestroyWorkflow.php"
 code = "braced-string-interpolation"
 message = "Unbraced variable in string interpolation."
-count = 1
-
-[[issues]]
-file = "src/Internal/Transport/Router/InvokeActivity.php"
-code = "halstead"
-message = "Method has a high halstead effort"
 count = 1
 
 [[issues]]
@@ -1718,18 +1064,6 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Transport/Router/StartWorkflow.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Transport/Router/StartWorkflow.php"
-code = "halstead"
-message = "Method has a high halstead effort"
-count = 1
-
-[[issues]]
-file = "src/Internal/Transport/Router/StartWorkflow.php"
 code = "no-redundant-parentheses"
 message = "Redundant parentheses around expression."
 count = 2
@@ -1744,12 +1078,6 @@ count = 1
 file = "src/Internal/Workflow/ActivityStub.php"
 code = "no-boolean-flag-parameter"
 message = "Avoid boolean flag parameters."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/ChildWorkflowProxy.php"
-code = "halstead"
-message = "Method has a high halstead difficulty"
 count = 1
 
 [[issues]]
@@ -1795,33 +1123,9 @@ message = "TODO should be tagged with (@username) or (#issue)."
 count = 1
 
 [[issues]]
-file = "src/Internal/Workflow/Logger.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/Process/DeferredGenerator.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/Process/DeferredGenerator.php"
-code = "halstead"
-message = "Method has a high halstead difficulty"
-count = 1
-
-[[issues]]
 file = "src/Internal/Workflow/Process/DeferredGenerator.php"
 code = "no-empty-catch-clause"
 message = "Do not use empty `catch` blocks."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/Process/DeferredGenerator.php"
-code = "too-many-methods"
-message = "Class has too many methods."
 count = 1
 
 [[issues]]
@@ -1829,24 +1133,6 @@ file = "src/Internal/Workflow/Process/Process.php"
 code = "braced-string-interpolation"
 message = "Unbraced variable in string interpolation."
 count = 4
-
-[[issues]]
-file = "src/Internal/Workflow/Process/Process.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/Process/Process.php"
-code = "halstead"
-message = "Method has a high halstead difficulty and effort"
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/Process/Process.php"
-code = "halstead"
-message = "Method has a high halstead effort"
-count = 1
 
 [[issues]]
 file = "src/Internal/Workflow/Process/Process.php"
@@ -1880,20 +1166,8 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Workflow/Process/Scope.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/Process/Scope.php"
 code = "halstead"
-message = "Method has a high halstead difficulty and effort"
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/Process/Scope.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
+message = "Method has a high halstead difficulty"
 count = 1
 
 [[issues]]
@@ -1933,12 +1207,6 @@ message = "Class has too many methods."
 count = 1
 
 [[issues]]
-file = "src/Internal/Workflow/Process/Scope.php"
-code = "too-many-properties"
-message = "Class has too many properties."
-count = 1
-
-[[issues]]
 file = "src/Internal/Workflow/ScopeContext.php"
 code = "no-boolean-flag-parameter"
 message = "Avoid boolean flag parameters."
@@ -1954,18 +1222,6 @@ count = 1
 file = "src/Internal/Workflow/WorkflowContext.php"
 code = "cyclomatic-complexity"
 message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/WorkflowContext.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/WorkflowContext.php"
-code = "halstead"
-message = "Method has a high halstead difficulty"
 count = 1
 
 [[issues]]
@@ -2012,12 +1268,6 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Workflow/WorkflowContext.php"
-code = "too-many-properties"
-message = "Class has too many properties."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/WorkflowContext.php"
 code = "use-compound-assignment"
 message = "Use a compound assignment for clarity and performance."
 count = 1
@@ -2041,12 +1291,6 @@ message = "Consider using early continue pattern to reduce nesting."
 count = 1
 
 [[issues]]
-file = "src/Promise.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
 file = "src/Worker/ActivityInvocationCache/InMemoryActivityInvocationCache.php"
 code = "literal-named-argument"
 message = "Literal argument `true` should be passed as a named argument for clarity."
@@ -2065,28 +1309,10 @@ message = "Literal argument `true` should be passed as a named argument for clar
 count = 1
 
 [[issues]]
-file = "src/Worker/ChildWorkflowInvocationCache/ChildWorkflowInvocationCacheInterface.php"
-code = "too-many-methods"
-message = "Interface has too many methods."
-count = 1
-
-[[issues]]
 file = "src/Worker/ChildWorkflowInvocationCache/InMemoryChildWorkflowInvocationCache.php"
 code = "no-isset"
 message = "Use of the `isset` construct."
 count = 4
-
-[[issues]]
-file = "src/Worker/ChildWorkflowInvocationCache/InMemoryChildWorkflowInvocationCache.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Worker/ChildWorkflowInvocationCache/RoadRunnerChildWorkflowInvocationCache.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
 
 [[issues]]
 file = "src/Worker/InvocationResultQueue.php"
@@ -2163,18 +1389,6 @@ count = 1
 [[issues]]
 file = "src/Worker/Transport/Codec/ProtoCodec/Encoder.php"
 code = "halstead"
-message = "Method has a high halstead difficulty and effort"
-count = 1
-
-[[issues]]
-file = "src/Worker/Transport/Command/Server/ServerRequest.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Worker/Worker.php"
-code = "halstead"
 message = "Method has a high halstead difficulty"
 count = 1
 
@@ -2198,12 +1412,6 @@ count = 1
 
 [[issues]]
 file = "src/WorkerFactory.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "src/WorkerFactory.php"
 code = "no-assign-in-condition"
 message = "Avoid assignments in conditions."
 count = 1
@@ -2212,18 +1420,6 @@ count = 1
 file = "src/WorkerFactory.php"
 code = "no-isset"
 message = "Use of the `isset` construct."
-count = 1
-
-[[issues]]
-file = "src/WorkerFactory.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/WorkerFactory.php"
-code = "too-many-properties"
-message = "Class has too many properties."
 count = 1
 
 [[issues]]
@@ -2251,18 +1447,6 @@ message = "Missing description in assert function."
 count = 6
 
 [[issues]]
-file = "src/Workflow/ChildWorkflowOptions.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "src/Workflow/ChildWorkflowOptions.php"
-code = "too-many-properties"
-message = "Class has too many properties."
-count = 1
-
-[[issues]]
 file = "src/Workflow/ContinueAsNewOptions.php"
 code = "assert-description"
 message = "Missing description in assert function."
@@ -2278,30 +1462,6 @@ count = 1
 file = "src/Workflow/PendingActivityInfo.php"
 code = "excessive-parameter-list"
 message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Workflow/PendingActivityOptions.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Workflow/ResetPointInfo.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
-file = "src/Workflow/Saga.php"
-code = "halstead"
-message = "Closure has a high halstead difficulty"
-count = 1
-
-[[issues]]
-file = "src/Workflow/Saga.php"
-code = "halstead"
-message = "Method has a high halstead difficulty"
 count = 1
 
 [[issues]]
@@ -2402,26 +1562,8 @@ count = 1
 
 [[issues]]
 file = "testing/src/Environment.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "testing/src/Environment.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
-count = 1
-
-[[issues]]
-file = "testing/src/Environment.php"
 code = "no-shorthand-ternary"
 message = "Use of the shorthand ternary operator."
-count = 1
-
-[[issues]]
-file = "testing/src/Environment.php"
-code = "too-many-methods"
-message = "Class has too many methods."
 count = 1
 
 [[issues]]
@@ -2432,20 +1574,8 @@ count = 1
 
 [[issues]]
 file = "testing/src/Interactions/WorkflowInteractions.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "testing/src/Interactions/WorkflowInteractions.php"
 code = "halstead"
 message = "Method has a high halstead difficulty"
-count = 1
-
-[[issues]]
-file = "testing/src/Interactions/WorkflowInteractions.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
 count = 1
 
 [[issues]]
@@ -2473,12 +1603,6 @@ message = "Consider using early continue pattern to reduce nesting."
 count = 2
 
 [[issues]]
-file = "testing/src/Interactions/WorkflowInteractions.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
 file = "testing/src/MockChildWorkflowInterceptor.php"
 code = "no-isset"
 message = "Use of the `isset` construct."
@@ -2494,12 +1618,6 @@ count = 1
 file = "testing/src/Replay/WorkflowReplayer.php"
 code = "no-empty"
 message = "Use of the `empty` construct."
-count = 1
-
-[[issues]]
-file = "testing/src/SystemInfo.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
 count = 1
 
 [[issues]]
@@ -2521,12 +1639,6 @@ message = "Literal argument `200` should be passed as a named argument for clari
 count = 1
 
 [[issues]]
-file = "testing/src/Transcript/TranscriptLine.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 1
-
-[[issues]]
 file = "testing/src/Transcript/TranscriptPaths.php"
 code = "literal-named-argument"
 message = "Literal argument `0` should be passed as a named argument for clarity."
@@ -2545,27 +1657,9 @@ message = "Use of the shorthand ternary operator."
 count = 1
 
 [[issues]]
-file = "testing/src/Transcript/TranscriptPaths.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
 file = "testing/src/Transcript/TranscriptReader.php"
 code = "cyclomatic-complexity"
 message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptReader.php"
-code = "halstead"
-message = "Method has a high halstead effort"
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptReader.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
 count = 1
 
 [[issues]]
@@ -2606,12 +1700,6 @@ count = 1
 
 [[issues]]
 file = "testing/src/Transcript/TranscriptStore.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptStore.php"
 code = "literal-named-argument"
 message = "Literal argument `4` should be passed as a named argument for clarity."
 count = 1
@@ -2626,18 +1714,6 @@ count = 4
 file = "testing/src/Transcript/TranscriptStore.php"
 code = "no-shorthand-ternary"
 message = "Use of the shorthand ternary operator."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptStore.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/TranscriptWriter.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
 count = 1
 
 [[issues]]
@@ -2677,24 +1753,6 @@ message = "Use of the shorthand ternary operator."
 count = 1
 
 [[issues]]
-file = "testing/src/Transcript/TranscriptWriter.php"
-code = "too-many-methods"
-message = "Class has too many methods."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/WireFrameDecoder.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/WireFrameDecoder.php"
-code = "kan-defect"
-message = "Class has a high kan defect score."
-count = 1
-
-[[issues]]
 file = "testing/src/Transcript/WireFrameDecoder.php"
 code = "literal-named-argument"
 message = "Literal argument `true` should be passed as a named argument for clarity."
@@ -2714,18 +1772,6 @@ count = 1
 
 [[issues]]
 file = "testing/src/Transcript/WorkflowHistoryDumper.php"
-code = "cyclomatic-complexity"
-message = "Class has high complexity."
-count = 1
-
-[[issues]]
-file = "testing/src/Transcript/WorkflowHistoryDumper.php"
 code = "literal-named-argument"
 message = "Literal argument `6` should be passed as a named argument for clarity."
 count = 1
-
-[[issues]]
-file = "testing/src/WorkerFactory.php"
-code = "excessive-parameter-list"
-message = "Parameter list is too long."
-count = 2

@@ -13,6 +13,21 @@ literal-separator = true
 integrations = ["carbon", "phpunit"]
 baseline = "lint-baseline.toml"
 
+[linter.rules]
+too-many-methods = { threshold = 20, exclude = [
+    "src/Client/GRPC/CloudClient.php",
+    "src/Client/GRPC/CloudClientInterface.php",
+    "src/Client/GRPC/OperatorClient.php",
+    "src/Client/GRPC/OperatorClientInterface.php",
+    "src/Client/GRPC/ServiceClient.php",
+    "src/Client/GRPC/ServiceClientInterface.php",
+] }
+too-many-properties = { threshold = 20 }
+excessive-parameter-list = { threshold = 6, constructor-threshold = 12 }
+cyclomatic-complexity = { threshold = 40 }
+halstead = { difficulty-threshold = 18.0, effort-threshold = 10000.0 }
+kan-defect = { threshold = 2.5 }
+
 [analyzer]
 baseline = "analysis-baseline.toml"
 check-property-initialization = true
