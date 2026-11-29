@@ -616,15 +616,6 @@
     </DeprecatedClass>
   </file>
   <file src="src/Internal/Marshaller/ProtoToArrayConverter.php">
-    <FalsableReturnStatement>
-      <code><![CDATA[\DateTimeImmutable::createFromFormat(
-                'U.u',
-                \sprintf('%d.%d', $input->getSeconds(), $input->getNanos() / 1000),
-            )]]></code>
-    </FalsableReturnStatement>
-    <InvalidFalsableReturnType>
-      <code><![CDATA[\DateTimeImmutable]]></code>
-    </InvalidFalsableReturnType>
     <LessSpecificReturnStatement>
       <code><![CDATA[$mapper]]></code>
     </LessSpecificReturnStatement>
@@ -638,6 +629,15 @@
       <code><![CDATA[$metadata->getDetails()]]></code>
       <code><![CDATA[$metadata->getSummary()]]></code>
     </PossiblyNullArgument>
+    <TypeDoesNotContainNull>
+      <code><![CDATA[parse]]></code>
+    </TypeDoesNotContainNull>
+    <TypeDoesNotContainType>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+    </TypeDoesNotContainType>
   </file>
   <file src="src/Internal/Marshaller/Type/ArrayType.php">
     <MoreSpecificImplementedParamType>
@@ -655,14 +655,6 @@
     </DeprecatedConstant>
     <InvalidOperand>
       <code><![CDATA[$interval->totalMicroseconds * 1000]]></code>
-      <code><![CDATA[$value * 1000000000]]></code>
-      <code><![CDATA[($value * 1000000000) % 1000000000]]></code>
-    </InvalidOperand>
-  </file>
-  <file src="src/Internal/Marshaller/Type/DurationJsonType.php">
-    <InvalidOperand>
-      <code><![CDATA[$value * 1000000000]]></code>
-      <code><![CDATA[($value * 1000000000) % 1000000000]]></code>
     </InvalidOperand>
   </file>
   <file src="src/Internal/Marshaller/Type/ObjectType.php">

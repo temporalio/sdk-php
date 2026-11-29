@@ -37,6 +37,8 @@ final class DateInterval
     public const FORMAT_NANOSECONDS = 'nanoseconds';
     private const MICROSECONDS_PER_SECOND = 1_000_000;
     private const MICROSECONDS_PER_SECOND_FLOAT = 1_000_000.0;
+    private const NANOSECONDS_PER_SECOND = 1_000_000_000;
+    private const NANOSECONDS_PER_SECOND_FLOAT = 1_000_000_000.0;
     private const ERROR_INVALID_DATETIME = 'Unrecognized date time interval format';
     private const ERROR_INVALID_FORMAT = 'Invalid date interval format "%s", available formats: %s';
     private const AVAILABLE_FORMATS = [
@@ -191,6 +193,15 @@ final class DateInterval
             : (new Duration())
                 ->setSeconds($seconds)
                 ->setNanos($micros * 1000);
+    }
+
+    public static function secondsToDuration(float $seconds): Duration
+    {
+        $nanos = (int) \round(\fmod($seconds, 1.0) * self::NANOSECONDS_PER_SECOND_FLOAT);
+
+        return (new Duration())
+            ->setSeconds((int) $seconds + \intdiv($nanos, self::NANOSECONDS_PER_SECOND))
+            ->setNanos($nanos % self::NANOSECONDS_PER_SECOND);
     }
 
     public static function timeOnlyMicroseconds(\DateInterval $i): ?int

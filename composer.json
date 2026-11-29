@@ -26,7 +26,7 @@
         "ext-json": "*",
         "google/common-protos": "^4.9",
         "google/protobuf": "^4.33.6 || ^5.34.0",
-        "grpc/grpc": "^1.57",
+        "grpc/grpc": "^1.84.1",
         "internal/destroy": "^1.0",
         "internal/promise": "^3.4",
         "nesbot/carbon": "^3.8.4",
@@ -42,7 +42,7 @@
         "roadrunner/worker": "^3.8.2",
         "spiral/attributes": "^3.1.8",
         "symfony/filesystem": "^6.4.50 || ^7.0 || ^8.0",
-        "symfony/http-client": "^6.4.50 || ^7.0 || ^8.0",
+        "symfony/http-client": "^6.4.51 || ^7.0 || ^8.0",
         "symfony/polyfill-php83": "^1.31.0",
         "symfony/process": "^6.4.33 || ^7.0 || ^8.0"
     },
