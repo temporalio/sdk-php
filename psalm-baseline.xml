@@ -650,7 +650,7 @@
     <FalsableReturnStatement>
       <code><![CDATA[\DateTimeImmutable::createFromFormat(
                 'U.u',
-                \sprintf('%d.%d', $input->getSeconds(), $input->getNanos() / 1000),
+                \sprintf('%d.%06d', $input->getSeconds(), $input->getNanos() / 1000),
             )]]></code>
     </FalsableReturnStatement>
     <InvalidFalsableReturnType>
