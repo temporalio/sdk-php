@@ -48,15 +48,21 @@ class FeatureWorkflow
     #[Workflow\UpdateMethod('my_update')]
     public function myUpdate()
     {
-        Workflow::getUpdateContext() === null and throw new \RuntimeException('Update context should not be null.');
+        if (Workflow::getUpdateContext() === null) {
+            throw new \RuntimeException('Update context should not be null.');
+        }
 
         $updateId = Workflow::getUpdateContext()->getUpdateID();
 
         yield Workflow::await(fn() => $this->upd2);
-        Workflow::getUpdateContext() === null and throw new \RuntimeException('Update context should not be null.');
-        $updateId !== Workflow::getUpdateContext()->getUpdateID() and throw new \RuntimeException(
-            'Update ID should not change.'
-        );
+        if (Workflow::getUpdateContext() === null) {
+            throw new \RuntimeException('Update context should not be null.');
+        }
+        if ($updateId !== Workflow::getUpdateContext()->getUpdateID()) {
+            throw new \RuntimeException(
+                'Update ID should not change.'
+            );
+        }
 
         $this->done = true;
         return $updateId;
@@ -65,7 +71,9 @@ class FeatureWorkflow
     #[Workflow\UpdateMethod('my_update2')]
     public function myUpdate2()
     {
-        Workflow::getUpdateContext() === null and throw new \RuntimeException('Update context should not be null.');
+        if (Workflow::getUpdateContext() === null) {
+            throw new \RuntimeException('Update context should not be null.');
+        }
 
         $this->upd2 = true;
         return Workflow::getUpdateContext()->getUpdateID();

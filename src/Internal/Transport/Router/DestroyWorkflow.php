@@ -57,7 +57,9 @@ class DestroyWorkflow extends WorkflowProcessAwareRoute
         $process = $this->running
             ->pull($runId, "Unable to kill workflow because workflow process #$runId was not found");
 
-        $this->throwDestructException and $process->cancel(new DestructMemorizedInstanceException());
+        if ($this->throwDestructException) {
+            $process->cancel(new DestructMemorizedInstanceException());
+        }
         $this->loop->once(
             LoopInterface::ON_FINALLY,
             function () use ($process): void {

@@ -56,7 +56,12 @@ final class Mutex
      */
     public function tryLock(): bool
     {
-        return !$this->locked and $this->locked = true;
+        if ($this->locked) {
+            return false;
+        }
+
+        $this->locked = true;
+        return true;
     }
 
     /**

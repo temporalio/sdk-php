@@ -105,9 +105,11 @@ final class ScheduleHandle
         if ($schedule instanceof \Closure) {
             $description = $this->describe();
             $update = $schedule(new ScheduleUpdateInput($description));
-            $update instanceof ScheduleUpdate or throw new InvalidArgumentException(
-                'Closure for the schedule update method must return a ScheduleUpdate.',
-            );
+            if (!$update instanceof ScheduleUpdate) {
+                throw new InvalidArgumentException(
+                    'Closure for the schedule update method must return a ScheduleUpdate.',
+                );
+            }
 
             $schedule = $update->schedule;
 
@@ -190,9 +192,11 @@ final class ScheduleHandle
     {
         $backfill = [];
         foreach ($periods as $period) {
-            $period instanceof BackfillPeriod or throw new InvalidArgumentException(
-                'Backfill periods must be of type BackfillPeriod.',
-            );
+            if (!$period instanceof BackfillPeriod) {
+                throw new InvalidArgumentException(
+                    'Backfill periods must be of type BackfillPeriod.',
+                );
+            }
 
             $backfill[] = (new BackfillRequest())
                 ->setOverlapPolicy($period->overlapPolicy->value)
@@ -230,7 +234,9 @@ final class ScheduleHandle
      */
     public function pause(string $note = 'Paused via PHP SDK'): void
     {
-        $note === '' and throw new InvalidArgumentException('Pause note cannot be empty.');
+        if ($note === '') {
+            throw new InvalidArgumentException('Pause note cannot be empty.');
+        }
 
         $request = $this->patch((new SchedulePatch())->setPause($note));
         $this->client->PatchSchedule($request);
@@ -244,7 +250,9 @@ final class ScheduleHandle
      */
     public function unpause(string $note = 'Unpaused via PHP SDK'): void
     {
-        $note === '' and throw new InvalidArgumentException('Unpause note cannot be empty.');
+        if ($note === '') {
+            throw new InvalidArgumentException('Unpause note cannot be empty.');
+        }
 
         $request = $this->patch((new SchedulePatch())->setUnpause($note));
         $this->client->PatchSchedule($request);

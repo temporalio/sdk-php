@@ -300,7 +300,9 @@ class WorkflowClient implements WorkflowClientInterface
         $workflowType = $workflowStub->getWorkflowType() ?? throw new InvalidArgumentException(
             'Unable to start untyped workflow without given workflowType',
         );
-        $workflowStub->hasExecution() and throw new InvalidArgumentException(self::ERROR_WORKFLOW_START_DUPLICATION);
+        if ($workflowStub->hasExecution()) {
+            throw new InvalidArgumentException(self::ERROR_WORKFLOW_START_DUPLICATION);
+        }
 
         $output = $this->getStarter()->updateWithStart(
             $workflowType,

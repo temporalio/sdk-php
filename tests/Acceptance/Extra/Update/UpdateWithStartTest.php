@@ -150,7 +150,9 @@ class TestWorkflow
     #[WorkflowMethod(name: "Extra_Update_UpdateWithStart")]
     public function handle()
     {
-        $this->updateStarted or throw new \RuntimeException('Not started with update');
+        if (!$this->updateStarted) {
+            throw new \RuntimeException('Not started with update');
+        }
         yield Workflow::await(fn() => $this->exit);
         return $this->awaits;
     }
@@ -171,7 +173,9 @@ class TestWorkflow
     #[Workflow\UpdateValidatorMethod(forUpdate: 'await')]
     public function validateAdd(string $name): void
     {
-        empty($name) and throw new \InvalidArgumentException('Name must not be empty');
+        if (empty($name)) {
+            throw new \InvalidArgumentException('Name must not be empty');
+        }
     }
 
     #[Workflow\UpdateMethod(name: 'echo')]

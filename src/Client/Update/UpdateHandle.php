@@ -124,7 +124,9 @@ final class UpdateHandle
         $deadline = $context->getDeadline();
 
         // Convert request timeout into deadline
-        $deadline === null or $context = $context->withDeadline($deadline);
+        if ($deadline !== null) {
+            $context = $context->withDeadline($deadline);
+        }
 
         do {
             try {

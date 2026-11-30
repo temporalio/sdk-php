@@ -25,7 +25,9 @@ final class BackoffThrottlerTestCase extends TestCase
         float $backoffCoefficient,
         ?string $exceptionMessage = null,
     ): void {
-        $exceptionMessage === null or $this->expectExceptionMessage($exceptionMessage);
+        if ($exceptionMessage !== null) {
+            $this->expectExceptionMessage($exceptionMessage);
+        }
 
         new BackoffThrottler($maxInterval, $maxJitterCoefficient, $backoffCoefficient);
     }

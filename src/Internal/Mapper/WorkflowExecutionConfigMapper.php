@@ -22,7 +22,9 @@ final class WorkflowExecutionConfigMapper
     {
         /** @psalm-suppress InaccessibleProperty */
         $executionTimeout = $message->getWorkflowExecutionTimeout();
-        $executionTimeout !== null and $executionTimeout = DateInterval::parse($executionTimeout);
+        if ($executionTimeout !== null) {
+            $executionTimeout = DateInterval::parse($executionTimeout);
+        }
 
         $metadata = $message->getUserMetadata();
 

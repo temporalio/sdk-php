@@ -148,10 +148,14 @@ final class AwaitWithTimeoutOptionsTestCase extends TestCase
     {
         $result = [];
         foreach ($this->workflowClient->getWorkflowHistory($execution, pageSize: 50) as $event) {
-            $event->hasTimerStartedEventAttributes() and $result[] = $event;
+            if ($event->hasTimerStartedEventAttributes()) {
+                $result[] = $event;
+            }
         }
 
-        $result === [] and $this->fail('Timer not found in the workflow history.');
+        if ($result === []) {
+            $this->fail('Timer not found in the workflow history.');
+        }
 
         return $result;
     }

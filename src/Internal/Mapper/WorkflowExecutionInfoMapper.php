@@ -39,7 +39,9 @@ final class WorkflowExecutionInfoMapper
         /** @psalm-suppress InaccessibleProperty */
         $wfType->name = $type->getName();
         $executionDuration = $message->getExecutionDuration();
-        $executionDuration !== null and $executionDuration = DateInterval::parse($executionDuration);
+        if ($executionDuration !== null) {
+            $executionDuration = DateInterval::parse($executionDuration);
+        }
 
         return new WorkflowExecutionInfoDto(
             execution: $execution,

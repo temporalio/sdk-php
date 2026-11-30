@@ -45,10 +45,14 @@ class DeduplicationTest extends TestCase
         # There should be two accepted updates, and only one of them should be completed with the set id
         $totalUpdates = 0;
         foreach ($client->getWorkflowHistory($stub->getExecution()) as $event) {
-            $event->hasWorkflowExecutionUpdateAcceptedEventAttributes() and ++$totalUpdates;
+            if ($event->hasWorkflowExecutionUpdateAcceptedEventAttributes()) {
+                ++$totalUpdates;
+            }
 
             $f = $event->getWorkflowExecutionUpdateCompletedEventAttributes();
-            $f === null or self::assertSame($updateId, $f->getMeta()?->getUpdateId());
+            if ($f !== null) {
+                self::assertSame($updateId, $f->getMeta()?->getUpdateId());
+            }
         }
 
         self::assertSame(2, $totalUpdates);

@@ -94,9 +94,11 @@ class TestWorkflow
 
     public function __construct()
     {
-        $this === Workflow::getInstance() or throw new \RuntimeException(
-            'Workflow instance is not the same as the one in the test',
-        );
+        if ($this !== Workflow::getInstance()) {
+            throw new \RuntimeException(
+                'Workflow instance is not the same as the one in the test',
+            );
+        }
     }
 
     #[WorkflowMethod(name: "Extra_Interceptors_Context")]
@@ -151,7 +153,9 @@ class TestReadonlyConstructorWorkflow
         try {
             $this->uuid = Workflow::uuid7();
         } catch (\Throwable $e) {
-            $e->getMessage() === 'Workflow is not initialized.' or throw $e;
+            if ($e->getMessage() !== 'Workflow is not initialized.') {
+                throw $e;
+            }
         }
     }
 
@@ -178,11 +182,13 @@ final class WorkflowInboundInterceptor implements WorkflowInboundCallsIntercepto
 
     public function execute(WorkflowInput $input, callable $next): void
     {
-        $input->arguments->getValue(0) === 'exception-in-execute' and throw new ApplicationFailure(
-            'exception-in-execute',
-            'error',
-            true,
-        );
+        if ($input->arguments->getValue(0) === 'exception-in-execute') {
+            throw new ApplicationFailure(
+                'exception-in-execute',
+                'error',
+                true,
+            );
+        }
 
         $next($input->with(arguments: EncodedValues::fromValues([Workflow::getInstance()::class])));
     }

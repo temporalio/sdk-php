@@ -226,14 +226,6 @@
       <code><![CDATA[non-empty-string]]></code>
     </MoreSpecificReturnType>
   </file>
-  <file src="src/Common/Versioning/WorkerDeploymentVersion.php">
-    <PossiblyNullArgument>
-      <code><![CDATA[$parts[1]]]></code>
-    </PossiblyNullArgument>
-    <PossiblyUndefinedArrayOffset>
-      <code><![CDATA[$parts[1]]]></code>
-    </PossiblyUndefinedArrayOffset>
-  </file>
   <file src="src/DataConverter/JsonConverter.php">
     <DeprecatedClass>
       <code><![CDATA[new AnnotationReader()]]></code>

@@ -35,7 +35,9 @@ class NonDurableRejectTest extends TestCase
 
         # Verify no rejections were written to history since we failed in the validator
         foreach ($client->getWorkflowHistory($stub->getExecution()) as $event) {
-            $event->hasWorkflowExecutionUpdateRejectedEventAttributes() and throw new \RuntimeException('Unexpected rejection event');
+            if ($event->hasWorkflowExecutionUpdateRejectedEventAttributes()) {
+                throw new \RuntimeException('Unexpected rejection event');
+            }
         }
     }
 }
@@ -62,6 +64,8 @@ class FeatureWorkflow
     #[Workflow\UpdateValidatorMethod('my_update')]
     public function validateMyUpdate(int $arg): void
     {
-        $arg < 0 and throw new \InvalidArgumentException('I *HATE* negative numbers!');
+        if ($arg < 0) {
+            throw new \InvalidArgumentException('I *HATE* negative numbers!');
+        }
     }
 }

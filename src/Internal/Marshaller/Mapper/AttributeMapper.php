@@ -52,7 +52,9 @@ class AttributeMapper implements MapperInterface
             $type = $this->detectType($property, $marshal);
             $name = $property->getName();
 
-            $readonly or $this->getters[$marshal->name] = $this->createGetter($name, $type);
+            if (!$readonly) {
+                $this->getters[$marshal->name] = $this->createGetter($name, $type);
+            }
             $this->setters[$marshal->name] = $this->createSetter($name, $type);
         }
     }

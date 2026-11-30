@@ -134,14 +134,18 @@ final class StartWorkflowAction extends ScheduleAction
 
     public static function new(string|WorkflowType $workflowType): self
     {
-        \is_string($workflowType) and $workflowType = self::createWorkflowType($workflowType);
+        if (\is_string($workflowType)) {
+            $workflowType = self::createWorkflowType($workflowType);
+        }
 
         return new self($workflowType);
     }
 
     public function withWorkflowId(string $workflowId): self
     {
-        $workflowId !== '' or throw new \InvalidArgumentException('Workflow ID cannot be empty.');
+        if ($workflowId === '') {
+            throw new \InvalidArgumentException('Workflow ID cannot be empty.');
+        }
 
         /** @see self::$workflowId */
         return $this->cloneWith('workflowId', $workflowId);
@@ -149,7 +153,9 @@ final class StartWorkflowAction extends ScheduleAction
 
     public function withWorkflowType(string|WorkflowType $workflowType): self
     {
-        \is_string($workflowType) and $workflowType = self::createWorkflowType($workflowType);
+        if (\is_string($workflowType)) {
+            $workflowType = self::createWorkflowType($workflowType);
+        }
 
         /** @see self::$workflowType */
         return $this->cloneWith('workflowType', $workflowType);
@@ -157,7 +163,9 @@ final class StartWorkflowAction extends ScheduleAction
 
     public function withTaskQueue(string|TaskQueue $taskQueue): self
     {
-        \is_string($taskQueue) and $taskQueue = TaskQueue::new($taskQueue);
+        if (\is_string($taskQueue)) {
+            $taskQueue = TaskQueue::new($taskQueue);
+        }
 
         /** @see self::$taskQueue */
         return $this->cloneWith('taskQueue', $taskQueue);
@@ -170,7 +178,9 @@ final class StartWorkflowAction extends ScheduleAction
      */
     public function withInput(array|ValuesInterface $values): self
     {
-        $values instanceof ValuesInterface or $values = EncodedValues::fromValues($values);
+        if (!$values instanceof ValuesInterface) {
+            $values = EncodedValues::fromValues($values);
+        }
 
         /** @see self::$input */
         return $this->cloneWith('input', $values);
@@ -243,7 +253,9 @@ final class StartWorkflowAction extends ScheduleAction
      */
     public function withMemo(iterable|EncodedCollection $values): self
     {
-        $values instanceof EncodedCollection or $values = EncodedCollection::fromValues($values);
+        if (!$values instanceof EncodedCollection) {
+            $values = EncodedCollection::fromValues($values);
+        }
 
         /** @see self::$memo */
         return $this->cloneWith('memo', $values);
@@ -256,7 +268,9 @@ final class StartWorkflowAction extends ScheduleAction
      */
     public function withSearchAttributes(iterable|EncodedCollection $values): self
     {
-        $values instanceof EncodedCollection or $values = EncodedCollection::fromValues($values);
+        if (!$values instanceof EncodedCollection) {
+            $values = EncodedCollection::fromValues($values);
+        }
 
         /** @see self::$searchAttributes */
         return $this->cloneWith('searchAttributes', $values);
@@ -269,7 +283,9 @@ final class StartWorkflowAction extends ScheduleAction
      */
     public function withHeader(iterable|HeaderInterface $values): self
     {
-        $values instanceof HeaderInterface or $values = \Temporal\Interceptor\Header::fromValues($values);
+        if (!$values instanceof HeaderInterface) {
+            $values = \Temporal\Interceptor\Header::fromValues($values);
+        }
 
         /** @see self::$header */
         return $this->cloneWith('header', $values);

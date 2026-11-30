@@ -19,12 +19,16 @@ abstract class TestCase extends BaseTestCase
     protected function assertEqualIntervals(\DateInterval $expected, \DateInterval $actual): void
     {
         if ($expected instanceof CarbonInterval) {
-            $expected->equalTo($actual) or $this->fail("Failed asserting that two intervals are equal.");
+            if (!$expected->equalTo($actual)) {
+                $this->fail("Failed asserting that two intervals are equal.");
+            }
             return;
         }
 
         if ($actual instanceof CarbonInterval) {
-            $actual->equalTo($expected) or $this->fail("Failed asserting that two intervals are equal.");
+            if (!$actual->equalTo($expected)) {
+                $this->fail("Failed asserting that two intervals are equal.");
+            }
             return;
         }
 

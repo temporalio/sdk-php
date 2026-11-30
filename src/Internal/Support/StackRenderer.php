@@ -70,7 +70,9 @@ class StackRenderer
             }
 
             if ($internals > 0) {
-                $result === [] or $result[] = "  ... skipped $internals internal frames";
+                if ($result !== []) {
+                    $result[] = "  ... skipped $internals internal frames";
+                }
                 $internals = 0;
             }
 

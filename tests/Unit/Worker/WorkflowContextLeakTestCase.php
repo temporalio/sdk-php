@@ -54,7 +54,9 @@ final class WorkflowContextLeakTestCase extends AbstractUnit
                 public function handler(): iterable
                 {
                     yield Workflow::await(function (): bool {
-                        $this->signalled and throw new \LogicException('condition failed');
+                        if ($this->signalled) {
+                            throw new \LogicException('condition failed');
+                        }
 
                         return false;
                     });

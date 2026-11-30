@@ -42,7 +42,9 @@ class ConcurrentWorkflowContextTestCase extends AbstractClient
         }
 
         foreach ($stubs as $i => $stub) {
-            $i % 2 === 0 and $stub->cancel();
+            if ($i % 2 === 0) {
+                $stub->cancel();
+            }
         }
 
         foreach ($runs as $run) {
@@ -60,7 +62,9 @@ class ConcurrentWorkflowContextTestCase extends AbstractClient
 
         $addWorkflow = function () use (&$generators) {
             $c = \count($generators) % 3;
-            $c === 1 and $generators[] = $this->iterateVoidActivityStubWorkflow();
+            if ($c === 1) {
+                $generators[] = $this->iterateVoidActivityStubWorkflow();
+            }
             $generators[] = $this->iterateOtherWorkflow($c === 2);
             $generators[] = $this->iterateOtherWorkflow($c === 0);
         };
@@ -83,7 +87,9 @@ class ConcurrentWorkflowContextTestCase extends AbstractClient
             }
             \array_map(static fn(\Generator $g) => $g->next(), $generators);
 
-            $stop or $addWorkflow();
+            if (!$stop) {
+                $addWorkflow();
+            }
         }
 
         $worker->run($this, Splitter::createFromString(\implode("\n", $log))->getQueue());

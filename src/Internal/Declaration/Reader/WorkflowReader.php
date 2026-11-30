@@ -140,20 +140,24 @@ class WorkflowReader extends Reader
             }
 
             // Validation
-            $this->isValidMethod($method) or throw new \LogicException(\sprintf(
-                self::ERROR_COMMON_METHOD_VISIBILITY,
-                'validate update',
-                $method->getDeclaringClass()->getName(),
-                $method->getName(),
-            ));
+            if (!$this->isValidMethod($method)) {
+                throw new \LogicException(\sprintf(
+                    self::ERROR_COMMON_METHOD_VISIBILITY,
+                    'validate update',
+                    $method->getDeclaringClass()->getName(),
+                    $method->getName(),
+                ));
+            }
 
             // Deduplication
-            \array_key_exists($validate->forUpdate, $validators) and throw new \LogicException(\sprintf(
-                self::ERROR_VALIDATOR_DUPLICATE,
-                $method->getDeclaringClass()->getName(),
-                $method->getName(),
-                $validate->forUpdate,
-            ));
+            if (\array_key_exists($validate->forUpdate, $validators)) {
+                throw new \LogicException(\sprintf(
+                    self::ERROR_VALIDATOR_DUPLICATE,
+                    $method->getDeclaringClass()->getName(),
+                    $method->getName(),
+                    $validate->forUpdate,
+                ));
+            }
 
             $validators[$validate->forUpdate] = $method;
         }
@@ -176,13 +180,15 @@ class WorkflowReader extends Reader
             $update = $this->getAttributedMethod($graph, $method, UpdateMethod::class);
             if ($update !== null) {
                 // Validation
-                $this->isValidMethod($method) or throw new \LogicException(
-                    \vsprintf(self::ERROR_COMMON_METHOD_VISIBILITY, [
-                        'update',
-                        $contextClass->getName(),
-                        $method->getName(),
-                    ]),
-                );
+                if (!$this->isValidMethod($method)) {
+                    throw new \LogicException(
+                        \vsprintf(self::ERROR_COMMON_METHOD_VISIBILITY, [
+                            'update',
+                            $contextClass->getName(),
+                            $method->getName(),
+                        ]),
+                    );
+                }
 
                 // Return type
                 $attrs = $method->getAttributes(ReturnType::class);
@@ -363,10 +369,18 @@ class WorkflowReader extends Reader
                 \assert($context !== null);
                 $prototype ??= $this->findProto($handler, $method, $context, $graph->getReflection());
 
-                $retry === null or $prototype?->setMethodRetry($retry);
-                $cronSchedule === null or $prototype?->setCronSchedule($cronSchedule);
-                $returnType === null or $prototype?->setReturnType($returnType);
-                $versionBehavior === null or $prototype?->setVersioningBehavior($versionBehavior->value);
+                if ($retry !== null) {
+                    $prototype?->setMethodRetry($retry);
+                }
+                if ($cronSchedule !== null) {
+                    $prototype?->setCronSchedule($cronSchedule);
+                }
+                if ($returnType !== null) {
+                    $prototype?->setReturnType($returnType);
+                }
+                if ($versionBehavior !== null) {
+                    $prototype?->setVersioningBehavior($versionBehavior->value);
+                }
             }
 
             $previousRetry = $contextualRetry;

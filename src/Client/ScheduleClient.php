@@ -141,9 +141,11 @@ final class ScheduleClient implements ScheduleClientInterface
         // Initial Patch
         $backfillRequests = [];
         foreach ($options->backfills as $period) {
-            $period instanceof BackfillPeriod or throw new \InvalidArgumentException(
-                'Backfill periods must be of type BackfillPeriod.',
-            );
+            if (!$period instanceof BackfillPeriod) {
+                throw new \InvalidArgumentException(
+                    'Backfill periods must be of type BackfillPeriod.',
+                );
+            }
 
             $backfillRequests[] = (new BackfillRequest())
                 ->setOverlapPolicy($period->overlapPolicy->value)

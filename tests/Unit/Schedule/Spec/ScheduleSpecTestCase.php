@@ -46,7 +46,9 @@ class ScheduleSpecTestCase extends TestCase
         ?string $expectedInitValue = null
     ): void {
         $init = ScheduleSpec::new();
-        $init === null or $init = $init->withStartTime($initValue);
+        if ($init !== null) {
+            $init = $init->withStartTime($initValue);
+        }
 
         $new = $init->withStartTime($withValue);
 
@@ -63,7 +65,9 @@ class ScheduleSpecTestCase extends TestCase
         ?string $expectedInitValue = null
     ): void {
         $init = ScheduleSpec::new();
-        $init === null or $init = $init->withStartTime($initValue);
+        if ($init !== null) {
+            $init = $init->withStartTime($initValue);
+        }
 
         $new = $init->withStartTime($withValue);
 
@@ -87,7 +91,9 @@ class ScheduleSpecTestCase extends TestCase
         string $expectedInitValue = '0/0/0/0/0/0'
     ): void {
         $init = ScheduleSpec::new();
-        $init === null or $init = $init->withJitter($initValue);
+        if ($init !== null) {
+            $init = $init->withJitter($initValue);
+        }
 
         $new = $init->withJitter($withValue);
 

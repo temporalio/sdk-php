@@ -240,10 +240,14 @@ final class ActivityClient implements ActivityClientInterface
             ->setIdConflictPolicy($options->idConflictPolicy->value)
             ->setPriority($options->priority->toProto());
 
-        $options->retryOptions === null or $request->setRetryPolicy($options->retryOptions->toWorkflowRetryPolicy());
+        if ($options->retryOptions !== null) {
+            $request->setRetryPolicy($options->retryOptions->toWorkflowRetryPolicy());
+        }
 
         $delay = DateInterval::toDuration($options->startDelay, true);
-        $delay === null or $request->setStartDelay($delay);
+        if ($delay !== null) {
+            $request->setStartDelay($delay);
+        }
 
         if ($options->typedSearchAttributes !== null && $options->typedSearchAttributes->count() > 0) {
             $fields = [];
@@ -255,8 +259,12 @@ final class ActivityClient implements ActivityClientInterface
 
         if ($options->staticSummary !== '' || $options->staticDetails !== '') {
             $metadata = new UserMetadata();
-            $options->staticSummary === '' or $metadata->setSummary($this->converter->toPayload($options->staticSummary));
-            $options->staticDetails === '' or $metadata->setDetails($this->converter->toPayload($options->staticDetails));
+            if ($options->staticSummary !== '') {
+                $metadata->setSummary($this->converter->toPayload($options->staticSummary));
+            }
+            if ($options->staticDetails !== '') {
+                $metadata->setDetails($this->converter->toPayload($options->staticDetails));
+            }
             $request->setUserMetadata($metadata);
         }
 
@@ -267,7 +275,9 @@ final class ActivityClient implements ActivityClientInterface
             $request->setHeader($header->toHeader());
         }
 
-        $input->arguments->isEmpty() or $request->setInput($input->arguments->toPayloads());
+        if (!$input->arguments->isEmpty()) {
+            $request->setInput($input->arguments->toPayloads());
+        }
 
         try {
             $response = $this->client->StartActivityExecution($request);

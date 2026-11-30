@@ -188,7 +188,9 @@ class DeploymentTest extends TestCase
                 'The WorkflowTaskCompletedEventAttributes not found in the Workflow history.',
             );
 
-            $postAction === null or $postAction($behavior);
+            if ($postAction !== null) {
+                $postAction($behavior);
+            }
             return $behavior;
         } finally {
             $roadRunnerStarter->stop();

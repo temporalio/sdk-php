@@ -109,7 +109,9 @@ class Interceptor implements GrpcClientInterceptor, WorkflowClientCallsIntercept
 
     public function interceptCall(string $method, object $arg, ContextInterface $ctx, callable $next): object
     {
-        $arg instanceof StartWorkflowExecutionRequest and $this->startRequest = $arg;
+        if ($arg instanceof StartWorkflowExecutionRequest) {
+            $this->startRequest = $arg;
+        }
         return $next($method, $arg, $ctx);
     }
 

@@ -69,13 +69,17 @@ class Encoder
                 return $msg;
 
             case $cmd instanceof FailureResponseInterface:
-                \is_int($cmd->getID()) and $msg->setId($cmd->getID());
+                if (\is_int($cmd->getID())) {
+                    $msg->setId($cmd->getID());
+                }
                 $msg->setFailure(FailureConverter::mapExceptionToFailure($cmd->getFailure(), $this->converter));
 
                 return $msg;
 
             case $cmd instanceof SuccessResponseInterface:
-                \is_int($cmd->getID()) and $msg->setId($cmd->getID());
+                if (\is_int($cmd->getID())) {
+                    $msg->setId($cmd->getID());
+                }
                 $cmd->getPayloads()->setDataConverter($this->converter);
                 $msg->setPayloads($cmd->getPayloads()->toPayloads());
 

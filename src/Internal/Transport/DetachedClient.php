@@ -79,7 +79,9 @@ final class DetachedClient implements ClientInterface
 
     public function destroy(): void
     {
-        $this->requests === [] or ($this->cleanup)($this->requests);
+        if ($this->requests !== []) {
+            ($this->cleanup)($this->requests);
+        }
         $this->requests = [];
         unset($this->parent, $this->cleanup);
     }

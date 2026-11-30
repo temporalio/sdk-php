@@ -58,10 +58,14 @@ final class DeferredGenerator implements \Iterator
      */
     public function throw(\Throwable $exception): void
     {
-        $this->started or throw new \LogicException('Cannot throw exception into a generator that was not started.');
-        $this->finished and throw new \LogicException(
-            'Cannot throw exception into a generator that was already finished.',
-        );
+        if (!$this->started) {
+            throw new \LogicException('Cannot throw exception into a generator that was not started.');
+        }
+        if ($this->finished) {
+            throw new \LogicException(
+                'Cannot throw exception into a generator that was already finished.',
+            );
+        }
         try {
             $this->generator->throw($exception);
         } catch (\Throwable $e) {
@@ -77,7 +81,9 @@ final class DeferredGenerator implements \Iterator
     public function send(mixed $value): mixed
     {
         $this->start();
-        $this->finished and throw new \LogicException('Cannot send value to a generator that was already finished.');
+        if ($this->finished) {
+            throw new \LogicException('Cannot send value to a generator that was already finished.');
+        }
         try {
             return $this->generator->send($value);
         } catch (\Throwable $e) {
@@ -90,7 +96,9 @@ final class DeferredGenerator implements \Iterator
      */
     public function getReturn(): mixed
     {
-        $this->finished or throw new \LogicException('Cannot get return value of a generator that was not finished.');
+        if (!$this->finished) {
+            throw new \LogicException('Cannot get return value of a generator that was not finished.');
+        }
         try {
             return $this->generator->getReturn();
         } catch (\Throwable $e) {
@@ -130,7 +138,9 @@ final class DeferredGenerator implements \Iterator
     public function next(): void
     {
         if (!$this->started || $this->finished) {
-            $this->finished or $this->start();
+            if (!$this->finished) {
+                $this->start();
+            }
             return;
         }
 
@@ -150,7 +160,10 @@ final class DeferredGenerator implements \Iterator
     {
         $this->start();
         try {
-            $result = $this->generator->valid() or $this->finished = true;
+            $result = $this->generator->valid();
+            if (!$result) {
+                $this->finished = true;
+            }
             return $result;
         } catch (\Throwable $e) {
             $this->handleException($e);
@@ -218,7 +231,9 @@ final class DeferredGenerator implements \Iterator
 
     private function handleException(\Throwable $e): never
     {
-        $this->finished and throw $e;
+        if ($this->finished) {
+            throw $e;
+        }
         $this->finished = true;
         foreach ($this->catchers as $catcher) {
             try {

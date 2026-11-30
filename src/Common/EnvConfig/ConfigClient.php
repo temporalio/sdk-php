@@ -77,7 +77,9 @@ final class ConfigClient
         $configFile ??= $envConfig->configFile;
         if ($configFile === null) {
             $configFile = self::getDefaultConfigPath($env);
-            $configFile === null or \file_exists($configFile) or $configFile = null;
+            if ($configFile !== null && !\file_exists($configFile)) {
+                $configFile = null;
+            }
         }
 
         // Load from file if it exists
@@ -97,7 +99,9 @@ final class ConfigClient
             return $profile;
         }
 
-        $profileExpected and throw new ProfileNotFoundException($profileName);
+        if ($profileExpected) {
+            throw new ProfileNotFoundException($profileName);
+        }
 
         // Returns empty profile if default doesn't exist and wasn't explicitly requested
         return new ConfigProfile(null, null, null);
@@ -130,7 +134,9 @@ final class ConfigClient
                 ? \file_get_contents($source)
                 : $source;
 
-            $toml === false and throw new InvalidConfigException("Failed to read configuration file: {$source}");
+            if ($toml === false) {
+                throw new InvalidConfigException("Failed to read configuration file: {$source}");
+            }
 
             $config = ConfigToml::fromString($toml);
             return new self(self::normalizeProfileNames($config->profiles));

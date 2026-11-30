@@ -137,7 +137,9 @@ class JsonConverter extends Converter
 
             case \DateTimeImmutable::class:
             case \DateTimeInterface::class:
-                \is_string($data) or throw $this->errorInvalidType($type, $data);
+                if (!\is_string($data)) {
+                    throw $this->errorInvalidType($type, $data);
+                }
                 return new \DateTimeImmutable($data);
             case Type::TYPE_OBJECT:
                 if (!\is_object($data)) {

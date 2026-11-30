@@ -61,7 +61,10 @@ class ScheduleHandleTestCase extends TestCase
         $clientMock = $this->createMock(ServiceClientInterface::class);
         $clientMock->expects($this->once())
             ->method('DeleteSchedule')
-            ->with($this->callback(fn (DeleteScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(function (DeleteScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn(new DeleteScheduleResponse());
 
         $scheduleHandle = $this->createScheduleHandle(
@@ -85,7 +88,10 @@ class ScheduleHandleTestCase extends TestCase
         $clientMock = $this->createMock(ServiceClientInterface::class);
         $clientMock->expects($this->once())
             ->method('PatchSchedule')
-            ->with($this->callback(fn (PatchScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(function (PatchScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn(new PatchScheduleResponse());
 
         $scheduleHandle = $this->createScheduleHandle(
@@ -111,7 +117,10 @@ class ScheduleHandleTestCase extends TestCase
         $clientMock = $this->createMock(ServiceClientInterface::class);
         $clientMock->expects($this->once())
             ->method('PatchSchedule')
-            ->with($this->callback(fn (PatchScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(function (PatchScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn(new PatchScheduleResponse());
 
         $scheduleHandle = $this->createScheduleHandle(
@@ -144,7 +153,10 @@ class ScheduleHandleTestCase extends TestCase
         $clientMock = $this->createMock(ServiceClientInterface::class);
         $clientMock->expects($this->once())
             ->method('PatchSchedule')
-            ->with($this->callback(fn (PatchScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(function (PatchScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn(new PatchScheduleResponse());
 
         $scheduleHandle = $this->createScheduleHandle(
@@ -180,7 +192,10 @@ class ScheduleHandleTestCase extends TestCase
         $clientMock = $this->createMock(ServiceClientInterface::class);
         $clientMock->expects($this->once())
             ->method('PatchSchedule')
-            ->with($this->callback(fn (PatchScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(function (PatchScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn(new PatchScheduleResponse());
         $scheduleHandle = $this->createScheduleHandle(
             client: $clientMock,
@@ -218,7 +233,10 @@ class ScheduleHandleTestCase extends TestCase
         $clientMock = $this->createMock(ServiceClientInterface::class);
         $clientMock->expects($this->once())
             ->method('UpdateSchedule')
-            ->with($this->callback(fn (UpdateScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(function (UpdateScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn(new UpdateScheduleResponse());
         $scheduleHandle = $this->createScheduleHandle(client: $clientMock);
 
@@ -245,7 +263,10 @@ class ScheduleHandleTestCase extends TestCase
             ->willReturn((new DescribeScheduleResponse()));
         $clientMock->expects($this->once())
             ->method('UpdateSchedule')
-            ->with($this->callback(fn (UpdateScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(function (UpdateScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn(new UpdateScheduleResponse());
         $scheduleHandle = $this->createScheduleHandle(client: $clientMock);
 
@@ -280,7 +301,10 @@ class ScheduleHandleTestCase extends TestCase
         $clientMock = $this->createMock(ServiceClientInterface::class);
         $clientMock->expects($this->once())
             ->method('DescribeSchedule')
-            ->with($this->callback(fn (DescribeScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(function (DescribeScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn((new DescribeScheduleResponse())->setConflictToken('test-conflict-token'));
         $scheduleHandle = $this->createScheduleHandle(
             client: $clientMock,
@@ -338,7 +362,10 @@ class ScheduleHandleTestCase extends TestCase
         $clientMock = $this->createMock(ServiceClientInterface::class);
         $clientMock->expects($this->once())
             ->method('ListScheduleMatchingTimes')
-            ->with($this->callback(fn (ListSchedulesRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(function (ListSchedulesRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn((new ListScheduleMatchingTimesResponse())
                 ->setStartTime(array_map(static fn(\DateTimeInterface $dateTime) => (new \Google\Protobuf\Timestamp())
                     ->setSeconds($dateTime->getTimestamp()), $resultList))

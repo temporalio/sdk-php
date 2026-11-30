@@ -90,7 +90,9 @@ final class ConfigProfile
         $this->grpcMeta = $meta;
 
         // Validate codec is not configured (not supported in PHP SDK)
-        $codecConfig?->endpoint === null && $codecConfig?->auth === null or throw new CodecNotSupportedException();
+        if ($codecConfig?->endpoint !== null || $codecConfig?->auth !== null) {
+            throw new CodecNotSupportedException();
+        }
     }
 
     /**
@@ -127,7 +129,9 @@ final class ConfigProfile
     public function toClientOptions(): ClientOptions
     {
         $options = new ClientOptions();
-        $this->namespace === null or $options = $options->withNamespace($this->namespace);
+        if ($this->namespace !== null) {
+            $options = $options->withNamespace($this->namespace);
+        }
 
         return $options;
     }
@@ -144,7 +148,9 @@ final class ConfigProfile
      */
     public function toServiceClient(): ServiceClient
     {
-        $this->address === null and throw new \InvalidArgumentException('Address is required to create ServiceClient');
+        if ($this->address === null) {
+            throw new \InvalidArgumentException('Address is required to create ServiceClient');
+        }
 
         // Determine if TLS should be used
         $useTls = $this->tlsConfig !== null && !($this->tlsConfig->disabled ?? false);
@@ -161,7 +167,9 @@ final class ConfigProfile
             : ServiceClient::create($this->address);
 
         // Add API key if present
-        $this->apiKey === null or $client = $client->withAuthKey($this->apiKey);
+        if ($this->apiKey !== null) {
+            $client = $client->withAuthKey($this->apiKey);
+        }
 
         // Add gRPC metadata support when Context API is available
         if ($this->grpcMeta !== []) {

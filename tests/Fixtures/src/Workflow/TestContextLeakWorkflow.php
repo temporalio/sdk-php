@@ -63,9 +63,12 @@ class TestContextLeakWorkflow
 
     private function checkContext(): void
     {
-        $this->workflowId === Workflow::getInfo()->execution->getID()
-        && $this->runId === Workflow::getInfo()->execution->getRunID()
-        or throw new ApplicationFailure('Context leak detected!', 'CONTEXT_LEAK', true);
+        if (
+            $this->workflowId !== Workflow::getInfo()->execution->getID()
+            || $this->runId !== Workflow::getInfo()->execution->getRunID()
+        ) {
+            throw new ApplicationFailure('Context leak detected!', 'CONTEXT_LEAK', true);
+        }
     }
 }
 
@@ -135,8 +138,11 @@ class CustomTimer
 
     private function checkContext(): void
     {
-        $this->execution->getID() === Workflow::getInfo()->execution->getID()
-        && $this->execution->getRunID() === Workflow::getInfo()->execution->getRunID()
-        or throw new ApplicationFailure('Context leak detected in attached context!', 'CONTEXT_LEAK', true);
+        if (
+            $this->execution->getID() !== Workflow::getInfo()->execution->getID()
+            || $this->execution->getRunID() !== Workflow::getInfo()->execution->getRunID()
+        ) {
+            throw new ApplicationFailure('Context leak detected in attached context!', 'CONTEXT_LEAK', true);
+        }
     }
 }

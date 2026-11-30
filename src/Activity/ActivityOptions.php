@@ -280,7 +280,9 @@ class ActivityOptions extends Options implements ActivityOptionsInterface
     #[Pure]
     public function withCancellationType(ActivityCancellationType|int $type): self
     {
-        \is_int($type) and $type = ActivityCancellationType::from($type);
+        if (\is_int($type)) {
+            $type = ActivityCancellationType::from($type);
+        }
 
         $self = clone $this;
         $self->cancellationType = $type->value;

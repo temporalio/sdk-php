@@ -342,7 +342,9 @@ final class ChildWorkflowOptions extends Options
     #[Pure]
     public function withChildWorkflowCancellationType(ChildWorkflowCancellationType|int $type): self
     {
-        \is_int($type) and $type = ChildWorkflowCancellationType::from($type);
+        if (\is_int($type)) {
+            $type = ChildWorkflowCancellationType::from($type);
+        }
 
         $self = clone $this;
         $self->cancellationType = $type->value;
@@ -370,7 +372,9 @@ final class ChildWorkflowOptions extends Options
     #[Pure]
     public function withWorkflowIdReusePolicy(IdReusePolicy|int $policy): self
     {
-        \is_int($policy) and $policy = IdReusePolicy::from($policy);
+        if (\is_int($policy)) {
+            $policy = IdReusePolicy::from($policy);
+        }
 
         $self = clone $this;
         $self->workflowIdReusePolicy = $policy->value;
@@ -447,7 +451,9 @@ final class ChildWorkflowOptions extends Options
      */
     public function withParentClosePolicy(ParentClosePolicy|int $policy): self
     {
-        \is_int($policy) and $policy = ParentClosePolicy::from($policy);
+        if (\is_int($policy)) {
+            $policy = ParentClosePolicy::from($policy);
+        }
 
         $self = clone $this;
 

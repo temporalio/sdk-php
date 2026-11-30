@@ -312,13 +312,17 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                 $i->setName($input->updateName);
                 $input->arguments->setDataConverter($converter);
                 $input->arguments->setSerializationContext($context);
-                $input->arguments->isEmpty() or $i->setArgs($input->arguments->toPayloads());
+                if (!$input->arguments->isEmpty()) {
+                    $i->setArgs($input->arguments->toPayloads());
+                }
                 $header = $input->header;
                 \assert($header instanceof Header);
                 if ($header->getDataConverter() === null) {
                     $header->setDataConverter($converter);
                 }
-                $header->isEmpty() or $i->setHeader($header->toHeader());
+                if (!$header->isEmpty()) {
+                    $i->setHeader($header->toHeader());
+                }
                 $r->setInput($i);
 
                 try {

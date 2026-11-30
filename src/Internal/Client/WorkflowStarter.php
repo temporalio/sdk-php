@@ -174,13 +174,17 @@ final class WorkflowStarter
                 // Configure update Input
                 $i = new \Temporal\Api\Update\V1\Input();
                 $i->setName($input->updateInput->updateName);
-                $input->updateInput->arguments->isEmpty() or $i->setArgs($input->updateInput->arguments->toPayloads());
+                if (!$input->updateInput->arguments->isEmpty()) {
+                    $i->setArgs($input->updateInput->arguments->toPayloads());
+                }
                 $header = $input->updateInput->header;
                 \assert($header instanceof Header);
                 if ($header->getDataConverter() === null) {
                     $header->setDataConverter($this->converter);
                 }
-                $header->isEmpty() or $i->setHeader($header->toHeader());
+                if (!$header->isEmpty()) {
+                    $i->setHeader($header->toHeader());
+                }
                 $r->setInput($i);
 
                 $ops = [
@@ -372,16 +376,22 @@ final class WorkflowStarter
         }
 
         // Retry Policy
-        $options->retryOptions === null or $req->setRetryPolicy($options->retryOptions->toWorkflowRetryPolicy());
+        if ($options->retryOptions !== null) {
+            $req->setRetryPolicy($options->retryOptions->toWorkflowRetryPolicy());
+        }
 
         // Memo
         $context = new WorkflowSerializationContext($this->clientOptions->namespace, $input->workflowId);
         $memo = $options->toMemo($this->converter, $context);
-        $memo === null or $req->setMemo($memo);
+        if ($memo !== null) {
+            $req->setMemo($memo);
+        }
 
         // Search Attributes
         $searchAttributes = $options->toSearchAttributes($this->converter);
-        $searchAttributes === null or $req->setSearchAttributes($searchAttributes);
+        if ($searchAttributes !== null) {
+            $req->setSearchAttributes($searchAttributes);
+        }
 
         // Header
         $header = $input->header;
@@ -394,14 +404,20 @@ final class WorkflowStarter
         // User metadata
         if ($options->staticSummary !== '' || $options->staticDetails !== '') {
             $metadata = (new UserMetadata());
-            $options->staticSummary === '' or $metadata->setSummary($this->converter->toPayload($options->staticSummary));
-            $options->staticDetails === '' or $metadata->setDetails($this->converter->toPayload($options->staticDetails));
+            if ($options->staticSummary !== '') {
+                $metadata->setSummary($this->converter->toPayload($options->staticSummary));
+            }
+            if ($options->staticDetails !== '') {
+                $metadata->setDetails($this->converter->toPayload($options->staticDetails));
+            }
             $req->setUserMetadata($metadata);
         }
 
         // Start Delay
         $delay = DateInterval::toDuration($options->workflowStartDelay, true);
-        $delay === null or $req->setWorkflowStartDelay($delay);
+        if ($delay !== null) {
+            $req->setWorkflowStartDelay($delay);
+        }
 
         if ($req instanceof StartWorkflowExecutionRequest) {
             $req->setRequestEagerExecution($options->eagerStart);

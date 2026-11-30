@@ -90,10 +90,18 @@ final class Command
     public function getCommandLineArguments(): array
     {
         $result = [];
-        $this->namespace === null or $result[] = "namespace=$this->namespace";
-        $this->address === null or $result[] = "address=$this->address";
-        $this->tlsCert === null or $result[] = "tls.cert=$this->tlsCert";
-        $this->tlsKey === null or $result[] = "tls.key=$this->tlsKey";
+        if ($this->namespace !== null) {
+            $result[] = "namespace=$this->namespace";
+        }
+        if ($this->address !== null) {
+            $result[] = "address=$this->address";
+        }
+        if ($this->tlsCert !== null) {
+            $result[] = "tls.cert=$this->tlsCert";
+        }
+        if ($this->tlsKey !== null) {
+            $result[] = "tls.key=$this->tlsKey";
+        }
 
         return $result;
     }

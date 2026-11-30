@@ -95,7 +95,9 @@ class ScheduleOptionsTestCase extends TestCase
     public function testWithMemo(mixed $values, array $expect, mixed $initValues = null, array $initExpect = []): void
     {
         $init = ScheduleOptions::new();
-        $initValues === null or $init = $init->withMemo($initValues);
+        if ($initValues !== null) {
+            $init = $init->withMemo($initValues);
+        }
 
         $new = $init->withMemo($values);
 
@@ -110,7 +112,9 @@ class ScheduleOptionsTestCase extends TestCase
     public function testWithSearchAttributes(mixed $values, array $expect, mixed $initValues = null, array $initExpect = []): void
     {
         $init = ScheduleOptions::new();
-        $initValues === null or $init = $init->withSearchAttributes($initValues);
+        if ($initValues !== null) {
+            $init = $init->withSearchAttributes($initValues);
+        }
 
         $new = $init->withSearchAttributes($values);
 

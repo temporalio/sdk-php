@@ -74,11 +74,13 @@ final class Server implements ServerInterface
             return;
         }
 
-        $result instanceof PromiseInterface or throw new \BadMethodCallException(\sprintf(
-            self::ERROR_INVALID_RETURN_TYPE,
-            PromiseInterface::class,
-            \get_debug_type($result),
-        ));
+        if (!$result instanceof PromiseInterface) {
+            throw new \BadMethodCallException(\sprintf(
+                self::ERROR_INVALID_RETURN_TYPE,
+                PromiseInterface::class,
+                \get_debug_type($result),
+            ));
+        }
 
         $result->then($this->onFulfilled($request), $this->onRejected($request));
     }

@@ -87,7 +87,9 @@ class BasicTest extends TestCase
 
             // Wait for first completion
             while ($handle->describe()->info->numActions < 1) {
-                CarbonImmutable::now() < $deadline or throw new \Exception('Workflow did not execute');
+                if (CarbonImmutable::now() >= $deadline) {
+                    throw new \Exception('Workflow did not execute');
+                }
                 \usleep(100_000);
             }
             $handle->pause('Waiting for changes');
@@ -114,7 +116,9 @@ class BasicTest extends TestCase
             // Wait for second completion
             $deadline = CarbonImmutable::now()->add($interval)->add($interval);
             while ($handle->describe()->info->numActions <= $numActions) {
-                CarbonImmutable::now() < $deadline or throw new \Exception('Workflow did not execute');
+                if (CarbonImmutable::now() >= $deadline) {
+                    throw new \Exception('Workflow did not execute');
+                }
                 \usleep(100_000);
             }
 

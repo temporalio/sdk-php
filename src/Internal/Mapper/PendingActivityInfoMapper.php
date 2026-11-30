@@ -48,7 +48,9 @@ final class PendingActivityInfoMapper
         $activityType->name = $message->getActivityType()?->getName() ?? '';
 
         $retryInterval = $message->getCurrentRetryInterval();
-        $retryInterval === null or $retryInterval = DateInterval::parse($retryInterval);
+        if ($retryInterval !== null) {
+            $retryInterval = DateInterval::parse($retryInterval);
+        }
 
         $serializationContext = new ActivitySerializationContext(
             namespace: $this->namespace,
@@ -102,7 +104,9 @@ final class PendingActivityInfoMapper
             ->withFairnessKey($priority->getFairnessKey());
 
         $weight = $priority->getFairnessWeight();
-        $weight >= 0.001 && $weight <= 1000.0 and $result = $result->withFairnessWeight($weight);
+        if ($weight >= 0.001 && $weight <= 1000.0) {
+            $result = $result->withFairnessWeight($weight);
+        }
 
         return $result;
     }

@@ -282,7 +282,9 @@ class TestWorkflow
     #[Workflow\UpdateValidatorMethod(forUpdate: 'await')]
     public function validateAdd(string $name): void
     {
-        empty($name) and throw new \InvalidArgumentException('Name must not be empty');
+        if (empty($name)) {
+            throw new \InvalidArgumentException('Name must not be empty');
+        }
     }
 
     /**
@@ -312,11 +314,17 @@ class TestWorkflow
     #[Workflow\UpdateValidatorMethod(forUpdate: 'awaitWithTimeout')]
     public function validateAddWithTimeout(string $name, string|int $timeout, mixed $value): void
     {
-        $value === null and throw new \InvalidArgumentException('Value must not be null');
-        empty($name) and throw new \InvalidArgumentException('Name must not be empty');
-        DateInterval::parse($timeout, DateInterval::FORMAT_SECONDS)->isEmpty() and throw new \InvalidArgumentException(
-            'Timeout must not be empty'
-        );
+        if ($value === null) {
+            throw new \InvalidArgumentException('Value must not be null');
+        }
+        if (empty($name)) {
+            throw new \InvalidArgumentException('Name must not be empty');
+        }
+        if (DateInterval::parse($timeout, DateInterval::FORMAT_SECONDS)->isEmpty()) {
+            throw new \InvalidArgumentException(
+                'Timeout must not be empty'
+            );
+        }
     }
 
     /**
@@ -332,9 +340,15 @@ class TestWorkflow
     #[Workflow\UpdateValidatorMethod(forUpdate: 'resolveValue')]
     public function validateResolve(string $name, mixed $value): void
     {
-        $value === null and throw new \InvalidArgumentException('Value must not be null');
-        \array_key_exists($name, $this->awaits) or throw new \InvalidArgumentException('Name not found');
-        $this->awaits[$name] === null or throw new \InvalidArgumentException('Name already resolved');
+        if ($value === null) {
+            throw new \InvalidArgumentException('Value must not be null');
+        }
+        if (!\array_key_exists($name, $this->awaits)) {
+            throw new \InvalidArgumentException('Name not found');
+        }
+        if ($this->awaits[$name] !== null) {
+            throw new \InvalidArgumentException('Name already resolved');
+        }
     }
 
     /**

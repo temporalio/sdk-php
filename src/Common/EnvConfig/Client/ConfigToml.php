@@ -57,7 +57,9 @@ final class ConfigToml
      */
     public static function fromString(string $toml): self
     {
-        \class_exists(Toml::class) or throw new TomlParserNotFoundException();
+        if (!\class_exists(Toml::class)) {
+            throw new TomlParserNotFoundException();
+        }
         $data = Toml::parseToArray($toml);
         return new self(self::parseProfiles($data['profile'] ?? []));
     }
@@ -83,7 +85,9 @@ final class ConfigToml
      */
     private static function assert(bool $condition, string $message): void
     {
-        $condition or throw new \InvalidArgumentException($message);
+        if (!$condition) {
+            throw new \InvalidArgumentException($message);
+        }
     }
 
     /**
@@ -104,6 +108,7 @@ final class ConfigToml
 
             $apiKey = $config['api_key'] ?? null;
             $tls = $config['tls'] ?? null;
+            $codec = $config['codec'] ?? null;
             $tlsConfig = match (true) {
                 \is_array($tls) => self::parseTls($tls),
                 $apiKey !== null || $tls === true => new ConfigTls(),
@@ -117,7 +122,7 @@ final class ConfigToml
                 apiKey: $apiKey,
                 tlsConfig: $tlsConfig,
                 grpcMeta: $config['grpc_meta'] ?? [],
-                codecConfig: \is_array($config['codec'] ?? null) ? self::parseCodec($config['codec']) : null,
+                codecConfig: \is_array($codec) ? self::parseCodec($codec) : null,
             );
         }
 
@@ -131,18 +136,24 @@ final class ConfigToml
         $privateKey = $tls['client_key_path'] ?? $tls['client_key_data'] ?? null;
         $certChain = $tls['client_cert_path'] ?? $tls['client_cert_data'] ?? null;
 
-        $rootCert === null or self::assert(
-            ($tls['server_ca_cert_path'] ?? null) !== null xor ($tls['server_ca_cert_data'] ?? null) !== null,
-            'Cannot specify both `server_ca_cert_path` and `server_ca_cert_data`.',
-        );
-        $privateKey === null or self::assert(
-            ($tls['client_key_path'] ?? null) !== null xor ($tls['client_key_data'] ?? null) !== null,
-            'Cannot specify both `client_key_path` and `client_key_data`.',
-        );
-        $certChain === null or self::assert(
-            ($tls['client_cert_path'] ?? null) !== null xor ($tls['client_cert_data'] ?? null) !== null,
-            'Cannot specify both `client_cert_path` and `client_cert_data`.',
-        );
+        if ($rootCert !== null) {
+            self::assert(
+                ($tls['server_ca_cert_path'] ?? null) !== null xor ($tls['server_ca_cert_data'] ?? null) !== null,
+                'Cannot specify both `server_ca_cert_path` and `server_ca_cert_data`.',
+            );
+        }
+        if ($privateKey !== null) {
+            self::assert(
+                ($tls['client_key_path'] ?? null) !== null xor ($tls['client_key_data'] ?? null) !== null,
+                'Cannot specify both `client_key_path` and `client_key_data`.',
+            );
+        }
+        if ($certChain !== null) {
+            self::assert(
+                ($tls['client_cert_path'] ?? null) !== null xor ($tls['client_cert_data'] ?? null) !== null,
+                'Cannot specify both `client_cert_path` and `client_cert_data`.',
+            );
+        }
         self::assert(
             ($privateKey === null) === ($certChain === null),
             'Both `client_key_*` and `client_cert_*` must be specified for mTLS.',
@@ -182,29 +193,48 @@ final class ConfigToml
     private static function encodeProfile(ConfigProfile $profile): array
     {
         $result = [];
-        $profile->address === null or $result['address'] = $profile->address;
-        $profile->namespace === null or $result['namespace'] = $profile->namespace;
-        $profile->apiKey === null or $result['api_key'] = (string) $profile->apiKey;
-        $profile->tlsConfig === null or $result['tls'] = self::encodeTls($profile->tlsConfig);
-        $profile->grpcMeta === [] or $result['grpc_meta'] = $profile->grpcMeta;
-        $profile->codecConfig === null or $result['codec'] = self::encodeCodec($profile->codecConfig);
+        if ($profile->address !== null) {
+            $result['address'] = $profile->address;
+        }
+        if ($profile->namespace !== null) {
+            $result['namespace'] = $profile->namespace;
+        }
+        if ($profile->apiKey !== null) {
+            $result['api_key'] = (string) $profile->apiKey;
+        }
+        if ($profile->tlsConfig !== null) {
+            $result['tls'] = self::encodeTls($profile->tlsConfig);
+        }
+        if ($profile->grpcMeta !== []) {
+            $result['grpc_meta'] = $profile->grpcMeta;
+        }
+        if ($profile->codecConfig !== null) {
+            $result['codec'] = self::encodeCodec($profile->codecConfig);
+        }
         return $result;
     }
 
     private static function encodeTls(ConfigTls $config): array
     {
         $result = [];
-        $config->disabled === null or $result['disabled'] = $config->disabled;
-        $config->rootCerts === null or self::isCertFile($config->rootCerts)
-            ? $result['server_ca_cert_path'] = $config->rootCerts
-            : $result['server_ca_cert_data'] = $config->rootCerts;
-        $config->privateKey === null or self::isCertFile($config->privateKey)
-            ? $result['client_key_path'] = $config->privateKey
-            : $result['client_key_data'] = $config->privateKey;
-        $config->certChain === null or self::isCertFile($config->certChain)
-            ? $result['client_cert_path'] = $config->certChain
-            : $result['client_cert_data'] = $config->certChain;
-        $config->serverName === null or $result['server_name'] = $config->serverName;
+        if ($config->disabled !== null) {
+            $result['disabled'] = $config->disabled;
+        }
+        if ($config->rootCerts !== null) {
+            $key = self::isCertFile($config->rootCerts) ? 'server_ca_cert_path' : 'server_ca_cert_data';
+            $result[$key] = $config->rootCerts;
+        }
+        if ($config->privateKey !== null) {
+            $key = self::isCertFile($config->privateKey) ? 'client_key_path' : 'client_key_data';
+            $result[$key] = $config->privateKey;
+        }
+        if ($config->certChain !== null) {
+            $key = self::isCertFile($config->certChain) ? 'client_cert_path' : 'client_cert_data';
+            $result[$key] = $config->certChain;
+        }
+        if ($config->serverName !== null) {
+            $result['server_name'] = $config->serverName;
+        }
         return $result;
     }
 
@@ -218,8 +248,12 @@ final class ConfigToml
     private static function encodeCodec(ConfigCodec $config): array
     {
         $result = [];
-        $config->endpoint === null or $result['endpoint'] = $config->endpoint;
-        $config->auth === null or $result['auth'] = $config->auth;
+        if ($config->endpoint !== null) {
+            $result['endpoint'] = $config->endpoint;
+        }
+        if ($config->auth !== null) {
+            $result['auth'] = $config->auth;
+        }
         return $result;
     }
 }

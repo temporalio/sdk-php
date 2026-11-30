@@ -45,7 +45,10 @@ class ScheduleClientTestCase extends TestCase
         $clientMock->expects($this->once())->method('withContext')->willReturnSelf();
         $clientMock->expects($this->once())
             ->method('CreateSchedule')
-            ->with($this->callback(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(static function (CreateScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,
@@ -74,7 +77,10 @@ class ScheduleClientTestCase extends TestCase
         $clientMock->expects($this->once())->method('withContext')->willReturnSelf();
         $clientMock->expects($this->once())
             ->method('CreateSchedule')
-            ->with($this->callback(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(static function (CreateScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,
@@ -101,7 +107,10 @@ class ScheduleClientTestCase extends TestCase
         $clientMock->expects($this->once())->method('withContext')->willReturnSelf();
         $clientMock->expects($this->once())
             ->method('CreateSchedule')
-            ->with($this->callback(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(static function (CreateScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,
@@ -129,7 +138,10 @@ class ScheduleClientTestCase extends TestCase
         $clientMock->expects($this->once())->method('withContext')->willReturnSelf();
         $clientMock->expects($this->once())
             ->method('CreateSchedule')
-            ->with($this->callback(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(static function (CreateScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,
@@ -155,7 +167,10 @@ class ScheduleClientTestCase extends TestCase
         $clientMock->expects($this->once())->method('withContext')->willReturnSelf();
         $clientMock->expects($this->once())
             ->method('ListSchedules')
-            ->with($this->callback(static fn(ListSchedulesRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(static function (ListSchedulesRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn((new ListSchedulesResponse()));
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,
@@ -183,7 +198,10 @@ class ScheduleClientTestCase extends TestCase
         $clientMock->expects($this->once())->method('withContext')->willReturnSelf();
         $clientMock->expects($this->once())
             ->method('CreateSchedule')
-            ->with($this->callback(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true))
+            ->with($this->callback(static function (CreateScheduleRequest $request) use ($testContext): bool {
+                $testContext->request = $request;
+                return true;
+            }))
             ->willReturn((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,

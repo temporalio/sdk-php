@@ -201,7 +201,9 @@ final class WorkflowInboundInterceptor implements WorkflowInboundCallsIntercepto
 
     public function handleSignal(SignalInput $input, callable $next): void
     {
-        $input->isReplaying or Workflow::getLogger()->info('Intercepted signal: ' . $input->signalName);
+        if (!$input->isReplaying) {
+            Workflow::getLogger()->info('Intercepted signal: ' . $input->signalName);
+        }
         $next($input);
     }
 
@@ -213,7 +215,9 @@ final class WorkflowInboundInterceptor implements WorkflowInboundCallsIntercepto
 
     public function handleUpdate(UpdateInput $input, callable $next): mixed
     {
-        $input->isReplaying or Workflow::getLogger()->info('Intercepted update: ' . $input->updateName);
+        if (!$input->isReplaying) {
+            Workflow::getLogger()->info('Intercepted update: ' . $input->updateName);
+        }
         return $next($input);
     }
 
@@ -273,11 +277,12 @@ class TestWorkflow
         Workflow::registerDynamicUpdate(
             fn(string $name, ValuesInterface $values): array => $this->updates[] = [$name, $values->getValues()],
             $validator
-                ? static fn(string $name, ValuesInterface $values): bool => \in_array(
-                    $name,
-                    ['fail', 'register_updates_fallback'],
-                    true,
-                ) and throw new \Exception('Failed with ' . $values->count() . ' arguments')
+                ? static function (string $name, ValuesInterface $values): bool {
+                    if (\in_array($name, ['fail', 'register_updates_fallback'], true)) {
+                        throw new \Exception('Failed with ' . $values->count() . ' arguments');
+                    }
+                    return false;
+                }
                 : null,
         );
     }

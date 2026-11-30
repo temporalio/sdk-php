@@ -61,9 +61,11 @@ class WorkerDeploymentVersion implements \Stringable
     public static function fromString(string $canonicalString): self
     {
         $parts = \explode('.', $canonicalString, 2);
-        \count($parts) === 2 or throw new InvalidArgumentException(
-            "Invalid canonical string format. Expected 'deploymentName.buildId'",
-        );
+        if (\count($parts) !== 2) {
+            throw new InvalidArgumentException(
+                "Invalid canonical string format. Expected 'deploymentName.buildId'",
+            );
+        }
 
         return new self($parts[0], $parts[1]);
     }

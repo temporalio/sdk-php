@@ -109,6 +109,12 @@ message = "Class has high complexity."
 count = 1
 
 [[issues]]
+file = "src/Common/EnvConfig/Client/ConfigToml.php"
+code = "no-boolean-flag-parameter"
+message = "Avoid boolean flag parameters."
+count = 1
+
+[[issues]]
 file = "src/Common/EnvConfig/ConfigClient.php"
 code = "no-else-clause"
 message = "Avoid `elseif` clauses."
@@ -179,6 +185,12 @@ file = "src/Exception/Failure/FailureConverter.php"
 code = "halstead"
 message = "Method has a high halstead difficulty and effort"
 count = 2
+
+[[issues]]
+file = "src/Exception/Failure/FailureConverter.php"
+code = "kan-defect"
+message = "Class has a high kan defect score."
+count = 1
 
 [[issues]]
 file = "src/Exception/Failure/FailureConverter.php"

@@ -421,5 +421,7 @@ $command = \implode(' ', [
 ]);
 
 \passthru($command, $exitCode);
-$exitCode === 0 or throw new RuntimeException('Failed to format generated files.');
+if ($exitCode !== 0) {
+    throw new RuntimeException('Failed to format generated files.');
+}
 echo "[OK]\n";

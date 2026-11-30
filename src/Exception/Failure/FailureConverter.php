@@ -89,7 +89,9 @@ final class FailureConverter
 
                 // Set Next Retry Delay
                 $nextRetry = DateInterval::toDuration($e->getNextRetryDelay());
-                $nextRetry === null or $info->setNextRetryDelay($nextRetry);
+                if ($nextRetry !== null) {
+                    $info->setNextRetryDelay($nextRetry);
+                }
 
                 if (!$e->getDetails()->isEmpty()) {
                     $info->setDetails($e->getDetails()->toPayloads());

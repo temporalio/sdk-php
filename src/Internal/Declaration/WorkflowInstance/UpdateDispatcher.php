@@ -110,7 +110,9 @@ final class UpdateDispatcher implements Destroyable
     public function addUpdateHandler(string $name, callable $handler, ?callable $validator, string $description): void
     {
         $handler = $this->createHandler(new \ReflectionFunction($handler(...)));
-        $validator === null or $validator = $this->createHandler(new \ReflectionFunction($validator(...)));
+        if ($validator !== null) {
+            $validator = $this->createHandler(new \ReflectionFunction($validator(...)));
+        }
         $this->updateHandlers[$name] = new UpdateMethod(
             name: $name,
             handler: fn(

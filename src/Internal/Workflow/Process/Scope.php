@@ -584,6 +584,8 @@ class Scope implements CancellationScopeInterface, Destroyable
     private function defer(\Closure $tick): void
     {
         $this->services->loop->once($this->layer, fn(): mixed => Facade::usingContext($this->scopeContext, $tick));
-        $this->services->queue->count() === 0 and $this->services->loop->tick();
+        if ($this->services->queue->count() === 0) {
+            $this->services->loop->tick();
+        }
     }
 }

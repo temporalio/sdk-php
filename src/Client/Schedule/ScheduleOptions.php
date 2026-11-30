@@ -94,7 +94,9 @@ final class ScheduleOptions
      */
     public function withMemo(iterable|EncodedCollection $values): self
     {
-        $values instanceof EncodedCollection or $values = EncodedCollection::fromValues($values);
+        if (!$values instanceof EncodedCollection) {
+            $values = EncodedCollection::fromValues($values);
+        }
 
         /** @see self::$memo */
         return $this->cloneWith('memo', $values);
@@ -110,7 +112,9 @@ final class ScheduleOptions
      */
     public function withSearchAttributes(iterable|EncodedCollection $values): self
     {
-        $values instanceof EncodedCollection or $values = EncodedCollection::fromValues($values);
+        if (!$values instanceof EncodedCollection) {
+            $values = EncodedCollection::fromValues($values);
+        }
 
         /** @see self::$searchAttributes */
         return $this->cloneWith('searchAttributes', $values);

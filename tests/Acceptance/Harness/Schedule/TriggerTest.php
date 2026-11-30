@@ -50,7 +50,9 @@ class TriggerTest extends TestCase
             // Wait for completion
             $deadline = CarbonImmutable::now()->addSeconds(10);
             while ($handle->describe()->info->numActions < 2) {
-                CarbonImmutable::now() < $deadline or throw new \Exception('Workflow did not complete');
+                if (CarbonImmutable::now() >= $deadline) {
+                    throw new \Exception('Workflow did not complete');
+                }
                 \usleep(100_000);
             }
         } finally {

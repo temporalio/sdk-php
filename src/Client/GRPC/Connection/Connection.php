@@ -67,16 +67,24 @@ final class Connection implements ConnectionInterface
             return;
         }
 
-        $alive or throw new \RuntimeException('Failed to connect to Temporal service. Timeout exceeded.');
-        $state === ConnectionState::Idle and throw new \RuntimeException(
-            'Failed to connect to Temporal service. Channel is in idle state.',
-        );
-        $state === ConnectionState::TransientFailure and throw new \RuntimeException(
-            'Failed to connect to Temporal service. Channel is in transient failure state.',
-        );
-        $state === ConnectionState::Shutdown and throw new \RuntimeException(
-            'Failed to connect to Temporal service. Channel is in shutdown state.',
-        );
+        if (!$alive) {
+            throw new \RuntimeException('Failed to connect to Temporal service. Timeout exceeded.');
+        }
+        if ($state === ConnectionState::Idle) {
+            throw new \RuntimeException(
+                'Failed to connect to Temporal service. Channel is in idle state.',
+            );
+        }
+        if ($state === ConnectionState::TransientFailure) {
+            throw new \RuntimeException(
+                'Failed to connect to Temporal service. Channel is in transient failure state.',
+            );
+        }
+        if ($state === ConnectionState::Shutdown) {
+            throw new \RuntimeException(
+                'Failed to connect to Temporal service. Channel is in shutdown state.',
+            );
+        }
     }
 
     public function disconnect(): void

@@ -116,7 +116,9 @@ final class EnvironmentReadinessTestCase extends TestCase
             \unlink($file);
         }
 
-        \is_dir($this->dir) and \rmdir($this->dir);
+        if (\is_dir($this->dir)) {
+            \rmdir($this->dir);
+        }
     }
 
     /**

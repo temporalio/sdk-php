@@ -39,7 +39,7 @@ final class IntervalSpec
         \assert(DateInterval::assert($interval));
         $interval = DateInterval::parse($interval, DateInterval::FORMAT_SECONDS);
 
-        \assert($phase === null or DateInterval::assert($phase));
+        \assert($phase === null || DateInterval::assert($phase));
         $phase = DateInterval::parse($phase ?? new \DateInterval('PT0S'), DateInterval::FORMAT_SECONDS);
 
         return new self($interval, $phase);

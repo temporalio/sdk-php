@@ -59,9 +59,11 @@ final class RpcRetryOptions extends RetryOptions
     #[Pure]
     public function withCongestionInitialInterval(mixed $interval): self
     {
-        $interval === null || DateInterval::assert($interval) or throw new \InvalidArgumentException(
-            'Invalid interval value.',
-        );
+        if ($interval !== null && !DateInterval::assert($interval)) {
+            throw new \InvalidArgumentException(
+                'Invalid interval value.',
+            );
+        }
 
         $self = clone $this;
         $self->congestionInitialInterval = DateInterval::parseOrNull($interval, DateInterval::FORMAT_SECONDS);
@@ -80,9 +82,11 @@ final class RpcRetryOptions extends RetryOptions
     #[Pure]
     public function withMaximumJitterCoefficient(?float $coefficient): self
     {
-        $coefficient === null || ($coefficient >= 0.0 && $coefficient < 1.0) or throw new \InvalidArgumentException(
-            'Maximum jitter coefficient must be in range [0, 1).',
-        );
+        if (!($coefficient === null || ($coefficient >= 0.0 && $coefficient < 1.0))) {
+            throw new \InvalidArgumentException(
+                'Maximum jitter coefficient must be in range [0, 1).',
+            );
+        }
 
         $self = clone $this;
         $self->maximumJitterCoefficient = $coefficient ?? 0.1;

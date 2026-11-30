@@ -207,7 +207,9 @@ final class ReadOnlyCallbackTestCase extends TestCase
 
                 foreach ($reflection->getMethods() as $candidate) {
                     foreach ($candidate->getAttributes(UpdateValidatorMethod::class) as $validatorAttribute) {
-                        $validatorAttribute->newInstance()->forUpdate === $method->getName() and $validator = $candidate;
+                        if ($validatorAttribute->newInstance()->forUpdate === $method->getName()) {
+                            $validator = $candidate;
+                        }
                     }
                 }
 

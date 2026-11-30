@@ -76,12 +76,14 @@ final class EntityNameValidator
      */
     private static function validateCommonPrefix(string $name, string $target): void
     {
-        \str_starts_with($name, self::COMMON_BUILTIN_PREFIX) and throw new \InvalidArgumentException(
-            \sprintf(
-                "%s must not start with the internal prefix `%s`.",
-                $target,
-                self::COMMON_BUILTIN_PREFIX,
-            ),
-        );
+        if (\str_starts_with($name, self::COMMON_BUILTIN_PREFIX)) {
+            throw new \InvalidArgumentException(
+                \sprintf(
+                    "%s must not start with the internal prefix `%s`.",
+                    $target,
+                    self::COMMON_BUILTIN_PREFIX,
+                ),
+            );
+        }
     }
 }

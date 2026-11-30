@@ -41,7 +41,9 @@ class WorkerRestartTest extends TestCase
                 break;
             }
 
-            \microtime(true) > $deadline and throw throw new \RuntimeException('Activity did not start');
+            if (\microtime(true) > $deadline) {
+                throw throw new \RuntimeException('Activity did not start');
+            }
             \usleep(100_000);
         } while (true);
 

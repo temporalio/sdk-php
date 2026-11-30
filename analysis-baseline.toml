@@ -8,12 +8,6 @@ count = 1
 
 [[issues]]
 file = "src/Activity/ActivityOptions.php"
-code = "invalid-operand"
-message = "Right operand in `&&` operation is an `object`."
-count = 1
-
-[[issues]]
-file = "src/Activity/ActivityOptions.php"
 code = "missing-parameter-type"
 message = "Parameter `$timeout` is missing a type hint."
 count = 4
@@ -80,12 +74,6 @@ count = 1
 
 [[issues]]
 file = "src/Client/ActivityClient.php"
-code = "invalid-operand"
-message = "Right operand in `||` operation is an `object`."
-count = 5
-
-[[issues]]
-file = "src/Client/ActivityClient.php"
 code = "less-specific-nested-return-statement"
 message = '''Returned type `Temporal\Client\Common\Paginator<mixed>` is less specific than the declared return type `Temporal\Client\Common\Paginator<Temporal\Client\Activity\ActivityExecutionInfo>` for function `Temporal\Client\ActivityClient::listExecutions` due to nested 'mixed'.'''
 count = 1
@@ -137,12 +125,6 @@ file = "src/Client/ActivityClient.php"
 code = "mixed-property-type-coercion"
 message = 'A value with a less specific type `mixed` is being assigned to property `$client` (Temporal\Client\GRPC\ServiceClientInterface).'
 count = 1
-
-[[issues]]
-file = "src/Client/ActivityClient.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
-count = 5
 
 [[issues]]
 file = "src/Client/ActivityCompletionClientInterface.php"
@@ -1610,27 +1592,9 @@ count = 1
 
 [[issues]]
 file = "src/Client/Schedule/Action/StartWorkflowAction.php"
-code = "invalid-operand"
-message = "Right operand in `&&` operation is an `object`."
-count = 3
-
-[[issues]]
-file = "src/Client/Schedule/Action/StartWorkflowAction.php"
-code = "invalid-operand"
-message = "Right operand in `||` operation is an `object`."
-count = 4
-
-[[issues]]
-file = "src/Client/Schedule/Action/StartWorkflowAction.php"
 code = "invalid-property-write"
 message = 'Cannot initialize readonly property `Temporal\Workflow\WorkflowType::$name` from within `Temporal\Client\Schedule\Action\StartWorkflowAction`.'
 count = 1
-
-[[issues]]
-file = "src/Client/Schedule/Action/StartWorkflowAction.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
-count = 4
 
 [[issues]]
 file = "src/Client/Schedule/Info/ScheduleActionResult.php"
@@ -1796,6 +1760,12 @@ count = 1
 
 [[issues]]
 file = "src/Client/Schedule/ScheduleHandle.php"
+code = "impossible-condition"
+message = "This condition (type `false`) will always evaluate to false."
+count = 2
+
+[[issues]]
+file = "src/Client/Schedule/ScheduleHandle.php"
 code = "less-specific-return-statement"
 message = 'Returned type `ArrayIterator<int, DateTimeImmutable|DateTimeInterface>` is less specific than the declared return type `Countable&Traversable<int, DateTimeImmutable>` for function `Temporal\Client\Schedule\ScheduleHandle::listScheduleMatchingTimes`.'
 count = 1
@@ -1813,28 +1783,10 @@ message = "Assigning `mixed` type to a variable may lead to unexpected behavior.
 count = 1
 
 [[issues]]
-file = "src/Client/Schedule/ScheduleHandle.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is always true and right operand is not evaluated."
-count = 2
-
-[[issues]]
 file = "src/Client/Schedule/ScheduleOptions.php"
 code = "deprecated-property"
 message = 'Use of deprecated property `Temporal\Client\Schedule\ScheduleOptions::$namespace`.'
 count = 1
-
-[[issues]]
-file = "src/Client/Schedule/ScheduleOptions.php"
-code = "invalid-operand"
-message = "Right operand in `||` operation is an `object`."
-count = 2
-
-[[issues]]
-file = "src/Client/Schedule/ScheduleOptions.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
-count = 2
 
 [[issues]]
 file = "src/Client/Schedule/Spec/Range.php"
@@ -1916,6 +1868,12 @@ count = 1
 
 [[issues]]
 file = "src/Client/ScheduleClient.php"
+code = "impossible-condition"
+message = "This condition (type `false`) will always evaluate to false."
+count = 1
+
+[[issues]]
+file = "src/Client/ScheduleClient.php"
 code = "less-specific-nested-return-statement"
 message = '''Returned type `Temporal\Client\Common\Paginator<mixed>` is less specific than the declared return type `Temporal\Client\Common\Paginator<Temporal\Client\Schedule\Info\ScheduleListEntry>` for function `Temporal\Client\ScheduleClient::listSchedules` due to nested 'mixed'.'''
 count = 1
@@ -1975,18 +1933,6 @@ message = 'A value with a less specific type `mixed` is being assigned to proper
 count = 1
 
 [[issues]]
-file = "src/Client/ScheduleClient.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is always true and right operand is not evaluated."
-count = 1
-
-[[issues]]
-file = "src/Client/Update/UpdateHandle.php"
-code = "invalid-operand"
-message = "Right operand in `||` operation is an `object`."
-count = 1
-
-[[issues]]
 file = "src/Client/Update/UpdateHandle.php"
 code = "mixed-argument"
 message = 'Invalid argument type for argument #2 of `Temporal\DataConverter\ValuesInterface::getValue`: expected `ReflectionClass<object>|ReflectionType|Temporal\DataConverter\Type<bool>|null|string`, but found `mixed`.'
@@ -1996,12 +1942,6 @@ count = 1
 file = "src/Client/Update/UpdateHandle.php"
 code = "mixed-return-statement"
 message = 'Could not infer a precise return type for function `Temporal\Client\Update\UpdateHandle::getResult`. Saw type `mixed`.'
-count = 1
-
-[[issues]]
-file = "src/Client/Update/UpdateHandle.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
 count = 1
 
 [[issues]]
@@ -2192,12 +2132,6 @@ count = 1
 
 [[issues]]
 file = "src/Client/WorkflowOptions.php"
-code = "invalid-operand"
-message = "Right operand in `&&` operation is an `object`."
-count = 1
-
-[[issues]]
-file = "src/Client/WorkflowOptions.php"
 code = "missing-parameter-type"
 message = "Parameter `$delay` is missing a type hint."
 count = 1
@@ -2324,21 +2258,9 @@ count = 4
 
 [[issues]]
 file = "src/Common/EnvConfig/Client/ConfigProfile.php"
-code = "invalid-operand"
-message = "Right operand in `||` operation is an `object`."
-count = 2
-
-[[issues]]
-file = "src/Common/EnvConfig/Client/ConfigProfile.php"
 code = "less-specific-argument"
 message = 'Argument type mismatch for argument #1 of `Temporal\Common\EnvConfig\Client\ConfigProfile::mergeGrpcMeta`: expected `array<non-empty-string, list<string>>`, but provided type `array<array-key, mixed>` is less specific.'
 count = 1
-
-[[issues]]
-file = "src/Common/EnvConfig/Client/ConfigProfile.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
-count = 2
 
 [[issues]]
 file = "src/Common/EnvConfig/Client/ConfigToml.php"
@@ -2369,12 +2291,6 @@ file = "src/Common/EnvConfig/Client/ConfigToml.php"
 code = "invalid-iterator"
 message = "The expression provided to `foreach` is not iterable. It resolved to type `mixed`, which is not iterable."
 count = 1
-
-[[issues]]
-file = "src/Common/EnvConfig/Client/ConfigToml.php"
-code = "invalid-operand"
-message = "Right operand in `||` operation is an `array`."
-count = 3
 
 [[issues]]
 file = "src/Common/EnvConfig/Client/ConfigToml.php"
@@ -2452,24 +2368,12 @@ count = 1
 file = "src/Common/EnvConfig/Client/ConfigToml.php"
 code = "mixed-assignment"
 message = "Assigning `mixed` type to a variable may lead to unexpected behavior."
-count = 9
+count = 10
 
 [[issues]]
 file = "src/Common/EnvConfig/Client/ConfigToml.php"
 code = "overly-wide-return-type"
 message = 'Declared return type `Temporal\Common\EnvConfig\Client\ConfigTls|null` for `parseTls` has unused branches: `null`.'
-count = 1
-
-[[issues]]
-file = "src/Common/EnvConfig/Client/ConfigToml.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always falsy."
-count = 3
-
-[[issues]]
-file = "src/Common/EnvConfig/Client/ConfigToml.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
 count = 1
 
 [[issues]]
@@ -2489,18 +2393,6 @@ file = "src/Common/EnvConfig/ConfigClient.php"
 code = "mixed-operand"
 message = "Invalid left operand: type `nonnull` cannot be reliably used in string concatenation."
 count = 4
-
-[[issues]]
-file = "src/Common/EnvConfig/ConfigClient.php"
-code = "null-operand"
-message = "Right operand in `||` operation is `null`, which coerces to `false`."
-count = 1
-
-[[issues]]
-file = "src/Common/EnvConfig/ConfigClient.php"
-code = "possibly-false-argument"
-message = 'Argument #1 of method `Temporal\Common\EnvConfig\Client\ConfigToml::fromString` is possibly `false`, but parameter type `string` does not accept it.'
-count = 1
 
 [[issues]]
 file = "src/Common/MethodRetry.php"
@@ -3002,12 +2894,6 @@ count = 1
 
 [[issues]]
 file = "src/Exception/Failure/FailureConverter.php"
-code = "invalid-operand"
-message = "Right operand in `||` operation is an `object`."
-count = 1
-
-[[issues]]
-file = "src/Exception/Failure/FailureConverter.php"
 code = "invalid-return-statement"
 message = 'Invalid return type for function `Temporal\Exception\Failure\FailureConverter::mapExceptionToFailure`: expected `Temporal\Api\Failure\V1\Failure`, but found `Temporal\Api\Failure\V1\Failure|null`.'
 count = 1
@@ -3100,12 +2986,6 @@ count = 1
 file = "src/Exception/Failure/FailureConverter.php"
 code = "possibly-null-argument"
 message = 'Argument #1 of method `Temporal\Exception\Failure\FailureConverter::mapFailureToException` is possibly `null`, but parameter type `Temporal\Api\Failure\V1\Failure` does not accept it.'
-count = 1
-
-[[issues]]
-file = "src/Exception/Failure/FailureConverter.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
 count = 1
 
 [[issues]]
@@ -3596,12 +3476,6 @@ count = 2
 
 [[issues]]
 file = "src/Internal/Client/WorkflowStarter.php"
-code = "invalid-operand"
-message = "Right operand in `||` operation is an `object`."
-count = 4
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStarter.php"
 code = "missing-template-parameter"
 message = "Too few template arguments for `ArrayAccess`: expected at least 2, but found 1."
 count = 1
@@ -3650,12 +3524,6 @@ count = 4
 
 [[issues]]
 file = "src/Internal/Client/WorkflowStarter.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
-count = 4
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStarter.php"
 code = "redundant-nullsafe-operator"
 message = "Redundant nullsafe operator (`?->`) used on an expression that is never `null`."
 count = 1
@@ -3665,12 +3533,6 @@ file = "src/Internal/Client/WorkflowStub.php"
 code = "imprecise-type"
 message = "Type `array` in parameter `$details` is imprecise, equivalent to `array<array-key, mixed>`."
 count = 1
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStub.php"
-code = "invalid-operand"
-message = "Right operand in `||` operation is an `object`."
-count = 2
 
 [[issues]]
 file = "src/Internal/Client/WorkflowStub.php"
@@ -3785,12 +3647,6 @@ file = "src/Internal/Client/WorkflowStub.php"
 code = "possibly-null-argument"
 message = 'Argument #2 of method `Temporal\Exception\Client\WorkflowQueryRejectedException::__construct` is possibly `null`, but parameter type `string` does not accept it.'
 count = 1
-
-[[issues]]
-file = "src/Internal/Client/WorkflowStub.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
-count = 2
 
 [[issues]]
 file = "src/Internal/Declaration/Dispatcher/AutowiredPayloads.php"
@@ -4088,12 +3944,6 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Declaration/Reader/WorkflowReader.php"
-code = "impossible-null-type-comparison"
-message = "Impossible condition: variable `$retry` can never be non-`null`."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Reader/WorkflowReader.php"
 code = "invalid-argument"
 message = 'Invalid argument type for argument #2 of `Temporal\Internal\Declaration\Reader\WorkflowReader::withMethods`: expected `Temporal\Internal\Declaration\Prototype\WorkflowPrototype`, but found `Temporal\Internal\Declaration\Prototype\ActivityPrototype|false`.'
 count = 1
@@ -4142,12 +3992,6 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Declaration/Reader/WorkflowReader.php"
-code = "null-operand"
-message = "Right operand in `||` operation is `null`, which coerces to `false`."
-count = 4
-
-[[issues]]
-file = "src/Internal/Declaration/Reader/WorkflowReader.php"
 code = "possibly-false-argument"
 message = 'Argument #2 of method `Temporal\Internal\Declaration\Reader\WorkflowReader::withMethods` is possibly `false`, but parameter type `Temporal\Internal\Declaration\Prototype\WorkflowPrototype` does not accept it.'
 count = 1
@@ -4192,37 +4036,19 @@ count = 1
 file = "src/Internal/Declaration/Reader/WorkflowReader.php"
 code = "redundant-comparison"
 message = "Redundant `!==` comparison: left-hand side is always not identical to right-hand side."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Reader/WorkflowReader.php"
-code = "redundant-comparison"
-message = "Redundant `===` comparison: left-hand side is never identical to right-hand side."
-count = 1
+count = 2
 
 [[issues]]
 file = "src/Internal/Declaration/Reader/WorkflowReader.php"
 code = "redundant-condition"
 message = "This condition (type `true`) will always evaluate to true."
-count = 1
+count = 2
 
 [[issues]]
 file = "src/Internal/Declaration/Reader/WorkflowReader.php"
 code = "redundant-docblock-type"
 message = "Redundant docblock type for variable `$group`."
 count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Reader/WorkflowReader.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is always falsy and right operand is always falsy."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/Reader/WorkflowReader.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always falsy."
-count = 3
 
 [[issues]]
 file = "src/Internal/Declaration/WorkflowInstance.php"
@@ -4246,18 +4072,6 @@ count = 1
 file = "src/Internal/Declaration/WorkflowInstance/SignalDispatcher.php"
 code = "uninitialized-property"
 message = 'Property `$onSignal` is not initialized in the constructor of class `Temporal\Internal\Declaration\WorkflowInstance\SignalDispatcher`.'
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/WorkflowInstance/UpdateDispatcher.php"
-code = "invalid-operand"
-message = "Right operand in `||` operation is an `object`."
-count = 1
-
-[[issues]]
-file = "src/Internal/Declaration/WorkflowInstance/UpdateDispatcher.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
 count = 1
 
 [[issues]]
@@ -4334,18 +4148,6 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Mapper/PendingActivityInfoMapper.php"
-code = "invalid-operand"
-message = "Right operand in `&&` operation is an `object`."
-count = 1
-
-[[issues]]
-file = "src/Internal/Mapper/PendingActivityInfoMapper.php"
-code = "invalid-operand"
-message = "Right operand in `||` operation is an `object`."
-count = 1
-
-[[issues]]
-file = "src/Internal/Mapper/PendingActivityInfoMapper.php"
 code = "invalid-property-write"
 message = 'Cannot initialize readonly property `Temporal\Activity\ActivityType::$name` from within `Temporal\Internal\Mapper\PendingActivityInfoMapper`.'
 count = 1
@@ -4360,12 +4162,6 @@ count = 1
 file = "src/Internal/Mapper/PendingActivityInfoMapper.php"
 code = "possibly-invalid-argument"
 message = 'Possible argument type mismatch for argument #2 of `Temporal\Common\Versioning\WorkerDeploymentVersion::new`: expected `non-empty-string`, but possibly received `string`.'
-count = 1
-
-[[issues]]
-file = "src/Internal/Mapper/PendingActivityInfoMapper.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
 count = 1
 
 [[issues]]
@@ -4490,12 +4286,6 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Mapper/WorkflowExecutionConfigMapper.php"
-code = "invalid-operand"
-message = "Right operand in `&&` operation is an `object`."
-count = 1
-
-[[issues]]
-file = "src/Internal/Mapper/WorkflowExecutionConfigMapper.php"
 code = "mixed-argument"
 message = 'Invalid argument type for argument #1 of `Temporal\Client\Workflow\UserMetadata::__construct`: expected `string`, but found `mixed`.'
 count = 1
@@ -4516,12 +4306,6 @@ count = 1
 file = "src/Internal/Mapper/WorkflowExecutionInfoMapper.php"
 code = "deprecated-method"
 message = 'Call to deprecated method: `Temporal\Api\Workflow\V1\WorkflowExecutionInfo::getMostRecentWorkerVersionStamp`.'
-count = 1
-
-[[issues]]
-file = "src/Internal/Mapper/WorkflowExecutionInfoMapper.php"
-code = "invalid-operand"
-message = "Right operand in `&&` operation is an `object`."
 count = 1
 
 [[issues]]
@@ -4568,12 +4352,6 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Marshaller/Mapper/AttributeMapper.php"
-code = "invalid-operand"
-message = "Right operand in `||` operation is an `object`."
-count = 1
-
-[[issues]]
-file = "src/Internal/Marshaller/Mapper/AttributeMapper.php"
 code = "missing-parameter-type"
 message = "Parameter `$value` is missing a type hint."
 count = 1
@@ -4606,12 +4384,6 @@ count = 2
 file = "src/Internal/Marshaller/Mapper/AttributeMapper.php"
 code = "redundant-docblock-type"
 message = "Redundant docblock type for variable `$marshal`."
-count = 1
-
-[[issues]]
-file = "src/Internal/Marshaller/Mapper/AttributeMapper.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
 count = 1
 
 [[issues]]
@@ -5336,12 +5108,6 @@ count = 1
 
 [[issues]]
 file = "src/Internal/Support/DateInterval.php"
-code = "mixed-operand"
-message = "Right operand in `||` operation has `mixed` type."
-count = 1
-
-[[issues]]
-file = "src/Internal/Support/DateInterval.php"
 code = "possibly-invalid-operand"
 message = "Possibly invalid type for left operand."
 count = 1
@@ -5563,12 +5329,6 @@ message = "Assigning `mixed` type to a variable may lead to unexpected behavior.
 count = 2
 
 [[issues]]
-file = "src/Internal/Support/StackRenderer.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
-count = 1
-
-[[issues]]
 file = "src/Internal/Traits/CloneWith.php"
 code = "mixed-assignment"
 message = "Assigning `mixed` type to a variable may lead to unexpected behavior."
@@ -5683,12 +5443,6 @@ message = "Function `getValue` is missing a return type hint."
 count = 1
 
 [[issues]]
-file = "src/Internal/Transport/DetachedClient.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always falsy."
-count = 1
-
-[[issues]]
 file = "src/Internal/Transport/Request/GetChildWorkflowExecution.php"
 code = "mixed-property-type-coercion"
 message = "A value with a less specific type `nonnull` is being assigned to property `$parentClosePolicy` (int)."
@@ -5752,12 +5506,6 @@ count = 1
 file = "src/Internal/Transport/Router/DestroyWorkflow.php"
 code = "non-existent-method"
 message = 'Method `pull` does not exist on type `Temporal\Internal\Repository\RepositoryInterface`.'
-count = 1
-
-[[issues]]
-file = "src/Internal/Transport/Router/DestroyWorkflow.php"
-code = "redundant-logical-operation"
-message = "Redundant `and` operation: left operand is evaluated and right operand is always falsy."
 count = 1
 
 [[issues]]
@@ -5944,12 +5692,6 @@ count = 1
 file = "src/Internal/Transport/Router/InvokeUpdate.php"
 code = "possibly-undefined-string-array-index"
 message = "Possibly undefined array key `string('updateId')` accessed on `array<non-empty-string, mixed>`."
-count = 1
-
-[[issues]]
-file = "src/Internal/Transport/Router/InvokeUpdate.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always falsy."
 count = 1
 
 [[issues]]
@@ -6361,12 +6103,6 @@ message = "Type `array` in return type of `context` is imprecise, equivalent to 
 count = 1
 
 [[issues]]
-file = "src/Internal/Workflow/Logger.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always falsy."
-count = 9
-
-[[issues]]
 file = "src/Internal/Workflow/Process/DeferredGenerator.php"
 code = "mixed-assignment"
 message = "Assigning `mixed` type to a variable may lead to unexpected behavior."
@@ -6376,18 +6112,6 @@ count = 1
 file = "src/Internal/Workflow/Process/DeferredGenerator.php"
 code = "mixed-return-statement"
 message = 'Could not infer a precise return type for function `Temporal\Internal\Workflow\Process\DeferredGenerator::getDummyGenerator`. Saw type `nonnull`.'
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/Process/DeferredGenerator.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always falsy."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/Process/DeferredGenerator.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
 count = 1
 
 [[issues]]
@@ -6448,12 +6172,6 @@ count = 5
 file = "src/Internal/Workflow/Process/Scope.php"
 code = "mixed-assignment"
 message = "Assigning `mixed` type to a variable may lead to unexpected behavior."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/Process/Scope.php"
-code = "redundant-logical-operation"
-message = "Redundant `and` operation: left operand is evaluated and right operand is always falsy."
 count = 1
 
 [[issues]]
@@ -6550,12 +6268,6 @@ count = 1
 file = "src/Internal/Workflow/WorkflowContext.php"
 code = "imprecise-type"
 message = "Type `array` in property `$trace` is imprecise, equivalent to `array<array-key, mixed>`."
-count = 1
-
-[[issues]]
-file = "src/Internal/Workflow/WorkflowContext.php"
-code = "invalid-operand"
-message = "Right operand in `&&` operation is an `object`."
 count = 1
 
 [[issues]]
@@ -6729,7 +6441,7 @@ count = 1
 [[issues]]
 file = "src/Internal/Workflow/WorkflowContext.php"
 code = "too-many-arguments"
-message = "Too many arguments provided for closure `{closure:src/Internal/Workflow/WorkflowContext.php:871:58}`."
+message = "Too many arguments provided for closure `{closure:src/Internal/Workflow/WorkflowContext.php:872:30}`."
 count = 1
 
 [[issues]]
@@ -7346,12 +7058,6 @@ count = 1
 
 [[issues]]
 file = "src/Worker/Transport/Codec/ProtoCodec/Encoder.php"
-code = "invalid-operand"
-message = "Right operand in `&&` operation is an `object`."
-count = 2
-
-[[issues]]
-file = "src/Worker/Transport/Codec/ProtoCodec/Encoder.php"
 code = "possibly-false-argument"
 message = 'Argument #1 of method `RoadRunner\Temporal\DTO\V1\Message::setOptions` is possibly `false`, but parameter type `string` does not accept it.'
 count = 2
@@ -7360,12 +7066,6 @@ count = 2
 file = "src/Worker/Transport/Codec/ProtoCodec/Encoder.php"
 code = "possibly-null-argument"
 message = 'Argument #1 of method `Temporal\Exception\Failure\FailureConverter::mapExceptionToFailure` is possibly `null`, but parameter type `Throwable` does not accept it.'
-count = 2
-
-[[issues]]
-file = "src/Worker/Transport/Codec/ProtoCodec/Encoder.php"
-code = "redundant-logical-operation"
-message = "Redundant `and` operation: left operand is evaluated and right operand is always truthy."
 count = 2
 
 [[issues]]
@@ -7778,12 +7478,6 @@ count = 1
 
 [[issues]]
 file = "src/Workflow/ChildWorkflowOptions.php"
-code = "invalid-operand"
-message = "Right operand in `&&` operation is an `object`."
-count = 3
-
-[[issues]]
-file = "src/Workflow/ChildWorkflowOptions.php"
 code = "missing-parameter-type"
 message = "Parameter `$timeout` is missing a type hint."
 count = 3
@@ -7961,12 +7655,6 @@ file = "testing/src/Command.php"
 code = "mixed-assignment"
 message = "Assigning `mixed` type to a variable may lead to unexpected behavior."
 count = 2
-
-[[issues]]
-file = "testing/src/Command.php"
-code = "redundant-logical-operation"
-message = "Redundant `or` operation: left operand is evaluated and right operand is always truthy."
-count = 4
 
 [[issues]]
 file = "testing/src/DelayedCallbackScheduler.php"

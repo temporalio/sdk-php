@@ -86,8 +86,16 @@ class TestWorkflow
                 ),
         );
 
-        Workflow\ChildWorkflowOptions::new()->priority->priorityKey === Workflow::getInfo()->priority->priorityKey or
-        throw new ApplicationFailure('Child Workflow priority is not the same as the parent by default', 'error', true);
+        if (
+            Workflow\ChildWorkflowOptions::new()->priority->priorityKey
+            !== Workflow::getInfo()->priority->priorityKey
+        ) {
+            throw new ApplicationFailure(
+                'Child Workflow priority is not the same as the parent by default',
+                'error',
+                true,
+            );
+        }
 
         if ($runChild) {
             $child = yield Workflow::executeChildWorkflow(

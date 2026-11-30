@@ -65,15 +65,17 @@ final class DateInterval
                 $carbon = CarbonInterval::fromString($interval);
                 if (self::isIso8601DurationFormat($interval)) {
                     $builtin = new \DateInterval($interval);
-                    $carbon->compare($builtin) === 0 or \trigger_error(
-                        \sprintf(
-                            'Ambiguous duration "%s": Carbon and DateInterval parse it differently. ' .
-                            'Use new \DateInterval("%s") for ISO 8601 standard parsing or PT/P prefix to clarify intent.',
-                            $interval,
-                            $interval,
-                        ),
-                        \E_USER_WARNING,
-                    );
+                    if ($carbon->compare($builtin) !== 0) {
+                        \trigger_error(
+                            \sprintf(
+                                'Ambiguous duration "%s": Carbon and DateInterval parse it differently. ' .
+                                'Use new \DateInterval("%s") for ISO 8601 standard parsing or PT/P prefix to clarify intent.',
+                                $interval,
+                                $interval,
+                            ),
+                            \E_USER_WARNING,
+                        );
+                    }
                 }
 
                 return $carbon;

@@ -86,7 +86,9 @@ final class ReplayerTestCase extends TestCase
         $run->getResult('string');
         $file = \dirname(__DIR__, 2) . '/runtime/tests/history.json';
         try {
-            \is_dir(\dirname($file)) or \mkdir(\dirname($file), recursive: true);
+            if (!\is_dir(\dirname($file))) {
+                \mkdir(\dirname($file), recursive: true);
+            }
             if (\is_file($file)) {
                 \unlink($file);
             }

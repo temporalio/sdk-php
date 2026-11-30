@@ -24,13 +24,15 @@ final class ArchTest extends TestCase
         foreach ($layer as $object) {
             foreach ($object->uses as $use) {
                 foreach ($functions as $function) {
-                    $function === $use and throw new \Exception(
-                        \sprintf(
-                            'Function `%s()` is used in %s.',
-                            $function,
-                            $object->name,
-                        ),
-                    );
+                    if ($function === $use) {
+                        throw new \Exception(
+                            \sprintf(
+                                'Function `%s()` is used in %s.',
+                                $function,
+                                $object->name,
+                            ),
+                        );
+                    }
                 }
             }
         }

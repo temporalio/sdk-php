@@ -386,7 +386,9 @@ final class WorkflowOptions extends Options
     #[Pure]
     public function withWorkflowIdReusePolicy(IdReusePolicy|int $policy): self
     {
-        \is_int($policy) and $policy = IdReusePolicy::from($policy);
+        if (\is_int($policy)) {
+            $policy = IdReusePolicy::from($policy);
+        }
 
         $self = clone $this;
         $self->workflowIdReusePolicy = $policy->value;

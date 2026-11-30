@@ -54,6 +54,8 @@ class FeatureWorkflow
     #[Workflow\UpdateValidatorMethod('my_update')]
     public function myValidateUpdate(string $arg): void
     {
-        $arg === 'bad-update-arg' and throw new \Exception('Invalid Update argument');
+        if ($arg === 'bad-update-arg') {
+            throw new \Exception('Invalid Update argument');
+        }
     }
 }

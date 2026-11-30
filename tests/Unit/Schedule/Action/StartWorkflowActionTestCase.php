@@ -74,7 +74,9 @@ class StartWorkflowActionTestCase extends TestCase
     public function testWithInput(mixed $input, array $expect, mixed $initInput = null, array $initExpect = []): void
     {
         $init = StartWorkflowAction::new('TestWorkflow');
-        $initInput === null or $init = $init->withInput($initInput);
+        if ($initInput !== null) {
+            $init = $init->withInput($initInput);
+        }
 
         $new = $init->withInput($input);
 
@@ -121,7 +123,9 @@ class StartWorkflowActionTestCase extends TestCase
         string $initExpect = '0/0/0/0/0/0',
     ): void {
         $init = StartWorkflowAction::new('TestWorkflow');
-        $initTimeout === null or $init = $init->withWorkflowExecutionTimeout($initTimeout);
+        if ($initTimeout !== null) {
+            $init = $init->withWorkflowExecutionTimeout($initTimeout);
+        }
 
         $new = $init->withWorkflowExecutionTimeout($timeout);
 
@@ -138,7 +142,9 @@ class StartWorkflowActionTestCase extends TestCase
         string $initExpect = '0/0/0/0/0/0',
     ): void {
         $init = StartWorkflowAction::new('TestWorkflow');
-        $initTimeout === null or $init = $init->withWorkflowRunTimeout($initTimeout);
+        if ($initTimeout !== null) {
+            $init = $init->withWorkflowRunTimeout($initTimeout);
+        }
 
         $new = $init->withWorkflowRunTimeout($timeout);
 
@@ -155,7 +161,9 @@ class StartWorkflowActionTestCase extends TestCase
         string $initExpect = '0/0/0/0/0/0',
     ): void {
         $init = StartWorkflowAction::new('TestWorkflow');
-        $initTimeout === null or $init = $init->withWorkflowTaskTimeout($initTimeout);
+        if ($initTimeout !== null) {
+            $init = $init->withWorkflowTaskTimeout($initTimeout);
+        }
 
         $new = $init->withWorkflowTaskTimeout($timeout);
 
@@ -210,7 +218,9 @@ class StartWorkflowActionTestCase extends TestCase
     public function testWithMemo(mixed $values, array $expect, mixed $initValues = null, array $initExpect = []): void
     {
         $init = StartWorkflowAction::new('TestWorkflow');
-        $initValues === null or $init = $init->withMemo($initValues);
+        if ($initValues !== null) {
+            $init = $init->withMemo($initValues);
+        }
 
         $new = $init->withMemo($values);
 
@@ -225,7 +235,9 @@ class StartWorkflowActionTestCase extends TestCase
     public function testWithSearchAttributes(mixed $values, array $expect, mixed $initValues = null, array $initExpect = []): void
     {
         $init = StartWorkflowAction::new('TestWorkflow');
-        $initValues === null or $init = $init->withSearchAttributes($initValues);
+        if ($initValues !== null) {
+            $init = $init->withSearchAttributes($initValues);
+        }
 
         $new = $init->withSearchAttributes($values);
 

@@ -92,6 +92,8 @@ class FeatureWorkflow
     #[Workflow\UpdateValidatorMethod('throw_or_done')]
     public function validateThrowOrDone(bool $doThrow): void
     {
-        $doThrow and throw new \RuntimeException('This will fail validation, not task');
+        if ($doThrow) {
+            throw new \RuntimeException('This will fail validation, not task');
+        }
     }
 }

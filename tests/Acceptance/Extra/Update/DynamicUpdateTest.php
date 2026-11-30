@@ -82,7 +82,11 @@ class TestWorkflow
         Workflow::registerUpdate(
             self::UPDATE_METHOD_WV,
             fn(int $value): int => $value,
-            fn(int $value) => $value > 0 or throw new \InvalidArgumentException('Value must be positive'),
+            function (int $value): void {
+                if ($value <= 0) {
+                    throw new \InvalidArgumentException('Value must be positive');
+                }
+            },
         );
         yield Workflow::await(fn() => $this->exit);
         return $this->result;

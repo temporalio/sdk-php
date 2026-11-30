@@ -49,13 +49,19 @@ final class BackoffThrottler
         private readonly float $maxJitterCoefficient,
         private readonly float $backoffCoefficient,
     ) {
-        $maxJitterCoefficient >= 0 && $maxJitterCoefficient < 1 or throw new \InvalidArgumentException(
-            '$jitterCoefficient must be in the range [0.0, 1.0).',
-        );
-        $this->maxInterval > 0 or throw new \InvalidArgumentException('$maxInterval must be greater than 0.');
-        $this->backoffCoefficient >= 1.0 or throw new \InvalidArgumentException(
-            '$backoffCoefficient must be greater than 1.',
-        );
+        if (!($maxJitterCoefficient >= 0 && $maxJitterCoefficient < 1)) {
+            throw new \InvalidArgumentException(
+                '$jitterCoefficient must be in the range [0.0, 1.0).',
+            );
+        }
+        if (!($this->maxInterval > 0)) {
+            throw new \InvalidArgumentException('$maxInterval must be greater than 0.');
+        }
+        if (!($this->backoffCoefficient >= 1.0)) {
+            throw new \InvalidArgumentException(
+                '$backoffCoefficient must be greater than 1.',
+            );
+        }
     }
 
     /**
@@ -73,8 +79,12 @@ final class BackoffThrottler
      */
     public function calculateSleepTime(int $failureCount, int $initialInterval): int
     {
-        $failureCount > 0 or throw new \InvalidArgumentException('$failureCount must be greater than 0.');
-        $initialInterval > 0 or throw new \InvalidArgumentException('$initialInterval must be greater than 0.');
+        if (!($failureCount > 0)) {
+            throw new \InvalidArgumentException('$failureCount must be greater than 0.');
+        }
+        if (!($initialInterval > 0)) {
+            throw new \InvalidArgumentException('$initialInterval must be greater than 0.');
+        }
 
         // Choose a random number in the range -maxJitterCoefficient ... +maxJitterCoefficient
         $jitter = \random_int(-1000, 1000) * $this->maxJitterCoefficient / 1000;
