@@ -154,7 +154,7 @@ final class ExecutionStartedSubscriber implements ExecutionStartedSubscriberInte
                 ['credentials' => \Grpc\ChannelCredentials::createInsecure()],
             ),
         );
-        $nexusHttp = new NexusHttpClient(HttpClient::createForBaseUri("http://{$nexusHost}:7243"));
+        $nexusHttp = new NexusHttpClient(HttpClient::createForBaseUri("http://{$nexusHost}:" . TemporalStarter::httpPort()));
 
         $activityClient = ActivityClient::create(
             serviceClient: $serviceClient,

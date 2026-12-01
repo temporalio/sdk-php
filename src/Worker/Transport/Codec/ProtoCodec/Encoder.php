@@ -58,7 +58,7 @@ class Encoder
                 }
 
                 $msg->setCommand($cmd->getName());
-                $msg->setOptions(\json_encode($options, \JSON_THROW_ON_ERROR));
+                $msg->setOptions(\json_encode($options));
                 $msg->setPayloads($cmd->getPayloads()->toPayloads());
                 $msg->setHeader($header->toHeader());
 
@@ -69,17 +69,13 @@ class Encoder
                 return $msg;
 
             case $cmd instanceof FailureResponseInterface:
-                if (\is_int($cmd->getID())) {
-                    $msg->setId($cmd->getID());
-                }
+                \is_int($cmd->getID()) and $msg->setId($cmd->getID());
                 $msg->setFailure(FailureConverter::mapExceptionToFailure($cmd->getFailure(), $this->converter));
 
                 return $msg;
 
             case $cmd instanceof SuccessResponseInterface:
-                if (\is_int($cmd->getID())) {
-                    $msg->setId($cmd->getID());
-                }
+                \is_int($cmd->getID()) and $msg->setId($cmd->getID());
                 $cmd->getPayloads()->setDataConverter($this->converter);
                 $msg->setPayloads($cmd->getPayloads()->toPayloads());
 
@@ -92,7 +88,7 @@ class Encoder
                 }
 
                 $msg->setCommand($cmd->getCommand());
-                $msg->setOptions(\json_encode($options, \JSON_THROW_ON_ERROR));
+                $msg->setOptions(\json_encode($options, JSON_INVALID_UTF8_IGNORE | JSON_UNESCAPED_UNICODE));
 
                 $updatePayloads = $cmd->getPayloads();
                 if ($cmd->getFailure() !== null) {

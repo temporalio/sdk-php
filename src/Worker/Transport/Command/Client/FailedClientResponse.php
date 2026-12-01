@@ -17,7 +17,7 @@ final class FailedClientResponse implements FailureResponseInterface
 {
     public function __construct(
         private readonly int|string $id,
-        private readonly \Throwable $failure,
+        private readonly ?\Throwable $failure = null,
     ) {}
 
     public function getID(): string|int

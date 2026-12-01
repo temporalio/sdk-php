@@ -70,9 +70,7 @@ final class InvokeUpdate extends WorkflowProcessAwareRoute
                 $validator = $updateDispatcher->findValidateUpdateHandler($name);
 
                 // Validation will be passed if no validation handler is found
-                if ($validator !== null) {
-                    $validator($input);
-                }
+                $validator === null or $validator($input);
 
                 $context->getClient()->send(new CommandResponse(
                     command: self::COMMAND_VALIDATED,

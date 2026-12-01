@@ -69,7 +69,7 @@ final class GetWorkerInfo extends Route
             'operations' => \array_keys($service->getOperations()),
         ];
 
-        $plugins = $this->map($this->pluginRegistry->getPlugins(PluginInterface::class), static fn(PluginInterface $plugin): array => [
+        $map = $this->map($this->pluginRegistry->getPlugins(PluginInterface::class), static fn(PluginInterface $plugin): array => [
             'Name' => $plugin->getName(),
             'Version' => null,
         ]);
@@ -81,7 +81,7 @@ final class GetWorkerInfo extends Route
             // ActivityInfo[]
             'Activities' => $this->map($worker->getActivities(), $activityMap),
             'PhpSdkVersion' => SdkVersion::getSdkVersion(),
-            'Plugins' => $plugins,
+            'Plugins' => $map,
             'Flags' => (object) $this->prepareFlags(),
             'NexusServices' => $this->map($worker->getNexusServices(), $nexusServiceMap),
         ];

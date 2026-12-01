@@ -66,8 +66,8 @@ final class ServiceContainer
         public readonly ?WorkflowClientInterface $workflowClient = null,
     ) {
         $this->workflows = new WorkflowCollection();
-        $this->running = new ProcessCollection();
         $this->activities = new ActivityCollection();
+        $this->running = new ProcessCollection();
         $this->workflowsReader = new WorkflowReader($this->reader);
         $this->activitiesReader = new ActivityReader($this->reader);
 

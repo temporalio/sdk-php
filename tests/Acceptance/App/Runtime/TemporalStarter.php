@@ -9,10 +9,17 @@ use Temporal\Testing\Environment;
 
 final class TemporalStarter
 {
+    private const DEFAULT_HTTP_PORT = '7243';
+
     public function __construct(
         private Environment $environment,
     ) {
         \register_shutdown_function(fn() => $this->stop());
+    }
+
+    public static function httpPort(): string
+    {
+        return \getenv('TEMPORAL_HTTP_PORT') ?: self::DEFAULT_HTTP_PORT;
     }
 
     public function start(): void
@@ -25,7 +32,7 @@ final class TemporalStarter
 
         $this->environment->startTemporalServer(
             parameters: [
-                '--http-port', '7243',
+                '--http-port', self::httpPort(),
                 '--dynamic-config-value', 'frontend.enableUpdateWorkflowExecution=true',
                 '--dynamic-config-value', 'frontend.enableUpdateWorkflowExecutionAsyncAccepted=true',
                 '--dynamic-config-value', 'frontend.enableExecuteMultiOperation=true',

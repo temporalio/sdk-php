@@ -117,12 +117,11 @@ try {
         ),
     );
 
-    $workerFactory =  $container->get(\Temporal\Tests\Acceptance\App\Feature\WorkerFactory::class);
+    $workerFactory = $container->get(\Temporal\Tests\Acceptance\App\Feature\WorkerFactory::class);
     $getWorker = static function (Feature $feature) use (&$workers, $workerFactory): WorkerInterface {
         return $workers[$feature->taskQueue] ??= $workerFactory->createWorker($feature);
     };
 
-    // Bind services
     $container->bindSingleton(State::class, $runtime);
     $container->bindSingleton(LoggerInterface::class, $logger);
     $container->bindSingleton(ServiceClientInterface::class, $serviceClient);
@@ -142,7 +141,6 @@ try {
         $getWorker($feature)->registerActivityImplementations($container->make($activity));
     }
 
-    // Register Nexus Services
     foreach ($runtime->nexusServices() as $feature => $nexusService) {
         $getWorker($feature)->registerNexusServiceImplementation($container->make($nexusService));
     }
