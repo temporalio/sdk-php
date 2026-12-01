@@ -24,14 +24,6 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(AsyncOperationStartResult::class)]
 final class OperationStartResultTest extends TestCase
 {
-    public function testSyncFactoryReturnsSyncSubclass(): void
-    {
-        $result = OperationStartResult::sync(null);
-
-        self::assertInstanceOf(SyncOperationStartResult::class, $result);
-        self::assertNull($result->value);
-    }
-
     public function testSyncCarriesValue(): void
     {
         $result = OperationStartResult::sync('hello');
@@ -47,23 +39,5 @@ final class OperationStartResultTest extends TestCase
 
         self::assertInstanceOf(AsyncOperationStartResult::class, $result);
         self::assertSame($info, $result->info);
-    }
-
-    public function testPatternMatchWithInstanceOf(): void
-    {
-        $results = [
-            OperationStartResult::sync('v'),
-            OperationStartResult::async(new OperationInfo('tok', OperationState::Running)),
-        ];
-
-        $summary = \array_map(
-            static fn(OperationStartResult $r): string => match (true) {
-                $r instanceof SyncOperationStartResult  => "sync:{$r->value}",
-                $r instanceof AsyncOperationStartResult => "async:{$r->info->token}",
-            },
-            $results,
-        );
-
-        self::assertSame(['sync:v', 'async:tok'], $summary);
     }
 }

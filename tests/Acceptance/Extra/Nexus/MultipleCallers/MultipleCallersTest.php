@@ -6,10 +6,10 @@ namespace Temporal\Tests\Acceptance\Extra\Nexus\MultipleCallers;
 
 use Carbon\CarbonInterval;
 use PHPUnit\Framework\Attributes\Test;
+use Temporal\Api\Enums\V1\EventType;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
 use Temporal\Common\WorkflowIdConflictPolicy;
-use Temporal\Exception\Client\WorkflowNotFoundException;
 use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Service;
 use Temporal\Nexus\WorkflowHandle;
@@ -17,6 +17,7 @@ use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
 use Temporal\Tests\Acceptance\Extra\Nexus\NexusEndpoints;
+use Temporal\Tests\Acceptance\Extra\Nexus\NexusHistoryAssertions;
 use Temporal\Tests\Acceptance\Extra\Nexus\NexusWorkerOptions;
 use Temporal\Workflow;
 use Temporal\Workflow\NexusOperationOptions;
@@ -27,6 +28,7 @@ use Temporal\Workflow\WorkflowMethod;
 #[Worker(options: [NexusWorkerOptions::class, 'default'])]
 class MultipleCallersTest extends TestCase
 {
+    use NexusHistoryAssertions;
 
     #[Test]
     public function twoCallersShareOneAsyncHandlerWorkflow(
@@ -55,22 +57,9 @@ class MultipleCallersTest extends TestCase
         $client->start($callerA, $endpoint->name, $handlerWorkflowId);
         $client->start($callerB, $endpoint->name, $handlerWorkflowId);
 
-        $handlerStub = $client->newUntypedRunningWorkflowStub($handlerWorkflowId);
-        $signaled = false;
-        $deadline = \microtime(true) + 5.0;
-        do {
-            try {
-                $handlerStub->signal('unblock');
-                $signaled = true;
-                break;
-            } catch (WorkflowNotFoundException) {
-                \usleep(50_000);
-            }
-        } while (\microtime(true) < $deadline);
-
-        if (!$signaled) {
-            self::fail('handler never became signalable within 5s');
-        }
+        self::assertTrue(self::historyContains($client, $callerA, EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED));
+        self::assertTrue(self::historyContains($client, $callerB, EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED));
+        $client->newUntypedRunningWorkflowStub($handlerWorkflowId)->signal('unblock');
 
         self::assertSame('shared-handler-result', $callerA->getResult('string'));
         self::assertSame('shared-handler-result', $callerB->getResult('string'));

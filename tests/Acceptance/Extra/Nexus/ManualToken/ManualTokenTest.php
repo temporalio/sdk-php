@@ -34,17 +34,10 @@ use Temporal\Workflow\SignalMethod;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-/**
- * Manual-token async operations: the factory method returns an
- * {@see OperationHandlerInterface} implementation owning start and cancel;
- * cancel routes to the handler's cancel() or fails with NOT_IMPLEMENTED
- * when the handler refuses cancellation.
- */
 #[Worker(options: [NexusWorkerOptions::class, 'default'])]
 class ManualTokenTest extends TestCase
 {
     use NexusHistoryAssertions;
-
 
     #[Test]
     public function manualTokenReachesCallerUntouched(
@@ -67,39 +60,43 @@ class ManualTokenTest extends TestCase
     }
 
     #[Test]
-    public function cancelRoutesToOperationCancelRoutine(
+    public function cancelRoutesToHandlerCancel(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
     ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-manual-cancel-ok');
-
-        $caller = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_ManualToken_CancelCaller',
-            WorkflowOptions::new()
-                ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(30)),
+        $this->assertCancelOutcome(
+            $state,
+            $client,
+            $endpoints,
+            'startCancellable',
+            EventType::EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUEST_COMPLETED,
         );
-
-        $client->start($caller, $endpoint->name, 'startCancellable', 'job-2');
-
-        self::assertTrue(
-            self::historyContains($client, $caller, EventType::EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUEST_COMPLETED),
-            'Expected NEXUS_OPERATION_CANCEL_REQUEST_COMPLETED in caller history. Seen events: '
-            . \implode(', ', self::historyEventNames($client, $caller)),
-        );
-
-        $caller->signal('finish');
-        self::assertSame('done', $caller->getResult('string', timeout: 40));
     }
 
     #[Test]
-    public function cancelWithoutRoutineFailsWithNotImplemented(
+    public function cancelRejectedByHandlerFailsCancelRequest(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
     ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-manual-cancel-ni');
+        $this->assertCancelOutcome(
+            $state,
+            $client,
+            $endpoints,
+            'startUncancellable',
+            EventType::EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUEST_FAILED,
+        );
+    }
+
+    private function assertCancelOutcome(
+        State $state,
+        WorkflowClientInterface $client,
+        NexusEndpoints $endpoints,
+        string $operation,
+        int $expectedEvent,
+    ): void {
+        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-manual-cancel');
 
         $caller = $client->newUntypedWorkflowStub(
             'Extra_Nexus_ManualToken_CancelCaller',
@@ -107,21 +104,17 @@ class ManualTokenTest extends TestCase
                 ->withTaskQueue(__NAMESPACE__)
                 ->withWorkflowExecutionTimeout(CarbonInterval::seconds(30)),
         );
-
-        $client->start($caller, $endpoint->name, 'startUncancellable', 'job-3');
+        $client->start($caller, $endpoint->name, $operation, 'job');
 
         self::assertTrue(
-            self::historyContains($client, $caller, EventType::EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUEST_FAILED),
-            'Expected NEXUS_OPERATION_CANCEL_REQUEST_FAILED in caller history. Seen events: '
-            . \implode(', ', self::historyEventNames($client, $caller)),
+            self::historyContains($client, $caller, $expectedEvent),
+            \implode(', ', self::historyEventNames($client, $caller)),
         );
 
         $caller->signal('finish');
         self::assertSame('done', $caller->getResult('string', timeout: 40));
     }
 }
-
-// ── Nexus service: manual tokens, no backing workflow ───────────────────
 
 #[Service(name: 'ManualTokenAcceptanceService')]
 class ManualTokenAcceptanceService
@@ -173,7 +166,6 @@ final class UncancellableExternalHandler implements OperationHandlerInterface
     }
 }
 
-// ── Caller: starts the op, returns the operation token, abandons the op ──
 
 #[WorkflowInterface]
 class TokenCallerWorkflow
@@ -196,7 +188,6 @@ class TokenCallerWorkflow
     }
 }
 
-// ── Caller: starts the named op, cancels it, then waits for the `finish` signal ──
 
 #[WorkflowInterface]
 class CancelCallerWorkflow

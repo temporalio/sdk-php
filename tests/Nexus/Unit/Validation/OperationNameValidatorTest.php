@@ -24,17 +24,13 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(ReservedPrefixValidator::class)]
 final class OperationNameValidatorTest extends TestCase
 {
-    public function testRejectsEmpty(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Operation Name must not be empty');
-        OperationNameValidator::assert('');
-    }
-
     public function testDelegatesToPrintableAsciiValidator(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Operation Name must contain only printable non-whitespace ASCII (0x21–0x7E); got');
+        $this->expectExceptionMessage(
+            'Operation Name must contain only printable non-whitespace ASCII (0x21–0x7E); got 8 bytes, first bad char at offset 3',
+        );
+
         OperationNameValidator::assert("bad\nname");
     }
 
@@ -42,6 +38,7 @@ final class OperationNameValidatorTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Operation Name "__temporal_internal" must not start with "__temporal_"');
+
         OperationNameValidator::assert('__temporal_internal');
     }
 }

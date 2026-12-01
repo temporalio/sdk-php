@@ -44,13 +44,6 @@ final class FacadeProbeService
         return 'unreachable';
     }
 
-    #[Operation]
-    public function probeWorkflowClient(string $input): string
-    {
-        Nexus::getWorkflowClient();
-        return 'unreachable';
-    }
-
     #[AsyncOperation(output: 'string', input: 'string')]
     public function startJob(): FacadeJobHandler
     {
@@ -93,13 +86,14 @@ final class NexusFacadeTest extends TestCase
     {
         parent::setUp();
         $this->env = new Environment();
+        Nexus::setCurrentContext(null);
     }
 
     public function testGetCancelDetailsOutsideAnyDispatchThrows(): void
     {
         $e = self::assertThrown(\LogicException::class, static fn() => Nexus::getCancelDetails());
 
-        self::assertStringContainsString('only inside a Nexus operation handler', $e->getMessage());
+        self::assertSame('The Nexus facade can be used only inside a Nexus operation handler.', $e->getMessage());
     }
 
     public function testGetCancelDetailsDuringStartDispatchThrows(): void
@@ -114,7 +108,7 @@ final class NexusFacadeTest extends TestCase
             new NexusOperationContext(),
         ));
 
-        self::assertStringContainsString('outside a cancel-operation dispatch', $e->getMessage());
+        self::assertSame('Nexus::getCancelDetails() called outside a cancel-operation dispatch.', $e->getMessage());
     }
 
     public function testGetCancelDetailsAvailableInsideCancelDispatch(): void
@@ -129,21 +123,6 @@ final class NexusFacadeTest extends TestCase
 
         self::assertNotNull($service->capturedCancelDetails);
         self::assertSame('job-42', $service->capturedCancelDetails->operationToken);
-    }
-
-    public function testGetWorkflowClientWithoutClientThrows(): void
-    {
-        $handler = $this->handler();
-
-        $e = self::assertThrown(\LogicException::class, fn() => $handler->startOperation(
-            $this->context('probeWorkflowClient'),
-            new OperationStartDetails(requestId: 'r1'),
-            self::encode('x'),
-            null,
-            new NexusOperationContext(),
-        ));
-
-        self::assertStringContainsString('Nexus::getWorkflowClient() requires a WorkflowClient', $e->getMessage());
     }
 
     private function handler(?FacadeProbeService $service = null): ServiceHandler

@@ -14,7 +14,6 @@ use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
 use Temporal\Tests\Unit\AbstractUnit;
 
-// Two interfaces declaring the same service name "Dup" — used to exercise the dedup path.
 #[Service(name: 'Dup')]
 interface DupAlphaInterface
 {
@@ -60,10 +59,6 @@ class CollectionSoloImpl implements CollectionSoloInterface
     }
 }
 
-/**
- * @group unit
- * @group nexus
- */
 #[CoversClass(NexusServiceCollection::class)]
 #[UsesClass(NexusServicePrototype::class)]
 #[UsesClass(NexusServiceReader::class)]
@@ -76,18 +71,6 @@ final class NexusServiceCollectionTestCase extends AbstractUnit
         self::assertCount(0, $repo);
     }
 
-    public function testAddAndRetrieve(): void
-    {
-        $repo = new NexusServiceCollection();
-        $prototype = self::buildPrototype(new CollectionSoloImpl());
-
-        $repo->add($prototype);
-
-        self::assertCount(1, $repo);
-        $items = \iterator_to_array($repo);
-        self::assertSame($prototype, \reset($items));
-    }
-
     public function testRejectsDuplicateServiceName(): void
     {
         $repo = new NexusServiceCollection();
@@ -98,7 +81,7 @@ final class NexusServiceCollectionTestCase extends AbstractUnit
         $repo->add(self::buildPrototype(new DupBetaImpl()));
     }
 
-    public function testGetIteratorReturnsItemsInInsertionOrder(): void
+    public function testIteratesItemsInInsertionOrder(): void
     {
         $repo = new NexusServiceCollection();
 
@@ -114,22 +97,6 @@ final class NexusServiceCollectionTestCase extends AbstractUnit
         self::assertSame($solo, $items[1]);
     }
 
-    public function testSelfRegistrationRejected(): void
-    {
-        // Registering reflection-built prototypes from the same class twice fails:
-        // both produce the same service name, and the collection guards by ID.
-        $repo = new NexusServiceCollection();
-        $instance = new DupAlphaImpl();
-        $repo->add(self::buildPrototype($instance));
-
-        $this->expectException(\OutOfBoundsException::class);
-        $repo->add(self::buildPrototype($instance));
-    }
-
-    /**
-     * Reproduces the Worker registration flow: read prototype, bind the
-     * service instance via factory closure.
-     */
     private static function buildPrototype(object $instance): NexusServicePrototype
     {
         $reader = new NexusServiceReader(new AttributeReader());

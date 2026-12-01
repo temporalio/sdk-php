@@ -16,6 +16,7 @@ use Temporal\Nexus\Exception\HandlerException;
 use Temporal\Nexus\Exception\NexusException;
 use Temporal\Nexus\Exception\RetryBehavior;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(HandlerException::class)]
@@ -27,7 +28,6 @@ final class HandlerExceptionTest extends TestCase
 
         self::assertSame('Invalid input', $ex->getMessage());
         self::assertSame(ErrorType::BadRequest, $ex->errorType);
-        self::assertSame('BAD_REQUEST', $ex->errorType->value);
         self::assertNull($ex->getPrevious());
         self::assertSame(RetryBehavior::Unspecified, $ex->retryBehavior);
     }
@@ -42,26 +42,14 @@ final class HandlerExceptionTest extends TestCase
         self::assertSame(ErrorType::Internal, $ex->errorType);
     }
 
-    public function testCreateWithRetryBehavior(): void
-    {
-        $ex = HandlerException::create(
-            ErrorType::Internal,
-            'Server error',
-            retryBehavior: RetryBehavior::NonRetryable,
-        );
-
-        self::assertSame(RetryBehavior::NonRetryable, $ex->retryBehavior);
-        self::assertFalse($ex->isRetryable());
-    }
-
     public function testFromCauseBuildsMessage(): void
     {
-        $ex = HandlerException::fromCause(ErrorType::Internal, new \RuntimeException('boom'));
+        $cause = new \RuntimeException('boom');
+        $ex = HandlerException::fromCause(ErrorType::Internal, $cause);
 
         self::assertSame('handler error: boom', $ex->getMessage());
         self::assertSame(ErrorType::Internal, $ex->errorType);
-        self::assertInstanceOf(\RuntimeException::class, $ex->getPrevious());
-        self::assertSame('boom', $ex->getPrevious()->getMessage());
+        self::assertSame($cause, $ex->getPrevious());
     }
 
     public function testFromCauseWithEmptyMessageDefaultsToHandlerError(): void
@@ -73,16 +61,9 @@ final class HandlerExceptionTest extends TestCase
 
     public function testFromCauseWithRetryBehavior(): void
     {
-        $cause = new \RuntimeException('Cause');
-        $ex = HandlerException::fromCause(
-            ErrorType::BadRequest,
-            $cause,
-            RetryBehavior::Retryable,
-        );
+        $ex = HandlerException::fromCause(ErrorType::BadRequest, new \RuntimeException('Cause'), RetryBehavior::Retryable);
 
-        self::assertSame($cause, $ex->getPrevious());
         self::assertSame(RetryBehavior::Retryable, $ex->retryBehavior);
-        self::assertTrue($ex->isRetryable());
     }
 
     public function testIsRetryableFromErrorType(): void
@@ -96,8 +77,7 @@ final class HandlerExceptionTest extends TestCase
             ErrorType::Unknown,
         ];
         foreach ($retryable as $type) {
-            $ex = HandlerException::create($type, 'x');
-            self::assertTrue($ex->isRetryable(), "{$type->value} should be retryable");
+            self::assertTrue(HandlerException::create($type, 'x')->isRetryable(), "{$type->value} should be retryable");
         }
 
         $nonRetryable = [
@@ -109,40 +89,34 @@ final class HandlerExceptionTest extends TestCase
             ErrorType::NotImplemented,
         ];
         foreach ($nonRetryable as $type) {
-            $ex = HandlerException::create($type, 'x');
-            self::assertFalse($ex->isRetryable(), "{$type->value} should be non-retryable");
+            self::assertFalse(HandlerException::create($type, 'x')->isRetryable(), "{$type->value} should be non-retryable");
         }
 
-        // Completeness guard — new ErrorType cases must be classified above.
-        $covered = \count($retryable) + \count($nonRetryable);
-        self::assertSame(\count(ErrorType::cases()), $covered);
+        self::assertSame(\count(ErrorType::cases()), \count($retryable) + \count($nonRetryable));
     }
 
-    public function testIsRetryableOverriddenByRetryable(): void
+    /**
+     * @return iterable<string, array{ErrorType, RetryBehavior, bool}>
+     */
+    public static function retryBehaviorOverrideProvider(): iterable
     {
-        // BAD_REQUEST is non-retryable by default, but explicit Retryable flips it.
-        $ex = HandlerException::create(
-            ErrorType::BadRequest,
-            'x',
-            retryBehavior: RetryBehavior::Retryable,
-        );
-        self::assertTrue($ex->isRetryable());
+        yield 'retryable overrides non-retryable type' => [ErrorType::BadRequest, RetryBehavior::Retryable, true];
+        yield 'non-retryable overrides retryable type' => [ErrorType::Internal, RetryBehavior::NonRetryable, false];
     }
 
-    public function testIsRetryableOverriddenByNonRetryable(): void
+    #[DataProvider('retryBehaviorOverrideProvider')]
+    public function testRetryBehaviorOverridesErrorType(ErrorType $type, RetryBehavior $behavior, bool $retryable): void
     {
-        // INTERNAL is retryable by default, but explicit NonRetryable flips it.
-        $ex = HandlerException::create(
-            ErrorType::Internal,
-            'x',
-            retryBehavior: RetryBehavior::NonRetryable,
-        );
-        self::assertFalse($ex->isRetryable());
+        $ex = HandlerException::create($type, 'x', retryBehavior: $behavior);
+
+        self::assertSame($behavior, $ex->retryBehavior);
+        self::assertSame($retryable, $ex->isRetryable());
     }
 
     public function testIsInstanceOfNexusException(): void
     {
         $ex = HandlerException::create(ErrorType::Internal, 'x');
+
         self::assertInstanceOf(NexusException::class, $ex);
         self::assertInstanceOf(\RuntimeException::class, $ex);
     }

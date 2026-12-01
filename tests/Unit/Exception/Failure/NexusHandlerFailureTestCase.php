@@ -23,30 +23,23 @@ use Temporal\Tests\Unit\AbstractUnit;
 final class NexusHandlerFailureTestCase extends AbstractUnit
 {
     /** @return iterable<string, array{0: string, 1: ErrorType}> */
-    public static function knownErrorTypes(): iterable
+    public static function errorTypes(): iterable
     {
         foreach (ErrorType::cases() as $case) {
             yield "{$case->value}" => [$case->value, $case];
         }
+        yield 'unrecognized' => ['FUTURE_TYPE_X', ErrorType::Unknown];
     }
 
-    #[DataProvider('knownErrorTypes')]
-    public function testGetErrorTypeReturnsTypedEnumForKnownWireValue(
+    #[DataProvider('errorTypes')]
+    public function testGetErrorTypeMapsWireValue(
         string $rawType,
         ErrorType $expected,
     ): void {
         $failure = new NexusHandlerFailure('m', $rawType, 0);
 
         self::assertSame($expected, $failure->getErrorType());
-        self::assertSame($rawType, $failure->getType(), 'Raw string preserved alongside typed view');
-    }
-
-    public function testGetErrorTypeFallsBackToUnknownForUnrecognizedWireValue(): void
-    {
-        $failure = new NexusHandlerFailure('m', 'FUTURE_TYPE_X', 0);
-
-        self::assertSame(ErrorType::Unknown, $failure->getErrorType());
-        self::assertSame('FUTURE_TYPE_X', $failure->getType(), 'Raw string preserved');
+        self::assertSame($rawType, $failure->getType());
     }
 
     /** @return iterable<string, array{0: int, 1: RetryBehavior}> */
@@ -72,7 +65,7 @@ final class NexusHandlerFailureTestCase extends AbstractUnit
         $failure = new NexusHandlerFailure('m', 'BAD_REQUEST', $proto);
 
         self::assertSame($expected, $failure->getRetryBehaviorEnum());
-        self::assertSame($proto, $failure->getRetryBehavior(), 'Raw int preserved alongside typed view');
+        self::assertSame($proto, $failure->getRetryBehavior());
     }
 
     public function testTypedAccessorsOnConsumePathFromProto(): void

@@ -4,12 +4,13 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Nexus;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Internal\Declaration\Reader\NexusServiceReader;
+use Temporal\Internal\Nexus\NexusLinkConverter;
 use Temporal\Nexus\Handler\Internal\MethodOperationHandler;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationStartDetails;
-use Temporal\Nexus\OperationInfo;
 use Temporal\Nexus\OperationState;
 use PHPUnit\Framework\MockObject\MockObject;
 use Temporal\Client\WorkflowClientInterface;
@@ -32,14 +33,9 @@ use Temporal\Tests\Nexus\Support\ExceptionAssertions;
 use Temporal\Tests\Unit\AbstractUnit;
 use Temporal\Worker\Environment\Environment;
 use Temporal\Worker\Environment\EnvironmentInterface;
+use Temporal\Workflow\WorkflowExecution;
+use Temporal\Workflow\WorkflowRunInterface;
 
-/**
- * Mocks the WorkflowClient and exercises the {@see WorkflowRunOperation}
- * helper end-to-end (sans the actual Temporal server).
- *
- * @group unit
- * @group nexus
- */
 #[CoversClass(WorkflowRunOperation::class)]
 #[CoversClass(WorkflowRunStarter::class)]
 #[CoversClass(MethodOperationHandler::class)]
@@ -55,31 +51,24 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
 
     private EnvironmentInterface $env;
 
+    private ?WorkflowOptions $startOptions = null;
+
     public function testStartReturnsAsyncTokenAndStartsWorkflow(): void
     {
         $stub = $this->createMock(WorkflowStubInterface::class);
-
-        $capturedOptions = null;
         $this->client->expects(self::once())
             ->method('newWorkflowStub')
-            ->willReturnCallback(static function (string $class, ?WorkflowOptions $options = null) use ($stub, &$capturedOptions) {
-                $capturedOptions = $options;
+            ->willReturnCallback(function (string $class, ?WorkflowOptions $options = null) use ($stub) {
+                $this->startOptions = $options;
                 return $stub;
             });
-
         $this->client->expects(self::once())
             ->method('start')
             ->with($stub, 42)
-            ->willReturn($this->createMock(\Temporal\Workflow\WorkflowRunInterface::class));
-
-        $handle = WorkflowHandle::fromWorkflowMethod(
-            FakeWorkflow::class,
-            WorkflowOptions::new()->withWorkflowId(self::WID),
-            42,
-        );
+            ->willReturn($this->createMock(WorkflowRunInterface::class));
 
         $info = WorkflowRunStarter::start(
-            $handle,
+            WorkflowHandle::fromWorkflowMethod(FakeWorkflow::class, WorkflowOptions::new()->withWorkflowId(self::WID), 42),
             new OperationStartDetails(
                 requestId: 'req-1',
                 callbackUrl: 'https://callback.example/done',
@@ -88,41 +77,28 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
             ),
         );
 
-        self::assertInstanceOf(OperationInfo::class, $info);
-        self::assertSame(OperationState::Running, $info->state);
-
         $expectedToken = WorkflowRunOperationToken::generate(self::NS, self::WID);
+        self::assertSame(OperationState::Running, $info->state);
         self::assertSame($expectedToken, $info->token);
-
-        self::assertNotNull($capturedOptions);
-        self::assertSame('req-1', $capturedOptions->requestId);
-        self::assertCount(1, $capturedOptions->completionCallbacks);
-
-        $callback = $capturedOptions->completionCallbacks[0];
+        self::assertSame(self::WID, $this->startOptions->workflowId);
+        self::assertSame('req-1', $this->startOptions->requestId);
+        self::assertCount(1, $this->startOptions->completionCallbacks);
+        $callback = $this->startOptions->completionCallbacks[0];
         self::assertSame('https://callback.example/done', $callback->url);
-        self::assertSame('demo', $callback->headers['X-Caller']);
-        self::assertSame($expectedToken, $callback->headers['Nexus-Operation-Token']);
-        self::assertSame($expectedToken, $callback->headers['Nexus-Operation-Id']);
+        self::assertSame(
+            [
+                'X-Caller' => 'demo',
+                'Nexus-Operation-Token' => $expectedToken,
+                'Nexus-Operation-Id' => $expectedToken,
+            ],
+            $callback->headers,
+        );
     }
 
     public function testStartPreservesCallerProvidedTokenHeaders(): void
     {
-        $stub = $this->createMock(WorkflowStubInterface::class);
-
-        $captured = null;
-        $this->client->method('newWorkflowStub')->willReturnCallback(
-            static function (string $class, ?WorkflowOptions $options = null) use ($stub, &$captured) {
-                $captured = $options;
-                return $stub;
-            },
-        );
-        $this->client->method('start')->willReturn($this->createMock(\Temporal\Workflow\WorkflowRunInterface::class));
-
-        WorkflowRunStarter::start(
-            WorkflowHandle::fromWorkflowMethod(
-                FakeWorkflow::class,
-                WorkflowOptions::new()->withWorkflowId(self::WID),
-            ),
+        $options = $this->startWorkflow(
+            WorkflowOptions::new()->withWorkflowId(self::WID),
             new OperationStartDetails(
                 requestId: 'req-1',
                 callbackUrl: 'https://callback.example/done',
@@ -134,170 +110,85 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
             ),
         );
 
-        $callback = $captured->completionCallbacks[0];
-        self::assertSame('caller-token', $callback->headers['nexus-operation-token']);
-        self::assertSame('caller-id', $callback->headers['Nexus-Operation-Id']);
-        self::assertArrayNotHasKey('Nexus-Operation-Token', $callback->headers);
-        self::assertCount(2, $callback->headers);
+        self::assertSame(
+            ['nexus-operation-token' => 'caller-token', 'Nexus-Operation-Id' => 'caller-id'],
+            $options->completionCallbacks[0]->headers,
+        );
     }
 
     public function testStartWithoutCallbackOmitsCompletionCallback(): void
     {
-        $stub = $this->createMock(WorkflowStubInterface::class);
+        $options = $this->startWorkflow(WorkflowOptions::new()->withWorkflowId(self::WID));
 
-        $captured = null;
-        $this->client->method('newWorkflowStub')->willReturnCallback(
-            static function (string $class, ?WorkflowOptions $options = null) use ($stub, &$captured) {
-                $captured = $options;
-                return $stub;
-            },
-        );
-        $this->client->method('start')->willReturn($this->createMock(\Temporal\Workflow\WorkflowRunInterface::class));
-
-        WorkflowRunStarter::start(
-            WorkflowHandle::fromWorkflowMethod(
-                FakeWorkflow::class,
-                WorkflowOptions::new()->withWorkflowId(self::WID),
-            ),
-            new OperationStartDetails(requestId: 'req-no-cb', callbackUrl: null, callbackHeaders: [], links: []),
-        );
-
-        self::assertSame([], $captured->completionCallbacks);
-        self::assertSame('req-no-cb', $captured->requestId);
+        self::assertSame([], $options->completionCallbacks);
+        self::assertSame('req-no-cb', $options->requestId);
     }
 
     public function testStartUsesNexusContextTaskQueueByDefault(): void
     {
-        $stub = $this->createMock(WorkflowStubInterface::class);
+        $options = $this->startWorkflow(WorkflowOptions::new()->withWorkflowId(self::WID));
 
-        $captured = null;
-        $this->client->method('newWorkflowStub')->willReturnCallback(
-            static function (string $class, ?WorkflowOptions $options = null) use ($stub, &$captured) {
-                $captured = $options;
-                return $stub;
-            },
-        );
-        $this->client->method('start')->willReturn($this->createMock(\Temporal\Workflow\WorkflowRunInterface::class));
-
-        WorkflowRunStarter::start(
-            WorkflowHandle::fromWorkflowMethod(
-                FakeWorkflow::class,
-                WorkflowOptions::new()->withWorkflowId(self::WID),
-            ),
-            new OperationStartDetails(requestId: 'req-test', callbackUrl: null, callbackHeaders: [], links: []),
-        );
-
-        self::assertSame('tq', $captured->taskQueue, 'task queue should fall back to Nexus context value');
+        self::assertSame('tq', $options->taskQueue);
     }
 
     public function testStartPreservesUserProvidedTaskQueue(): void
     {
-        $stub = $this->createMock(WorkflowStubInterface::class);
-
-        $captured = null;
-        $this->client->method('newWorkflowStub')->willReturnCallback(
-            static function (string $class, ?WorkflowOptions $options = null) use ($stub, &$captured) {
-                $captured = $options;
-                return $stub;
-            },
-        );
-        $this->client->method('start')->willReturn($this->createMock(\Temporal\Workflow\WorkflowRunInterface::class));
-
-        WorkflowRunStarter::start(
-            WorkflowHandle::fromWorkflowMethod(
-                FakeWorkflow::class,
-                WorkflowOptions::new()
-                    ->withWorkflowId(self::WID)
-                    ->withTaskQueue('explicit-queue'),
-            ),
-            new OperationStartDetails(requestId: 'req-test', callbackUrl: null, callbackHeaders: [], links: []),
+        $options = $this->startWorkflow(
+            WorkflowOptions::new()->withWorkflowId(self::WID)->withTaskQueue('explicit-queue'),
         );
 
-        self::assertSame('explicit-queue', $captured->taskQueue);
+        self::assertSame('explicit-queue', $options->taskQueue);
     }
 
     public function testStartAddsSelfLinkToOperationContext(): void
     {
-        $stub = $this->createMock(WorkflowStubInterface::class);
-        $this->client->method('newWorkflowStub')->willReturn($stub);
-
-        $run = $this->createMock(\Temporal\Workflow\WorkflowRunInterface::class);
-        $run->method('getExecution')->willReturn(
-            new \Temporal\Workflow\WorkflowExecution(self::WID, 'run-xyz'),
-        );
+        $run = $this->createMock(WorkflowRunInterface::class);
+        $run->method('getExecution')->willReturn(new WorkflowExecution(self::WID, 'run-xyz'));
+        $this->client->method('newWorkflowStub')->willReturn($this->createMock(WorkflowStubInterface::class));
         $this->client->method('start')->willReturn($run);
 
         WorkflowRunStarter::start(
-            WorkflowHandle::fromWorkflowMethod(
-                FakeWorkflow::class,
-                WorkflowOptions::new()->withWorkflowId(self::WID),
-            ),
+            WorkflowHandle::fromWorkflowMethod(FakeWorkflow::class, WorkflowOptions::new()->withWorkflowId(self::WID)),
             new OperationStartDetails(requestId: 'req-1', callbackUrl: null, callbackHeaders: [], links: []),
         );
 
         $links = Nexus::getCurrentOperationContext()->links->all();
         self::assertCount(1, $links);
-        self::assertSame(\Temporal\Internal\Nexus\NexusLinkConverter::TYPE_WORKFLOW_EVENT, $links[0]->type);
-        self::assertStringContainsString('/namespaces/' . self::NS . '/', $links[0]->uri);
-        self::assertStringContainsString('/workflows/' . self::WID . '/run-xyz/history', $links[0]->uri);
-        self::assertStringContainsString('eventType=WorkflowExecutionStarted', $links[0]->uri);
-    }
-
-    public function testStartDoesNotForceConflictPolicyAndAlwaysAttachesOnConflictOptions(): void
-    {
-        $captured = $this->captureStartOptions(
-            WorkflowOptions::new()->withWorkflowId(self::WID),
+        self::assertSame(NexusLinkConverter::TYPE_WORKFLOW_EVENT, $links[0]->type);
+        self::assertSame(
+            'temporal:///namespaces/sample-ns/workflows/sample-wid/run-xyz/history?referenceType=EventReference&eventType=WorkflowExecutionStarted',
+            $links[0]->uri,
         );
-
-        self::assertSame(WorkflowIdConflictPolicy::Unspecified, $captured->workflowIdConflictPolicy);
-        self::assertNotNull($captured->onConflictOptions);
     }
 
-    public function testStartPreservesExplicitFailConflictPolicyAndStillAttachesOnConflictOptions(): void
+    public static function conflictPolicies(): iterable
     {
-        $captured = $this->captureStartOptions(
-            WorkflowOptions::new()
-                ->withWorkflowId(self::WID)
-                ->withWorkflowIdConflictPolicy(WorkflowIdConflictPolicy::Fail),
-        );
-
-        self::assertSame(WorkflowIdConflictPolicy::Fail, $captured->workflowIdConflictPolicy);
-        self::assertNotNull($captured->onConflictOptions);
+        yield 'not set' => [null, WorkflowIdConflictPolicy::Unspecified];
+        yield 'Fail' => [WorkflowIdConflictPolicy::Fail, WorkflowIdConflictPolicy::Fail];
+        yield 'UseExisting' => [WorkflowIdConflictPolicy::UseExisting, WorkflowIdConflictPolicy::UseExisting];
     }
 
-    public function testStartPreservesExplicitUseExistingConflictPolicy(): void
-    {
-        $captured = $this->captureStartOptions(
-            WorkflowOptions::new()
-                ->withWorkflowId(self::WID)
-                ->withWorkflowIdConflictPolicy(WorkflowIdConflictPolicy::UseExisting),
-        );
+    #[DataProvider('conflictPolicies')]
+    public function testStartKeepsConflictPolicyAndAttachesOnConflictOptions(
+        ?WorkflowIdConflictPolicy $policy,
+        WorkflowIdConflictPolicy $expected,
+    ): void {
+        $handleOptions = WorkflowOptions::new()->withWorkflowId(self::WID);
+        if ($policy !== null) {
+            $handleOptions = $handleOptions->withWorkflowIdConflictPolicy($policy);
+        }
 
-        self::assertSame(WorkflowIdConflictPolicy::UseExisting, $captured->workflowIdConflictPolicy);
-        self::assertNotNull($captured->onConflictOptions);
+        $options = $this->startWorkflow($handleOptions);
+
+        self::assertSame($expected, $options->workflowIdConflictPolicy);
+        self::assertNotNull($options->onConflictOptions);
     }
 
-    public function testStartAcceptsExplicitWorkflowId(): void
+    public function testCancelUsesTokenWorkflowIdAndIgnoresTokenNamespace(): void
     {
-        $captured = $this->captureStartOptions(
-            WorkflowOptions::new()->withWorkflowId(self::WID),
-        );
+        $this->expectWorkflowCancel();
 
-        self::assertSame(self::WID, $captured->workflowId);
-    }
-
-    public function testCancelDecodesTokenAndCancelsWorkflow(): void
-    {
-        $token = WorkflowRunOperationToken::generate(self::NS, self::WID);
-        $stub = $this->createMock(WorkflowStubInterface::class);
-        $stub->expects(self::once())->method('cancel');
-
-        $this->client->expects(self::once())
-            ->method('newUntypedRunningWorkflowStub')
-            ->with(self::WID)
-            ->willReturn($stub);
-
-        WorkflowRunOperation::cancel($token);
+        WorkflowRunOperation::cancel(WorkflowRunOperationToken::generate('other-ns', self::WID));
     }
 
     public function testCancelRejectsBadTokenAsBadRequest(): void
@@ -308,40 +199,17 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
         );
         self::assertSame(ErrorType::BadRequest, $e->errorType);
         self::assertFalse($e->isRetryable());
-        self::assertStringContainsString('failed to parse operation token', $e->getMessage());
-    }
-
-    public function testCancelIgnoresTokenNamespaceAndCancelsByWorkflowId(): void
-    {
-        $token = WorkflowRunOperationToken::generate('other-ns', self::WID);
-
-        $stub = $this->createMock(WorkflowStubInterface::class);
-        $stub->expects(self::once())->method('cancel');
-
-        $this->client->expects(self::once())
-            ->method('newUntypedRunningWorkflowStub')
-            ->with(self::WID)
-            ->willReturn($stub);
-
-        WorkflowRunOperation::cancel($token);
+        self::assertSame('failed to parse operation token', $e->getMessage());
     }
 
     public function testHandlerWithoutCancelRoutineAutoCancelsWorkflowRun(): void
     {
-        $token = WorkflowRunOperationToken::generate(self::NS, self::WID);
-
-        $stub = $this->createMock(WorkflowStubInterface::class);
-        $stub->expects(self::once())->method('cancel');
-
-        $this->client->expects(self::once())
-            ->method('newUntypedRunningWorkflowStub')
-            ->with(self::WID)
-            ->willReturn($stub);
+        $this->expectWorkflowCancel();
 
         $service = new GreetingService(static fn(string $n): string => $n);
         $this->handlerFor($service, 'sayHello2')->cancel(
             new OperationContext(service: 'svc', operation: 'sayHello2', env: $this->env),
-            new OperationCancelDetails(operationToken: $token),
+            new OperationCancelDetails(operationToken: WorkflowRunOperationToken::generate(self::NS, self::WID)),
         );
     }
 
@@ -361,6 +229,16 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
         Nexus::setCurrentContext(null);
     }
 
+    private function expectWorkflowCancel(): void
+    {
+        $stub = $this->createMock(WorkflowStubInterface::class);
+        $stub->expects(self::once())->method('cancel');
+        $this->client->expects(self::once())
+            ->method('newUntypedRunningWorkflowStub')
+            ->with(self::WID)
+            ->willReturn($stub);
+    }
+
     private function handlerFor(object $service, string $operation): MethodOperationHandler
     {
         $prototype = (new NexusServiceReader(new AttributeReader()))->fromClass(\get_class($service));
@@ -373,30 +251,27 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
         );
     }
 
-    private function captureStartOptions(WorkflowOptions $handleOptions): WorkflowOptions
-    {
+    private function startWorkflow(
+        WorkflowOptions $handleOptions,
+        ?OperationStartDetails $details = null,
+    ): WorkflowOptions {
         $stub = $this->createMock(WorkflowStubInterface::class);
-
-        $captured = null;
         $this->client->method('newWorkflowStub')->willReturnCallback(
-            static function (string $class, ?WorkflowOptions $options = null) use ($stub, &$captured) {
-                $captured = $options;
+            function (string $class, ?WorkflowOptions $options = null) use ($stub) {
+                $this->startOptions = $options;
                 return $stub;
             },
         );
-        $this->client->method('start')->willReturn($this->createMock(\Temporal\Workflow\WorkflowRunInterface::class));
+        $this->client->method('start')->willReturn($this->createMock(WorkflowRunInterface::class));
 
         WorkflowRunStarter::start(
             WorkflowHandle::fromWorkflowMethod(FakeWorkflow::class, $handleOptions),
-            new OperationStartDetails(requestId: 'req-policy', callbackUrl: null, callbackHeaders: [], links: []),
+            $details ?? new OperationStartDetails(requestId: 'req-no-cb', callbackUrl: null, callbackHeaders: [], links: []),
         );
 
-        self::assertNotNull($captured);
-        return $captured;
+        self::assertNotNull($this->startOptions);
+        return $this->startOptions;
     }
 }
 
-/**
- * @internal Local fixture — needed only as a class-string for WorkflowHandle.
- */
 final class FakeWorkflow {}

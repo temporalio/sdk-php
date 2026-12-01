@@ -7,7 +7,6 @@ namespace Temporal\Tests\Acceptance\Extra\Nexus\Coexistence;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
 use PHPUnit\Framework\Attributes\Test;
-use Temporal\Activity;
 use Temporal\Activity\ActivityInterface;
 use Temporal\Activity\ActivityMethod;
 use Temporal\Activity\ActivityOptions;
@@ -23,41 +22,26 @@ use Temporal\Workflow;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-/**
- * Acceptance test: a worker can host workflows, activities AND Nexus services together.
- */
 #[Worker(options: [NexusWorkerOptions::class, 'default'])]
 class CoexistenceTest extends TestCase
 {
-
     #[Test]
-    public function workflowExecutesWithActivityAlongsideNexus(
-        #[Stub('Extra_Nexus_Coexistence_Wf')]
-        WorkflowStubInterface $stub,
-    ): void {
-        $result = $stub->getResult('string');
-        self::assertSame('activity-result:hello', $result);
-    }
-
-    #[Test]
-    public function nexusOperationStillWorksAfterActivityRegistered(
+    public function workerServesWorkflowActivityAndNexusOperation(
         State $state,
         NexusEndpoints $endpoints,
         NexusHttpClient $http,
-        #[Stub('Extra_Nexus_Coexistence_Wf2')]
+        #[Stub('Extra_Nexus_Coexistence_Wf')]
         WorkflowStubInterface $stub,
     ): void {
-        $stub->getResult('string');
+        self::assertSame('activity-result:hello', $stub->getResult('string'));
 
         $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'test-nexus-coexist');
 
         [$code, $resp, ] = $http->post($endpoint, 'CoexistService', 'ping', 'pong');
-        self::assertSame(200, $code, "Expected 200, got {$code}. Response: {$resp}");
-        self::assertStringContainsString('pong-pong', $resp);
+        self::assertSame(200, $code, $resp);
+        self::assertSame('pong-pong', \json_decode($resp));
     }
 }
-
-// ── Activity ─────────────────────────────────────────────────────
 
 #[ActivityInterface(prefix: 'Extra_Nexus_Coexistence_')]
 class CoexistenceActivity
@@ -68,8 +52,6 @@ class CoexistenceActivity
         return "activity-result:{$input}";
     }
 }
-
-// ── Workflows ────────────────────────────────────────────────────
 
 #[WorkflowInterface]
 class CoexistenceWorkflow
@@ -84,18 +66,6 @@ class CoexistenceWorkflow
         return yield $activity->process('hello');
     }
 }
-
-#[WorkflowInterface]
-class CoexistenceBootstrapWorkflow
-{
-    #[WorkflowMethod(name: 'Extra_Nexus_Coexistence_Wf2')]
-    public function run(): string
-    {
-        return 'ready';
-    }
-}
-
-// ── Nexus service (coexists with workflow + activity) ─────────────
 
 #[Service(name: 'CoexistService')]
 class CoexistService

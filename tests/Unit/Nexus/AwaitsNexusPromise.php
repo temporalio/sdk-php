@@ -9,9 +9,6 @@ use React\Promise\Deferred;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Worker\Transport\Command\Client\CommandResponse;
 
-/**
- * Synchronous settle helpers for the already-settled promises produced by Nexus routes.
- */
 trait AwaitsNexusPromise
 {
     private function await(Deferred $deferred): mixed
@@ -36,11 +33,6 @@ trait AwaitsNexusPromise
 
         Assert::assertTrue($settled, 'promise should resolve');
         return $result;
-    }
-
-    private function assertResolved(Deferred $deferred): void
-    {
-        $this->await($deferred);
     }
 
     private function awaitReply(Deferred $deferred): CommandResponse

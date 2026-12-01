@@ -13,9 +13,6 @@ namespace Temporal\Tests\Nexus\Fixtures\ServiceImplInstance;
 
 use Temporal\Tests\Nexus\Fixtures\Service\VoidServiceInterface;
 
-/**
- * Implementation with a non-operation helper method — the factory should ignore it.
- */
 final class ServiceWithExtraNonOperationMethod implements VoidServiceInterface
 {
     public function operation(): void {}

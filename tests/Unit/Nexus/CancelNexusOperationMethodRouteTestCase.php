@@ -15,12 +15,6 @@ use Temporal\Worker\Environment\EnvironmentInterface;
 use Temporal\Worker\Transport\Command\Server\ServerRequest;
 use Temporal\Worker\Transport\Command\Server\TickInfo;
 
-/**
- * Unit tests for the `CancelNexusOperationMethod` router.
- *
- * @group unit
- * @group nexus
- */
 #[CoversClass(CancelNexusOperationMethod::class)]
 final class CancelNexusOperationMethodRouteTestCase extends AbstractUnit
 {
@@ -53,7 +47,7 @@ final class CancelNexusOperationMethodRouteTestCase extends AbstractUnit
         $deferred = new Deferred();
         $route->handle($request, [], $deferred);
 
-        $this->assertResolved($deferred);
+        $this->awaitCancelResult($deferred);
         self::assertTrue($canceller->isCancelled());
         self::assertSame('deadline', $canceller->getReason());
     }
@@ -67,15 +61,13 @@ final class CancelNexusOperationMethodRouteTestCase extends AbstractUnit
         $deferred = new Deferred();
         $route->handle($request, [], $deferred);
 
-        // Still resolves cleanly — a late cancel after handler finished is legitimate.
-        $this->assertResolved($deferred);
+        $this->awaitCancelResult($deferred);
     }
 
     public function testZeroInvocationIdSkipsLookup(): void
     {
         $registry = new NexusInvocationRegistry();
         $canceller = new MethodCanceller($this->env);
-        // 0 must NEVER be a valid key — RR assigns monotonic non-zero ids.
         $registry->register(0, $canceller);
 
         $route = new CancelNexusOperationMethod($registry);
@@ -84,11 +76,8 @@ final class CancelNexusOperationMethodRouteTestCase extends AbstractUnit
         $deferred = new Deferred();
         $route->handle($request, [], $deferred);
 
-        $this->assertResolved($deferred);
-        self::assertFalse(
-            $canceller->isCancelled(),
-            '0 is the sentinel for "no invocation id" and must not touch the registry',
-        );
+        $this->awaitCancelResult($deferred);
+        self::assertFalse($canceller->isCancelled());
     }
 
     public function testMissingReasonDefaultsToEmptyString(): void
@@ -103,7 +92,7 @@ final class CancelNexusOperationMethodRouteTestCase extends AbstractUnit
         $deferred = new Deferred();
         $route->handle($request, [], $deferred);
 
-        $this->assertResolved($deferred);
+        $this->awaitCancelResult($deferred);
         self::assertSame('', $canceller->getReason());
     }
 

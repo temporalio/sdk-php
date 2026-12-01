@@ -25,12 +25,6 @@ final class HeaderCollectionTest extends TestCase
         self::assertSame('text/plain', $headers->get('content-type'));
         self::assertSame('text/plain', $headers->get('Content-Type'));
         self::assertSame('text/plain', $headers->get('CONTENT-TYPE'));
-    }
-
-    public function testGetReturnsNullForUnknownHeader(): void
-    {
-        $headers = new HeaderCollection(['x-known' => 'v']);
-
         self::assertNull($headers->get('x-unknown'));
     }
 

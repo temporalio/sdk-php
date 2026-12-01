@@ -16,10 +16,6 @@ use Temporal\Internal\Declaration\Instantiator\NexusServiceInstantiator;
 use Temporal\Internal\Declaration\NexusServiceInstance;
 use Temporal\Internal\Declaration\Reader\NexusServiceReader;
 
-/**
- * Test helper: wires Reader + Instantiator the same way Worker does, returning
- * a {@see NexusServiceInstance} bound to the given impl object.
- */
 trait BindNexusService
 {
     protected static function bindNexusService(object $instance): NexusServiceInstance

@@ -13,38 +13,35 @@ namespace Temporal\Tests\Nexus\Unit\Internal;
 
 use Temporal\Nexus\Internal\Headers;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(Headers::class)]
 final class HeadersTest extends TestCase
 {
-    public function testNormalizeLowercasesKeys(): void
+    /**
+     * @return iterable<string, array{array<string, string>, array<string, string>}>
+     */
+    public static function normalizeProvider(): iterable
     {
-        self::assertSame(
-            ['foo' => 'bar', 'baz' => 'qux'],
-            Headers::normalize(['FOO' => 'bar', 'Baz' => 'qux']),
-        );
-    }
-
-    public function testNormalizePreservesValueCase(): void
-    {
-        self::assertSame(
-            ['content-type' => 'Application/JSON'],
-            Headers::normalize(['Content-Type' => 'Application/JSON']),
-        );
-    }
-
-    public function testNormalizeEmpty(): void
-    {
-        self::assertSame([], Headers::normalize([]));
-    }
-
-    public function testNormalizeLastValueWinsOnCaseCollision(): void
-    {
-        // Same key with different casing — last one wins after normalization.
-        self::assertSame(
+        yield 'empty' => [[], []];
+        yield 'lowercases keys, keeps value case' => [
+            ['FOO' => 'bar', 'Content-Type' => 'Application/JSON'],
+            ['foo' => 'bar', 'content-type' => 'Application/JSON'],
+        ];
+        yield 'last value wins on case collision' => [
+            ['X-Custom' => 'first', 'x-custom' => 'second'],
             ['x-custom' => 'second'],
-            Headers::normalize(['X-Custom' => 'first', 'x-custom' => 'second']),
-        );
+        ];
+    }
+
+    /**
+     * @param array<string, string> $headers
+     * @param array<string, string> $expected
+     */
+    #[DataProvider('normalizeProvider')]
+    public function testNormalize(array $headers, array $expected): void
+    {
+        self::assertSame($expected, Headers::normalize($headers));
     }
 }

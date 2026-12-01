@@ -6,6 +6,7 @@ namespace Temporal\Tests\Acceptance\Extra\Nexus\AsyncCancelTypes;
 
 use Carbon\CarbonInterval;
 use PHPUnit\Framework\Attributes\Test;
+use React\Promise\PromiseInterface;
 use Temporal\Api\Enums\V1\EventType;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
@@ -24,22 +25,31 @@ use Temporal\Tests\Acceptance\Extra\Nexus\NexusHistoryAssertions;
 use Temporal\Tests\Acceptance\Extra\Nexus\NexusWorkerOptions;
 use Temporal\Workflow;
 use Temporal\Workflow\NexusOperationCancellationType;
+use Temporal\Workflow\NexusOperationHandle;
 use Temporal\Workflow\NexusOperationOptions;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-/** Async-cancel matrix: TryCancel, WaitCompleted, Unspecified, Abandon, cancel-before-sent. */
 #[Worker(options: [NexusWorkerOptions::class, 'default'])]
 class AsyncCancelTypesTest extends TestCase
 {
     use NexusHistoryAssertions;
-
 
     #[Test]
     public function tryCancel(State $state, WorkflowClientInterface $client, NexusEndpoints $endpoints): void
     {
         $stub = $this->runCancelScenario($state, $client, $endpoints, 'try-cancel');
         self::assertSame('ok', $stub->getResult('string'));
+    }
+
+    #[Test]
+    public function waitRequested(State $state, WorkflowClientInterface $client, NexusEndpoints $endpoints): void
+    {
+        $stub = $this->runCancelScenario($state, $client, $endpoints, 'wait-requested');
+        self::assertSame('ok', $stub->getResult('string'));
+
+        $history = $client->getWorkflowHistory($stub->getExecution())->getHistory();
+        self::assertSame(1, self::countEvents($history, EventType::EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUESTED));
     }
 
     #[Test]
@@ -56,13 +66,7 @@ class AsyncCancelTypesTest extends TestCase
         NexusEndpoints $endpoints,
     ): void {
         $stub = $this->runCancelScenario($state, $client, $endpoints, 'unspecified');
-
-        // Unspecified (value 0, dropped on the wire) must behave like WaitCompleted.
-        self::assertSame(
-            'cancelled:payload',
-            $stub->getResult('string'),
-            'Unspecified must default to WaitCompleted behaviour.',
-        );
+        self::assertSame('cancelled:payload', $stub->getResult('string'));
     }
 
     #[Test]
@@ -72,19 +76,10 @@ class AsyncCancelTypesTest extends TestCase
         NexusEndpoints $endpoints,
     ): void {
         $stub = $this->runCancelScenario($state, $client, $endpoints, 'abandon');
-
-        self::assertSame(
-            'ok',
-            $stub->getResult('string'),
-            'Abandon must resolve the caller future immediately with a CanceledFailure.',
-        );
+        self::assertSame('ok', $stub->getResult('string'));
 
         $history = $client->getWorkflowHistory($stub->getExecution())->getHistory();
-        self::assertSame(
-            0,
-            self::countEvents($history, EventType::EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUESTED),
-            'Abandon must NOT send a RequestCancelNexusOperation to the server.',
-        );
+        self::assertSame(0, self::countEvents($history, EventType::EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUESTED));
     }
 
     #[Test]
@@ -94,19 +89,10 @@ class AsyncCancelTypesTest extends TestCase
         NexusEndpoints $endpoints,
     ): void {
         $stub = $this->runCancelScenario($state, $client, $endpoints, 'cancel-before-sent');
-
-        self::assertSame(
-            'ok',
-            $stub->getResult('string'),
-            'Cancel before the schedule command is flushed must resolve the caller with a CanceledFailure.',
-        );
+        self::assertSame('ok', $stub->getResult('string'));
 
         $history = $client->getWorkflowHistory($stub->getExecution())->getHistory();
-        self::assertSame(
-            0,
-            self::countEvents($history, EventType::EVENT_TYPE_NEXUS_OPERATION_SCHEDULED),
-            'Nothing must be scheduled on the server when the operation is cancelled before being sent.',
-        );
+        self::assertSame(0, self::countEvents($history, EventType::EVENT_TYPE_NEXUS_OPERATION_SCHEDULED));
     }
 
     private function runCancelScenario(
@@ -129,8 +115,6 @@ class AsyncCancelTypesTest extends TestCase
         return $stub;
     }
 }
-
-// ── Service A: long-running handler that catches cancel ────────────
 
 #[Service(name: 'CancelTypesService')]
 class CancelTypesService
@@ -161,8 +145,6 @@ class LongRunningHandlerWorkflow
     }
 }
 
-// ── Service B: Abandon scenario — handler keeps running server-side ─
-
 #[Service(name: 'AbandonService')]
 class AbandonService
 {
@@ -188,38 +170,38 @@ class AbandonHandlerWorkflow
     }
 }
 
-// ── Caller workflow ────────────────────────────────────────────────
-
 #[WorkflowInterface]
 class CancelTypesCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncCancelTypes_Caller')]
     public function run(string $endpoint, string $scenario)
     {
-        [$cancelType, $serviceClass, $opName, $waitBeforeCancel] = $this->resolveScenario($scenario);
+        [$cancelType, $service, $operation] = $this->resolveScenario($scenario);
 
-        $stub = Workflow::newNexusServiceStub(
-            $serviceClass,
+        $stub = Workflow::newUntypedNexusOperationStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
+                ->withService($service)
                 ->withScheduleToCloseTimeout(CarbonInterval::seconds(15))
                 ->withCancellationType($cancelType),
         );
 
-        $promise = null;
-        $scope = Workflow::async(static function () use ($stub, $opName, &$promise): void {
-            $promise = $stub->{$opName}('payload');
+        $started = null;
+        $scope = Workflow::async(static function () use ($stub, $operation, &$started): void {
+            $started = $stub->start($operation, ['payload'], 'string');
         });
+        $result = $started->then(
+            static fn(NexusOperationHandle $handle): PromiseInterface => $handle->getResult(),
+        );
 
-        if ($waitBeforeCancel > 0) {
-            yield Workflow::timer(CarbonInterval::milliseconds($waitBeforeCancel));
+        if ($scenario !== 'cancel-before-sent') {
+            yield $started;
+            yield Workflow::timer(CarbonInterval::seconds(NexusWorkerOptions::PRE_CANCEL_TIMER_SECONDS));
         }
         $scope->cancel();
 
         try {
-            $result = yield $promise;
-
-            return $result;
+            return yield $result;
         } catch (NexusOperationFailure $e) {
             $cause = $e->getPrevious();
             if (!$cause instanceof CanceledFailure) {
@@ -231,42 +213,36 @@ class CancelTypesCallerWorkflow
     }
 
     /**
-     * @return array{int, class-string, non-empty-string, int} {cancellationType, service-FQCN, op-method, ms-to-wait}
+     * @return array{NexusOperationCancellationType, non-empty-string, non-empty-string}
      */
     private function resolveScenario(string $scenario): array
     {
         return match ($scenario) {
-            'try-cancel' => [
-                NexusOperationCancellationType::TryCancel->value,
-                CancelTypesService::class,
+            'try-cancel', 'cancel-before-sent' => [
+                NexusOperationCancellationType::TryCancel,
+                'CancelTypesService',
                 'longRunning',
-                500,
+            ],
+            'wait-requested' => [
+                NexusOperationCancellationType::WaitRequested,
+                'CancelTypesService',
+                'longRunning',
             ],
             'wait-completed' => [
-                NexusOperationCancellationType::WaitCompleted->value,
-                CancelTypesService::class,
+                NexusOperationCancellationType::WaitCompleted,
+                'CancelTypesService',
                 'longRunning',
-                500,
             ],
             'unspecified' => [
-                NexusOperationCancellationType::Unspecified->value,
-                CancelTypesService::class,
+                NexusOperationCancellationType::Unspecified,
+                'CancelTypesService',
                 'longRunning',
-                500,
             ],
             'abandon' => [
-                NexusOperationCancellationType::Abandon->value,
-                AbandonService::class,
+                NexusOperationCancellationType::Abandon,
+                'AbandonService',
                 'run',
-                300,
             ],
-            'cancel-before-sent' => [
-                NexusOperationCancellationType::TryCancel->value,
-                CancelTypesService::class,
-                'longRunning',
-                0,
-            ],
-            default => throw new \InvalidArgumentException("unknown scenario: {$scenario}"),
         };
     }
 }

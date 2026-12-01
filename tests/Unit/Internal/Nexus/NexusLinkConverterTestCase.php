@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Internal\Nexus;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Temporal\Api\Common\V1\Link\WorkflowEvent;
 use Temporal\Api\Common\V1\Link\WorkflowEvent\EventReference;
@@ -18,484 +19,269 @@ use Temporal\Nexus\Link as NexusLink;
 final class NexusLinkConverterTestCase extends TestCase
 {
     private const TYPE = NexusLinkConverter::TYPE_WORKFLOW_EVENT;
+    private const HISTORY = 'temporal:///namespaces/n/workflows/w/r/history';
 
-    public function testEventReferenceHappyPath(): void
+    public function testTypeWorkflowEventConstant(): void
+    {
+        self::assertSame('temporal.api.common.v1.Link.WorkflowEvent', NexusLinkConverter::TYPE_WORKFLOW_EVENT);
+    }
+
+    public function testDecodesWorkflowEventLink(): void
     {
         $uri = 'temporal:///namespaces/default/workflows/wf-123/run-456/history'
             . '?referenceType=EventReference&eventID=42&eventType=EVENT_TYPE_NEXUS_OPERATION_STARTED';
+
         $result = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
 
         self::assertCount(1, $result);
         $event = $result[0]->getWorkflowEvent();
-        self::assertNotNull($event);
         self::assertSame('default', $event->getNamespace());
         self::assertSame('wf-123', $event->getWorkflowId());
         self::assertSame('run-456', $event->getRunId());
-
-        $eventRef = $event->getEventRef();
-        self::assertNotNull($eventRef);
-        self::assertSame(42, (int) $eventRef->getEventId());
-        self::assertSame(EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED, $eventRef->getEventType());
+        self::assertSame(42, (int) $event->getEventRef()->getEventId());
+        self::assertSame(EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED, $event->getEventRef()->getEventType());
     }
 
-    public function testRequestIdReferenceHappyPath(): void
+    public static function eventReferenceQueries(): iterable
     {
-        $uri = 'temporal:///namespaces/default/workflows/wf-1/run-1/history'
-            . '?referenceType=RequestIdReference&requestID=req-abc&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
-        $result = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-
-        self::assertCount(1, $result);
-        $event = $result[0]->getWorkflowEvent();
-        self::assertNotNull($event);
-        $ref = $event->getRequestIdRef();
-        self::assertNotNull($ref);
-        self::assertSame('req-abc', $ref->getRequestId());
-        self::assertSame(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED, $ref->getEventType());
+        yield 'screaming case' => ['eventID=1&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED', 1, EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED];
+        yield 'pascal case' => ['eventID=7&eventType=WorkflowExecutionStarted', 7, EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED];
+        yield 'pascal case nexus event' => ['eventType=NexusOperationScheduled', 0, EventType::EVENT_TYPE_NEXUS_OPERATION_SCHEDULED];
+        yield 'without event id' => ['eventType=EVENT_TYPE_NEXUS_OPERATION_STARTED', 0, EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED];
     }
 
-    public function testEventReferenceWithoutEventId(): void
+    #[DataProvider('eventReferenceQueries')]
+    public function testDecodesEventReference(string $query, int $eventId, int $eventType): void
     {
-        $uri = 'temporal:///namespaces/default/workflows/wf/run/history'
-            . '?referenceType=EventReference&eventType=EVENT_TYPE_NEXUS_OPERATION_STARTED';
-        $result = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
+        $uri = self::HISTORY . '?referenceType=EventReference&' . $query;
 
-        self::assertCount(1, $result);
-        $eventRef = $result[0]->getWorkflowEvent()->getEventRef();
-        self::assertNotNull($eventRef);
-        self::assertSame(0, (int) $eventRef->getEventId());
+        $eventRef = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)])[0]
+            ->getWorkflowEvent()
+            ->getEventRef();
+
+        self::assertSame($eventId, (int) $eventRef->getEventId());
+        self::assertSame($eventType, $eventRef->getEventType());
     }
 
-    public function testSkipsNonWorkflowEventLinks(): void
+    public static function requestIdReferenceQueries(): iterable
     {
+        yield 'screaming case' => [
+            'requestID=req-abc&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED',
+            'req-abc',
+            EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED,
+        ];
+        yield 'pascal case' => [
+            'requestID=req-1&eventType=WorkflowExecutionOptionsUpdated',
+            'req-1',
+            EventType::EVENT_TYPE_WORKFLOW_EXECUTION_OPTIONS_UPDATED,
+        ];
+        yield 'without request id' => [
+            'eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED',
+            '',
+            EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED,
+        ];
+    }
+
+    #[DataProvider('requestIdReferenceQueries')]
+    public function testDecodesRequestIdReference(string $query, string $requestId, int $eventType): void
+    {
+        $uri = self::HISTORY . '?referenceType=RequestIdReference&' . $query;
+
+        $ref = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)])[0]
+            ->getWorkflowEvent()
+            ->getRequestIdRef();
+
+        self::assertSame($requestId, $ref->getRequestId());
+        self::assertSame($eventType, $ref->getEventType());
+    }
+
+    public function testDecodeKeepsWorkflowEventLinksOnly(): void
+    {
+        $query = '?referenceType=EventReference&eventID=1&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
+
         $result = NexusLinkConverter::toProtoLinks([
-            new NexusLink('https://custom-tracker/123', 'custom.tracking.event'),
-        ]);
-        self::assertSame([], $result);
-    }
-
-    public function testMixedListKeepsWorkflowEventOnly(): void
-    {
-        $good1 = 'temporal:///namespaces/n/workflows/w/r/history?referenceType=EventReference&eventID=1&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
-        $good2 = 'temporal:///namespaces/n/workflows/w2/r2/history?referenceType=EventReference&eventID=2&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
-        $result = NexusLinkConverter::toProtoLinks([
-            new NexusLink($good1, self::TYPE),
+            new NexusLink('temporal:///namespaces/n/workflows/w/r/history' . $query, self::TYPE),
             new NexusLink('https://custom/abc', 'custom.tracking'),
-            new NexusLink($good2, self::TYPE),
+            new NexusLink('temporal:///namespaces/n/workflows/w2/r2/history' . $query, self::TYPE),
         ]);
 
         self::assertCount(2, $result);
+        self::assertSame('w', $result[0]->getWorkflowEvent()->getWorkflowId());
+        self::assertSame('w2', $result[1]->getWorkflowEvent()->getWorkflowId());
     }
 
-    public function testPathDecodesEscapedSegments(): void
+    public function testDecodesEscapedPathSegments(): void
     {
         $uri = 'temporal:///namespaces/ns%20with%20space/workflows/wf%2Fslash/run-1/history'
             . '?referenceType=EventReference&eventID=1&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
-        $result = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
 
-        $event = $result[0]->getWorkflowEvent();
+        $event = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)])[0]->getWorkflowEvent();
+
         self::assertSame('ns with space', $event->getNamespace());
         self::assertSame('wf/slash', $event->getWorkflowId());
     }
 
-    public function testRejectsBadScheme(): void
+    public static function invalidUris(): iterable
     {
-        $uri = 'https:///namespaces/n/workflows/w/r/history?referenceType=EventReference&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
+        $started = '&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
+        $eventRef = self::HISTORY . '?referenceType=EventReference';
+
+        yield 'bad scheme' => [
+            'https:///namespaces/n/workflows/w/r/history?referenceType=EventReference' . $started,
+            'Nexus link URI scheme must be "temporal", got "https" in "https:///namespaces/n/workflows/w/r/history?referenceType=EventReference' . $started . '"',
+        ];
+        yield 'malformed path' => [
+            'temporal:///workflows/w/r/history?referenceType=EventReference' . $started,
+            'Nexus link URI path does not match /namespaces/{ns}/workflows/{wf}/{run}/history: "/workflows/w/r/history"',
+        ];
+        yield 'unknown reference type' => [
+            self::HISTORY . '?referenceType=NotARealType' . $started,
+            'unknown referenceType "NotARealType" in Nexus link URI "' . self::HISTORY . '?referenceType=NotARealType' . $started . '"',
+        ];
+        yield 'non-numeric event id' => [
+            $eventRef . '&eventID=abc' . $started,
+            'eventID is not an integer in Nexus link URI "' . $eventRef . '&eventID=abc' . $started . '"',
+        ];
+        foreach (['EVENT_TYPE_DOES_NOT_EXIST', 'WorkflowDoesNotExist', 'workflowExecutionStarted', ''] as $eventType) {
+            $uri = $eventRef . '&eventType=' . $eventType;
+            yield "unknown event type \"{$eventType}\"" => [
+                $uri,
+                'unknown EventType "' . $eventType . '" in Nexus link URI "' . $uri . '"',
+            ];
+        }
+    }
+
+    #[DataProvider('invalidUris')]
+    public function testDecodeRejectsInvalidUri(string $uri, string $message): void
+    {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Nexus link URI scheme must be "temporal", got "https" in ');
+        $this->expectExceptionMessage($message);
         NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
     }
 
-    public function testRejectsMalformedPath(): void
+    public static function encodedEvents(): iterable
     {
-        $uri = 'temporal:///workflows/w/r/history?referenceType=EventReference&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Nexus link URI path does not match /namespaces/{ns}/workflows/{wf}/{run}/history: ');
-        NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
+        $base = 'temporal:///namespaces/ns/workflows/wf-id/run-id/history';
+
+        yield 'event reference' => [
+            self::event('ns', 'wf-id', 'run-id', eventRef: self::eventRef(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED, 1)),
+            $base . '?referenceType=EventReference&eventID=1&eventType=WorkflowExecutionStarted',
+        ];
+        yield 'event reference without event id' => [
+            self::event('ns', 'wf-id', 'run-id', eventRef: self::eventRef(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)),
+            $base . '?referenceType=EventReference&eventType=WorkflowExecutionStarted',
+        ];
+        yield 'request id reference' => [
+            self::event('ns', 'wf-id', 'run-id', requestIdRef: self::requestIdRef('random-request-id', EventType::EVENT_TYPE_WORKFLOW_EXECUTION_OPTIONS_UPDATED)),
+            $base . '?referenceType=RequestIdReference&requestID=random-request-id&eventType=WorkflowExecutionOptionsUpdated',
+        ];
+        yield 'slash in workflow id' => [
+            self::event('ns', 'wf-id/', 'run-id', eventRef: self::eventRef(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED, 1)),
+            'temporal:///namespaces/ns/workflows/wf-id%2F/run-id/history?referenceType=EventReference&eventID=1&eventType=WorkflowExecutionStarted',
+        ];
+        yield 'angle bracket in workflow id' => [
+            self::event('ns', 'wf-id>', 'run-id', eventRef: self::eventRef(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED, 1)),
+            'temporal:///namespaces/ns/workflows/wf-id%3E/run-id/history?referenceType=EventReference&eventID=1&eventType=WorkflowExecutionStarted',
+        ];
     }
 
-    public function testRejectsUnknownEventType(): void
+    #[DataProvider('encodedEvents')]
+    public function testEncodesWorkflowEvent(WorkflowEvent $event, string $uri): void
     {
-        $uri = 'temporal:///namespaces/n/workflows/w/r/history?referenceType=EventReference&eventType=EVENT_TYPE_DOES_NOT_EXIST';
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('unknown EventType "EVENT_TYPE_DOES_NOT_EXIST" in Nexus link URI ');
-        NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-    }
-
-    public function testRejectsUnknownReferenceType(): void
-    {
-        $uri = 'temporal:///namespaces/n/workflows/w/r/history?referenceType=NotARealType&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('unknown referenceType "NotARealType" in Nexus link URI ');
-        NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-    }
-
-    public function testRejectsNonNumericEventId(): void
-    {
-        $uri = 'temporal:///namespaces/n/workflows/w/r/history?referenceType=EventReference&eventID=abc&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
-        $this->expectException(InvalidArgumentException::class);
-        NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-    }
-
-    public function testAcceptsMissingRequestIdAsEmpty(): void
-    {
-        $uri = 'temporal:///namespaces/n/workflows/w/r/history?referenceType=RequestIdReference&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
-        $result = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-
-        self::assertCount(1, $result);
-        $ref = $result[0]->getWorkflowEvent()->getRequestIdRef();
-        self::assertNotNull($ref);
-        self::assertSame('', $ref->getRequestId());
-    }
-
-    public function testParsesPascalCaseEventReference(): void
-    {
-        $uri = 'temporal:///namespaces/default/workflows/wf/run/history'
-            . '?referenceType=EventReference&eventID=7&eventType=WorkflowExecutionStarted';
-        $result = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-
-        self::assertCount(1, $result);
-        $eventRef = $result[0]->getWorkflowEvent()->getEventRef();
-        self::assertNotNull($eventRef);
-        self::assertSame(7, (int) $eventRef->getEventId());
-        self::assertSame(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED, $eventRef->getEventType());
-    }
-
-    public function testParsesPascalCaseRequestIdReference(): void
-    {
-        $uri = 'temporal:///namespaces/default/workflows/wf/run/history'
-            . '?referenceType=RequestIdReference&requestID=req-1&eventType=WorkflowExecutionOptionsUpdated';
-        $result = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-
-        self::assertCount(1, $result);
-        $ref = $result[0]->getWorkflowEvent()->getRequestIdRef();
-        self::assertNotNull($ref);
-        self::assertSame('req-1', $ref->getRequestId());
-        self::assertSame(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_OPTIONS_UPDATED, $ref->getEventType());
-    }
-
-    public function testParsesNexusOperationScheduledPascalCase(): void
-    {
-        $uri = 'temporal:///namespaces/n/workflows/w/r/history'
-            . '?referenceType=EventReference&eventType=NexusOperationScheduled';
-        $result = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-
-        $eventRef = $result[0]->getWorkflowEvent()->getEventRef();
-        self::assertSame(EventType::EVENT_TYPE_NEXUS_OPERATION_SCHEDULED, $eventRef->getEventType());
-    }
-
-    public function testRejectsUnknownPascalCase(): void
-    {
-        $uri = 'temporal:///namespaces/n/workflows/w/r/history'
-            . '?referenceType=EventReference&eventType=WorkflowDoesNotExist';
-        $this->expectException(InvalidArgumentException::class);
-        NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-    }
-
-    public function testRejectsLowerCaseEventType(): void
-    {
-        $uri = 'temporal:///namespaces/n/workflows/w/r/history'
-            . '?referenceType=EventReference&eventType=workflowExecutionStarted';
-        $this->expectException(InvalidArgumentException::class);
-        NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-    }
-
-    public function testRejectsEmptyEventType(): void
-    {
-        $uri = 'temporal:///namespaces/n/workflows/w/r/history?referenceType=EventReference&eventType=';
-        $this->expectException(InvalidArgumentException::class);
-        NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-    }
-
-    public function testParsesJavaWireFormatVerbatim(): void
-    {
-        // Fixture from sdk-java LinkConverterTest::testConvertWorkflowEventToNexus_Valid
-        $uri = 'temporal:///namespaces/ns/workflows/wf-id/run-id/history'
-            . '?referenceType=EventReference&eventID=1&eventType=WorkflowExecutionStarted';
-        $result = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-
-        $event = $result[0]->getWorkflowEvent();
-        self::assertSame('ns', $event->getNamespace());
-        self::assertSame('wf-id', $event->getWorkflowId());
-        self::assertSame('run-id', $event->getRunId());
-        self::assertSame(1, (int) $event->getEventRef()->getEventId());
-        self::assertSame(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED, $event->getEventRef()->getEventType());
-    }
-
-    public function testParsesGoWireFormatVerbatim(): void
-    {
-        $uri = 'temporal:///namespaces/ns/workflows/wf-id/run-id/history'
-            . '?referenceType=EventReference&eventID=1&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
-        $result = NexusLinkConverter::toProtoLinks([new NexusLink($uri, self::TYPE)]);
-
-        self::assertSame(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED, $result[0]->getWorkflowEvent()->getEventRef()->getEventType());
-    }
-
-    // ---- Encoder (Part B) ----
-
-    public function testEncodesToJavaWireFormat(): void
-    {
-        $event = (new WorkflowEvent())
-            ->setNamespace('ns')
-            ->setWorkflowId('wf-id')
-            ->setRunId('run-id');
-        $event->setEventRef(
-            (new EventReference())
-                ->setEventId(1)
-                ->setEventType(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED),
-        );
-
         $link = NexusLinkConverter::workflowEventToNexusLink($event);
 
         self::assertSame(self::TYPE, $link->type);
-        self::assertSame(
-            'temporal:///namespaces/ns/workflows/wf-id/run-id/history'
-            . '?referenceType=EventReference&eventID=1&eventType=WorkflowExecutionStarted',
-            $link->uri,
-        );
+        self::assertSame($uri, $link->uri);
     }
 
-    public function testEncodesRequestIdReferenceToJavaWireFormat(): void
+    public static function roundTripEvents(): iterable
     {
-        $event = (new WorkflowEvent())
-            ->setNamespace('ns')
-            ->setWorkflowId('wf-id')
-            ->setRunId('run-id');
-        $event->setRequestIdRef(
-            (new RequestIdReference())
-                ->setRequestId('random-request-id')
-                ->setEventType(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_OPTIONS_UPDATED),
-        );
-
-        $link = NexusLinkConverter::workflowEventToNexusLink($event);
-
-        self::assertSame(
-            'temporal:///namespaces/ns/workflows/wf-id/run-id/history'
-            . '?referenceType=RequestIdReference&requestID=random-request-id&eventType=WorkflowExecutionOptionsUpdated',
-            $link->uri,
-        );
+        yield 'event reference' => [
+            self::event('ns', 'wf', 'run', eventRef: self::eventRef(EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED, 42)),
+        ];
+        yield 'event reference without event id' => [
+            self::event('default', 'wf-x', 'run-y', eventRef: self::eventRef(EventType::EVENT_TYPE_NEXUS_OPERATION_SCHEDULED)),
+        ];
+        yield 'request id reference' => [
+            self::event('ns space', 'wf/with/slash', 'run-1', requestIdRef: self::requestIdRef('rid-1', EventType::EVENT_TYPE_WORKFLOW_EXECUTION_OPTIONS_UPDATED)),
+        ];
     }
 
-    public function testRoundTripEventReferenceWithEventId(): void
+    #[DataProvider('roundTripEvents')]
+    public function testEncodedEventDecodesToSameEvent(WorkflowEvent $event): void
     {
-        $event = (new WorkflowEvent())
-            ->setNamespace('ns')
-            ->setWorkflowId('wf')
-            ->setRunId('run');
-        $event->setEventRef(
-            (new EventReference())
-                ->setEventId(42)
-                ->setEventType(EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED),
-        );
-
         $link = NexusLinkConverter::workflowEventToNexusLink($event);
         $decoded = NexusLinkConverter::toProtoLinks([$link])[0]->getWorkflowEvent();
 
-        self::assertSame('ns', $decoded->getNamespace());
-        self::assertSame('wf', $decoded->getWorkflowId());
-        self::assertSame('run', $decoded->getRunId());
-        self::assertSame(42, (int) $decoded->getEventRef()->getEventId());
-        self::assertSame(
-            EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED,
-            $decoded->getEventRef()->getEventType(),
-        );
-    }
-
-    public function testRoundTripRequestIdReference(): void
-    {
-        $event = (new WorkflowEvent())
-            ->setNamespace('default')
-            ->setWorkflowId('wf')
-            ->setRunId('run');
-        $event->setRequestIdRef(
-            (new RequestIdReference())
-                ->setRequestId('req-abc')
-                ->setEventType(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_OPTIONS_UPDATED),
-        );
-
-        $link = NexusLinkConverter::workflowEventToNexusLink($event);
-        $decoded = NexusLinkConverter::toProtoLinks([$link])[0]->getWorkflowEvent();
-
-        self::assertSame('req-abc', $decoded->getRequestIdRef()->getRequestId());
-        self::assertSame(
-            EventType::EVENT_TYPE_WORKFLOW_EXECUTION_OPTIONS_UPDATED,
-            $decoded->getRequestIdRef()->getEventType(),
-        );
-    }
-
-    public function testRoundTripEventReferenceWithoutEventId(): void
-    {
-        $event = (new WorkflowEvent())
-            ->setNamespace('ns')
-            ->setWorkflowId('wf')
-            ->setRunId('run');
-        $event->setEventRef(
-            (new EventReference())
-                ->setEventType(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED),
-        );
-
-        $link = NexusLinkConverter::workflowEventToNexusLink($event);
-        self::assertStringNotContainsString('eventID=', $link->uri);
-
-        $decoded = NexusLinkConverter::toProtoLinks([$link])[0]->getWorkflowEvent();
-        self::assertSame(0, (int) $decoded->getEventRef()->getEventId());
-    }
-
-    public function testEncodesSlashInWorkflowId(): void
-    {
-        $event = (new WorkflowEvent())
-            ->setNamespace('ns')
-            ->setWorkflowId('wf-id/')
-            ->setRunId('run-id');
-        $event->setEventRef(
-            (new EventReference())
-                ->setEventId(1)
-                ->setEventType(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED),
-        );
-
-        $link = NexusLinkConverter::workflowEventToNexusLink($event);
-
-        self::assertStringContainsString('/workflows/wf-id%2F/', $link->uri);
-    }
-
-    public function testEncodesAngleInWorkflowId(): void
-    {
-        $event = (new WorkflowEvent())
-            ->setNamespace('ns')
-            ->setWorkflowId('wf-id>')
-            ->setRunId('run-id');
-        $event->setEventRef(
-            (new EventReference())
-                ->setEventId(1)
-                ->setEventType(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED),
-        );
-
-        $link = NexusLinkConverter::workflowEventToNexusLink($event);
-
-        self::assertStringContainsString('/workflows/wf-id%3E/', $link->uri);
+        self::assertSame($event->serializeToJsonString(), $decoded->serializeToJsonString());
     }
 
     public function testEncoderRejectsEmptyWorkflowEvent(): void
     {
-        $event = (new WorkflowEvent())
-            ->setNamespace('ns')
-            ->setWorkflowId('wf')
-            ->setRunId('run');
-
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('WorkflowEvent must have either event_ref or request_id_ref set');
-        NexusLinkConverter::workflowEventToNexusLink($event);
+        NexusLinkConverter::workflowEventToNexusLink(self::event('ns', 'wf', 'run'));
     }
 
     public function testEncoderRejectsUnknownEventTypeEnumValue(): void
     {
-        $event = (new WorkflowEvent())
-            ->setNamespace('ns')
-            ->setWorkflowId('wf')
-            ->setRunId('run');
-        $event->setEventRef(
-            (new EventReference())->setEventType(99999),
-        );
-
         $this->expectException(InvalidArgumentException::class);
-        NexusLinkConverter::workflowEventToNexusLink($event);
-    }
-
-    public function testHardcodedTypeWorkflowEventConstant(): void
-    {
-        // Tripwire. The proto-php stubs we depend on don't expose a stable
-        // descriptor.full_name accessor on generated classes today, so we
-        // hardcode the type string in NexusLinkConverter::TYPE_WORKFLOW_EVENT.
-        // If proto-php gains such an accessor (e.g. via descriptor pool),
-        // replace the hardcode and update this test.
-        self::assertSame(
-            'temporal.api.common.v1.Link.WorkflowEvent',
-            NexusLinkConverter::TYPE_WORKFLOW_EVENT,
-        );
-        self::assertTrue(\class_exists(WorkflowEvent::class));
-    }
-
-    public function testEncoderOutputIsAcceptedByOurDecoder(): void
-    {
-        $cases = [
-            // (namespace, workflowId, runId, fn(): WorkflowEvent)
-            [
-                'ns', 'wf', 'run',
-                static fn(): EventReference => (new EventReference())
-                    ->setEventId(1)
-                    ->setEventType(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED),
-                'event',
-            ],
-            [
-                'default', 'wf-x', 'run-y',
-                static fn(): EventReference => (new EventReference())
-                    ->setEventType(EventType::EVENT_TYPE_NEXUS_OPERATION_SCHEDULED),
-                'event',
-            ],
-            [
-                'ns space', 'wf/with/slash', 'run-1',
-                static fn(): RequestIdReference => (new RequestIdReference())
-                    ->setRequestId('rid-1')
-                    ->setEventType(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED),
-                'request',
-            ],
-            [
-                'ns', 'wf', 'run',
-                static fn(): EventReference => (new EventReference())
-                    ->setEventId(0)
-                    ->setEventType(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED),
-                'event',
-            ],
-        ];
-
-        foreach ($cases as $i => [$ns, $wfId, $runId, $refFactory, $kind]) {
-            $event = (new WorkflowEvent())
-                ->setNamespace($ns)
-                ->setWorkflowId($wfId)
-                ->setRunId($runId);
-            $ref = $refFactory();
-            if ($kind === 'event') {
-                $event->setEventRef($ref);
-            } else {
-                $event->setRequestIdRef($ref);
-            }
-
-            $link = NexusLinkConverter::workflowEventToNexusLink($event);
-            $decoded = NexusLinkConverter::toProtoLinks([$link])[0]->getWorkflowEvent();
-
-            self::assertSame($ns, $decoded->getNamespace(), "case #$i: namespace");
-            self::assertSame($wfId, $decoded->getWorkflowId(), "case #$i: workflowId");
-            self::assertSame($runId, $decoded->getRunId(), "case #$i: runId");
-        }
+        $this->expectExceptionMessage('unknown EventType enum value 99999 in WorkflowEvent (workflow_id="wf")');
+        NexusLinkConverter::workflowEventToNexusLink(self::event('ns', 'wf', 'run', eventRef: self::eventRef(99999)));
     }
 
     public function testToNexusProtoLinksPassesUrlAndTypeThrough(): void
     {
-        $uri = 'temporal:///namespaces/default/workflows/wf/run/history'
-            . '?referenceType=EventReference&eventType=WorkflowExecutionStarted';
-        $result = NexusLinkConverter::toNexusProtoLinks([new NexusLink($uri, self::TYPE)]);
+        $eventUri = self::HISTORY . '?referenceType=EventReference&eventType=WorkflowExecutionStarted';
 
-        self::assertCount(1, $result);
-        self::assertSame($uri, $result[0]->getUrl());
-        self::assertSame(self::TYPE, $result[0]->getType());
-    }
-
-    public function testToNexusProtoLinksKeepsCustomLinkTypes(): void
-    {
-        $custom = new NexusLink('https://example.com/x', 'custom.user.type');
-        $event = new NexusLink(
-            'temporal:///namespaces/n/workflows/w/r/history?referenceType=EventReference&eventType=WorkflowExecutionStarted',
-            self::TYPE,
-        );
-
-        $result = NexusLinkConverter::toNexusProtoLinks([$custom, $event]);
+        $result = NexusLinkConverter::toNexusProtoLinks([
+            new NexusLink('https://example.com/x', 'custom.user.type'),
+            new NexusLink($eventUri, self::TYPE),
+        ]);
 
         self::assertCount(2, $result);
+        self::assertSame('https://example.com/x', $result[0]->getUrl());
         self::assertSame('custom.user.type', $result[0]->getType());
+        self::assertSame($eventUri, $result[1]->getUrl());
         self::assertSame(self::TYPE, $result[1]->getType());
     }
 
     public function testToNexusProtoLinksReturnsEmptyArrayForEmptyInput(): void
     {
         self::assertSame([], NexusLinkConverter::toNexusProtoLinks([]));
+    }
+
+    private static function event(
+        string $namespace,
+        string $workflowId,
+        string $runId,
+        ?EventReference $eventRef = null,
+        ?RequestIdReference $requestIdRef = null,
+    ): WorkflowEvent {
+        $event = (new WorkflowEvent())
+            ->setNamespace($namespace)
+            ->setWorkflowId($workflowId)
+            ->setRunId($runId);
+        if ($eventRef !== null) {
+            $event->setEventRef($eventRef);
+        }
+        if ($requestIdRef !== null) {
+            $event->setRequestIdRef($requestIdRef);
+        }
+        return $event;
+    }
+
+    private static function eventRef(int $eventType, ?int $eventId = null): EventReference
+    {
+        $ref = (new EventReference())->setEventType($eventType);
+        if ($eventId !== null) {
+            $ref->setEventId($eventId);
+        }
+        return $ref;
+    }
+
+    private static function requestIdRef(string $requestId, int $eventType): RequestIdReference
+    {
+        return (new RequestIdReference())->setRequestId($requestId)->setEventType($eventType);
     }
 }

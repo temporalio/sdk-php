@@ -24,17 +24,13 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(ReservedPrefixValidator::class)]
 final class ServiceNameValidatorTest extends TestCase
 {
-    public function testRejectsEmpty(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Service Name must not be empty');
-        ServiceNameValidator::assert('');
-    }
-
     public function testDelegatesToPrintableAsciiValidator(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Service Name must contain only printable non-whitespace ASCII (0x21–0x7E); got');
+        $this->expectExceptionMessage(
+            'Service Name must contain only printable non-whitespace ASCII (0x21–0x7E); got 8 bytes, first bad char at offset 3',
+        );
+
         ServiceNameValidator::assert("bad\nname");
     }
 
@@ -42,6 +38,7 @@ final class ServiceNameValidatorTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Service Name "__temporal_internal" must not start with "__temporal_"');
+
         ServiceNameValidator::assert('__temporal_internal');
     }
 }

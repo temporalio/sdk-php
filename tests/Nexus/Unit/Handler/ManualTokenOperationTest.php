@@ -86,7 +86,7 @@ final class ManualTokenOperationTest extends TestCase
     public function testStartRejectsNonRunningOperationInfo(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('must report a running operation');
+        $this->expectExceptionMessage('Async operation start must report a running operation, got state "succeeded".');
 
         $this->handler()->startOperation(
             $this->context('startAlreadyFinished'),

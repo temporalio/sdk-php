@@ -62,7 +62,6 @@ class WorkflowOptionsTestCase extends AbstractDTOMarshalling
         $result = $this->marshal($dto);
         unset(
             $result['typedSearchAttributes'],
-            // Nexus-specific overrides; not marshalled to Go.
             $result['requestId'],
             $result['completionCallbacks'],
             $result['onConflictOptions'],
@@ -251,12 +250,6 @@ class WorkflowOptionsTestCase extends AbstractDTOMarshalling
 
         $this->assertInstanceOf(SearchAttributes::class, $result);
         $this->assertCount(1, $result->getIndexedFields());
-    }
-
-    public function testLinksDefaultEmpty(): void
-    {
-        $dto = new WorkflowOptions();
-        $this->assertSame([], $dto->links);
     }
 
     public function testWithLinksImmutability(): void

@@ -11,10 +11,6 @@ use Temporal\Tests\Unit\AbstractUnit;
 use Temporal\Worker\Environment\Environment;
 use Temporal\Worker\Environment\EnvironmentInterface;
 
-/**
- * @group unit
- * @group nexus
- */
 #[CoversClass(NexusInvocationRegistry::class)]
 final class NexusInvocationRegistryTestCase extends AbstractUnit
 {
@@ -26,32 +22,13 @@ final class NexusInvocationRegistryTestCase extends AbstractUnit
         $this->env = new Environment();
     }
 
-    public function testGetReturnsNullForUnknownId(): void
+    public function testUnknownIdIsAbsentAndUnregisterIsNoOp(): void
     {
         $registry = new NexusInvocationRegistry();
+
+        $registry->unregister(42);
 
         self::assertNull($registry->get(42));
-    }
-
-    public function testUnregisterRemovesEntry(): void
-    {
-        $registry = new NexusInvocationRegistry();
-        $canceller = new MethodCanceller($this->env);
-        $registry->register(5, $canceller);
-
-        $registry->unregister(5);
-
-        self::assertNull($registry->get(5));
-    }
-
-    public function testUnregisterUnknownIdIsNoOp(): void
-    {
-        $registry = new NexusInvocationRegistry();
-
-        // Must not throw.
-        $registry->unregister(999);
-
-        self::assertNull($registry->get(999));
     }
 
     public function testEntriesAreIsolatedByKey(): void
@@ -66,15 +43,13 @@ final class NexusInvocationRegistryTestCase extends AbstractUnit
         self::assertSame($b, $registry->get(2));
     }
 
-    public function testCancelThroughRegistryAffectsOriginalCanceller(): void
+    public function testUnregisterRemovesEntry(): void
     {
         $registry = new NexusInvocationRegistry();
-        $canceller = new MethodCanceller($this->env);
-        $registry->register(7, $canceller);
+        $registry->register(5, new MethodCanceller($this->env));
 
-        $registry->get(7)?->cancel('deadline');
+        $registry->unregister(5);
 
-        self::assertTrue($canceller->isCancelled());
-        self::assertSame('deadline', $canceller->getReason());
+        self::assertNull($registry->get(5));
     }
 }

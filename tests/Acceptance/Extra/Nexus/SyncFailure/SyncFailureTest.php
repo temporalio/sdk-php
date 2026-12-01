@@ -29,150 +29,87 @@ use Temporal\Workflow\NexusOperationOptions;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-/** Caller-workflow failure mapping for SYNC Nexus operations. */
 #[Worker(options: [NexusWorkerOptions::class, 'default'])]
 class SyncFailureTest extends TestCase
 {
-
     #[Test]
-    public function callerCatchesNexusOperationFailureWithApplicationFailureCause(
+    public function operationExceptionsReachCallerAsApplicationAndCanceledFailures(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
     ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-sync-fail-app');
-
-        $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_SyncFailure_AppFailureCaller',
-            WorkflowOptions::new()
-                ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(15)),
+        self::assertSame(
+            [
+                'failWithCause' => [
+                    [ApplicationFailure::class, 'OperationError', 'outer-business-error', null],
+                    [ApplicationFailure::class, 'CustomBusinessType', 'CustomBusinessType: inner-business-message', 'detail-payload-marker'],
+                ],
+                'cancelAlways' => [[CanceledFailure::class]],
+            ],
+            $this->callOperations($state, $client, $endpoints, 'SyncFailureAppService', ['failWithCause', 'cancelAlways']),
         );
-
-        $client->start($stub, $endpoint->name);
-
-        self::assertSame('ok', $stub->getResult('string'));
     }
 
     #[Test]
-    public function callerCatchesCanceledFailureWhenHandlerCancelsTheOperation(
+    public function handlerErrorsReachCallerAsNexusHandlerFailures(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
     ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-sync-cancel-app');
-
-        $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_SyncFailure_CanceledCaller',
-            WorkflowOptions::new()
-                ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(15)),
+        self::assertSame(
+            [
+                'badRequest' => [[NexusHandlerFailure::class, 'BAD_REQUEST']],
+                'internal' => [[NexusHandlerFailure::class, 'INTERNAL']],
+                'notFound' => [[NexusHandlerFailure::class, 'NOT_FOUND']],
+                'unauthorized' => [[NexusHandlerFailure::class, 'UNAUTHORIZED']],
+                'notRegistered' => [[NexusHandlerFailure::class, 'NOT_FOUND']],
+            ],
+            $this->callOperations(
+                $state,
+                $client,
+                $endpoints,
+                'SyncHandlerErrorService',
+                ['badRequest', 'internal', 'notFound', 'unauthorized', 'notRegistered'],
+            ),
         );
-
-        $client->start($stub, $endpoint->name);
-
-        self::assertSame('ok', $stub->getResult('string'));
     }
 
-    #[Test]
-    public function handlerErrorBadRequest(State $state, WorkflowClientInterface $client, NexusEndpoints $endpoints): void
-    {
-        self::assertSame('ok', $this->runHandlerErrorScenario($state, $client, $endpoints, 'badRequest', 'BAD_REQUEST'));
-    }
-
-    #[Test]
-    public function handlerErrorInternal(State $state, WorkflowClientInterface $client, NexusEndpoints $endpoints): void
-    {
-        self::assertSame('ok', $this->runHandlerErrorScenario($state, $client, $endpoints, 'internal', 'INTERNAL'));
-    }
-
-    #[Test]
-    public function handlerErrorNotFound(State $state, WorkflowClientInterface $client, NexusEndpoints $endpoints): void
-    {
-        self::assertSame('ok', $this->runHandlerErrorScenario($state, $client, $endpoints, 'notFound', 'NOT_FOUND'));
-    }
-
-    #[Test]
-    public function handlerErrorUnauthorized(State $state, WorkflowClientInterface $client, NexusEndpoints $endpoints): void
-    {
-        self::assertSame('ok', $this->runHandlerErrorScenario($state, $client, $endpoints, 'unauthorized', 'UNAUTHORIZED'));
-    }
-
-    #[Test]
-    public function applicationFailureCausePreservesTypeMessageAndDetails(
+    private function callOperations(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
-    ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-sync-fail-rich-cause');
+        string $service,
+        array $operations,
+    ): array {
+        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-sync-failure');
 
         $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_SyncFailure_RichCauseCaller',
+            'Extra_Nexus_SyncFailure_Caller',
             WorkflowOptions::new()
                 ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(15)),
+                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(30)),
         );
+        $client->start($stub, $endpoint->name, $service, $operations);
 
-        $client->start($stub, $endpoint->name);
-
-        self::assertSame('ok', $stub->getResult('string'));
-    }
-
-    #[Test]
-    public function callerReceivesNotFoundForUnknownOperation(
-        State $state,
-        WorkflowClientInterface $client,
-        NexusEndpoints $endpoints,
-    ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-sync-unknown-op');
-
-        $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_SyncFailure_UnknownOperationCaller',
-            WorkflowOptions::new()
-                ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(15)),
-        );
-
-        $client->start($stub, $endpoint->name);
-
-        self::assertSame('ok', $stub->getResult('string'));
-    }
-
-    private function runHandlerErrorScenario(
-        State $state,
-        WorkflowClientInterface $client,
-        NexusEndpoints $endpoints,
-        string $opName,
-        string $expectedType,
-    ): string {
-        $endpoint = $endpoints->register(
-            $state->namespace,
-            __NAMESPACE__,
-            'nexus-sync-handler-err-' . \strtolower($opName),
-        );
-
-        $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_SyncFailure_HandlerErrorCaller',
-            WorkflowOptions::new()
-                ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(15)),
-        );
-
-        $client->start($stub, $endpoint->name, $opName, $expectedType);
-
-        return $stub->getResult('string');
+        return $stub->getResult('array');
     }
 }
-
-// ── Service A: throws OperationException::failed() ─────────────────
 
 #[Service(name: 'SyncFailureAppService')]
 class SyncFailureAppService
 {
     #[Operation]
-    public function failAlways(string $input): string
+    public function failWithCause(string $input): string
     {
-        throw OperationException::failed('business-error');
+        throw OperationException::failed(
+            'outer-business-error',
+            new ApplicationFailure(
+                'inner-business-message',
+                'CustomBusinessType',
+                false,
+                EncodedValues::fromValues(['detail-payload-marker']),
+            ),
+        );
     }
 
     #[Operation]
@@ -182,72 +119,6 @@ class SyncFailureAppService
     }
 }
 
-#[WorkflowInterface]
-class AppFailureCallerWorkflow
-{
-    #[WorkflowMethod(name: 'Extra_Nexus_SyncFailure_AppFailureCaller')]
-    public function run(string $endpoint)
-    {
-        $stub = Workflow::newNexusServiceStub(
-            SyncFailureAppService::class,
-            NexusOperationOptions::new()
-                ->withEndpoint($endpoint)
-                ->withScheduleToCloseTimeout(CarbonInterval::seconds(10)),
-        );
-
-        try {
-            yield $stub->failAlways('ignored');
-        } catch (NexusOperationFailure $e) {
-            $cause = $e->getPrevious();
-            if (!$cause instanceof ApplicationFailure) {
-                return 'wrong-cause-type:' . \get_debug_type($cause);
-            }
-            if ($cause->getType() !== 'OperationError') {
-                return "wrong-type:{$cause->getType()}";
-            }
-            if (!\str_contains($cause->getOriginalMessage(), 'business-error')) {
-                return "missing-message:{$cause->getOriginalMessage()}";
-            }
-            return 'ok';
-        }
-
-        return 'unexpected:no-exception';
-    }
-}
-
-#[WorkflowInterface]
-class CanceledCallerWorkflow
-{
-    #[WorkflowMethod(name: 'Extra_Nexus_SyncFailure_CanceledCaller')]
-    public function run(string $endpoint)
-    {
-        $stub = Workflow::newNexusServiceStub(
-            SyncFailureAppService::class,
-            NexusOperationOptions::new()
-                ->withEndpoint($endpoint)
-                ->withScheduleToCloseTimeout(CarbonInterval::seconds(10)),
-        );
-
-        try {
-            yield $stub->cancelAlways('ignored');
-        } catch (NexusOperationFailure $e) {
-            $cause = $e->getPrevious();
-            if (!$cause instanceof CanceledFailure) {
-                return 'wrong-cause-type:' . \get_debug_type($cause);
-            }
-
-            return 'ok';
-        }
-
-        return 'unexpected:no-exception';
-    }
-}
-
-// ── Service B: throws HandlerException with various ErrorTypes ─────
-
-// Interface + impl shape kept here on purpose: pairs with the untyped-stub
-// caller workflow below to cover the "service contract on an interface, called
-// via newUntypedNexusOperationStub" path end-to-end.
 #[Service(name: 'SyncHandlerErrorService')]
 interface SyncHandlerErrorService
 {
@@ -273,9 +144,6 @@ final class SyncHandlerErrorServiceImpl implements SyncHandlerErrorService
 
     public function internal(string $input): string
     {
-        // `Internal` is retryable by default — force NonRetryable so the caller
-        // sees the handler error directly instead of a TimeoutFailure after
-        // retries exhaust the schedule-to-close window.
         throw HandlerException::create(ErrorType::Internal, 'internal-msg', null, RetryBehavior::NonRetryable);
     }
 
@@ -291,173 +159,54 @@ final class SyncHandlerErrorServiceImpl implements SyncHandlerErrorService
 }
 
 #[WorkflowInterface]
-class HandlerErrorCallerWorkflow
+class SyncFailureCallerWorkflow
 {
-    #[WorkflowMethod(name: 'Extra_Nexus_SyncFailure_HandlerErrorCaller')]
-    public function run(string $endpoint, string $opName, string $expectedErrorType)
+    #[WorkflowMethod(name: 'Extra_Nexus_SyncFailure_Caller')]
+    public function run(string $endpoint, string $service, array $operations)
     {
         $stub = Workflow::newUntypedNexusOperationStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
-                ->withService('SyncHandlerErrorService')
+                ->withService($service)
                 ->withScheduleToCloseTimeout(CarbonInterval::seconds(10)),
         );
 
-        try {
-            yield $stub->execute($opName, ['ignored']);
-        } catch (NexusOperationFailure $e) {
-            $cause = $e->getPrevious();
-            if (!$cause instanceof NexusHandlerFailure) {
-                $causeName = $cause === null ? 'null' : $cause::class;
-                return "wrong-cause-type:{$causeName}";
+        $results = [];
+        foreach ($operations as $operation) {
+            try {
+                yield $stub->execute($operation, ['ignored']);
+                $results[$operation] = 'no-exception';
+            } catch (NexusOperationFailure $e) {
+                $results[$operation] = self::describeCauses($e->getPrevious());
             }
-
-            if ($cause->getType() !== $expectedErrorType) {
-                return "wrong-error-type:got={$cause->getType()}:want={$expectedErrorType}";
-            }
-
-            return 'ok';
         }
 
-        return 'unexpected:no-exception';
+        return $results;
     }
-}
 
-// ── Service D: throws OperationException::failed with a rich ApplicationFailure cause ──
-
-#[Service(name: 'SyncFailureRichCauseService')]
-class SyncFailureRichCauseService
-{
-    #[Operation]
-    public function failWithRichCause(string $input): string
+    /**
+     * @return list<list<string|null>>
+     */
+    private static function describeCauses(?\Throwable $cause): array
     {
-        throw OperationException::failed(
-            'outer-business-error',
-            new ApplicationFailure(
-                'inner-business-message',
-                'CustomBusinessType',
-                false,
-                EncodedValues::fromValues(['detail-payload-marker']),
-            ),
-        );
-    }
-}
-
-#[WorkflowInterface]
-class RichCauseCallerWorkflow
-{
-    #[WorkflowMethod(name: 'Extra_Nexus_SyncFailure_RichCauseCaller')]
-    public function run(string $endpoint)
-    {
-        $stub = Workflow::newNexusServiceStub(
-            SyncFailureRichCauseService::class,
-            NexusOperationOptions::new()
-                ->withEndpoint($endpoint)
-                ->withScheduleToCloseTimeout(CarbonInterval::seconds(10)),
-        );
-
-        try {
-            yield $stub->failWithRichCause('ignored');
-        } catch (NexusOperationFailure $e) {
-            $innerType = self::findApplicationFailureType($e, 'CustomBusinessType');
-            if ($innerType === null) {
-                return self::dumpChain($e, 'inner-CustomBusinessType-not-found-in-chain');
-            }
-
-            $messageHaystack = $innerType->getOriginalMessage() . '|' . $innerType->getMessage();
-            if (!\str_contains($messageHaystack, 'inner-business-message')) {
-                return "missing-inner-message:haystack={$messageHaystack}";
-            }
-
-            $details = $innerType->getDetails();
-            if ($details->count() === 0) {
-                return 'missing-details:zero-values';
-            }
-
-            $detailValue = $details->getValue(0, 'string');
-            if ($detailValue !== 'detail-payload-marker') {
-                return "wrong-detail-payload:{$detailValue}";
-            }
-
-            return 'ok';
+        $chain = [];
+        while ($cause instanceof ApplicationFailure) {
+            $details = $cause->getDetails();
+            $chain[] = [
+                $cause::class,
+                $cause->getType(),
+                $cause->getOriginalMessage(),
+                $details->count() === 0 ? null : $details->getValue(0, 'string'),
+            ];
+            $cause = $cause->getPrevious();
         }
 
-        return 'unexpected:no-exception';
-    }
-
-    private static function findApplicationFailureType(\Throwable $e, string $type): ?ApplicationFailure
-    {
-        $current = $e;
-        while ($current !== null) {
-            if ($current instanceof ApplicationFailure && $current->getType() === $type) {
-                return $current;
-            }
-            $current = $current->getPrevious();
-        }
-        return null;
-    }
-
-    private static function dumpChain(\Throwable $e, string $reason): string
-    {
-        $entries = [];
-        $current = $e;
-        while ($current !== null) {
-            $entry = $current::class;
-            if ($current instanceof ApplicationFailure) {
-                $entry .= '(type=' . $current->getType()
-                    . ',msg=' . $current->getOriginalMessage()
-                    . ',details=' . $current->getDetails()->count() . ')';
-            } else {
-                $entry .= '(msg=' . $current->getMessage() . ')';
-            }
-            $entries[] = $entry;
-            $current = $current->getPrevious();
-        }
-        return $reason . '|chain=' . \implode('->', $entries);
-    }
-}
-
-// ── Service C: known service for "unknown operation" scenario ──────
-
-#[Service(name: 'KnownService')]
-class KnownService
-{
-    #[Operation]
-    public function knownOp(string $input): string
-    {
-        return "known:{$input}";
-    }
-}
-
-#[WorkflowInterface]
-class UnknownOperationCallerWorkflow
-{
-    #[WorkflowMethod(name: 'Extra_Nexus_SyncFailure_UnknownOperationCaller')]
-    public function run(string $endpoint)
-    {
-        $stub = Workflow::newUntypedNexusOperationStub(
-            NexusOperationOptions::new()
-                ->withEndpoint($endpoint)
-                ->withService('KnownService')
-                ->withScheduleToCloseTimeout(CarbonInterval::seconds(10)),
-        );
-
-        try {
-            yield $stub->execute('definitelyNotRegistered', ['x']);
-        } catch (NexusOperationFailure $e) {
-            $cause = $e->getPrevious();
-            if (!$cause instanceof NexusHandlerFailure) {
-                $causeName = $cause === null ? 'null' : $cause::class;
-                return "wrong-cause-type:{$causeName}";
-            }
-
-            if ($cause->getType() !== 'NOT_FOUND') {
-                return "wrong-error-type:{$cause->getType()}";
-            }
-
-            return 'ok';
+        if ($cause instanceof NexusHandlerFailure) {
+            $chain[] = [$cause::class, $cause->getType()];
+        } elseif ($cause !== null) {
+            $chain[] = [$cause::class];
         }
 
-        return 'unexpected:no-exception';
+        return $chain;
     }
 }

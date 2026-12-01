@@ -15,10 +15,6 @@ use Temporal\Tests\Unit\AbstractUnit;
 use Temporal\Worker\Environment\Environment;
 use Temporal\Worker\Environment\EnvironmentInterface;
 
-/**
- * @group unit
- * @group nexus
- */
 #[CoversClass(Nexus::class)]
 final class NexusContextAccessorTestCase extends AbstractUnit
 {
@@ -32,8 +28,6 @@ final class NexusContextAccessorTestCase extends AbstractUnit
 
     protected function tearDown(): void
     {
-        // Always clear — leaking a context would poison sibling tests that
-        // rely on `getOperationContext()` throwing outside a handler.
         Nexus::setCurrentContext(null);
     }
 
@@ -57,18 +51,11 @@ final class NexusContextAccessorTestCase extends AbstractUnit
         ));
 
         self::assertSame($ctx, Nexus::getOperationContext());
-        self::assertSame('ns', Nexus::getOperationContext()->namespace);
-        self::assertSame('tq', Nexus::getOperationContext()->taskQueue);
     }
 
     public function testPublicContextDoesNotExposeWorkflowClient(): void
     {
-        $ctx = new NexusOperationContext('ns', 'tq');
-
-        self::assertFalse(
-            \property_exists($ctx, 'workflowClient'),
-            'NexusOperationContext must not leak the WorkflowClient into public API surface',
-        );
+        self::assertFalse(\property_exists(NexusOperationContext::class, 'workflowClient'));
     }
 
     public function testClearingRestoresOutsideBehavior(): void
@@ -80,6 +67,7 @@ final class NexusContextAccessorTestCase extends AbstractUnit
         Nexus::setCurrentContext(null);
 
         $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('The Nexus facade can be used only inside a Nexus operation handler.');
         Nexus::getOperationContext();
     }
 }

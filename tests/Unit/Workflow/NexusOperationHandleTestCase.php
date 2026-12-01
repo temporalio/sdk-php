@@ -4,15 +4,12 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Workflow;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use React\Promise\Deferred;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Temporal\Tests\Unit\AbstractUnit;
 use Temporal\Workflow\NexusOperationHandle;
 
-/**
- * @group unit
- * @group nexus
- */
 #[CoversClass(NexusOperationHandle::class)]
 final class NexusOperationHandleTestCase extends AbstractUnit
 {
@@ -45,40 +42,20 @@ final class NexusOperationHandleTestCase extends AbstractUnit
         self::assertSame($handle->getResult(), $handle->getResult());
     }
 
-    public function testTokenAvailableBeforeResultResolves(): void
+    public static function operationTokens(): iterable
     {
-        $deferred = new Deferred();
-        $handle = new NexusOperationHandle(
-            operationToken: 'observed-while-pending',
-            rawResult: $deferred->promise(),
-        );
-
-        self::assertSame('observed-while-pending', $handle->getOperationToken());
-
-        $resolved = false;
-        $handle->getResult()->then(static function () use (&$resolved): void {
-            $resolved = true;
-        });
-        self::assertFalse($resolved);
+        yield 'sync operation' => [null];
+        yield 'async operation' => ['op-token-xyz'];
     }
 
-    public function testGetOperationTokenReturnsNullForSyncOperation(): void
+    #[DataProvider('operationTokens')]
+    public function testOperationTokenIsAvailableWhileResultIsPending(?string $token): void
     {
         $handle = new NexusOperationHandle(
-            operationToken: null,
+            operationToken: $token,
             rawResult: (new Deferred())->promise(),
         );
 
-        self::assertNull($handle->getOperationToken());
-    }
-
-    public function testGetOperationTokenReturnsTokenForAsyncOperation(): void
-    {
-        $handle = new NexusOperationHandle(
-            operationToken: 'op-token-xyz',
-            rawResult: (new Deferred())->promise(),
-        );
-
-        self::assertSame('op-token-xyz', $handle->getOperationToken());
+        self::assertSame($token, $handle->getOperationToken());
     }
 }

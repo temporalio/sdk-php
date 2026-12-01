@@ -9,10 +9,6 @@ use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteNexusOperationInput;
 use Temporal\Workflow\NexusOperationCancellationType;
 use Temporal\Workflow\NexusOperationOptions;
 
-/**
- * @group unit
- * @group nexus
- */
 final class WorkflowContextNexusOptionsTestCase extends TestCase
 {
     public function testInterceptorEndpointAndServiceRewritesAreHonored(): void
@@ -23,7 +19,7 @@ final class WorkflowContextNexusOptionsTestCase extends TestCase
             ->withCancellationType(NexusOperationCancellationType::Abandon);
         $input = $this->makeInput($options)->with(endpoint: 'new-ep', service: 'NewService');
 
-        $effective = $this->deriveOptions($input);
+        $effective = $input->effectiveOptions();
 
         self::assertSame('new-ep', $effective->endpoint);
         self::assertSame('NewService', $effective->service);
@@ -36,7 +32,7 @@ final class WorkflowContextNexusOptionsTestCase extends TestCase
             ->withEndpoint('orig-ep')
             ->withService('OrderService');
 
-        self::assertSame($options, $this->deriveOptions($this->makeInput($options)));
+        self::assertSame($options, $this->makeInput($options)->effectiveOptions());
     }
 
     private function makeInput(NexusOperationOptions $options): ExecuteNexusOperationInput
@@ -49,10 +45,5 @@ final class WorkflowContextNexusOptionsTestCase extends TestCase
             $options,
             null,
         );
-    }
-
-    private function deriveOptions(ExecuteNexusOperationInput $input): NexusOperationOptions
-    {
-        return $input->effectiveOptions();
     }
 }

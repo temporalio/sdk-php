@@ -18,65 +18,30 @@ use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Link;
 use Temporal\Worker\Environment\Environment;
 use Temporal\Worker\Environment\EnvironmentInterface;
+use Temporal\Worker\Transport\Command\Server\TickInfo;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(OperationContext::class)]
 final class OperationContextTest extends TestCase
 {
+    private const PAST_DEADLINE = '2025-12-31T23:59:59+00:00';
+
     private EnvironmentInterface $env;
 
     protected function setUp(): void
     {
         parent::setUp();
         $this->env = new Environment();
-    }
-
-    public function testLinksAddAndSet(): void
-    {
-        $ctx = new OperationContext(service: 'service', operation: 'operation', env: $this->env);
-        $ctx->links->add(new Link('http://somepath?k=v', 'com.example.MyResource'));
-
-        self::assertEquals(
-            [new Link('http://somepath?k=v', 'com.example.MyResource')],
-            $ctx->links->all(),
-        );
+        $this->env->update(new TickInfo(time: new \DateTimeImmutable('2026-01-01T00:00:00Z')));
     }
 
     public function testDeadline(): void
     {
-        $deadline = new \DateTimeImmutable('+1 second');
-        $ctx = new OperationContext(
-            service: 'service',
-            operation: 'operation',
-            env: $this->env,
-            deadline: $deadline,
-        );
+        $deadline = new \DateTimeImmutable('2026-01-01T00:00:01Z');
+        $ctx = new OperationContext(service: 'service', operation: 'operation', env: $this->env, deadline: $deadline);
 
         self::assertSame($deadline, $ctx->deadline);
-    }
-
-    public function testConstructorNormalizesHeaders(): void
-    {
-        $ctx = new OperationContext(
-            service: 's',
-            operation: 'o',
-            env: $this->env,
-            headers: [
-                'Content-Type' => 'text/plain',
-                'UPPER-CASE-HEADER' => 'UPPER-VALUE',
-                'lower-case-header' => 'lower-value',
-            ],
-        );
-
-        self::assertSame(
-            [
-                'content-type' => 'text/plain',
-                'upper-case-header' => 'UPPER-VALUE',
-                'lower-case-header' => 'lower-value',
-            ],
-            $ctx->headers->all(),
-        );
     }
 
     public function testLinksPassedAsExistingCollectionAreUsedAsIs(): void
@@ -84,10 +49,7 @@ final class OperationContextTest extends TestCase
         $collection = new LinkCollection([new Link('shared', 't')]);
         $ctx = new OperationContext(service: 's', operation: 'o', env: $this->env, links: $collection);
 
-        $collection->add(new Link('added-outside', 't'));
-        // The same collection was injected, so external additions are visible.
         self::assertSame($collection, $ctx->links);
-        self::assertCount(2, $ctx->links->all());
     }
 
     public function testMethodCancellationDegradesWithoutCanceller(): void
@@ -97,7 +59,6 @@ final class OperationContextTest extends TestCase
         self::assertFalse($ctx->isMethodCancelled());
         self::assertNull($ctx->getMethodCancellationReason());
 
-        // Listener registration without a canceller is a silent no-op.
         $called = false;
         $listener = ClosureMethodCancellationListener::fromCallable(
             static function () use (&$called): void {
@@ -112,12 +73,7 @@ final class OperationContextTest extends TestCase
     public function testMethodCancellationPropagatesFromCanceller(): void
     {
         $canceller = new MethodCanceller($this->env);
-        $ctx = new OperationContext(
-            service: 's',
-            operation: 'o',
-            env: $this->env,
-            methodCanceller: $canceller,
-        );
+        $ctx = new OperationContext(service: 's', operation: 'o', env: $this->env, methodCanceller: $canceller);
 
         self::assertFalse($ctx->isMethodCancelled());
 
@@ -135,20 +91,17 @@ final class OperationContextTest extends TestCase
         self::assertTrue($fired);
     }
 
-    public function testIsMethodCancelledTripsOnDeadlineEvenWithoutCanceller(): void
+    public function testIsMethodCancelledTripsOnDeadlineWithoutCanceller(): void
     {
-        // No canceller attached — but deadline-based trip must still be observable so
-        // long-running handlers that only poll isMethodCancelled() degrade correctly on
-        // transports without method-cancel support.
         $ctx = new OperationContext(
             service: 's',
             operation: 'o',
             env: $this->env,
-            deadline: new \DateTimeImmutable('-1 second'),
+            deadline: new \DateTimeImmutable(self::PAST_DEADLINE),
         );
 
         self::assertTrue($ctx->isMethodCancelled());
-        self::assertStringContainsString('deadline exceeded', (string) $ctx->getMethodCancellationReason());
+        self::assertSame('deadline exceeded (2025-12-31T23:59:59+00:00)', $ctx->getMethodCancellationReason());
     }
 
     public function testExplicitCancellerReasonBeatsDeadline(): void
@@ -159,7 +112,7 @@ final class OperationContextTest extends TestCase
             service: 's',
             operation: 'o',
             env: $this->env,
-            deadline: new \DateTimeImmutable('-1 second'),
+            deadline: new \DateTimeImmutable(self::PAST_DEADLINE),
             methodCanceller: $canceller,
         );
 

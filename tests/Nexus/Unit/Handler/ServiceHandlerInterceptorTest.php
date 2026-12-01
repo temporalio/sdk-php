@@ -11,8 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Nexus\Unit\Handler;
 
-use Temporal\Nexus\NexusOperationContext;
-
 use Temporal\Interceptor\NexusOperationInbound\CancelOperationInput;
 use Temporal\Interceptor\NexusOperationInbound\StartOperationInput;
 use Temporal\Interceptor\NexusOperationInboundCallsInterceptor;
@@ -21,9 +19,11 @@ use Temporal\Interceptor\Trait\NexusOperationInboundCallsInterceptorTrait;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
 use Temporal\Nexus\Handler\Internal\ServiceHandler;
+use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
+use Temporal\Nexus\NexusOperationContext;
 use Temporal\Tests\Nexus\Fixtures\Service\GreetingService;
 use Temporal\Tests\Nexus\Support\BindNexusService;
 use Temporal\Tests\Nexus\Support\EncodesValues;
@@ -58,9 +58,7 @@ final class ServiceHandlerInterceptorTest extends TestCase
             return new class($name, $log) implements NexusOperationInboundCallsInterceptor {
                 use NexusOperationInboundCallsInterceptorTrait;
 
-                /**
-                 * @param list<string> $log
-                 */
+                /** @param list<string> $log */
                 public function __construct(
                     private readonly string $name,
                     private array &$log,
@@ -92,7 +90,6 @@ final class ServiceHandlerInterceptorTest extends TestCase
             new NexusOperationContext(),
         );
 
-        // First registered interceptor is the outermost.
         self::assertSame(
             ['enter:A', 'enter:B', 'enter:C', 'exit:C', 'exit:B', 'exit:A'],
             $log,
@@ -177,7 +174,6 @@ final class ServiceHandlerInterceptorTest extends TestCase
             }
         };
 
-        // The injected apiClient is invoked by the async sayHello2 path; we make it throw.
         $handler = ServiceHandler::create(
             dataConverter: self::dataConverter(),
             instances: [self::bindNexusService(new GreetingService(
@@ -203,9 +199,7 @@ final class ServiceHandlerInterceptorTest extends TestCase
         $observer = new class($seen) implements NexusOperationInboundCallsInterceptor {
             use NexusOperationInboundCallsInterceptorTrait;
 
-            /**
-             * @param list<string> $seen
-             */
+            /** @param list<string> $seen */
             public function __construct(private array &$seen) {}
 
             public function cancelOperation(CancelOperationInput $input, callable $next): void
@@ -234,7 +228,7 @@ final class ServiceHandlerInterceptorTest extends TestCase
 
         $handler->cancelOperation(
             new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello2', env: $this->env),
-            new \Temporal\Nexus\Handler\OperationCancelDetails(operationToken: $token),
+            new OperationCancelDetails(operationToken: $token),
             $this->asyncClient(),
             new NexusOperationContext('test-ns', 'test-tq'),
         );

@@ -23,6 +23,7 @@ final class CompletionCallbackTestCase extends TestCase
     public function testEmptyUrlRejected(): void
     {
         $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('CompletionCallback: url must be a non-empty string');
         new CompletionCallback('');
     }
 
@@ -42,12 +43,14 @@ final class CompletionCallbackTestCase extends TestCase
         self::assertSame('http://cb', $cb->url);
         self::assertSame(['k' => 'v'], $cb->headers);
         self::assertCount(1, $cb->links);
+        self::assertSame('w', $cb->links[0]->getWorkflowEvent()->getWorkflowId());
     }
 
     public function testWithNexusLinksThrowsOnMalformedUri(): void
     {
         $bad = 'https:///namespaces/n/workflows/w/r/history?referenceType=EventReference&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
         $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Nexus link URI scheme must be "temporal", got "https" in "' . $bad . '"');
         CompletionCallback::fromNexusLinks('http://cb', [], [new NexusLink($bad, NexusLinkConverter::TYPE_WORKFLOW_EVENT)]);
     }
 }

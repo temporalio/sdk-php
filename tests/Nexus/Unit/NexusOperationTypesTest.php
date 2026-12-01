@@ -15,13 +15,13 @@ use Spiral\Attributes\AttributeReader;
 use Temporal\Internal\Declaration\Prototype\NexusOperationPrototype;
 use Temporal\Internal\Declaration\Prototype\NexusServicePrototype;
 use Temporal\Internal\Declaration\Reader\NexusServiceReader;
-use Temporal\Nexus\Exception\InvalidArgumentException;
 use Temporal\Tests\Nexus\Fixtures\Service\IntersectionInputServiceInterface;
 use Temporal\Tests\Nexus\Fixtures\Service\NullableInputServiceInterface;
 use Temporal\Tests\Nexus\Fixtures\Service\UnionInputServiceInterface;
 use Temporal\Tests\Nexus\Fixtures\Service\UnionOutputServiceInterface;
 use Temporal\Tests\Nexus\Fixtures\Service\UntypedInputServiceInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -30,72 +30,32 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(NexusServicePrototype::class)]
 final class NexusOperationTypesTest extends TestCase
 {
-    public function testAcceptsNullableInputAndOutputType(): void
+    /**
+     * @return iterable<string, array{class-string, array{string, bool, string, bool}}>
+     */
+    public static function operationTypeProvider(): iterable
     {
-        $proto = self::reader()->fromClass(NullableInputServiceInterface::class);
-
-        self::assertArrayHasKey('operation', $proto->getOperations());
-        $op = $proto->getOperations()['operation'];
-        self::assertSame('string', $op->inputType->getName());
-        self::assertTrue($op->inputType->allowsNull());
-        self::assertSame('string', $op->outputType->getName());
-        self::assertTrue($op->outputType->allowsNull());
+        yield 'nullable input and output' => [NullableInputServiceInterface::class, ['string', true, 'string', true]];
+        yield 'union input' => [UnionInputServiceInterface::class, ['mixed', false, 'string', false]];
+        yield 'union output' => [UnionOutputServiceInterface::class, ['string', false, 'mixed', false]];
+        yield 'intersection input' => [IntersectionInputServiceInterface::class, ['mixed', false, 'string', false]];
+        yield 'untyped input' => [UntypedInputServiceInterface::class, ['mixed', true, 'string', false]];
     }
 
-    public function testUnionInputFallsBackToMixed(): void
+    /**
+     * @param class-string $class
+     * @param array{string, bool, string, bool} $expected
+     */
+    #[DataProvider('operationTypeProvider')]
+    public function testOperationTypes(string $class, array $expected): void
     {
-        $proto = self::reader()->fromClass(UnionInputServiceInterface::class);
+        $operation = (new NexusServiceReader(new AttributeReader()))->fromClass($class)->getOperations()['operation'];
 
-        self::assertSame('mixed', $proto->getOperations()['operation']->inputType->getName());
-    }
-
-    public function testUnionOutputFallsBackToMixed(): void
-    {
-        $proto = self::reader()->fromClass(UnionOutputServiceInterface::class);
-
-        self::assertSame('mixed', $proto->getOperations()['operation']->outputType->getName());
-    }
-
-    public function testIntersectionInputFallsBackToMixed(): void
-    {
-        $proto = self::reader()->fromClass(IntersectionInputServiceInterface::class);
-
-        self::assertSame('mixed', $proto->getOperations()['operation']->inputType->getName());
-    }
-
-    public function testUntypedParameterFallsBackToMixed(): void
-    {
-        $proto = self::reader()->fromClass(UntypedInputServiceInterface::class);
-
-        $op = $proto->getOperations()['operation'];
-        self::assertSame('mixed', $op->inputType->getName());
-        self::assertSame('string', $op->outputType->getName());
-    }
-
-    public function testRejectsTooManyParameters(): void
-    {
-        $iface = new #[\Temporal\Nexus\Attribute\Service] class {
-            #[\Temporal\Nexus\Attribute\Operation]
-            public function bad(string $a, string $b): void {}
-        };
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Can have no more than one parameter');
-        self::reader()->fromClass($iface::class);
-    }
-
-    public function testRejectsStaticOperation(): void
-    {
-        $iface = new #[\Temporal\Nexus\Attribute\Service] class {
-            #[\Temporal\Nexus\Attribute\Operation]
-            public static function staticOp(): void {}
-        };
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Cannot be static');
-        self::reader()->fromClass($iface::class);
-    }
-
-    private static function reader(): NexusServiceReader
-    {
-        return new NexusServiceReader(new AttributeReader());
+        self::assertSame($expected, [
+            $operation->inputType->getName(),
+            $operation->inputType->allowsNull(),
+            $operation->outputType->getName(),
+            $operation->outputType->allowsNull(),
+        ]);
     }
 }

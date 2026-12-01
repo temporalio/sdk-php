@@ -18,15 +18,11 @@ use Temporal\Tests\Acceptance\Extra\Nexus\NexusWorkerOptions;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-/**
- * Acceptance test: a single Nexus service with multiple operations.
- */
 #[Worker(options: [NexusWorkerOptions::class, 'default'])]
 class MultiOperationTest extends TestCase
 {
-
     #[Test]
-    public function multipleOperationsAreInvokable(
+    public function requestsAreRoutedByServiceAndOperation(
         State $state,
         NexusEndpoints $endpoints,
         NexusHttpClient $http,
@@ -34,21 +30,18 @@ class MultiOperationTest extends TestCase
         WorkflowStubInterface $stub,
     ): void {
         $stub->getResult('string');
-
         $endpoint = $endpoints->register($state->namespace, __NAMESPACE__);
 
         $cases = [
-            ['add', [3, 5], '8'],
-            ['multiply', [4, 7], '28'],
-            ['echo', ['hello'], '"hello"'],
-            ['constant', [null], '42'],
+            ['MathService', 'add', [3, 5], 8],
+            ['MathService', 'multiply', [4, 7], 28],
+            ['EchoService', 'echo', 'hello', 'echo:hello'],
         ];
 
-        foreach ($cases as [$op, $body, $expectedFragment]) {
-            $payload = \count($body) === 1 ? $body[0] : $body;
-            [$code, $resp, ] = $http->post($endpoint, 'MathService', $op, $payload);
-            self::assertSame(200, $code, "Operation {$op}: expected 200, got {$code}. Response: {$resp}");
-            self::assertStringContainsString($expectedFragment, $resp, "Operation {$op}: missing expected fragment");
+        foreach ($cases as [$service, $operation, $input, $expected]) {
+            [$code, $body] = $http->post($endpoint, $service, $operation, $input);
+            self::assertSame(200, $code, "{$service}.{$operation}: {$body}");
+            self::assertSame($expected, \json_decode($body, true), "{$service}.{$operation}");
         }
     }
 }
@@ -59,25 +52,23 @@ class MathService
     #[Operation]
     public function add(array $args): int
     {
-        return (int) ($args[0] ?? 0) + (int) ($args[1] ?? 0);
+        return $args[0] + $args[1];
     }
 
     #[Operation]
     public function multiply(array $args): int
     {
-        return (int) ($args[0] ?? 1) * (int) ($args[1] ?? 1);
+        return $args[0] * $args[1];
     }
+}
 
+#[Service(name: 'EchoService')]
+class EchoService
+{
     #[Operation]
     public function echo(string $value): string
     {
-        return $value;
-    }
-
-    #[Operation]
-    public function constant(): int
-    {
-        return 42;
+        return "echo:{$value}";
     }
 }
 

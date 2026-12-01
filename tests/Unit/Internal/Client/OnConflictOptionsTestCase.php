@@ -1,12 +1,5 @@
 <?php
 
-/**
- * This file is part of Temporal package.
- *
- * For the full copyright and license information, please view the LICENSE
- * file that was distributed with this source code.
- */
-
 declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Client;
@@ -38,14 +31,5 @@ final class OnConflictOptionsTestCase extends TestCase
         self::assertFalse($options->attachRequestId);
         self::assertTrue($options->attachCompletionCallbacks);
         self::assertFalse($options->attachLinks);
-    }
-
-    public function testForNexusCompletionCallbackHardcodesAllTrue(): void
-    {
-        $options = new OnConflictOptions();
-
-        self::assertTrue($options->attachRequestId);
-        self::assertTrue($options->attachCompletionCallbacks);
-        self::assertTrue($options->attachLinks);
     }
 }

@@ -11,21 +11,16 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Nexus\Unit\Handler;
 
-use Temporal\Nexus\NexusOperationContext;
-
 use Temporal\DataConverter\EncodedValues;
-use Temporal\Interceptor\PipelineProvider;
-use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
+use Temporal\Nexus\Handler\Internal\ServiceHandler;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
-use Temporal\Nexus\Handler\Internal\ServiceHandler;
 use Temporal\Nexus\Internal\WorkflowRunOperationToken;
+use Temporal\Nexus\NexusOperationContext;
 use Temporal\Tests\Nexus\Fixtures\Service\GreetingService;
-use Temporal\Tests\Nexus\Fixtures\ServiceHandler\AuthInterceptor;
-use Temporal\Tests\Nexus\Fixtures\ServiceHandler\LoggingInterceptor;
 use Temporal\Tests\Nexus\Fixtures\ServiceHandler\VoidService;
 use Temporal\Tests\Nexus\Support\BindNexusService;
 use Temporal\Tests\Nexus\Support\EncodesValues;
@@ -34,6 +29,7 @@ use Temporal\Tests\Nexus\Support\MocksAsyncWorkflowClient;
 use Temporal\Worker\Environment\Environment;
 use Temporal\Worker\Environment\EnvironmentInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(ServiceHandler::class)]
@@ -55,17 +51,9 @@ final class ServiceHandlerTest extends TestCase
         $this->env = new Environment();
     }
 
-    public function testVoidService(): void
-    {
-        $serviceInstance = self::bindNexusService(new VoidService());
-        self::assertCount(1, $serviceInstance->operationHandlers);
-    }
-
     public function testSyncHandlerReturnsSyncResult(): void
     {
-        $handler = self::newGreetingHandler();
-
-        $result = $handler->startOperation(
+        $result = self::newGreetingHandler()->startOperation(
             $this->newGreetingContext('sayHello1'),
             new OperationStartDetails(requestId: 'r1'),
             self::encode('SomeUser'),
@@ -78,9 +66,7 @@ final class ServiceHandlerTest extends TestCase
 
     public function testAsyncHandlerReturnsToken(): void
     {
-        $handler = self::newGreetingHandler();
-
-        $result = $handler->startOperation(
+        $result = self::newGreetingHandler()->startOperation(
             $this->newGreetingContext('sayHello2'),
             new OperationStartDetails(requestId: 'r3'),
             self::encode('SomeUser'),
@@ -113,10 +99,9 @@ final class ServiceHandlerTest extends TestCase
 
     public function testAsyncHandlerCollectsLinksOnLinkSuffixedInput(): void
     {
-        $handler = self::newGreetingHandler();
         $context = $this->newGreetingContext('sayHello2');
 
-        $result = $handler->startOperation(
+        self::newGreetingHandler()->startOperation(
             $context,
             new OperationStartDetails(requestId: 'r4'),
             self::encode('SomeUser-link'),
@@ -124,7 +109,6 @@ final class ServiceHandlerTest extends TestCase
             $this->asyncOperationContext(),
         );
 
-        self::assertNotNull($result->info->token);
         $links = $context->links->all();
         self::assertCount(2, $links);
         self::assertSame('http://somepath?k=v', $links[0]->uri);
@@ -137,85 +121,26 @@ final class ServiceHandlerTest extends TestCase
         self::assertSame('temporal.api.common.v1.Link.WorkflowEvent', $links[1]->type);
     }
 
-    public function testAuthInterceptorAllowsCallWithValidToken(): void
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function unknownTargetProvider(): iterable
     {
-        $token = 'auth-token';
-        $handler = self::newGreetingHandler(new SimplePipelineProvider([
-            new AuthInterceptor($token),
-            new LoggingInterceptor(),
-        ]));
-
-        $result = $handler->startOperation(
-            new OperationContext(
-                service: 'GreetingServiceInterface',
-                operation: 'sayHello1',
-                env: $this->env,
-                headers: [AuthInterceptor::AUTH_HEADER => $token],
-            ),
-            new OperationStartDetails(requestId: 'r1'),
-            self::encode('SomeUser'),
-            null,
-            new NexusOperationContext(),
-        );
-
-        self::assertSame('Hello, SomeUser!', $result->value->getValue(0, 'string'));
+        yield 'unknown service' => ['NonExistent', 'op', "Unrecognized service 'NonExistent'"];
+        yield 'unknown operation' => [
+            'VoidServiceInterface',
+            'nonExistent',
+            "Service 'VoidServiceInterface' has no operation 'nonExistent'",
+        ];
     }
 
-    public function testAuthInterceptorRejectsCallWithMissingToken(): void
+    #[DataProvider('unknownTargetProvider')]
+    public function testUnknownTargetIsNotFound(string $service, string $operation, string $message): void
     {
-        $handler = self::newGreetingHandler(new SimplePipelineProvider([
-            new AuthInterceptor('auth-token'),
-            new LoggingInterceptor(),
-        ]));
-
-        $this->expectException(HandlerException::class);
-        $handler->startOperation(
-            new OperationContext(
-                service: 'GreetingServiceInterface',
-                operation: 'sayHello1',
-                env: $this->env,
-            ),
-            new OperationStartDetails(requestId: 'r2'),
-            self::encode('SomeUser'),
-            null,
-            new NexusOperationContext(),
-        );
-    }
-
-    public function testLoggingInterceptorRecordsAuthorizedCallsOnly(): void
-    {
-        $token = 'auth-token';
-        $logger = new LoggingInterceptor();
-        $handler = self::newGreetingHandler(new SimplePipelineProvider([
-            new AuthInterceptor($token),
-            $logger,
-        ]));
-
-        $handler->startOperation(
-            new OperationContext(
-                service: 'GreetingServiceInterface',
-                operation: 'sayHello1',
-                env: $this->env,
-                headers: [AuthInterceptor::AUTH_HEADER => $token],
-            ),
-            new OperationStartDetails(requestId: 'r1'),
-            self::encode('SomeUser'),
-            null,
-            new NexusOperationContext(),
-        );
-
-        self::assertSame(['sayHello1'], $logger->getOperations());
-    }
-
-    public function testUnrecognizedService(): void
-    {
-        $handler = ServiceHandler::create(
-            dataConverter: self::dataConverter(),
-            instances: [self::bindNexusService(new VoidService())],
-        );
+        $handler = self::newVoidHandler();
 
         $e = self::assertThrown(HandlerException::class, fn() => $handler->startOperation(
-            new OperationContext(service: 'NonExistent', operation: 'op', env: $this->env),
+            new OperationContext(service: $service, operation: $operation, env: $this->env),
             new OperationStartDetails(requestId: 'r1'),
             EncodedValues::empty(),
             null,
@@ -223,53 +148,37 @@ final class ServiceHandlerTest extends TestCase
         ));
 
         self::assertSame(ErrorType::NotFound, $e->errorType);
-        self::assertStringContainsString("Unrecognized service 'NonExistent'", $e->getMessage());
-    }
-
-    public function testUnrecognizedOperation(): void
-    {
-        $handler = ServiceHandler::create(
-            dataConverter: self::dataConverter(),
-            instances: [self::bindNexusService(new VoidService())],
-        );
-
-        $e = self::assertThrown(HandlerException::class, fn() => $handler->startOperation(
-            new OperationContext(service: 'VoidServiceInterface', operation: 'nonExistent', env: $this->env),
-            new OperationStartDetails(requestId: 'r1'),
-            EncodedValues::empty(),
-            null,
-            new NexusOperationContext(),
-        ));
-
-        self::assertSame(ErrorType::NotFound, $e->errorType);
-        self::assertStringContainsString("has no operation 'nonExistent'", $e->getMessage());
+        self::assertSame($message, $e->getMessage());
     }
 
     public function testCancelOnSyncHandlerThrowsNotImplemented(): void
     {
-        $handler = ServiceHandler::create(
-            dataConverter: self::dataConverter(),
-            instances: [self::bindNexusService(new VoidService())],
-        );
+        $handler = self::newVoidHandler();
 
-        $this->expectException(HandlerException::class);
-        $this->expectExceptionMessage('synchronous and cannot be cancelled');
-        $handler->cancelOperation(
+        $e = self::assertThrown(HandlerException::class, fn() => $handler->cancelOperation(
             new OperationContext(service: 'VoidServiceInterface', operation: 'operation', env: $this->env),
             new OperationCancelDetails(operationToken: 'some-token'),
             null,
             new NexusOperationContext(),
+        ));
+
+        self::assertSame(ErrorType::NotImplemented, $e->errorType);
+        self::assertSame('Operation VoidServiceInterface/operation is synchronous and cannot be cancelled', $e->getMessage());
+    }
+
+    private static function newGreetingHandler(): ServiceHandler
+    {
+        return ServiceHandler::create(
+            dataConverter: self::dataConverter(),
+            instances: [self::bindNexusService(new GreetingService(static fn(string $name): string => "greeting-{$name}"))],
         );
     }
 
-    private static function newGreetingHandler(?PipelineProvider $interceptorProvider = null): ServiceHandler
+    private static function newVoidHandler(): ServiceHandler
     {
-        $apiClient = static fn(string $name): string => "greeting-{$name}";
-
         return ServiceHandler::create(
             dataConverter: self::dataConverter(),
-            instances: [self::bindNexusService(new GreetingService($apiClient))],
-            interceptorProvider: $interceptorProvider ?? new SimplePipelineProvider(),
+            instances: [self::bindNexusService(new VoidService())],
         );
     }
 

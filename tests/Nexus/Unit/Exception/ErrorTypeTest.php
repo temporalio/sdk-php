@@ -18,9 +18,6 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(ErrorType::class)]
 final class ErrorTypeTest extends TestCase
 {
-    /**
-     * Spec-mandated wire values per SPEC.md "Predefined Handler Errors".
-     */
     public function testWireValuesMatchSpec(): void
     {
         self::assertSame('BAD_REQUEST',        ErrorType::BadRequest->value);

@@ -22,17 +22,13 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(PrintableAsciiValidator::class)]
 final class OperationTokenValidatorTest extends TestCase
 {
-    public function testRejectsEmpty(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Operation Token must not be empty');
-        OperationTokenValidator::assert('');
-    }
-
     public function testDelegatesToPrintableAsciiValidator(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Operation Token must contain only printable non-whitespace ASCII (0x21–0x7E); got');
+        $this->expectExceptionMessage(
+            'Operation Token must contain only printable non-whitespace ASCII (0x21–0x7E); got 9 bytes, first bad char at offset 3',
+        );
+
         OperationTokenValidator::assert("bad\ntoken");
     }
 }

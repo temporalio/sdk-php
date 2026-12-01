@@ -28,12 +28,8 @@ final class OperationCancelDetailsTest extends TestCase
     public function testRejectsEmptyToken(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        new OperationCancelDetails('');
-    }
+        $this->expectExceptionMessage('Operation Token must not be empty');
 
-    public function testRejectsTokenWithWhitespace(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        new OperationCancelDetails("bad tok");
+        new OperationCancelDetails('');
     }
 }

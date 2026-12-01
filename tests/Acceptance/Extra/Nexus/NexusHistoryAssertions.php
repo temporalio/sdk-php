@@ -59,6 +59,19 @@ trait NexusHistoryAssertions
         return false;
     }
 
+    protected static function scheduledRequestId(
+        WorkflowClientInterface $client,
+        WorkflowStubInterface $stub,
+    ): string {
+        foreach ($client->getWorkflowHistory($stub->getExecution()) as $event) {
+            if ($event->getEventType() === EventType::EVENT_TYPE_NEXUS_OPERATION_SCHEDULED) {
+                return $event->getNexusOperationScheduledEventAttributes()->getRequestId();
+            }
+        }
+
+        throw new \RuntimeException('No NEXUS_OPERATION_SCHEDULED event in the workflow history.');
+    }
+
     /**
      * @return list<string>
      */

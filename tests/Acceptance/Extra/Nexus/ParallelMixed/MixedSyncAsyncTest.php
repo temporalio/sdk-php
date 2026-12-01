@@ -9,14 +9,11 @@ use PHPUnit\Framework\Attributes\Test;
 use Temporal\Api\Enums\V1\EventType;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
-use Temporal\Client\WorkflowStubInterface;
 use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
-use Temporal\Nexus\Nexus;
 use Temporal\Nexus\WorkflowHandle;
 use Temporal\Promise;
-use Temporal\Tests\Acceptance\App\Attribute\Stub;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -25,27 +22,23 @@ use Temporal\Tests\Acceptance\Extra\Nexus\NexusHistoryAssertions;
 use Temporal\Tests\Acceptance\Extra\Nexus\NexusWorkerOptions;
 use Temporal\Workflow;
 use Temporal\Workflow\NexusOperationOptions;
+use Temporal\Workflow\SignalMethod;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-/** Mixed sync + async Nexus operations awaited via Promise::all in one workflow tick. */
 #[Worker(options: [NexusWorkerOptions::class, 'default'])]
 class MixedSyncAsyncTest extends TestCase
 {
     use NexusHistoryAssertions;
-
 
     #[Test]
     public function syncAndAsyncOpsResolveTogetherInPromiseAll(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
-        #[Stub('Extra_Nexus_ParallelMixed_Bootstrap')]
-        WorkflowStubInterface $bootstrapStub,
     ): void {
-        $bootstrapStub->getResult('string');
-
         $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-mixed');
+        $handlerWorkflowId = 'nexus-mixed-handler-' . \bin2hex(\random_bytes(8));
 
         $stub = $client->newUntypedWorkflowStub(
             'Extra_Nexus_ParallelMixed_Caller',
@@ -53,30 +46,21 @@ class MixedSyncAsyncTest extends TestCase
                 ->withTaskQueue(__NAMESPACE__)
                 ->withWorkflowExecutionTimeout(CarbonInterval::seconds(45)),
         );
+        $client->start($stub, $endpoint->name, $handlerWorkflowId);
 
-        $client->start($stub, $endpoint->name);
+        self::assertTrue(self::historyContains($client, $stub, EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED));
+        $client->newUntypedRunningWorkflowStub($handlerWorkflowId)->signal('finish');
 
-        self::assertSame('sync=ok-x|async=done-y', $stub->getResult('string'));
+        self::assertSame('sync=ok-x|async=done', $stub->getResult('string'));
 
         $history = $client->getWorkflowHistory($stub->getExecution())->getHistory();
-        $scheduled = self::countEvents($history, EventType::EVENT_TYPE_NEXUS_OPERATION_SCHEDULED);
-        $started = self::countEvents($history, EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED);
-        $completed = self::countEvents($history, EventType::EVENT_TYPE_NEXUS_OPERATION_COMPLETED);
-
         self::assertSame(
-            2,
-            $scheduled,
-            'Both sync and async siblings must emit NEXUS_OPERATION_SCHEDULED.',
-        );
-        self::assertSame(
-            1,
-            $started,
-            'Only the async sibling emits NEXUS_OPERATION_STARTED — discriminator vs sync path.',
-        );
-        self::assertSame(
-            2,
-            $completed,
-            'Both siblings must terminate via NEXUS_OPERATION_COMPLETED.',
+            ['scheduled' => 2, 'started' => 1, 'completed' => 2],
+            [
+                'scheduled' => self::countEvents($history, EventType::EVENT_TYPE_NEXUS_OPERATION_SCHEDULED),
+                'started' => self::countEvents($history, EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED),
+                'completed' => self::countEvents($history, EventType::EVENT_TYPE_NEXUS_OPERATION_COMPLETED),
+            ],
         );
     }
 }
@@ -91,12 +75,11 @@ class MixedSyncAsyncService
     }
 
     #[AsyncOperation(output: 'string')]
-    public function asyncOp(string $tag): WorkflowHandle
+    public function asyncOp(string $handlerWorkflowId): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(
             MixedAsyncHandlerWorkflow::class,
-            WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
-            $tag,
+            WorkflowOptions::new()->withWorkflowId($handlerWorkflowId),
         );
     }
 }
@@ -104,13 +87,19 @@ class MixedSyncAsyncService
 #[WorkflowInterface]
 class MixedAsyncHandlerWorkflow
 {
+    private bool $finished = false;
+
     #[WorkflowMethod(name: 'Extra_Nexus_ParallelMixed_AsyncHandler')]
-    public function handle(string $tag)
+    public function handle()
     {
-        // Force a workflow-task transition so the operation actually goes async
-        // (without a yield it collapses to the sync-async path, skipping NEXUS_OPERATION_STARTED).
-        yield Workflow::timer(CarbonInterval::milliseconds(100));
-        return 'done-' . $tag;
+        yield Workflow::await(fn(): bool => $this->finished);
+        return 'done';
+    }
+
+    #[SignalMethod]
+    public function finish(): void
+    {
+        $this->finished = true;
     }
 }
 
@@ -118,7 +107,7 @@ class MixedAsyncHandlerWorkflow
 class MixedSyncAsyncCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_ParallelMixed_Caller')]
-    public function run(string $endpoint)
+    public function run(string $endpoint, string $handlerWorkflowId)
     {
         $stub = Workflow::newNexusServiceStub(
             MixedSyncAsyncService::class,
@@ -129,19 +118,9 @@ class MixedSyncAsyncCallerWorkflow
 
         [$syncResult, $asyncResult] = yield Promise::all([
             $stub->syncOp('x'),
-            $stub->asyncOp('y'),
+            $stub->asyncOp($handlerWorkflowId),
         ]);
 
         return "sync={$syncResult}|async={$asyncResult}";
-    }
-}
-
-#[WorkflowInterface]
-class ParallelMixedBootstrapWorkflow
-{
-    #[WorkflowMethod(name: 'Extra_Nexus_ParallelMixed_Bootstrap')]
-    public function run(): string
-    {
-        return 'ready';
     }
 }

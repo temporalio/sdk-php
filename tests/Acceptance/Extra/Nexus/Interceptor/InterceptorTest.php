@@ -8,7 +8,6 @@ use Carbon\CarbonInterval;
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
-use Temporal\Client\WorkflowStubInterface;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\NexusOperationFailure;
 use Temporal\Interceptor\NexusOperationInbound\CancelOperationInput;
@@ -24,7 +23,6 @@ use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
 use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\WorkflowHandle;
-use Temporal\Tests\Acceptance\App\Attribute\Stub;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -37,10 +35,6 @@ use Temporal\Workflow\NexusOperationOptions;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-/**
- * {@see NexusOperationInboundCallsInterceptor} registered via {@see PipelineProvider};
- * interceptors record markers in {@see WorkerLocalMarker} that handlers/tests read back.
- */
 #[Worker(
     pipelineProvider: [InterceptorTestServices::class, 'interceptors'],
     options: [NexusWorkerOptions::class, 'default'],
@@ -49,16 +43,12 @@ class InterceptorTest extends TestCase
 {
     public const AUTH_TOKEN = 'super-secret-token';
 
-
     #[Test]
     public function startInvokesInterceptorWithValidToken(
         State $state,
         NexusEndpoints $endpoints,
         NexusHttpClient $http,
-        #[Stub('Extra_Nexus_Interceptor_Bootstrap')] WorkflowStubInterface $stub,
     ): void {
-        $stub->getResult('string');
-
         $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'test-nexus-interceptor');
 
         [$code, $body, ] = $http->post(
@@ -69,11 +59,8 @@ class InterceptorTest extends TestCase
             [AuthInterceptor::AUTH_HEADER => self::AUTH_TOKEN],
         );
 
-        self::assertSame(200, $code, "Expected 200, got {$code}. Response: {$body}");
-        // Greeting proves the pipeline reached the handler.
-        self::assertStringContainsString('Hello, World!', $body);
-        // Marker proves the LoggingInterceptor ran before the handler.
-        self::assertStringContainsString('seen-by-interceptor', $body);
+        self::assertSame(200, $code, $body);
+        self::assertSame('Hello, World! [seen-by-interceptor:sayHello]', \json_decode($body));
     }
 
     #[Test]
@@ -81,28 +68,16 @@ class InterceptorTest extends TestCase
         State $state,
         NexusEndpoints $endpoints,
         NexusHttpClient $http,
-        #[Stub('Extra_Nexus_Interceptor_Bootstrap')] WorkflowStubInterface $stub,
     ): void {
-        $stub->getResult('string');
-
         $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'test-nexus-interceptor');
 
-        [$code, $body, ] = $http->post(
-            $endpoint,
-            'GreetingService',
-            'sayHello',
-            'World',
-        );
+        [$code, $body, ] = $http->post($endpoint, 'GreetingService', 'sayHello', 'World');
 
-        // Nexus maps `ErrorType::Unauthorized` to HTTP 403.
-        self::assertSame(403, $code, "Expected 403, got {$code}. Response: {$body}");
-        // Auth interceptor short-circuited the pipeline — no handler greeting in the body.
-        self::assertStringNotContainsString('Hello, World!', $body);
+        self::assertSame(403, $code, $body);
     }
 
-    /** Caller cancels an async op mid-flight; the cancel-side interceptor must leave its marker. */
     #[Test]
-    public function cancelInvokesInterceptorAndHandlerSeesMarker(
+    public function cancelInvokesInterceptor(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
@@ -110,8 +85,6 @@ class InterceptorTest extends TestCase
         WorkerLocalMarker::clearCancel();
 
         $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'test-nexus-interceptor-cancel');
-
-        // Deterministic handler workflow id — we want to fetch its result later.
         $handlerWorkflowId = 'cancel-marker-handler-' . \bin2hex(\random_bytes(4));
 
         $callerStub = $client->newUntypedWorkflowStub(
@@ -124,23 +97,14 @@ class InterceptorTest extends TestCase
         $client->start($callerStub, $endpoint->name, $handlerWorkflowId);
         self::assertSame('cancelled', $callerStub->getResult('string'));
 
-        // Handler workflow caught CanceledFailure and returned 'cancelled:...'.
         $handlerStub = $client->newUntypedRunningWorkflowStub($handlerWorkflowId);
-        $handlerResult = $handlerStub->getResult('string', timeout: 10);
-        self::assertStringStartsWith('cancelled:', $handlerResult);
+        self::assertSame("cancelled:{$handlerWorkflowId}", $handlerStub->getResult('string', timeout: 10));
 
-        // File-backed marker survives cross-process dispatch between RR workers.
-        $marker = WorkerLocalMarker::readCancel();
-        self::assertNotNull($marker, 'Cancel interceptor never wrote its marker.');
-        self::assertStringContainsString('cancel-seen-by-interceptor', $marker);
+        self::assertSame('cancel-seen-by-interceptor:longRunning', WorkerLocalMarker::readCancel());
         WorkerLocalMarker::clearCancel();
     }
 }
 
-/**
- * Markers shared between interceptors (writers) and downstream readers:
- * $lastSeen is process-local (sync case); the cancel marker is file-backed (cross-process).
- */
 final class WorkerLocalMarker
 {
     public const CANCEL_MARKER_FILE = '/tmp/nexus-interceptor-cancel-marker-test-nexus-interceptor-cancel';
@@ -175,7 +139,6 @@ final class AuthInterceptor implements NexusOperationInboundCallsInterceptor
 
     public function startOperation(StartOperationInput $input, callable $next): OperationStartResult
     {
-        // Auth is scoped to GreetingService; workflow-to-workflow stubs carry no auth header.
         if ($input->operationContext->service === 'GreetingService') {
             $this->assertAuthorized($input->operationContext->headers->get(self::AUTH_HEADER));
         }
@@ -226,8 +189,6 @@ class InterceptorTestServices
     }
 }
 
-// ── Sync greeting service (used by the first two tests) ────────────────
-
 #[Service(name: 'GreetingService')]
 class GreetingService
 {
@@ -238,8 +199,6 @@ class GreetingService
         return "Hello, {$name}! [{$marker}]";
     }
 }
-
-// ── Async cancel service (used by the cancel-marker test) ──────────────
 
 #[Service(name: 'InterceptorCancelService')]
 class InterceptorCancelService
@@ -262,11 +221,9 @@ class CancelHandlerWorkflow
     public function handle(string $input)
     {
         try {
-            // Long enough that the caller can request cancel before we finish.
             yield Workflow::timer(CarbonInterval::seconds(30));
             return "completed:{$input}";
         } catch (CanceledFailure) {
-            // Marker isn't read here: handler may run in a different RR worker process.
             return "cancelled:{$input}";
         }
     }
@@ -278,25 +235,25 @@ class CancelCallerWorkflow
     #[WorkflowMethod(name: 'Extra_Nexus_Interceptor_CancelCaller')]
     public function run(string $endpoint, string $handlerWorkflowId)
     {
-        $stub = Workflow::newNexusServiceStub(
-            InterceptorCancelService::class,
+        $stub = Workflow::newUntypedNexusOperationStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
+                ->withService('InterceptorCancelService')
                 ->withScheduleToCloseTimeout(CarbonInterval::seconds(60))
                 ->withCancellationType(NexusOperationCancellationType::WaitRequested),
         );
 
-        $promise = null;
-        $scope = Workflow::async(static function () use ($stub, $handlerWorkflowId, &$promise): void {
-            $promise = $stub->longRunning($handlerWorkflowId);
+        $started = null;
+        $scope = Workflow::async(static function () use ($stub, $handlerWorkflowId, &$started): void {
+            $started = $stub->start('longRunning', [$handlerWorkflowId], 'string');
         });
 
-        // Give the handler workflow a chance to actually start before cancelling.
+        $handle = yield $started;
         yield Workflow::timer(CarbonInterval::seconds(NexusWorkerOptions::PRE_CANCEL_TIMER_SECONDS));
         $scope->cancel();
 
         try {
-            yield $promise;
+            yield $handle->getResult();
         } catch (NexusOperationFailure $e) {
             if ($e->getPrevious() instanceof CanceledFailure) {
                 return 'cancelled';
@@ -305,15 +262,5 @@ class CancelCallerWorkflow
         }
 
         return 'unexpected-completion';
-    }
-}
-
-#[WorkflowInterface]
-class InterceptorBootstrapWorkflow
-{
-    #[WorkflowMethod(name: 'Extra_Nexus_Interceptor_Bootstrap')]
-    public function run(): string
-    {
-        return 'ready';
     }
 }

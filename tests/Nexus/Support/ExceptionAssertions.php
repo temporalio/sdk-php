@@ -13,13 +13,6 @@ namespace Temporal\Tests\Nexus\Support;
 
 use PHPUnit\Framework\Assert;
 
-/**
- * Captures an exception thrown by the given callable and returns it for
- * further assertions. Use in tests that need to interrogate fields on the
- * thrown exception; for pure type/message checks prefer `expectException*`.
- *
- * Supersedes the `try { ...; self::fail(); } catch (...) { ... }` pattern.
- */
 trait ExceptionAssertions
 {
     /**

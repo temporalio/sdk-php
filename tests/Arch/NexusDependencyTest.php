@@ -24,13 +24,7 @@ final class NexusDependencyTest extends TestCase
 
     use ArchitectureAsserts;
 
-    /**
-     * Public `Temporal\Nexus\*` types that are allowed to reach into
-     * `Temporal\Internal\*` / `Temporal\Client\*`: the `Handler\Internal` dispatch
-     * subtree plus the facade/DTO types that bridge to the worker runtime.
-     *
-     * @var list<class-string>
-     */
+    /** @var list<class-string> */
     private const EXEMPT = [
         HandlerInterface::class,
         MethodOperationHandler::class,
@@ -61,11 +55,6 @@ final class NexusDependencyTest extends TestCase
             }
         }
 
-        self::assertSame(
-            [],
-            $violations,
-            'Public Temporal\Nexus\* classes must depend only on Common/Exception/Workflow (plus the '
-            . 'documented exemptions in self::EXEMPT); they must not reach into Temporal\Internal\* or Temporal\Client\*.',
-        );
+        self::assertSame([], $violations);
     }
 }

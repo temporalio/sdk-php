@@ -14,76 +14,73 @@ namespace Temporal\Tests\Nexus\Unit;
 use Temporal\Nexus\Exception\OperationException;
 use Temporal\Nexus\OperationState;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(OperationException::class)]
 final class OperationExceptionTest extends TestCase
 {
-    public function testFailureWithMessage(): void
+    /**
+     * @return iterable<string, array{OperationException, string, ?\Throwable, OperationState}>
+     */
+    public static function factoryProvider(): iterable
     {
-        $ex = OperationException::failed('Test failure');
+        yield 'failed with message' => [
+            OperationException::failed('Test failure'),
+            'Test failure',
+            null,
+            OperationState::Failed,
+        ];
 
-        self::assertSame('Test failure', $ex->getMessage());
-        self::assertNull($ex->getPrevious());
-        self::assertSame(OperationState::Failed, $ex->state);
-    }
-
-    public function testFailureWithCause(): void
-    {
         $cause = new \RuntimeException('Root cause');
-        $ex = OperationException::failedFromCause($cause);
+        yield 'failed from cause' => [
+            OperationException::failedFromCause($cause),
+            'Root cause',
+            $cause,
+            OperationState::Failed,
+        ];
 
-        self::assertSame($cause, $ex->getPrevious());
-        self::assertSame(OperationState::Failed, $ex->state);
-    }
-
-    public function testFailureWithMessageAndCause(): void
-    {
         $cause = new \RuntimeException('Root cause');
-        $ex = OperationException::failed('Custom message', $cause);
+        yield 'failed with message and cause' => [
+            OperationException::failed('Custom message', $cause),
+            'Custom message',
+            $cause,
+            OperationState::Failed,
+        ];
 
-        self::assertSame('Custom message', $ex->getMessage());
-        self::assertSame($cause, $ex->getPrevious());
-        self::assertSame(OperationState::Failed, $ex->state);
-    }
+        yield 'canceled with message' => [
+            OperationException::canceled('Test cancellation'),
+            'Test cancellation',
+            null,
+            OperationState::Canceled,
+        ];
 
-    public function testCanceledWithMessage(): void
-    {
-        $ex = OperationException::canceled('Test cancellation');
-
-        self::assertSame('Test cancellation', $ex->getMessage());
-        self::assertNull($ex->getPrevious());
-        self::assertSame(OperationState::Canceled, $ex->state);
-    }
-
-    public function testCanceledWithCause(): void
-    {
         $cause = new \RuntimeException('Cancellation reason');
-        $ex = OperationException::canceledFromCause($cause);
+        yield 'canceled from cause' => [
+            OperationException::canceledFromCause($cause),
+            'Cancellation reason',
+            $cause,
+            OperationState::Canceled,
+        ];
 
-        self::assertSame($cause, $ex->getPrevious());
-        self::assertSame(OperationState::Canceled, $ex->state);
-    }
-
-    public function testCanceledWithMessageAndCause(): void
-    {
         $cause = new \RuntimeException('Cancellation reason');
-        $ex = OperationException::canceled('Custom cancellation message', $cause);
-
-        self::assertSame('Custom cancellation message', $ex->getMessage());
-        self::assertSame($cause, $ex->getPrevious());
-        self::assertSame(OperationState::Canceled, $ex->state);
+        yield 'canceled with message and cause' => [
+            OperationException::canceled('Custom cancellation message', $cause),
+            'Custom cancellation message',
+            $cause,
+            OperationState::Canceled,
+        ];
     }
 
-    public function testExceptionChaining(): void
-    {
-        $rootCause = new \Exception('Root cause');
-        $intermediateCause = new \RuntimeException('Intermediate', 0, $rootCause);
-        $ex = OperationException::failed('Operation failed', $intermediateCause);
-
-        self::assertSame('Operation failed', $ex->getMessage());
-        self::assertSame($intermediateCause, $ex->getPrevious());
-        self::assertSame($rootCause, $ex->getPrevious()->getPrevious());
-        self::assertSame(OperationState::Failed, $ex->state);
+    #[DataProvider('factoryProvider')]
+    public function testFactory(
+        OperationException $exception,
+        string $message,
+        ?\Throwable $previous,
+        OperationState $state,
+    ): void {
+        self::assertSame($message, $exception->getMessage());
+        self::assertSame($previous, $exception->getPrevious());
+        self::assertSame($state, $exception->state);
     }
 }

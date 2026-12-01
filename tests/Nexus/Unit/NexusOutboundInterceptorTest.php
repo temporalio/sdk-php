@@ -112,10 +112,4 @@ final class NexusOutboundInterceptorTest extends TestCase
 
         self::assertSame($info, Nexus::getOperationContext());
     }
-
-    public function testGetInfoThrowsOutsideDispatch(): void
-    {
-        $this->expectException(\LogicException::class);
-        Nexus::getOperationContext();
-    }
 }

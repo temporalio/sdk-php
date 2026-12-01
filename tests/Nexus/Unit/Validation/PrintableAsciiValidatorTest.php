@@ -24,57 +24,44 @@ final class PrintableAsciiValidatorTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Thing must not be empty');
-        PrintableAsciiValidator::assert('', 'Thing');
-    }
 
-    public function testAcceptsPrintableAscii(): void
-    {
-        PrintableAsciiValidator::assert('hello-world.42_%', 'Thing');
-        PrintableAsciiValidator::assert('!~', 'Thing');
-        self::assertTrue(true);
+        PrintableAsciiValidator::assert('', 'Thing');
     }
 
     public function testAcceptsFullPrintableRange(): void
     {
-        $value = '';
-        for ($c = 0x21; $c <= 0x7E; $c++) {
-            $value .= \chr($c);
-        }
+        $this->expectNotToPerformAssertions();
 
-        PrintableAsciiValidator::assert($value, 'Thing');
-
-        self::assertTrue(true);
-    }
-
-    public function testErrorMessageIncludesByteLengthAndOffset(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('got 6 bytes, first bad char at offset 2');
-        PrintableAsciiValidator::assert("ok\nbad", 'Thing');
+        PrintableAsciiValidator::assert(\implode('', \array_map('chr', \range(0x21, 0x7E))), 'Thing');
     }
 
     /**
-     * @return iterable<string, array{string, int}>
+     * @return iterable<string, array{string, int, int}>
      */
     public static function badCharProvider(): iterable
     {
-        yield 'leading space'   => [' a', 0];
-        yield 'embedded space'  => ['a b', 1];
-        yield 'tab'             => ["a\tb", 1];
-        yield 'newline'         => ["a\nb", 1];
-        yield 'carriage return' => ["a\rb", 1];
-        yield 'null byte'       => ["a\0b", 1];
-        yield 'control 0x01'    => ["a\x01b", 1];
-        yield 'del'             => ["a\x7Fb", 1];
-        yield 'high byte'       => ["a\xFFb", 1];
-        yield 'utf-8 multibyte' => ['имя', 0];
+        yield 'leading space'   => [' a', 2, 0];
+        yield 'embedded space'  => ['a b', 3, 1];
+        yield 'tab'             => ["a\tb", 3, 1];
+        yield 'newline'         => ["ok\nbad", 6, 2];
+        yield 'carriage return' => ["a\rb", 3, 1];
+        yield 'null byte'       => ["a\0b", 3, 1];
+        yield 'control 0x01'    => ["a\x01b", 3, 1];
+        yield 'del'             => ["a\x7Fb", 3, 1];
+        yield 'high byte'       => ["a\xFFb", 3, 1];
+        yield 'utf-8 multibyte' => ['имя', 6, 0];
     }
 
     #[DataProvider('badCharProvider')]
-    public function testRejectsNonPrintable(string $value, int $offset): void
+    public function testRejectsNonPrintable(string $value, int $bytes, int $offset): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("first bad char at offset {$offset}");
+        $this->expectExceptionMessage(\sprintf(
+            'Thing must contain only printable non-whitespace ASCII (0x21–0x7E); got %d bytes, first bad char at offset %d',
+            $bytes,
+            $offset,
+        ));
+
         PrintableAsciiValidator::assert($value, 'Thing');
     }
 }

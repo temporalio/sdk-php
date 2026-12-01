@@ -9,8 +9,10 @@ use PHPUnit\Framework\Attributes\Test;
 use Temporal\Api\Enums\V1\EventType;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
+use Temporal\Client\WorkflowStubInterface;
 use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Exception\Failure\NexusOperationFailure;
+use Temporal\Exception\Failure\TemporalFailure;
 use Temporal\Exception\Failure\TerminatedFailure;
 use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Service;
@@ -27,22 +29,10 @@ use Temporal\Workflow\NexusOperationOptions;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-/**
- * P0 #4–5 — caller-workflow failure mapping for ASYNC Nexus operations
- * (workflow-run handlers).
- *
- * Two scenarios:
- *   4. handler workflow throws {@see ApplicationFailure} → caller receives
- *      {@see NexusOperationFailure} with the failure message preserved.
- *   5. handler workflow is terminated externally → caller receives
- *      {@see NexusOperationFailure} (cause is either {@see TerminatedFailure}
- *      or some other failure whose message contains "terminat").
- */
 #[Worker(options: [NexusWorkerOptions::class, 'default'])]
 class AsyncFailureTest extends TestCase
 {
     use NexusHistoryAssertions;
-
 
     #[Test]
     public function callerReceivesFailureWhenHandlerWorkflowThrows(
@@ -50,18 +40,12 @@ class AsyncFailureTest extends TestCase
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
     ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-async-handler-fail');
+        $caller = $this->startCaller($state, $client, $endpoints, 'fail');
 
-        $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_AsyncFailure_HandlerFailsCaller',
-            WorkflowOptions::new()
-                ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(15)),
+        self::assertSame(
+            ApplicationFailure::class . ":BusinessError: handler-workflow-failed\n\nnonRetryable=true",
+            $caller->getResult('string'),
         );
-
-        $client->start($stub, $endpoint->name);
-
-        self::assertSame('ok', $stub->getResult('string'));
     }
 
     #[Test]
@@ -70,38 +54,56 @@ class AsyncFailureTest extends TestCase
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
     ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-async-handler-term');
+        $caller = $this->startCaller($state, $client, $endpoints, 'block');
 
-        $callerStub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_AsyncFailure_TerminateCaller',
+        self::assertTrue(self::historyContains($client, $caller, EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED));
+        $client->newUntypedRunningWorkflowStub(self::scheduledRequestId($client, $caller))->terminate('test-terminate');
+
+        self::assertSame(
+            TerminatedFailure::class . ':operation terminated',
+            $caller->getResult('string'),
+        );
+    }
+
+    private function startCaller(
+        State $state,
+        WorkflowClientInterface $client,
+        NexusEndpoints $endpoints,
+        string $operation,
+    ): WorkflowStubInterface {
+        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-async-handler-' . $operation);
+
+        $caller = $client->newUntypedWorkflowStub(
+            'Extra_Nexus_AsyncFailure_Caller',
             WorkflowOptions::new()
                 ->withTaskQueue(__NAMESPACE__)
                 ->withWorkflowExecutionTimeout(CarbonInterval::seconds(15)),
         );
 
-        $client->start($callerStub, $endpoint->name);
+        $client->start($caller, $endpoint->name, $operation);
 
-        if (!self::historyContains($client, $callerStub, EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED, 5.0)) {
-            self::fail('Handler workflow never reached NEXUS_OPERATION_STARTED within 5s; nothing to terminate.');
-        }
-
-        $handlerStub = $client->newUntypedRunningWorkflowStub(HandlerWorkflowToTerminate::ID);
-        $handlerStub->terminate('test-terminate');
-
-        self::assertSame('ok', $callerStub->getResult('string'));
+        return $caller;
     }
 }
 
-// ── Service A: handler workflow throws ApplicationFailure ──────────
-
-#[Service(name: 'AsyncFailingService')]
-class AsyncFailingService
+#[Service(name: 'AsyncFailureService')]
+class AsyncFailureService
 {
     #[AsyncOperation(output: 'string')]
-    public function run(string $input): WorkflowHandle
+    public function fail(string $input): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(
             FailingHandlerWorkflow::class,
+            WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
+            $input,
+        );
+    }
+
+    #[AsyncOperation(output: 'string')]
+    public function block(string $input): WorkflowHandle
+    {
+        return WorkflowHandle::fromWorkflowMethod(
+            BlockingHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
             $input,
         );
@@ -114,76 +116,15 @@ class FailingHandlerWorkflow
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncFailure_FailingHandler')]
     public function handle(string $input)
     {
-        // Yield once so the workflow takes a real task before failing.
         yield Workflow::timer(CarbonInterval::milliseconds(50));
-        throw new ApplicationFailure(
-            'handler-workflow-failed',
-            'BusinessError',
-            true,
-        );
+        throw new ApplicationFailure('handler-workflow-failed', 'BusinessError', true);
     }
 }
 
 #[WorkflowInterface]
-class HandlerFailsCallerWorkflow
+class BlockingHandlerWorkflow
 {
-    #[WorkflowMethod(name: 'Extra_Nexus_AsyncFailure_HandlerFailsCaller')]
-    public function run(string $endpoint)
-    {
-        $stub = Workflow::newNexusServiceStub(
-            AsyncFailingService::class,
-            NexusOperationOptions::new()
-                ->withEndpoint($endpoint)
-                ->withScheduleToCloseTimeout(CarbonInterval::seconds(10)),
-        );
-
-        try {
-            yield $stub->run('payload');
-        } catch (NexusOperationFailure $e) {
-            $cause = $e->getPrevious();
-            if ($cause === null) {
-                return 'no-cause';
-            }
-
-            $haystack = $cause->getMessage();
-            if ($cause instanceof ApplicationFailure) {
-                $haystack .= '|' . $cause->getOriginalMessage();
-            }
-
-            if (!\str_contains($haystack, 'handler-workflow-failed')) {
-                return 'missing-message:' . $cause::class . ':' . $haystack;
-            }
-
-            return 'ok';
-        }
-
-        return 'unexpected:no-exception';
-    }
-}
-
-// ── Service B: handler workflow with fixed ID, terminated externally ──
-
-#[Service(name: 'AsyncTerminateService')]
-class AsyncTerminateService
-{
-    #[AsyncOperation(output: 'string')]
-    public function run(string $input): WorkflowHandle
-    {
-        return WorkflowHandle::fromWorkflowMethod(
-            HandlerWorkflowToTerminate::class,
-            // Fixed workflow ID so the test can locate and terminate it.
-            WorkflowOptions::new()->withWorkflowId(HandlerWorkflowToTerminate::ID),
-            $input,
-        );
-    }
-}
-
-#[WorkflowInterface]
-class HandlerWorkflowToTerminate
-{
-    public const ID = 'extra-nexus-asyncfailure-handler-to-terminate';
-
-    #[WorkflowMethod(name: 'Extra_Nexus_AsyncFailure_HandlerToTerminate')]
+    #[WorkflowMethod(name: 'Extra_Nexus_AsyncFailure_BlockingHandler')]
     public function handle(string $input)
     {
         yield Workflow::timer(CarbonInterval::seconds(30));
@@ -192,36 +133,27 @@ class HandlerWorkflowToTerminate
 }
 
 #[WorkflowInterface]
-class TerminateCallerWorkflow
+class AsyncFailureCallerWorkflow
 {
-    #[WorkflowMethod(name: 'Extra_Nexus_AsyncFailure_TerminateCaller')]
-    public function run(string $endpoint)
+    #[WorkflowMethod(name: 'Extra_Nexus_AsyncFailure_Caller')]
+    public function run(string $endpoint, string $operation)
     {
-        $stub = Workflow::newNexusServiceStub(
-            AsyncTerminateService::class,
+        $stub = Workflow::newUntypedNexusOperationStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
+                ->withService('AsyncFailureService')
                 ->withScheduleToCloseTimeout(CarbonInterval::seconds(12)),
         );
 
         try {
-            yield $stub->run('payload');
+            yield $stub->execute($operation, ['payload'], 'string');
         } catch (NexusOperationFailure $e) {
             $cause = $e->getPrevious();
-            if ($cause === null) {
-                return 'no-cause';
+            if (!$cause instanceof TemporalFailure) {
+                return 'unexpected-cause:' . ($cause === null ? 'null' : $cause::class);
             }
 
-            if ($cause instanceof TerminatedFailure) {
-                return 'ok';
-            }
-
-            $haystack = \strtolower($cause->getMessage());
-            if (\str_contains($haystack, 'terminat')) {
-                return 'ok';
-            }
-
-            return 'unexpected-cause:' . $cause::class . ':' . $cause->getMessage();
+            return $cause::class . ':' . $cause->getOriginalMessage();
         }
 
         return 'unexpected:no-exception';

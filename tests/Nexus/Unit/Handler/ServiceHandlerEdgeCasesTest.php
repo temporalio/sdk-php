@@ -39,7 +39,7 @@ final class ServiceHandlerEdgeCasesTest extends TestCase
         $instance = self::bindNexusService(new VoidService());
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("Multiple instances registered for service name");
+        $this->expectExceptionMessage("Multiple instances registered for service name 'VoidServiceInterface'");
         ServiceHandler::create(
             dataConverter: DataConverter::createDefault(),
             instances: [$instance, $instance],

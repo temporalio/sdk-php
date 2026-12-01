@@ -5,15 +5,12 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Workflow;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Temporal\Nexus\Exception\InvalidArgumentException;
 use Temporal\Tests\Unit\DTO\AbstractDTOMarshalling;
 use Temporal\Workflow\NexusOperationCancellationType;
 use Temporal\Workflow\NexusOperationOptions;
 
-/**
- * @group unit
- * @group nexus
- */
 #[CoversClass(NexusOperationOptions::class)]
 final class NexusOperationOptionsTestCase extends AbstractDTOMarshalling
 {
@@ -24,87 +21,89 @@ final class NexusOperationOptionsTestCase extends AbstractDTOMarshalling
         self::assertSame('', $options->endpoint);
         self::assertSame('', $options->service);
         self::assertSame(0, $options->scheduleToCloseTimeout->s);
+        self::assertSame(0, $options->scheduleToStartTimeout->s);
+        self::assertSame(0, $options->startToCloseTimeout->s);
+        self::assertSame(NexusOperationCancellationType::Unspecified, $options->cancellationType);
     }
 
-    public function testWithEndpointSetsEndpoint(): void
+    public static function setters(): iterable
     {
-        $options = NexusOperationOptions::new()->withEndpoint('endpoint-1');
-
-        self::assertSame('endpoint-1', $options->endpoint);
+        yield 'endpoint' => [
+            static fn(NexusOperationOptions $o) => $o->withEndpoint('endpoint-1'),
+            static fn(NexusOperationOptions $o) => $o->endpoint,
+            'endpoint-1',
+        ];
+        yield 'service' => [
+            static fn(NexusOperationOptions $o) => $o->withService('MyService'),
+            static fn(NexusOperationOptions $o) => $o->service,
+            'MyService',
+        ];
+        yield 'schedule to close timeout' => [
+            static fn(NexusOperationOptions $o) => $o->withScheduleToCloseTimeout(30),
+            static fn(NexusOperationOptions $o) => $o->scheduleToCloseTimeout->s,
+            30,
+        ];
+        yield 'schedule to start timeout' => [
+            static fn(NexusOperationOptions $o) => $o->withScheduleToStartTimeout(5),
+            static fn(NexusOperationOptions $o) => $o->scheduleToStartTimeout->s,
+            5,
+        ];
+        yield 'start to close timeout' => [
+            static fn(NexusOperationOptions $o) => $o->withStartToCloseTimeout(10),
+            static fn(NexusOperationOptions $o) => $o->startToCloseTimeout->s,
+            10,
+        ];
+        yield 'cancellation type as enum' => [
+            static fn(NexusOperationOptions $o) => $o->withCancellationType(NexusOperationCancellationType::TryCancel),
+            static fn(NexusOperationOptions $o) => $o->cancellationType,
+            NexusOperationCancellationType::TryCancel,
+        ];
+        yield 'cancellation type as int' => [
+            static fn(NexusOperationOptions $o) => $o->withCancellationType(NexusOperationCancellationType::WaitCompleted->value),
+            static fn(NexusOperationOptions $o) => $o->cancellationType,
+            NexusOperationCancellationType::WaitCompleted,
+        ];
     }
 
-    public function testWithEndpointRejectsEmptyString(): void
+    #[DataProvider('setters')]
+    public function testSetterReturnsUpdatedCopy(\Closure $set, \Closure $get, mixed $expected): void
+    {
+        $original = NexusOperationOptions::new();
+
+        $updated = $set($original);
+
+        self::assertNotSame($original, $updated);
+        self::assertSame($expected, $get($updated));
+        self::assertEquals(NexusOperationOptions::new(), $original);
+    }
+
+    public static function invalidValues(): iterable
+    {
+        yield 'empty endpoint' => [
+            static fn() => NexusOperationOptions::new()->withEndpoint(''),
+            'Nexus Endpoint must not be empty',
+        ];
+        yield 'reserved endpoint prefix' => [
+            static fn() => NexusOperationOptions::new()->withEndpoint('__temporal_endpoint'),
+            'Nexus Endpoint "__temporal_endpoint" must not start with "__temporal_"',
+        ];
+        yield 'empty service' => [
+            static fn() => NexusOperationOptions::new()->withService(''),
+            'Service Name must not be empty',
+        ];
+        yield 'reserved service prefix' => [
+            static fn() => NexusOperationOptions::new()->withService('__temporal_service'),
+            'Service Name "__temporal_service" must not start with "__temporal_"',
+        ];
+    }
+
+    #[DataProvider('invalidValues')]
+    public function testSetterRejectsInvalidValue(\Closure $set, string $message): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Nexus Endpoint must not be empty');
+        $this->expectExceptionMessage($message);
 
-        NexusOperationOptions::new()->withEndpoint('');
-    }
-
-    public function testWithEndpointIsImmutable(): void
-    {
-        $original = NexusOperationOptions::new();
-        $updated = $original->withEndpoint('endpoint-2');
-
-        self::assertNotSame($original, $updated);
-        self::assertSame('', $original->endpoint, 'Original must stay pristine');
-        self::assertSame('endpoint-2', $updated->endpoint);
-    }
-
-    public function testWithServiceSetsService(): void
-    {
-        $options = NexusOperationOptions::new()->withService('MyService');
-
-        self::assertSame('MyService', $options->service);
-    }
-
-    public function testWithServiceRejectsEmptyString(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Service Name must not be empty');
-
-        NexusOperationOptions::new()->withService('');
-    }
-
-    public function testWithScheduleToCloseTimeoutAcceptsSeconds(): void
-    {
-        $options = NexusOperationOptions::new()->withScheduleToCloseTimeout(30);
-
-        self::assertSame(30, $options->scheduleToCloseTimeout->s);
-    }
-
-    public function testWithScheduleToStartTimeoutAcceptsSeconds(): void
-    {
-        $options = NexusOperationOptions::new()->withScheduleToStartTimeout(5);
-
-        self::assertSame(5, $options->scheduleToStartTimeout->s);
-    }
-
-    public function testWithScheduleToStartTimeoutIsImmutable(): void
-    {
-        $original = NexusOperationOptions::new();
-        $updated = $original->withScheduleToStartTimeout(5);
-
-        self::assertNotSame($original, $updated);
-        self::assertSame(0, $original->scheduleToStartTimeout->s, 'Original must stay pristine');
-        self::assertSame(5, $updated->scheduleToStartTimeout->s);
-    }
-
-    public function testWithStartToCloseTimeoutAcceptsSeconds(): void
-    {
-        $options = NexusOperationOptions::new()->withStartToCloseTimeout(10);
-
-        self::assertSame(10, $options->startToCloseTimeout->s);
-    }
-
-    public function testWithStartToCloseTimeoutIsImmutable(): void
-    {
-        $original = NexusOperationOptions::new();
-        $updated = $original->withStartToCloseTimeout(10);
-
-        self::assertNotSame($original, $updated);
-        self::assertSame(0, $original->startToCloseTimeout->s, 'Original must stay pristine');
-        self::assertSame(10, $updated->startToCloseTimeout->s);
+        $set();
     }
 
     public function testMarshalsNewTimeoutsUnderWireKeys(): void
@@ -115,62 +114,7 @@ final class NexusOperationOptionsTestCase extends AbstractDTOMarshalling
 
         $marshalled = $this->marshal($options);
 
-        self::assertArrayHasKey('scheduleToStartTimeout', $marshalled);
-        self::assertArrayHasKey('startToCloseTimeout', $marshalled);
         self::assertSame(5_000_000_000, $marshalled['scheduleToStartTimeout']);
         self::assertSame(10_000_000_000, $marshalled['startToCloseTimeout']);
-    }
-
-    public function testCancellationTypeDefaultsToUnspecified(): void
-    {
-        $options = NexusOperationOptions::new();
-
-        self::assertSame(NexusOperationCancellationType::Unspecified, $options->cancellationType);
-    }
-
-    public function testWithCancellationTypeAcceptsEnum(): void
-    {
-        $options = NexusOperationOptions::new()
-            ->withCancellationType(NexusOperationCancellationType::TryCancel);
-
-        self::assertSame(NexusOperationCancellationType::TryCancel, $options->cancellationType);
-    }
-
-    public function testWithCancellationTypeAcceptsInt(): void
-    {
-        $options = NexusOperationOptions::new()
-            ->withCancellationType(NexusOperationCancellationType::WaitCompleted->value);
-
-        self::assertSame(NexusOperationCancellationType::WaitCompleted, $options->cancellationType);
-    }
-
-    public function testWithCancellationTypeIsImmutable(): void
-    {
-        $original = NexusOperationOptions::new();
-        $updated = $original->withCancellationType(NexusOperationCancellationType::Abandon);
-
-        self::assertNotSame($original, $updated);
-        self::assertSame(
-            NexusOperationCancellationType::Unspecified,
-            $original->cancellationType,
-            'Original must stay pristine',
-        );
-        self::assertSame(NexusOperationCancellationType::Abandon, $updated->cancellationType);
-    }
-
-    public function testWithEndpointRejectsReservedTemporalPrefix(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Nexus Endpoint "__temporal_endpoint" must not start with "__temporal_"');
-
-        NexusOperationOptions::new()->withEndpoint('__temporal_endpoint');
-    }
-
-    public function testWithServiceRejectsReservedTemporalPrefix(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Service Name "__temporal_service" must not start with "__temporal_"');
-
-        NexusOperationOptions::new()->withService('__temporal_service');
     }
 }

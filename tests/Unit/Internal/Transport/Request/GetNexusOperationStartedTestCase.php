@@ -13,9 +13,6 @@ final class GetNexusOperationStartedTestCase extends TestCase
 {
     public function testNamePinsWireContract(): void
     {
-        // Wire contract with RoadRunner — must match the case label in
-        // aggregatedpool/handler.go and the registry name in
-        // internal/protocol.go.
         self::assertSame('GetNexusOperationStarted', GetNexusOperationStarted::NAME);
     }
 

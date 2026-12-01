@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Internal\Workflow;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use React\Promise\PromiseInterface;
 use Temporal\DataConverter\Type;
@@ -21,71 +22,47 @@ use Temporal\Workflow\NexusOperationOptions;
 
 use function React\Promise\resolve;
 
-/**
- * @group unit
- * @group nexus
- */
 #[CoversClass(NexusServiceProxy::class)]
 final class NexusServiceProxyTestCase extends TestCase
 {
-    public function testInterceptorEndpointRewriteChangesOutgoingOptions(): void
+    public static function rewrites(): iterable
+    {
+        yield 'no interceptor' => [null, 'orig-ep', 'OrderService'];
+        yield 'endpoint rewrite' => [['endpoint' => 'rewritten-ep'], 'rewritten-ep', 'OrderService'];
+        yield 'service rewrite' => [['service' => 'RewrittenService'], 'orig-ep', 'RewrittenService'];
+    }
+
+    /**
+     * @param array<string, string>|null $rewrite
+     */
+    #[DataProvider('rewrites')]
+    public function testInterceptorRewritesOutgoingOptions(?array $rewrite, string $endpoint, string $service): void
     {
         $captured = null;
-        $proxy = $this->makeProxy(
-            $this->makeContext($captured),
-            new class implements WorkflowOutboundCallsInterceptor {
+        $interceptors = [];
+        if ($rewrite !== null) {
+            $interceptors[] = new class($rewrite) implements WorkflowOutboundCallsInterceptor {
                 use WorkflowOutboundCallsInterceptorTrait;
+
+                public function __construct(
+                    private readonly array $rewrite,
+                ) {}
 
                 public function executeNexusOperation(
                     ExecuteNexusOperationInput $input,
                     callable $next,
                 ): PromiseInterface {
-                    return $next($input->with(endpoint: 'rewritten-ep'));
+                    return $next($input->with(...$this->rewrite));
                 }
-            },
-        );
+            };
+        }
+        $proxy = $this->makeProxy($this->makeContext($captured), ...$interceptors);
 
         $proxy->placeOrder('order-1');
 
         self::assertInstanceOf(NexusOperationOptions::class, $captured);
-        self::assertSame('rewritten-ep', $captured->endpoint);
-        self::assertSame('OrderService', $captured->service);
-    }
-
-    public function testInterceptorServiceRewriteChangesOutgoingOptions(): void
-    {
-        $captured = null;
-        $proxy = $this->makeProxy(
-            $this->makeContext($captured),
-            new class implements WorkflowOutboundCallsInterceptor {
-                use WorkflowOutboundCallsInterceptorTrait;
-
-                public function executeNexusOperation(
-                    ExecuteNexusOperationInput $input,
-                    callable $next,
-                ): PromiseInterface {
-                    return $next($input->with(service: 'RewrittenService'));
-                }
-            },
-        );
-
-        $proxy->placeOrder('order-1');
-
-        self::assertInstanceOf(NexusOperationOptions::class, $captured);
-        self::assertSame('orig-ep', $captured->endpoint);
-        self::assertSame('RewrittenService', $captured->service);
-    }
-
-    public function testWithoutInterceptorsOptionsPassThroughUnchanged(): void
-    {
-        $captured = null;
-        $proxy = $this->makeProxy($this->makeContext($captured));
-
-        $proxy->placeOrder('order-1');
-
-        self::assertInstanceOf(NexusOperationOptions::class, $captured);
-        self::assertSame('orig-ep', $captured->endpoint);
-        self::assertSame('OrderService', $captured->service);
+        self::assertSame($endpoint, $captured->endpoint);
+        self::assertSame($service, $captured->service);
     }
 
     public function testUnknownMethodThrowsBadMethodCall(): void
@@ -94,7 +71,10 @@ final class NexusServiceProxyTestCase extends TestCase
         $proxy = $this->makeProxy($this->makeContext($captured));
 
         $this->expectException(\BadMethodCallException::class);
-        $this->expectExceptionMessage('has no operation method "unknownMethod"');
+        $this->expectExceptionMessage(
+            'Nexus service "' . NexusProxyTestService::class . '" has no operation method "unknownMethod". '
+            . 'Did you forget the #[Operation] attribute on the method?',
+        );
 
         $proxy->unknownMethod();
     }

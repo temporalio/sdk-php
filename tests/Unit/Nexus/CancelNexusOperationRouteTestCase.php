@@ -66,14 +66,6 @@ class RouteHeaderServiceImpl implements RouteHeaderService
     }
 }
 
-/**
- * Unit tests for the `CancelNexusOperation` router — the `options['headers']`
- * map (sent by RoadRunner on the cancel command) must surface on the handler's
- * OperationContext, symmetric with the start path.
- *
- * @group unit
- * @group nexus
- */
 #[CoversClass(CancelNexusOperation::class)]
 final class CancelNexusOperationRouteTestCase extends AbstractUnit
 {
@@ -111,10 +103,10 @@ final class CancelNexusOperationRouteTestCase extends AbstractUnit
         $deferred = new Deferred();
         $route->handle($request, [], $deferred);
 
-        $this->assertResolved($deferred);
-        // OperationContext lowercases header keys on construction.
-        self::assertSame('trace-1', RouteHeaderServiceImpl::$capturedCancelHeaders['x-nexus-trace-id'] ?? null);
-        self::assertSame('Bearer xyz', RouteHeaderServiceImpl::$capturedCancelHeaders['authorization'] ?? null);
+        $this->awaitCancelResult($deferred);
+        $headers = RouteHeaderServiceImpl::$capturedCancelHeaders;
+        \ksort($headers);
+        self::assertSame(['authorization' => 'Bearer xyz', 'x-nexus-trace-id' => 'trace-1'], $headers);
     }
 
     public function testMissingHeadersResolvesWithEmptyContextHeaders(): void
@@ -129,7 +121,7 @@ final class CancelNexusOperationRouteTestCase extends AbstractUnit
         $deferred = new Deferred();
         $route->handle($request, [], $deferred);
 
-        $this->assertResolved($deferred);
+        $this->awaitCancelResult($deferred);
         self::assertSame([], RouteHeaderServiceImpl::$capturedCancelHeaders);
     }
 

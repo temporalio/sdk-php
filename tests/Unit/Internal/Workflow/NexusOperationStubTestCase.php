@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Internal\Workflow;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
@@ -18,10 +19,6 @@ use Temporal\Workflow\NexusOperationOptions;
 
 use function React\Promise\set_rejection_handler;
 
-/**
- * @group unit
- * @group nexus
- */
 #[CoversClass(NexusOperationStub::class)]
 final class NexusOperationStubTestCase extends TestCase
 {
@@ -32,19 +29,11 @@ final class NexusOperationStubTestCase extends TestCase
         $token = '';
         $handlePromise = $this->invokeHandleFromStarted($started->promise(), $result->promise(), $token);
 
-        $captured = null;
-        $handlePromise->then(
-            null,
-            static function (\Throwable $e) use (&$captured): void {
-                $captured = $e;
-            },
-        );
-
         $failure = $this->makeFailure('start handshake failed');
         $started->reject($failure);
         $result->reject($failure);
 
-        self::assertSame($failure, $captured);
+        self::assertSame($failure, self::rejectionOf($handlePromise));
     }
 
     public function testStartHandshakeRejectionDoesNotLeakTheResultRejection(): void
@@ -73,83 +62,61 @@ final class NexusOperationStubTestCase extends TestCase
         }
     }
 
-    public function testStartRejectsEmptyEndpoint(): void
+    public static function invalidStarts(): iterable
     {
-        $stub = $this->makeStub(NexusOperationOptions::new());
+        $hint = "Call NexusOperationOptions::withEndpoint('your-endpoint') "
+            . 'before passing options to newNexusServiceStub() or newUntypedNexusOperationStub().';
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage(
-            "Nexus stub for this operation has no endpoint set. "
-            . "Call NexusOperationOptions::withEndpoint('your-endpoint') "
-            . "before passing options to newNexusServiceStub() or newUntypedNexusOperationStub().",
-        );
-
-        $stub->start('someOp');
-    }
-
-    public function testStartRejectsEmptyEndpointMentionsServiceWhenKnown(): void
-    {
-        $stub = $this->makeStub(
+        yield 'no endpoint' => [
+            NexusOperationOptions::new(),
+            'someOp',
+            'Nexus stub for this operation has no endpoint set. ' . $hint,
+        ];
+        yield 'no endpoint, service known' => [
             NexusOperationOptions::new()->withService('PaymentService'),
-        );
-
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage(
-            "Nexus stub for service 'PaymentService' has no endpoint set. "
-            . "Call NexusOperationOptions::withEndpoint('your-endpoint') "
-            . "before passing options to newNexusServiceStub() or newUntypedNexusOperationStub().",
-        );
-
-        $stub->start('someOp');
-    }
-
-    public function testStartRejectsEmptyService(): void
-    {
-        $stub = $this->makeStub(
+            'someOp',
+            "Nexus stub for service 'PaymentService' has no endpoint set. " . $hint,
+        ];
+        yield 'no service' => [
             NexusOperationOptions::new()->withEndpoint('ep'),
-        );
-
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Nexus service is empty');
-
-        $stub->start('someOp');
+            'someOp',
+            'Nexus service is empty; call NexusOperationOptions::withService() '
+            . 'or pass a #[Service]-annotated interface to newNexusServiceStub()',
+        ];
+        yield 'no operation name' => [
+            NexusOperationOptions::new()->withEndpoint('ep')->withService('svc'),
+            '',
+            'Nexus operation name must be a non-empty string',
+        ];
     }
 
-    public function testStartRejectsEmptyOperationName(): void
+    #[DataProvider('invalidStarts')]
+    public function testStartRejectsInvalidTarget(NexusOperationOptions $options, string $operation, string $message): void
     {
-        $stub = $this->makeStub(
-            NexusOperationOptions::new()
-                ->withEndpoint('ep')
-                ->withService('svc'),
-        );
+        $stub = $this->makeStub($options);
 
         $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Nexus operation name must be a non-empty string');
+        $this->expectExceptionMessage($message);
 
-        $stub->start('');
+        $stub->start($operation);
     }
 
-    public function testNormalizeFailureWrapsCanceledFailure(): void
+    public function testNormalizeFailureWrapsCanceledFailureWithKnownToken(): void
     {
         $deferred = new Deferred();
-        $normalized = $this->invokeNormalizeFailure($deferred->promise());
+        $token = '';
+        $normalized = $this->invokeNormalizeFailure($deferred->promise(), $token);
 
-        $captured = null;
-        $normalized->then(
-            null,
-            static function (\Throwable $e) use (&$captured): void {
-                $captured = $e;
-            },
-        );
-
+        $token = 'tok-async-1';
         $deferred->reject(new CanceledFailure('cancelled by caller'));
 
+        $captured = self::rejectionOf($normalized);
         self::assertInstanceOf(NexusOperationFailure::class, $captured);
         self::assertSame('nexus operation cancelled', $captured->getOriginalMessage());
         self::assertSame('ep', $captured->getEndpoint());
         self::assertSame('svc', $captured->getService());
         self::assertSame('place-order', $captured->getOperation());
-        self::assertSame('', $captured->getOperationToken());
+        self::assertSame('tok-async-1', $captured->getOperationToken());
         self::assertSame(0, $captured->getScheduledEventId());
         self::assertInstanceOf(CanceledFailure::class, $captured->getPrevious());
     }
@@ -159,17 +126,10 @@ final class NexusOperationStubTestCase extends TestCase
         $deferred = new Deferred();
         $normalized = $this->invokeNormalizeFailure($deferred->promise());
 
-        $captured = null;
-        $normalized->then(
-            null,
-            static function (\Throwable $e) use (&$captured): void {
-                $captured = $e;
-            },
-        );
-
         $original = new ApplicationFailure('boom', 'BoomType', false);
         $deferred->reject($original);
 
+        $captured = self::rejectionOf($normalized);
         self::assertInstanceOf(NexusOperationFailure::class, $captured);
         self::assertSame('nexus operation completed unsuccessfully', $captured->getOriginalMessage());
         self::assertSame($original, $captured->getPrevious());
@@ -180,17 +140,6 @@ final class NexusOperationStubTestCase extends TestCase
         $deferred = new Deferred();
         $normalized = $this->invokeNormalizeFailure($deferred->promise());
 
-        $captured = null;
-        $normalized->then(
-            null,
-            static function (\Throwable $e) use (&$captured): void {
-                $captured = $e;
-            },
-        );
-
-        // Simulates a server-originated failure that already arrived wrapped
-        // — must not be re-wrapped (would lose the real scheduledEventId /
-        // operationToken from the wire).
         $original = new NexusOperationFailure(
             message: 'handler returned error',
             scheduledEventId: 42,
@@ -201,32 +150,7 @@ final class NexusOperationStubTestCase extends TestCase
         );
         $deferred->reject($original);
 
-        self::assertSame($original, $captured);
-        self::assertSame(42, $captured->getScheduledEventId());
-        self::assertSame('tok-123', $captured->getOperationToken());
-        self::assertSame('wire-ep', $captured->getEndpoint());
-    }
-
-    public function testNormalizeFailureCarriesKnownOperationToken(): void
-    {
-        $deferred = new Deferred();
-        $token = '';
-        $normalized = $this->invokeNormalizeFailure($deferred->promise(), $token);
-
-        $captured = null;
-        $normalized->then(
-            null,
-            static function (\Throwable $e) use (&$captured): void {
-                $captured = $e;
-            },
-        );
-
-        $token = 'tok-async-1';
-        $deferred->reject(new CanceledFailure('cancelled after start'));
-
-        self::assertInstanceOf(NexusOperationFailure::class, $captured);
-        self::assertSame('tok-async-1', $captured->getOperationToken());
-        self::assertSame(0, $captured->getScheduledEventId());
+        self::assertSame($original, self::rejectionOf($normalized));
     }
 
     public function testNormalizeFailurePassesThroughResolvedValue(): void
@@ -241,8 +165,6 @@ final class NexusOperationStubTestCase extends TestCase
             },
         );
 
-        // Verifies the success path is not broken by the new rejection-only
-        // handler — values flow through unchanged.
         $deferred->resolve('payload');
 
         self::assertSame('payload', $received);
@@ -254,6 +176,18 @@ final class NexusOperationStubTestCase extends TestCase
         $stub = $this->makeStub($options);
 
         self::assertSame($options, $stub->getOptions());
+    }
+
+    private static function rejectionOf(PromiseInterface $promise): ?\Throwable
+    {
+        $captured = null;
+        $promise->then(
+            null,
+            static function (\Throwable $e) use (&$captured): void {
+                $captured = $e;
+            },
+        );
+        return $captured;
     }
 
     private function makeFailure(string $message): NexusOperationFailure
@@ -293,12 +227,6 @@ final class NexusOperationStubTestCase extends TestCase
         );
     }
 
-    /**
-     * Reach into the private normalizeFailure() — the class is final so we
-     * cannot subclass to override request(), and start() requires a real
-     * Workflow context. Reflection keeps the unit boundary at the function
-     * under test without dragging in the workflow runtime.
-     */
     private function invokeNormalizeFailure(PromiseInterface $promise, string &$operationToken = ''): PromiseInterface
     {
         $stub = $this->makeStub(

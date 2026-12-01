@@ -34,7 +34,6 @@ final class HandlerErrorMapperTestCase extends AbstractUnit
      */
     public static function grpcCodeMatrix(): iterable
     {
-        // Mirrors Go internal_nexus_task_handler.go:592-647 and Java NexusTaskHandlerImpl.java:236-269.
         yield 'INVALID_ARGUMENT → BadRequest' => [Code::INVALID_ARGUMENT, ErrorType::BadRequest, RetryBehavior::Unspecified];
         yield 'ALREADY_EXISTS → Internal/NonRetryable' => [Code::ALREADY_EXISTS, ErrorType::Internal, RetryBehavior::NonRetryable];
         yield 'FAILED_PRECONDITION → Internal/NonRetryable' => [Code::FAILED_PRECONDITION, ErrorType::Internal, RetryBehavior::NonRetryable];
@@ -51,6 +50,7 @@ final class HandlerErrorMapperTestCase extends AbstractUnit
         yield 'RESOURCE_EXHAUSTED → ResourceExhausted' => [Code::RESOURCE_EXHAUSTED, ErrorType::ResourceExhausted, RetryBehavior::Unspecified];
         yield 'UNIMPLEMENTED → NotImplemented' => [Code::UNIMPLEMENTED, ErrorType::NotImplemented, RetryBehavior::Unspecified];
         yield 'DEADLINE_EXCEEDED → UpstreamTimeout' => [Code::DEADLINE_EXCEEDED, ErrorType::UpstreamTimeout, RetryBehavior::Unspecified];
+        yield 'unknown code → Internal' => [9999, ErrorType::Internal, RetryBehavior::Unspecified];
     }
 
     #[DataProvider('grpcCodeMatrix')]
@@ -66,81 +66,55 @@ final class HandlerErrorMapperTestCase extends AbstractUnit
         self::assertInstanceOf(HandlerException::class, $mapped);
         self::assertSame($expectedType, $mapped->errorType);
         self::assertSame($expectedRetry, $mapped->retryBehavior);
-        self::assertSame($exception, $mapped->getPrevious(), 'Original gRPC exception preserved as cause');
+        self::assertSame($exception, $mapped->getPrevious());
     }
 
-    public function testUnknownGrpcCodeFallsBackToInternal(): void
+    /**
+     * @return iterable<string, array{0: \Throwable, 1: ErrorType, 2: RetryBehavior}>
+     */
+    public static function mappedExceptions(): iterable
     {
-        $exception = self::makeServiceClientException(9999, 'weird');
+        $execution = new WorkflowExecution('wf-id', 'run-id');
 
-        $mapped = HandlerErrorMapper::mapToHandlerException($exception);
-
-        self::assertInstanceOf(HandlerException::class, $mapped);
-        self::assertSame(ErrorType::Internal, $mapped->errorType);
-        self::assertSame(RetryBehavior::Unspecified, $mapped->retryBehavior);
+        yield 'non-retryable ApplicationFailure' => [
+            new ApplicationFailure('business invariant violated', 'BusinessError', true, EncodedValues::empty()),
+            ErrorType::Internal,
+            RetryBehavior::NonRetryable,
+        ];
+        yield 'WorkflowNotFoundException' => [
+            new WorkflowNotFoundException(null, $execution),
+            ErrorType::NotFound,
+            RetryBehavior::Unspecified,
+        ];
+        yield 'WorkflowException without gRPC cause' => [
+            new WorkflowException(null, $execution),
+            ErrorType::BadRequest,
+            RetryBehavior::Unspecified,
+        ];
+        yield 'WorkflowFailedException' => [
+            new WorkflowFailedException($execution, 'WorkflowType', 1, 0),
+            ErrorType::BadRequest,
+            RetryBehavior::Unspecified,
+        ];
+        yield 'WorkflowExecutionAlreadyStartedException' => [
+            new WorkflowExecutionAlreadyStartedException($execution, 'WorkflowType'),
+            ErrorType::Internal,
+            RetryBehavior::NonRetryable,
+        ];
     }
 
-    public function testNonRetryableApplicationFailureBecomesInternalNonRetryable(): void
-    {
-        $cause = new ApplicationFailure(
-            'business invariant violated',
-            'BusinessError',
-            true,
-            EncodedValues::empty(),
-        );
-
+    #[DataProvider('mappedExceptions')]
+    public function testMapsExceptionToHandlerException(
+        \Throwable $cause,
+        ErrorType $expectedType,
+        RetryBehavior $expectedRetry,
+    ): void {
         $mapped = HandlerErrorMapper::mapToHandlerException($cause);
 
         self::assertInstanceOf(HandlerException::class, $mapped);
-        self::assertSame(ErrorType::Internal, $mapped->errorType);
-        self::assertSame(RetryBehavior::NonRetryable, $mapped->retryBehavior);
+        self::assertSame($expectedType, $mapped->errorType);
+        self::assertSame($expectedRetry, $mapped->retryBehavior);
         self::assertSame($cause, $mapped->getPrevious());
-    }
-
-    public function testRetryableApplicationFailureIsNotMapped(): void
-    {
-        $cause = new ApplicationFailure(
-            'transient',
-            'TransientError',
-            false,
-            EncodedValues::empty(),
-        );
-
-        self::assertNull(HandlerErrorMapper::mapToHandlerException($cause));
-    }
-
-    public function testWorkflowNotFoundExceptionBecomesNotFound(): void
-    {
-        $cause = new WorkflowNotFoundException(null, new WorkflowExecution('wf-id', 'run-id'));
-
-        $mapped = HandlerErrorMapper::mapToHandlerException($cause);
-
-        self::assertInstanceOf(HandlerException::class, $mapped);
-        self::assertSame(ErrorType::NotFound, $mapped->errorType);
-        self::assertSame(RetryBehavior::Unspecified, $mapped->retryBehavior);
-        self::assertSame($cause, $mapped->getPrevious());
-    }
-
-    public function testWorkflowExceptionWithoutGrpcCauseIsMappedToBadRequest(): void
-    {
-        $cause = new WorkflowException(null, new WorkflowExecution('wf-id', 'run-id'));
-
-        $mapped = HandlerErrorMapper::mapToHandlerException($cause);
-
-        self::assertInstanceOf(HandlerException::class, $mapped);
-        self::assertSame(ErrorType::BadRequest, $mapped->errorType);
-        self::assertSame(RetryBehavior::Unspecified, $mapped->retryBehavior);
-        self::assertSame($cause, $mapped->getPrevious());
-    }
-
-    public function testWorkflowFailedExceptionIsMappedToBadRequest(): void
-    {
-        $cause = new WorkflowFailedException(new WorkflowExecution('wf-id', 'run-id'), 'WorkflowType', 1, 0);
-
-        $mapped = HandlerErrorMapper::mapToHandlerException($cause);
-
-        self::assertInstanceOf(HandlerException::class, $mapped);
-        self::assertSame(ErrorType::BadRequest, $mapped->errorType);
     }
 
     public function testWorkflowServiceExceptionUnwrapsTransientGrpcCause(): void
@@ -157,22 +131,22 @@ final class HandlerErrorMapperTestCase extends AbstractUnit
         self::assertSame($grpc, $mapped->getPrevious());
     }
 
-    public function testWorkflowExecutionAlreadyStartedExceptionBecomesInternalNonRetryable(): void
+    /**
+     * @return iterable<string, array{0: \Throwable}>
+     */
+    public static function unmappedExceptions(): iterable
     {
-        $cause = new WorkflowExecutionAlreadyStartedException(new WorkflowExecution('wf-id', 'run-id'), 'WorkflowType');
-
-        $mapped = HandlerErrorMapper::mapToHandlerException($cause);
-
-        self::assertInstanceOf(HandlerException::class, $mapped);
-        self::assertSame(ErrorType::Internal, $mapped->errorType);
-        self::assertSame(RetryBehavior::NonRetryable, $mapped->retryBehavior);
-        self::assertSame($cause, $mapped->getPrevious());
+        yield 'retryable ApplicationFailure' => [
+            new ApplicationFailure('transient', 'TransientError', false, EncodedValues::empty()),
+        ];
+        yield 'RuntimeException' => [new \RuntimeException('boom')];
+        yield 'LogicException' => [new \LogicException('boom')];
     }
 
-    public function testGenericRuntimeExceptionIsNotMapped(): void
+    #[DataProvider('unmappedExceptions')]
+    public function testExceptionIsNotMapped(\Throwable $cause): void
     {
-        self::assertNull(HandlerErrorMapper::mapToHandlerException(new \RuntimeException('boom')));
-        self::assertNull(HandlerErrorMapper::mapToHandlerException(new \LogicException('boom')));
+        self::assertNull(HandlerErrorMapper::mapToHandlerException($cause));
     }
 
     private static function makeServiceClientException(int $code, string $detail): ServiceClientException

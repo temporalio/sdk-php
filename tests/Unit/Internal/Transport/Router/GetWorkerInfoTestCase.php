@@ -24,23 +24,14 @@ use Temporal\Worker\WorkerOptions;
 #[CoversClass(GetWorkerInfoRoute::class)]
 final class GetWorkerInfoTestCase extends TestCase
 {
-    public function testNexusServicesKeyIsPascalCase(): void
-    {
-        $payload = $this->dispatch(['greet']);
-
-        // Wire contract with rrtemporal: WorkerInfo.NexusServices uses the same
-        // PascalCase convention as every other top-level field. Go's JSON
-        // unmarshal is case-insensitive, so old camelCase `nexusServices`
-        // would also parse — but emitting PascalCase keeps the handshake
-        // self-consistent and matches the Go struct tag.
-        self::assertArrayHasKey('NexusServices', $payload);
-        self::assertArrayNotHasKey('nexusServices', $payload);
-    }
-
-    public function testNexusServicesShape(): void
+    public function testPayloadListsNexusServicesUnderPascalCaseKey(): void
     {
         $payload = $this->dispatch(['greet', 'farewell']);
 
+        self::assertSame(
+            ['TaskQueue', 'Options', 'Workflows', 'Activities', 'PhpSdkVersion', 'Plugins', 'Flags', 'NexusServices'],
+            \array_keys($payload),
+        );
         self::assertSame(
             [
                 ['name' => 'GreetingService', 'operations' => ['greet', 'farewell']],
@@ -49,28 +40,16 @@ final class GetWorkerInfoTestCase extends TestCase
         );
     }
 
-    public function testFlagsDoNotAdvertiseMethodCancel(): void
+    public function testFlagsContainOnlyApiKey(): void
     {
         $payload = $this->dispatch([]);
 
-        // `nexus_method_cancel` was a redundant capability signal — removed.
-        // rrtemporal now infers method-cancel support from NexusServices presence.
-        $flags = (array) $payload['Flags'];
-        self::assertArrayNotHasKey('nexus_method_cancel', $flags);
-    }
-
-    public function testFlagsRetainApiKey(): void
-    {
-        $payload = $this->dispatch([]);
-
-        $flags = (array) $payload['Flags'];
-        self::assertArrayHasKey('ApiKey', $flags);
-        self::assertSame('', $flags['ApiKey']);
+        self::assertSame(['ApiKey' => ''], $payload['Flags']);
     }
 
     /**
-     * @param list<string> $operationNames Wire keys for the single registered Nexus service.
-     * @return array<string, mixed> The first worker entry from the resolved payload.
+     * @param list<string> $operationNames
+     * @return array<string, mixed>
      */
     private function dispatch(array $operationNames): array
     {
@@ -82,7 +61,7 @@ final class GetWorkerInfoTestCase extends TestCase
         $worker->method('getNexusServices')->willReturn([
             new NexusServicePrototype(
                 'GreetingService',
-                \array_fill_keys($operationNames, $this->stubOperationPrototype()),
+                \array_fill_keys($operationNames, null),
                 new \ReflectionClass(\stdClass::class),
             ),
         ]);
@@ -108,18 +87,9 @@ final class GetWorkerInfoTestCase extends TestCase
 
         self::assertInstanceOf(ValuesInterface::class, $resolved);
         $values = $resolved->getValues();
-        self::assertCount(1, $values, 'one worker entry expected');
+        self::assertCount(1, $values);
         \assert($values[0] instanceof RawValue);
 
         return (array) \json_decode($values[0]->getPayload()->getData(), true, flags: \JSON_THROW_ON_ERROR);
-    }
-
-    /**
-     * The route only reads operation keys via `array_keys()`, so the value
-     * type is irrelevant for the wire-shape assertion.
-     */
-    private function stubOperationPrototype(): mixed
-    {
-        return null;
     }
 }

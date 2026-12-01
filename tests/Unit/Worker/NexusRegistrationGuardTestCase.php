@@ -1,16 +1,10 @@
 <?php
 
-/**
- * This file is part of Temporal package.
- *
- * For the full copyright and license information, please view the LICENSE
- * file that was distributed with this source code.
- */
-
 declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Worker;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Temporal\Client\WorkflowOptions;
 use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
@@ -90,18 +84,20 @@ class GuardManualServiceImpl implements GuardManualService
     }
 }
 
-/**
- * @group unit
- * @group worker
- * @group nexus
- */
 final class NexusRegistrationGuardTestCase extends AbstractUnit
 {
-    public function testSyncOnlyServiceWithoutClientIsAllowed(): void
+    public static function servicesWithoutClusterAccess(): iterable
+    {
+        yield 'sync operations only' => [new GuardSyncOnlyServiceImpl()];
+        yield 'async operation with handler factory' => [new GuardManualServiceImpl()];
+    }
+
+    #[DataProvider('servicesWithoutClusterAccess')]
+    public function testServiceWithoutClusterAccessIsAllowedWithoutClient(object $service): void
     {
         $worker = WorkerFactory::create()->newWorker();
 
-        $worker->registerNexusServiceImplementation(new GuardSyncOnlyServiceImpl());
+        $worker->registerNexusServiceImplementation($service);
 
         self::assertCount(1, $worker->getNexusServices());
     }
@@ -111,17 +107,11 @@ final class NexusRegistrationGuardTestCase extends AbstractUnit
         $worker = WorkerFactory::create()->newWorker();
 
         $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage('declares async operation "runAsync", which needs cluster access');
+        $this->expectExceptionMessage(
+            'Nexus service ' . GuardAsyncServiceImpl::class . ' declares async operation "runAsync", which needs cluster access. '
+            . 'Pass a WorkflowClient to the worker: WorkerFactory::create(client: $workflowClient).',
+        );
 
         $worker->registerNexusServiceImplementation(new GuardAsyncServiceImpl());
-    }
-
-    public function testFactoryBackedAsyncServiceWithoutClientIsAllowed(): void
-    {
-        $worker = WorkerFactory::create()->newWorker();
-
-        $worker->registerNexusServiceImplementation(new GuardManualServiceImpl());
-
-        self::assertCount(1, $worker->getNexusServices());
     }
 }

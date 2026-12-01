@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\Test;
 use Temporal\Api\Enums\V1\EventType;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
+use Temporal\Client\WorkflowStubInterface;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\NexusOperationFailure;
 use Temporal\Nexus\Attribute\AsyncOperation;
@@ -27,37 +28,29 @@ use Temporal\Tests\Acceptance\Extra\Nexus\NexusWorkerOptions;
 use Temporal\Workflow;
 use Temporal\Workflow\NexusOperationCancellationType;
 use Temporal\Workflow\NexusOperationOptions;
+use Temporal\Workflow\SignalMethod;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-/** Replay coverage for caller-side Nexus operations: a clean replay proves determinism. */
 #[Worker(options: [NexusWorkerOptions::class, 'default'])]
 class ReplayTest extends TestCase
 {
     use NexusHistoryAssertions;
 
-
     #[Test]
-    public function asyncWorkflowRunOperationReplaysCleanly(
+    public function asyncOperationReplaysCleanly(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
     ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-replay-async');
+        $handlerWorkflowId = 'nexus-replay-handler-' . \bin2hex(\random_bytes(8));
+        $stub = $this->startCaller($state, $client, $endpoints, 'Extra_Nexus_Replay_AsyncCaller', $handlerWorkflowId);
 
-        $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_Replay_AsyncCaller',
-            WorkflowOptions::new()
-                ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(30)),
-        );
-
-        $client->start($stub, $endpoint->name, 'world');
-        self::assertSame('HELLO, WORLD!', $stub->getResult('string'));
+        self::assertTrue(self::historyContains($client, $stub, EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED));
+        $client->newUntypedRunningWorkflowStub($handlerWorkflowId)->signal('finish');
+        self::assertSame('done', $stub->getResult('string'));
 
         $history = $client->getWorkflowHistory($stub->getExecution())->getHistory();
-
-        // Started discriminates async from sync; without it the test name lies.
         self::assertContainsEvents(
             $history,
             [
@@ -65,163 +58,63 @@ class ReplayTest extends TestCase
                 EventType::EVENT_TYPE_NEXUS_OPERATION_STARTED,
                 EventType::EVENT_TYPE_NEXUS_OPERATION_COMPLETED,
             ],
-            'async caller history must include Scheduled+Started+Completed Nexus events',
+            'async caller history',
         );
 
         (new WorkflowReplayer())->replayHistory($history);
     }
 
     #[Test]
-    public function timerBeforeNexusOperationReplaysCleanly(
+    public function syncOperationReplaysFromServerAndJsonAndRejectsMutation(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
     ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-replay-timer');
-
-        $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_Replay_TimerThenSyncCaller',
-            WorkflowOptions::new()
-                ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(30)),
-        );
-
-        $client->start($stub, $endpoint->name, 'world');
+        $stub = $this->startCaller($state, $client, $endpoints, 'Extra_Nexus_Replay_SyncCaller', 'world');
         self::assertSame('Hello, world!', $stub->getResult('string'));
 
         $history = $client->getWorkflowHistory($stub->getExecution())->getHistory();
-
-        // Timer + Nexus exercises Request::$lastID ordering across both command kinds.
-        self::assertContainsEvents(
-            $history,
-            [
-                EventType::EVENT_TYPE_TIMER_STARTED,
-                EventType::EVENT_TYPE_TIMER_FIRED,
-                EventType::EVENT_TYPE_NEXUS_OPERATION_SCHEDULED,
-                EventType::EVENT_TYPE_NEXUS_OPERATION_COMPLETED,
-            ],
-            'timer-then-nexus history must include both timer and Nexus events',
-        );
-
-        (new WorkflowReplayer())->replayHistory($history);
-    }
-
-    #[Test]
-    public function syncNexusOperationReplaysFromDumpedJsonFile(
-        State $state,
-        WorkflowClientInterface $client,
-        NexusEndpoints $endpoints,
-    ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-replay-dump');
-
-        $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_Replay_SyncCaller',
-            WorkflowOptions::new()
-                ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(30)),
-        );
-
-        $client->start($stub, $endpoint->name, 'world');
-        self::assertSame('Hello, world!', $stub->getResult('string'));
+        $replayer = new WorkflowReplayer();
+        $replayer->replayHistory($history);
 
         $file = \dirname(__DIR__, 4) . '/runtime/tests/nexus-sync-history.json';
-        \is_dir(\dirname($file)) or \mkdir(\dirname($file), recursive: true);
-        \is_file($file) and \unlink($file);
-
+        if (!\is_dir(\dirname($file))) {
+            \mkdir(\dirname($file), recursive: true);
+        }
         try {
-            $replayer = new WorkflowReplayer();
-            $replayer->downloadHistory(
-                'Extra_Nexus_Replay_SyncCaller',
-                $stub->getExecution(),
-                $file,
-            );
-            self::assertFileExists($file);
-            // The file must really contain Nexus events before the JSON-replay step gets credit.
-            $contents = (string) \file_get_contents($file);
-            self::assertStringContainsString(
-                'EVENT_TYPE_NEXUS_OPERATION_SCHEDULED',
-                $contents,
-                'Dumped history JSON must contain a Nexus scheduled event.',
-            );
-            self::assertStringContainsString(
-                'EVENT_TYPE_NEXUS_OPERATION_COMPLETED',
-                $contents,
-                'Dumped history JSON must contain a Nexus completed event.',
-            );
-
-            // Round-trip exercises the JSON deserialiser path independent of proto-from-server.
+            $replayer->downloadHistory('Extra_Nexus_Replay_SyncCaller', $stub->getExecution(), $file);
             $replayer->replayFromJSON('Extra_Nexus_Replay_SyncCaller', $file);
         } finally {
-            \is_file($file) and \unlink($file);
-        }
-    }
-
-    #[Test]
-    public function mutatedNexusScheduledEventIsRejectedByReplayer(
-        State $state,
-        WorkflowClientInterface $client,
-        NexusEndpoints $endpoints,
-    ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-replay-mutate');
-
-        $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_Replay_SyncCaller',
-            WorkflowOptions::new()
-                ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(30)),
-        );
-
-        $client->start($stub, $endpoint->name, 'world');
-        self::assertSame('Hello, world!', $stub->getResult('string'));
-
-        $history = $client->getWorkflowHistory($stub->getExecution())->getHistory();
-
-        // Clean replay first — otherwise the negative assertion below is vacuous.
-        (new WorkflowReplayer())->replayHistory($history);
-
-        // Mutate the recorded operation name; replay must detect the command mismatch.
-        $mutated = false;
-        foreach ($history->getEvents() as $event) {
-            if ($event->getEventType() !== EventType::EVENT_TYPE_NEXUS_OPERATION_SCHEDULED) {
-                continue;
+            if (\is_file($file)) {
+                \unlink($file);
             }
-            $attrs = $event->getNexusOperationScheduledEventAttributes();
-            self::assertNotNull($attrs);
-            self::assertSame('greet', $attrs->getOperation());
-            $attrs->setOperation('mutatedOperationName');
-            $mutated = true;
-            break;
         }
-        self::assertTrue(
-            $mutated,
-            'Test setup expected at least one NEXUS_OPERATION_SCHEDULED in history.',
-        );
+
+        $mutated = 0;
+        foreach ($history->getEvents() as $event) {
+            if ($event->getEventType() === EventType::EVENT_TYPE_NEXUS_OPERATION_SCHEDULED) {
+                $attributes = $event->getNexusOperationScheduledEventAttributes();
+                self::assertSame('greet', $attributes->getOperation());
+                $attributes->setOperation('mutatedOperationName');
+                $mutated++;
+            }
+        }
+        self::assertSame(1, $mutated);
 
         $this->expectException(ReplayerException::class);
-        (new WorkflowReplayer())->replayHistory($history);
+        $replayer->replayHistory($history);
     }
 
     #[Test]
-    public function cancelledNexusOperationReplaysCleanly(
+    public function cancelledOperationReplaysCleanly(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
     ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-replay-cancel');
-
-        $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_Replay_CancelCaller',
-            WorkflowOptions::new()
-                ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(30)),
-        );
-
-        $client->start($stub, $endpoint->name, 'world');
+        $stub = $this->startCaller($state, $client, $endpoints, 'Extra_Nexus_Replay_CancelCaller', 'world');
         self::assertSame('cancelled', $stub->getResult('string'));
 
         $history = $client->getWorkflowHistory($stub->getExecution())->getHistory();
-
-        // Cancel must leave both the request marker and the terminal CANCELED event.
         self::assertContainsEvents(
             $history,
             [
@@ -229,14 +122,32 @@ class ReplayTest extends TestCase
                 EventType::EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUESTED,
                 EventType::EVENT_TYPE_NEXUS_OPERATION_CANCELED,
             ],
-            'cancelled caller history must include Scheduled+CancelRequested+Canceled Nexus events',
+            'cancelled caller history',
         );
 
         (new WorkflowReplayer())->replayHistory($history);
     }
-}
 
-// ── Sync Nexus service ─────────────────────────────────────────────────
+    private function startCaller(
+        State $state,
+        WorkflowClientInterface $client,
+        NexusEndpoints $endpoints,
+        string $workflowType,
+        string $input,
+    ): WorkflowStubInterface {
+        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-replay');
+
+        $stub = $client->newUntypedWorkflowStub(
+            $workflowType,
+            WorkflowOptions::new()
+                ->withTaskQueue(__NAMESPACE__)
+                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(30)),
+        );
+        $client->start($stub, $endpoint->name, $input);
+
+        return $stub;
+    }
+}
 
 #[Service(name: 'ReplaySyncService')]
 class ReplaySyncService
@@ -248,37 +159,37 @@ class ReplaySyncService
     }
 }
 
-// ── Async Nexus service (WorkflowRunOperation) ─────────────────────────
-
 #[Service(name: 'ReplayAsyncService')]
 class ReplayAsyncService
 {
     #[AsyncOperation(output: 'string')]
-    public function shout(string $input): WorkflowHandle
+    public function waitForSignal(string $handlerWorkflowId): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(
             ReplayAsyncHandlerWorkflow::class,
-            WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
-            $input,
+            WorkflowOptions::new()->withWorkflowId($handlerWorkflowId),
         );
     }
 }
 
-// ── Async handler workflow ─────────────────────────────────────────────
-
 #[WorkflowInterface]
 class ReplayAsyncHandlerWorkflow
 {
+    private bool $finished = false;
+
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_AsyncHandler')]
-    public function handle(string $input)
+    public function handle()
     {
-        // One task transition so the operation goes async (Started event).
-        yield Workflow::timer(CarbonInterval::milliseconds(50));
-        return 'HELLO, ' . \strtoupper($input) . '!';
+        yield Workflow::await(fn(): bool => $this->finished);
+        return 'done';
+    }
+
+    #[SignalMethod]
+    public function finish(): void
+    {
+        $this->finished = true;
     }
 }
-
-// ── Caller workflows ───────────────────────────────────────────────────
 
 #[WorkflowInterface]
 class ReplaySyncCallerWorkflow
@@ -286,6 +197,8 @@ class ReplaySyncCallerWorkflow
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_SyncCaller')]
     public function run(string $endpoint, string $name)
     {
+        yield Workflow::timer(CarbonInterval::milliseconds(50));
+
         $stub = Workflow::newNexusServiceStub(
             ReplaySyncService::class,
             NexusOperationOptions::new()
@@ -300,7 +213,7 @@ class ReplaySyncCallerWorkflow
 class ReplayAsyncCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_AsyncCaller')]
-    public function run(string $endpoint, string $input)
+    public function run(string $endpoint, string $handlerWorkflowId)
     {
         $stub = Workflow::newNexusServiceStub(
             ReplayAsyncService::class,
@@ -308,30 +221,9 @@ class ReplayAsyncCallerWorkflow
                 ->withEndpoint($endpoint)
                 ->withScheduleToCloseTimeout(CarbonInterval::seconds(20)),
         );
-        return yield $stub->shout($input);
+        return yield $stub->waitForSignal($handlerWorkflowId);
     }
 }
-
-#[WorkflowInterface]
-class ReplayTimerThenSyncCallerWorkflow
-{
-    #[WorkflowMethod(name: 'Extra_Nexus_Replay_TimerThenSyncCaller')]
-    public function run(string $endpoint, string $name)
-    {
-        // Timer first: minimal interleaving that catches per-task command-id drift.
-        yield Workflow::timer(CarbonInterval::milliseconds(50));
-
-        $stub = Workflow::newNexusServiceStub(
-            ReplaySyncService::class,
-            NexusOperationOptions::new()
-                ->withEndpoint($endpoint)
-                ->withScheduleToCloseTimeout(CarbonInterval::seconds(20)),
-        );
-        return yield $stub->greet($name);
-    }
-}
-
-// ── Cancel-path Nexus service (long handler that does not recover) ──────
 
 #[Service(name: 'ReplayCancelService')]
 class ReplayCancelService
@@ -364,7 +256,6 @@ class ReplayCancelCallerWorkflow
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_CancelCaller')]
     public function run(string $endpoint, string $input)
     {
-        // WaitCompleted: with WaitRequested the caller closes before the terminal CANCELED lands.
         $stub = Workflow::newNexusServiceStub(
             ReplayCancelService::class,
             NexusOperationOptions::new()

@@ -24,18 +24,9 @@ use Temporal\Workflow\NexusOperationOptions;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-/**
- * Cancelling a Nexus operation that has ALREADY completed naturally is a
- * harmless no-op: the result is already delivered, and the late cancel neither
- * raises an error nor rewrites the observed result.
- *
- * Mirrors the Go/Java/TS "cancel after complete" coverage. The caller awaits
- * the operation result first (so the op is terminal), THEN cancels the scope.
- */
 #[Worker(options: [NexusWorkerOptions::class, 'default'])]
 class CancelAfterCompleteTest extends TestCase
 {
-
     #[Test]
     public function cancelAfterNaturalCompletionIsNoOp(
         State $state,
@@ -56,8 +47,6 @@ class CancelAfterCompleteTest extends TestCase
         self::assertSame('completed:payload', $stub->getResult('string', timeout: 30));
     }
 }
-
-// ── Nexus service: handler completes almost immediately ─────────────────
 
 #[Service(name: 'CancelAfterCompleteService')]
 class CancelAfterCompleteService
@@ -84,10 +73,6 @@ class CancelAfterCompleteHandlerWorkflow
     }
 }
 
-/**
- * Awaits the operation result first, then issues a cancel on the (now resolved)
- * scope. The cancel must be swallowed silently and the result preserved.
- */
 #[WorkflowInterface]
 class CancelAfterCompleteCallerWorkflow
 {

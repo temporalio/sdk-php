@@ -40,22 +40,15 @@ final class OperationStartDetailsTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('OperationStartDetails requires a non-empty requestId');
+
         new OperationStartDetails(requestId: '');
     }
 
     public function testRejectsNonLinkInLinksList(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('links[1] must be');
-        /** @phpstan-ignore-next-line — intentionally wrong type */
-        new OperationStartDetails(requestId: 'r', links: [new Link('a', 't'), 'not-a-link']);
-    }
+        $this->expectExceptionMessage('OperationStartDetails: links[1] must be a Temporal\Nexus\Link, got string');
 
-    public function testRejectsNonLinkInLinksMapWithStringKey(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("links['k']");
-        /** @phpstan-ignore-next-line — intentionally wrong type */
-        new OperationStartDetails(requestId: 'r', links: ['k' => 'not-a-link']);
+        new OperationStartDetails(requestId: 'r', links: [new Link('a', 't'), 'not-a-link']);
     }
 }

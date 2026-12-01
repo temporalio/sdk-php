@@ -14,10 +14,6 @@ namespace Temporal\Tests\Nexus\Fixtures\ServiceImplInstance;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
 
-/**
- * Service implementation that carries `#[Service]` directly on the class — no separate
- * contract interface is required.
- */
 #[Service]
 final class ServiceAsClass
 {

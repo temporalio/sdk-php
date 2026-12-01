@@ -13,6 +13,8 @@ use Temporal\Exception\Failure\TimeoutFailure;
 use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Exception\ErrorType;
+use Temporal\Nexus\Exception\HandlerException;
 use Temporal\Nexus\Nexus;
 use Temporal\Nexus\WorkflowHandle;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
@@ -25,118 +27,62 @@ use Temporal\Workflow\NexusOperationOptions;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-/**
- * P2 #10–11 — `scheduleToCloseTimeout` enforcement on caller side.
- *
- * Two scenarios:
- *   - sync handler runs longer than the timeout → caller catches a
- *     {@see NexusOperationFailure} whose cause is {@see TimeoutFailure}.
- *   - async handler workflow runs longer than the timeout → same.
- *
- * P2 #12 ("retry within timeout") is deferred — `NexusOperationOptions` does
- * not currently expose a retry policy, so retry semantics are server-driven
- * and not under direct caller control. Tracked as a gap in nexus_plan.md.
- */
 #[Worker(options: [NexusWorkerOptions::class, 'default'])]
 class TimeoutTest extends TestCase
 {
-
     #[Test]
-    public function syncOperationTimesOutOnCaller(
+    public function syncOperationRetriedPastTimeoutTimesOutOnCaller(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
     ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-timeout-sync');
-
-        $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_Timeout_SyncCaller',
-            WorkflowOptions::new()
-                ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(20)),
-        );
-
-        $client->start($stub, $endpoint->name);
-
-        self::assertSame('ok', $stub->getResult('string'));
+        self::assertSame(TimeoutFailure::class, $this->callOperation($state, $client, $endpoints, 'alwaysRetry'));
     }
 
     #[Test]
-    public function asyncOperationTimesOutOnCaller(
+    public function asyncOperationSlowerThanTimeoutTimesOutOnCaller(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
     ): void {
-        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-timeout-async');
+        self::assertSame(TimeoutFailure::class, $this->callOperation($state, $client, $endpoints, 'slowAsync'));
+    }
+
+    private function callOperation(
+        State $state,
+        WorkflowClientInterface $client,
+        NexusEndpoints $endpoints,
+        string $operation,
+    ): string {
+        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'nexus-timeout');
 
         $stub = $client->newUntypedWorkflowStub(
-            'Extra_Nexus_Timeout_AsyncCaller',
+            'Extra_Nexus_Timeout_Caller',
             WorkflowOptions::new()
                 ->withTaskQueue(__NAMESPACE__)
-                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(20)),
+                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(30)),
         );
+        $client->start($stub, $endpoint->name, $operation);
 
-        $client->start($stub, $endpoint->name);
-
-        self::assertSame('ok', $stub->getResult('string'));
+        return $stub->getResult('string');
     }
 }
 
-// ── Sync service: handler sleeps past the caller's timeout ─────────
-
-#[Service(name: 'TimeoutSyncService')]
-class TimeoutSyncService
+#[Service(name: 'TimeoutService')]
+class TimeoutService
 {
     #[Operation]
-    public function slowSync(string $input): string
+    public function alwaysRetry(string $input): string
     {
-        // PHP-side handler blocks the worker thread; sleep just past the
-        // caller's 2s scheduleToCloseTimeout.
-        \sleep(5);
-        return "should-not-reach:{$input}";
+        throw HandlerException::create(ErrorType::Internal, 'retryable-internal-error');
     }
-}
 
-#[WorkflowInterface]
-class TimeoutSyncCallerWorkflow
-{
-    #[WorkflowMethod(name: 'Extra_Nexus_Timeout_SyncCaller')]
-    public function run(string $endpoint)
-    {
-        $stub = Workflow::newNexusServiceStub(
-            TimeoutSyncService::class,
-            NexusOperationOptions::new()
-                ->withEndpoint($endpoint)
-                ->withScheduleToCloseTimeout(CarbonInterval::seconds(2)),
-        );
-
-        try {
-            yield $stub->slowSync('payload');
-        } catch (NexusOperationFailure $e) {
-            $cause = $e->getPrevious();
-            if (!$cause instanceof TimeoutFailure) {
-                $causeName = $cause === null ? 'null' : $cause::class;
-                return "wrong-cause:{$causeName}";
-            }
-            return 'ok';
-        }
-
-        return 'unexpected:no-exception';
-    }
-}
-
-// ── Async service: handler workflow sleeps past the caller's timeout ─
-
-#[Service(name: 'TimeoutAsyncService')]
-class TimeoutAsyncService
-{
     #[AsyncOperation(output: 'string')]
     public function slowAsync(string $input): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(
             SlowHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
-            $input,
         );
     }
 }
@@ -145,38 +91,32 @@ class TimeoutAsyncService
 class SlowHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Timeout_SlowHandler')]
-    public function handle(string $input)
+    public function handle()
     {
-        // Sleep well past the caller's 3s timeout.
         yield Workflow::timer(CarbonInterval::seconds(15));
-        return "should-not-reach:{$input}";
+        return 'late';
     }
 }
 
 #[WorkflowInterface]
-class TimeoutAsyncCallerWorkflow
+class TimeoutCallerWorkflow
 {
-    #[WorkflowMethod(name: 'Extra_Nexus_Timeout_AsyncCaller')]
-    public function run(string $endpoint)
+    #[WorkflowMethod(name: 'Extra_Nexus_Timeout_Caller')]
+    public function run(string $endpoint, string $operation)
     {
-        $stub = Workflow::newNexusServiceStub(
-            TimeoutAsyncService::class,
+        $stub = Workflow::newUntypedNexusOperationStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
+                ->withService('TimeoutService')
                 ->withScheduleToCloseTimeout(CarbonInterval::seconds(3)),
         );
 
         try {
-            yield $stub->slowAsync('payload');
+            yield $stub->execute($operation, ['payload'], 'string');
         } catch (NexusOperationFailure $e) {
-            $cause = $e->getPrevious();
-            if (!$cause instanceof TimeoutFailure) {
-                $causeName = $cause === null ? 'null' : $cause::class;
-                return "wrong-cause:{$causeName}";
-            }
-            return 'ok';
+            return \get_debug_type($e->getPrevious());
         }
 
-        return 'unexpected:no-exception';
+        return 'no-exception';
     }
 }

@@ -8,34 +8,22 @@ use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
 use Temporal\Nexus\Nexus;
 use PHPUnit\Framework\Attributes\Test;
-use Temporal\Client\WorkflowStubInterface;
-use Temporal\Tests\Acceptance\App\Attribute\Stub;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
 use Temporal\Tests\Acceptance\Extra\Nexus\NexusEndpoints;
 use Temporal\Tests\Acceptance\Extra\Nexus\NexusHttpClient;
 use Temporal\Tests\Acceptance\Extra\Nexus\NexusWorkerOptions;
-use Temporal\Workflow\WorkflowInterface;
-use Temporal\Workflow\WorkflowMethod;
 
-/**
- * Acceptance test: HTTP request headers are propagated to the Nexus handler.
- */
 #[Worker(options: [NexusWorkerOptions::class, 'default'])]
 class HeadersTest extends TestCase
 {
-
     #[Test]
     public function customHeadersArePropagated(
         State $state,
         NexusEndpoints $endpoints,
         NexusHttpClient $http,
-        #[Stub('Extra_Nexus_Headers_Bootstrap')]
-        WorkflowStubInterface $stub,
     ): void {
-        $stub->getResult('string');
-
         $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'test-nexus-hdr');
 
         [$code, $resp, ] = $http->post(
@@ -46,8 +34,8 @@ class HeadersTest extends TestCase
             ['X-Custom-Header' => 'my-test-value'],
         );
 
-        self::assertSame(200, $code, "Expected 200, got {$code}. Response: {$resp}");
-        self::assertStringContainsString('my-test-value', $resp, 'Expected header value in response');
+        self::assertSame(200, $code, $resp);
+        self::assertSame('my-test-value', \json_decode($resp));
     }
 }
 
@@ -57,18 +45,6 @@ class HeaderEchoService
     #[Operation]
     public function echoHeader(string $headerName): string
     {
-        // Headers in OperationContext are case-insensitive (lowercased)
-        $context = Nexus::getCurrentOperationContext();
-        return $context->headers->get($headerName) ?? "missing:{$headerName}";
-    }
-}
-
-#[WorkflowInterface]
-class HeadersBootstrapWorkflow
-{
-    #[WorkflowMethod(name: 'Extra_Nexus_Headers_Bootstrap')]
-    public function run(): string
-    {
-        return 'ready';
+        return Nexus::getCurrentOperationContext()->headers->get($headerName) ?? "missing:{$headerName}";
     }
 }

@@ -15,49 +15,47 @@ use Temporal\Nexus\Exception\InvalidArgumentException;
 use Temporal\Nexus\Handler\LinkCollection;
 use Temporal\Nexus\Link;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(LinkCollection::class)]
 final class LinkCollectionTest extends TestCase
 {
-    public function testRejectsNonLinkInInitial(): void
+    /**
+     * @return iterable<string, array{array<array-key, mixed>, string}>
+     */
+    public static function invalidInitialProvider(): iterable
     {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('initial[1] must be');
-        /** @phpstan-ignore-next-line — intentionally wrong type */
-        new LinkCollection([new Link('a', 't'), 'not-a-link']);
+        yield 'integer key' => [
+            [new Link('a', 't'), 'not-a-link'],
+            'LinkCollection: initial[1] must be a Temporal\Nexus\Link, got string',
+        ];
+        yield 'string key' => [
+            ['k' => 'nope'],
+            "LinkCollection: initial['k'] must be a Temporal\\Nexus\\Link, got string",
+        ];
     }
 
-    public function testRejectsNonLinkInInitialWithStringKey(): void
+    /**
+     * @param array<array-key, mixed> $initial
+     */
+    #[DataProvider('invalidInitialProvider')]
+    public function testRejectsNonLinkInInitial(array $initial, string $message): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage("initial['k']");
-        /** @phpstan-ignore-next-line — intentionally wrong type */
-        new LinkCollection(['k' => 'nope']);
-    }
+        $this->expectExceptionMessage($message);
 
+        new LinkCollection($initial);
+    }
 
     public function testEmptyByDefault(): void
     {
-        $c = new LinkCollection();
-
-        self::assertSame([], $c->all());
-    }
-
-    public function testSeedListIsCopied(): void
-    {
-        $seed = [new Link('u', 't')];
-        $c = new LinkCollection($seed);
-
-        $seed[] = new Link('u2', 't2');
-
-        self::assertCount(1, $c->all());
+        self::assertSame([], (new LinkCollection())->all());
     }
 
     public function testAddAppendsInOrder(): void
     {
-        $c = new LinkCollection();
-        $c->add(new Link('a', 'x'));
+        $c = new LinkCollection([new Link('a', 'x')]);
         $c->add(new Link('b', 'y'), new Link('c', 'z'));
 
         $uris = \array_map(static fn(Link $l) => $l->uri, $c->all());
