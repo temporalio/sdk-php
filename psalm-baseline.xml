@@ -31,6 +31,11 @@
     </ArgumentTypeCoercion>
   </file>
   <file src="src/Client/Schedule/Action/StartWorkflowAction.php">
+    <DocblockTypeContradiction>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+    </DocblockTypeContradiction>
     <InaccessibleProperty>
       <code><![CDATA[$workflowType->name]]></code>
     </InaccessibleProperty>
@@ -94,6 +99,9 @@
       <code><![CDATA[$this->excludeCalendarList]]></code>
       <code><![CDATA[$this->excludeCalendarList]]></code>
     </DeprecatedProperty>
+    <DocblockTypeContradiction>
+      <code><![CDATA[parse]]></code>
+    </DocblockTypeContradiction>
   </file>
   <file src="src/Client/ScheduleClient.php">
     <DeprecatedProperty>
@@ -235,6 +243,11 @@
     <PossiblyNullReference>
       <code><![CDATA[getID]]></code>
     </PossiblyNullReference>
+  </file>
+  <file src="src/Exception/Client/ServiceClientException.php">
+    <ImplementedReturnTypeMismatch>
+      <code><![CDATA[RepeatedField]]></code>
+    </ImplementedReturnTypeMismatch>
   </file>
   <file src="src/Exception/Client/WorkflowException.php">
     <UnsafeInstantiation>
@@ -414,6 +427,9 @@
     </PropertyNotSetInConstructor>
   </file>
   <file src="src/Internal/Declaration/Graph/ClassNode.php">
+    <ImplicitToStringCast>
+      <code><![CDATA[list<array{class-string, \ReflectionMethod}>]]></code>
+    </ImplicitToStringCast>
     <InvalidReturnType>
       <code><![CDATA[\Traversable<ClassNode>]]></code>
     </InvalidReturnType>
@@ -479,12 +495,6 @@
     </RedundantConditionGivenDocblockType>
     <UnnecessaryVarAnnotation>
       <code><![CDATA[\ReflectionMethod]]></code>
-      <code><![CDATA[\Traversable<ClassNode, \ReflectionMethod>]]></code>
-    </UnnecessaryVarAnnotation>
-  </file>
-  <file src="src/Internal/Declaration/Reader/NexusServiceReader.php">
-    <UnnecessaryVarAnnotation>
-      <code><![CDATA[\Traversable<ClassNode, \ReflectionMethod>]]></code>
     </UnnecessaryVarAnnotation>
   </file>
   <file src="src/Internal/Declaration/Reader/WorkflowReader.php">
@@ -503,8 +513,7 @@
       <code><![CDATA[$retry !== null]]></code>
     </RedundantConditionGivenDocblockType>
     <UnnecessaryVarAnnotation>
-      <code><![CDATA[\Traversable<ClassNode, \ReflectionMethod>]]></code>
-      <code><![CDATA[\Traversable<ClassNode, \ReflectionMethod>]]></code>
+      <code><![CDATA[\Traversable<class-string, \ReflectionMethod>]]></code>
     </UnnecessaryVarAnnotation>
   </file>
   <file src="src/Internal/Declaration/WorkflowInstance/QueryDispatcher.php">
@@ -544,6 +553,18 @@
       <code><![CDATA[setDataConverter]]></code>
     </UndefinedInterfaceMethod>
   </file>
+  <file src="src/Internal/Mapper/WorkflowExecutionConfigMapper.php">
+    <DocblockTypeContradiction>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+    </DocblockTypeContradiction>
+    <RedundantConditionGivenDocblockType>
+      <code><![CDATA[parse]]></code>
+    </RedundantConditionGivenDocblockType>
+  </file>
   <file src="src/Internal/Mapper/WorkflowExecutionInfoMapper.php">
     <ArgumentTypeCoercion>
       <code><![CDATA[$execution->getRunId()]]></code>
@@ -556,6 +577,16 @@
       <code><![CDATA[getBinaryChecksum]]></code>
       <code><![CDATA[getMostRecentWorkerVersionStamp]]></code>
     </DeprecatedMethod>
+    <DocblockTypeContradiction>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+    </DocblockTypeContradiction>
+    <RedundantConditionGivenDocblockType>
+      <code><![CDATA[parse]]></code>
+    </RedundantConditionGivenDocblockType>
   </file>
   <file src="src/Internal/Marshaller/Mapper/AttributeMapper.php">
     <MissingClosureParamType>
@@ -629,6 +660,15 @@
       <code><![CDATA[$metadata->getDetails()]]></code>
       <code><![CDATA[$metadata->getSummary()]]></code>
     </PossiblyNullArgument>
+    <TypeDoesNotContainNull>
+      <code><![CDATA[parse]]></code>
+    </TypeDoesNotContainNull>
+    <TypeDoesNotContainType>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+    </TypeDoesNotContainType>
   </file>
   <file src="src/Internal/Marshaller/Type/ArrayType.php">
     <MoreSpecificImplementedParamType>
@@ -734,7 +774,17 @@
     </DeprecatedConstant>
     <RedundantCondition>
       <code><![CDATA[$nullEmpty && $seconds === 0 && $micros === 0]]></code>
+      <code><![CDATA[parse]]></code>
     </RedundantCondition>
+    <TypeDoesNotContainNull>
+      <code><![CDATA[parse]]></code>
+    </TypeDoesNotContainNull>
+    <TypeDoesNotContainType>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+    </TypeDoesNotContainType>
   </file>
   <file src="src/Internal/Support/DateTime.php">
     <InvalidReturnStatement>
@@ -843,6 +893,13 @@
     <ArgumentTypeCoercion>
       <code><![CDATA[$e->getMessage()]]></code>
     </ArgumentTypeCoercion>
+    <InvalidArgument>
+      <code><![CDATA[$request]]></code>
+      <code><![CDATA[$request]]></code>
+    </InvalidArgument>
+    <MismatchingDocblockParamType>
+      <code><![CDATA[RequestInterface]]></code>
+    </MismatchingDocblockParamType>
   </file>
   <file src="src/Internal/Workflow/ActivityProxy.php">
     <ArgumentTypeCoercion>
@@ -1042,6 +1099,18 @@
       <code><![CDATA[\array_values]]></code>
     </RedundantFunctionCall>
   </file>
+  <file src="src/Nexus/Header.php">
+    <DocblockTypeContradiction>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+    </DocblockTypeContradiction>
+    <RedundantConditionGivenDocblockType>
+      <code><![CDATA[parse]]></code>
+    </RedundantConditionGivenDocblockType>
+  </file>
   <file src="src/Nexus/WorkflowRunOperation.php">
     <ArgumentTypeCoercion>
       <code><![CDATA[$decoded->workflowId]]></code>
@@ -1158,9 +1227,21 @@
     </PossiblyNullReference>
   </file>
   <file src="src/Worker/Transport/Codec/ProtoCodec/Encoder.php">
+    <PossiblyFalseArgument>
+      <code><![CDATA[\json_encode($options)]]></code>
+      <code><![CDATA[\json_encode($options, JSON_INVALID_UTF8_IGNORE | JSON_UNESCAPED_UNICODE)]]></code>
+    </PossiblyFalseArgument>
     <PossiblyNullArgument>
       <code><![CDATA[$cmd->getFailure()]]></code>
     </PossiblyNullArgument>
+  </file>
+  <file src="src/Worker/Transport/Command/Client/FailedClientResponse.php">
+    <InvalidNullableReturnType>
+      <code><![CDATA[\Throwable]]></code>
+    </InvalidNullableReturnType>
+    <NullableReturnStatement>
+      <code><![CDATA[$this->failure]]></code>
+    </NullableReturnStatement>
   </file>
   <file src="src/Worker/Transport/Command/Client/SuccessClientResponse.php">
     <InvalidNullableReturnType>
@@ -1429,6 +1510,10 @@
       <code><![CDATA[$message->getHeader()]]></code>
       <code><![CDATA[$message->getPayloads()]]></code>
     </PossiblyNullArgument>
+    <TooManyTemplateParams>
+      <code><![CDATA[$fields]]></code>
+      <code><![CDATA[$meta]]></code>
+    </TooManyTemplateParams>
   </file>
   <file src="testing/src/Transcript/WorkflowHistoryDumper.php">
     <InvalidOperand>
