@@ -42,6 +42,7 @@ use Temporal\Interceptor\Header;
 use Temporal\Interceptor\PipelineProvider;
 use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Internal\Client\ActivityCompletionClient;
+use Temporal\Internal\ExternalStorage\ClientExternalStorage;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Mapper\ActivityExecutionMapper;
 use Temporal\Internal\Support\DateInterval;
@@ -87,6 +88,13 @@ final class ActivityClient implements ActivityClientInterface
 
         $this->clientOptions = $pluginContext->getClientOptions();
         $this->converter = $pluginContext->getDataConverter() ?? $this->converter;
+
+        [$this->converter, $serviceClient] = ClientExternalStorage::apply(
+            $this->clientOptions,
+            $this->converter,
+            $serviceClient,
+        );
+
         $this->interceptorPipeline = (new CompositePipelineProvider(
             $pluginContext->getInterceptors(),
             $interceptorProvider ?? new SimplePipelineProvider(),

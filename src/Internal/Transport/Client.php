@@ -44,7 +44,7 @@ final class Client implements ClientInterface
     private array $requests = [];
 
     public function __construct(
-        private readonly QueueInterface $queue,
+        private QueueInterface $queue,
     ) {}
 
     public function dispatch(ServerResponseInterface $response): void
