@@ -7,13 +7,23 @@ namespace Temporal\Tests\Unit\Exception;
 use Carbon\CarbonInterval;
 use Exception;
 use Google\Protobuf\Duration;
+use Temporal\Nexus\Exception\ErrorType as NexusErrorType;
+use Temporal\Nexus\Exception\HandlerException as NexusHandlerException;
+use Temporal\Nexus\Exception\OperationException as NexusOperationException;
+use Temporal\Nexus\Exception\RetryBehavior as NexusRetryBehavior;
+use Temporal\Api\Enums\V1\NexusHandlerErrorRetryBehavior;
+use Temporal\Api\Failure\V1\ApplicationFailureInfo;
 use Temporal\Api\Failure\V1\Failure;
+use Temporal\Api\Failure\V1\NexusOperationFailureInfo;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\Failure\ApplicationErrorCategory;
 use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Exception\Failure\FailureConverter;
+use Temporal\Exception\Failure\NexusHandlerFailure;
+use Temporal\Exception\Failure\NexusOperationFailure;
 use Temporal\Tests\Unit\AbstractUnit;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class FailureConverterTestCase extends AbstractUnit
 {
@@ -197,5 +207,154 @@ final class FailureConverterTestCase extends AbstractUnit
 
         self::assertInstanceOf(ApplicationFailure::class, $newException);
         $this->assertSame(ApplicationErrorCategory::Benign, $newException->getApplicationErrorCategory());
+    }
+
+    /** @return iterable<string, array{0: NexusErrorType, 1: NexusRetryBehavior, 2: int}> */
+    public static function nexusHandlerRoundTripMatrix(): iterable
+    {
+        $protoMap = [
+            NexusRetryBehavior::Unspecified->value => NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_UNSPECIFIED,
+            NexusRetryBehavior::Retryable->value => NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_RETRYABLE,
+            NexusRetryBehavior::NonRetryable->value => NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_NON_RETRYABLE,
+        ];
+
+        foreach (NexusErrorType::cases() as $type) {
+            foreach (NexusRetryBehavior::cases() as $retry) {
+                yield "{$type->value} + {$retry->value}" => [$type, $retry, $protoMap[$retry->value]];
+            }
+        }
+    }
+
+    #[DataProvider('nexusHandlerRoundTripMatrix')]
+    public function testNexusHandlerExceptionRoundTrip(
+        NexusErrorType $type,
+        NexusRetryBehavior $retry,
+        int $expectedProtoRetry,
+    ): void {
+        $original = NexusHandlerException::create($type, 'wire round-trip', null, $retry);
+        $converter = DataConverter::createDefault();
+
+        $failure = FailureConverter::mapExceptionToFailure($original, $converter);
+        $restored = FailureConverter::mapFailureToException($failure, $converter);
+
+        self::assertSame('wire round-trip', $failure->getMessage());
+        self::assertSame($type->value, $failure->getNexusHandlerFailureInfo()->getType());
+        self::assertSame($expectedProtoRetry, $failure->getNexusHandlerFailureInfo()->getRetryBehavior());
+        self::assertInstanceOf(NexusHandlerFailure::class, $restored);
+        self::assertSame("wire round-trip\nStackTrace:\n" . $failure->getStackTrace(), $restored->getMessage());
+        self::assertSame($type->value, $restored->getType());
+        self::assertSame($expectedProtoRetry, $restored->getRetryBehavior());
+    }
+
+    public function testNexusHandlerFailureRoundTrip(): void
+    {
+        $converter = DataConverter::createDefault();
+        $original = new NexusHandlerFailure(
+            'handler exploded',
+            'INTERNAL',
+            NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_RETRYABLE,
+        );
+
+        $failure = FailureConverter::mapExceptionToFailure($original, $converter);
+        $restored = FailureConverter::mapFailureToException($failure, $converter);
+
+        self::assertSame('INTERNAL', $failure->getNexusHandlerFailureInfo()->getType());
+        self::assertSame(
+            NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_RETRYABLE,
+            $failure->getNexusHandlerFailureInfo()->getRetryBehavior(),
+        );
+        self::assertInstanceOf(NexusHandlerFailure::class, $restored);
+        self::assertSame('INTERNAL', $restored->getType());
+        self::assertSame(
+            NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_RETRYABLE,
+            $restored->getRetryBehavior(),
+        );
+    }
+
+    public function testNexusOperationExceptionFailedProducesTaggedApplicationFailure(): void
+    {
+        $e = NexusOperationException::failed('user rejected the request');
+
+        $failure = FailureConverter::mapExceptionToFailure($e, DataConverter::createDefault());
+
+        self::assertFalse($failure->hasNexusHandlerFailureInfo());
+        self::assertTrue($failure->hasApplicationFailureInfo());
+        self::assertSame('OperationError', $failure->getApplicationFailureInfo()->getType());
+        self::assertTrue($failure->getApplicationFailureInfo()->getNonRetryable());
+        self::assertSame('user rejected the request', $failure->getMessage());
+    }
+
+    public function testNexusOperationExceptionCanceledProducesCanceledFailure(): void
+    {
+        $e = NexusOperationException::canceled('user canceled');
+
+        $failure = FailureConverter::mapExceptionToFailure($e, DataConverter::createDefault());
+
+        self::assertTrue($failure->hasCanceledFailureInfo());
+        self::assertFalse($failure->hasApplicationFailureInfo());
+        self::assertSame('user canceled', $failure->getMessage());
+    }
+
+    public function testNexusOperationFailureRoundTrip(): void
+    {
+        $converter = DataConverter::createDefault();
+        $original = new NexusOperationFailure('operation failed', 7, 'endpoint-1', 'SvcA', 'op-b', 'token-c');
+
+        $failure = FailureConverter::mapExceptionToFailure($original, $converter);
+        $restored = FailureConverter::mapFailureToException($failure, $converter);
+
+        $info = $failure->getNexusOperationExecutionFailureInfo();
+        self::assertSame(7, $info->getScheduledEventId());
+        self::assertSame('endpoint-1', $info->getEndpoint());
+        self::assertSame('SvcA', $info->getService());
+        self::assertSame('op-b', $info->getOperation());
+        self::assertSame('token-c', $info->getOperationToken());
+        self::assertInstanceOf(NexusOperationFailure::class, $restored);
+        self::assertSame(7, $restored->getScheduledEventId());
+        self::assertSame('endpoint-1', $restored->getEndpoint());
+        self::assertSame('SvcA', $restored->getService());
+        self::assertSame('op-b', $restored->getOperation());
+        self::assertSame('token-c', $restored->getOperationToken());
+    }
+
+    public function testNexusOperationFailureInfoFallsBackToDeprecatedOperationId(): void
+    {
+        $info = new NexusOperationFailureInfo();
+        $info->setOperationId('legacy-id');
+
+        $failure = new Failure();
+        $failure->setMessage('legacy');
+        $failure->setNexusOperationExecutionFailureInfo($info);
+
+        $exception = FailureConverter::mapFailureToException($failure, DataConverter::createDefault());
+
+        self::assertInstanceOf(NexusOperationFailure::class, $exception);
+        self::assertSame('legacy-id', $exception->getOperationToken());
+    }
+
+    public function testNexusOperationFailurePreservesCauseChain(): void
+    {
+        $causeInfo = new ApplicationFailureInfo();
+        $causeInfo->setType('OperationError');
+        $causeInfo->setNonRetryable(true);
+        $cause = new Failure();
+        $cause->setMessage('handler said no');
+        $cause->setApplicationFailureInfo($causeInfo);
+
+        $info = new NexusOperationFailureInfo();
+        $info->setEndpoint('ep');
+        $info->setService('svc');
+        $info->setOperation('op');
+
+        $failure = new Failure();
+        $failure->setMessage('nexus op failure');
+        $failure->setNexusOperationExecutionFailureInfo($info);
+        $failure->setCause($cause);
+
+        $exception = FailureConverter::mapFailureToException($failure, DataConverter::createDefault());
+
+        self::assertInstanceOf(NexusOperationFailure::class, $exception);
+        self::assertInstanceOf(ApplicationFailure::class, $exception->getPrevious());
+        self::assertSame('OperationError', $exception->getPrevious()->getType());
     }
 }
