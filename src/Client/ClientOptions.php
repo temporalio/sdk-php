@@ -15,7 +15,7 @@ use JetBrains\PhpStorm\ExpectedValues;
 use JetBrains\PhpStorm\Pure;
 use Temporal\Api\Enums\V1\QueryRejectCondition;
 use Temporal\Common\PayloadLimitOptions;
-use Temporal\DataConverter\ExternalStorage\ExternalStorage;
+use Temporal\DataConverter\ExternalStorage\ExternalStorageOptions;
 use Temporal\Internal\Assert;
 
 /**
@@ -46,7 +46,7 @@ class ClientOptions
     /**
      * @experimental This API is experimental and may change in the future.
      */
-    public ?ExternalStorage $externalStorage = null;
+    public ?ExternalStorageOptions $externalStorage = null;
 
     /**
      * ClientOptions constructor.
@@ -73,7 +73,7 @@ class ClientOptions
      * @experimental This API is experimental and may change in the future.
      */
     #[Pure]
-    public function withExternalStorage(?ExternalStorage $options): self
+    public function withExternalStorage(?ExternalStorageOptions $options): self
     {
         $self = clone $this;
 

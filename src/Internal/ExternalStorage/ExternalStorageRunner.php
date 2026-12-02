@@ -28,13 +28,14 @@ use Temporal\Api\Workflowservice\V1\StartWorkflowExecutionRequest;
 use Temporal\Api\Workflowservice\V1\TerminateWorkflowExecutionRequest;
 use Temporal\Api\Workflowservice\V1\UpdateScheduleRequest;
 use Temporal\Api\Workflowservice\V1\UpdateWorkflowExecutionRequest;
-use Temporal\DataConverter\ExternalStorage\ExternalStorage;
+use Temporal\DataConverter\ExternalStorage\ExternalStorageOptions;
 use Temporal\DataConverter\ExternalStorage\StorageDriverActivityInfo;
 use Temporal\DataConverter\ExternalStorage\StorageDriverClaim;
+use Temporal\DataConverter\ExternalStorage\StorageDriverInterface;
 use Temporal\DataConverter\ExternalStorage\StorageDriverRetrieveContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverSelectContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverStoreContext;
-use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfo;
+use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfoInterface;
 use Temporal\DataConverter\ExternalStorage\StorageDriverWorkflowInfo;
 use Temporal\Exception\DataConverterException;
 
@@ -46,15 +47,26 @@ final class ExternalStorageRunner
     private readonly StorageBudget $sharedBudget;
 
     public function __construct(
-        private readonly ExternalStorage $options,
+        private readonly ExternalStorageOptions $options,
         private readonly string $namespace,
     ) {
         $this->sharedBudget = new StorageBudget($options->maxDriverOperations);
     }
 
-    public function store(object $request): object
+    public function store(object $request, ?StorageDriverTargetInfoInterface $target = null): object
     {
-        if (!$request instanceof Message || !$this->hasLargePayload($request)) {
+        if (!$request instanceof Message) {
+            return $request;
+        }
+
+        $target ??= self::target($request);
+        $sizes = [];
+        $batches = $this->selectDrivers(
+            new StorageDriverSelectContext($target, $this->namespace),
+            PayloadWalker::collect($request),
+            $sizes,
+        );
+        if ($batches === []) {
             return $request;
         }
 
@@ -62,23 +74,19 @@ final class ExternalStorageRunner
         $copy->clear();
         $copy->mergeFromString($request->serializeToString());
 
-        $target = self::target($copy);
         $payloads = PayloadWalker::collect($copy);
         $messageBudget = new StorageBudget($this->options->maxOperationsPerMessage);
-        $selectContext = new StorageDriverSelectContext($target, $this->namespace);
-        foreach ($this->selectDrivers($selectContext, $payloads) as $name => $indexes) {
-            $driver = $this->options->drivers[$name];
+        foreach ($batches as $name => $indexes) {
             $limiter = new StorageLimiter($messageBudget, $this->sharedBudget);
             $batch = \array_map(static fn(int $index): Payload => $payloads[$index], $indexes);
-            $claims = $driver->store(new StorageDriverStoreContext($target, $this->namespace, $limiter), $batch);
+            $claims = $this->options->drivers[$name]->store(
+                new StorageDriverStoreContext($target, $this->namespace, $limiter),
+                $batch,
+            );
             self::assertBatch($name, $claims, \count($batch), StorageDriverClaim::class, 'claims', 'payloads');
 
             foreach ($indexes as $position => $index) {
-                $original = $payloads[$index];
-                self::replace(
-                    $original,
-                    ReferencePayload::create($name, $claims[$position], \strlen($original->serializeToString())),
-                );
+                self::replace($payloads[$index], ReferencePayload::create($name, $claims[$position], $sizes[$index]));
             }
         }
 
@@ -148,7 +156,7 @@ final class ExternalStorageRunner
         }
     }
 
-    private static function target(Message $request): ?StorageDriverTargetInfo
+    private static function target(Message $request): ?StorageDriverTargetInfoInterface
     {
         switch (true) {
             case $request instanceof StartWorkflowExecutionRequest:
@@ -223,43 +231,33 @@ final class ExternalStorageRunner
         );
     }
 
-    private function hasLargePayload(Message $message): bool
-    {
-        foreach (PayloadWalker::collect($message) as $payload) {
-            if ($this->exceedsThreshold($payload)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private function exceedsThreshold(Payload $payload): bool
-    {
-        if (ReferencePayload::isReference($payload)) {
-            return false;
-        }
-
-        $threshold = $this->options->payloadSizeThreshold;
-
-        return $threshold === 0 || \strlen($payload->serializeToString()) >= $threshold;
-    }
-
     /**
      * @param list<Payload> $payloads
+     * @param array<int, int> $sizes
+     * @param-out array<int, int> $sizes
      * @return array<string, non-empty-list<int>>
      */
-    private function selectDrivers(StorageDriverSelectContext $context, array $payloads): array
+    private function selectDrivers(StorageDriverSelectContext $context, array $payloads, array &$sizes): array
     {
+        $threshold = $this->options->payloadSizeThreshold;
         $batches = [];
         foreach ($payloads as $index => $payload) {
-            if (!$this->exceedsThreshold($payload)) {
+            if (ReferencePayload::isReference($payload)) {
+                continue;
+            }
+
+            $size = \strlen($payload->serializeToString());
+            if ($size < $threshold) {
                 continue;
             }
 
             $driver = ($this->options->driverSelector)($context, $payload);
             if ($driver === null) {
                 continue;
+            }
+
+            if (!$driver instanceof StorageDriverInterface) {
+                throw new DataConverterException('Storage driver selector returned a value that is not a storage driver.');
             }
 
             $name = $driver->getName();
@@ -269,6 +267,7 @@ final class ExternalStorageRunner
                 );
             }
 
+            $sizes[$index] = $size;
             $batches[$name][] = $index;
         }
 

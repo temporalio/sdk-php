@@ -42,6 +42,7 @@ use Temporal\Interceptor\Header;
 use Temporal\Interceptor\PipelineProvider;
 use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Internal\Client\ActivityCompletionClient;
+use Temporal\Internal\ExternalStorage\ClientExternalStorage;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Mapper\ActivityExecutionMapper;
 use Temporal\Internal\Support\DateInterval;
@@ -51,8 +52,6 @@ use Temporal\Plugin\CompositePipelineProvider;
 use Temporal\Plugin\ConnectionPluginInterface;
 use Temporal\Plugin\PluginRegistry;
 use Temporal\Worker\Logger\StderrLogger;
-use Temporal\Internal\ExternalStorage\ExternalStorageDataConverter;
-use Temporal\Internal\ExternalStorage\ExternalStorageRunner;
 
 final class ActivityClient implements ActivityClientInterface
 {
@@ -90,14 +89,12 @@ final class ActivityClient implements ActivityClientInterface
         $this->clientOptions = $pluginContext->getClientOptions();
         $this->converter = $pluginContext->getDataConverter() ?? $this->converter;
 
-        $externalStorage = null;
-        if ($this->clientOptions->externalStorage !== null) {
-            $externalStorage = new ExternalStorageRunner(
-                $this->clientOptions->externalStorage,
-                $this->clientOptions->namespace,
-            );
-            $this->converter = new ExternalStorageDataConverter($this->converter, $externalStorage);
-        }
+        [$this->converter, $serviceClient] = ClientExternalStorage::apply(
+            $this->clientOptions,
+            $this->converter,
+            $serviceClient,
+        );
+
         $this->interceptorPipeline = (new CompositePipelineProvider(
             $pluginContext->getInterceptors(),
             $interceptorProvider ?? new SimplePipelineProvider(),
@@ -108,10 +105,6 @@ final class ActivityClient implements ActivityClientInterface
                 $this->clientOptions->payloadLimits ?? PayloadLimitOptions::new(),
                 $logger ?? new StderrLogger(),
             );
-
-            if ($externalStorage !== null) {
-                $serviceClient = $serviceClient->withExternalStorage($externalStorage);
-            }
         }
 
         $context = $serviceClient->getContext();

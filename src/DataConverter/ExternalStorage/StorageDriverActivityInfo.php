@@ -14,7 +14,7 @@ namespace Temporal\DataConverter\ExternalStorage;
 /**
  * @experimental This API is experimental and may change in the future.
  */
-final class StorageDriverActivityInfo implements StorageDriverTargetInfo
+final class StorageDriverActivityInfo implements StorageDriverTargetInfoInterface
 {
     public function __construct(
         public readonly string $namespace,

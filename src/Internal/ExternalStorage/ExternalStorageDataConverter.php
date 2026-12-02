@@ -30,6 +30,10 @@ final class ExternalStorageDataConverter implements DataConverterInterface, Seri
 
     public function fromPayload(Payload $payload, mixed $type): mixed
     {
+        if (!ReferencePayload::isReference($payload)) {
+            return $this->delegate->fromPayload($payload, $type);
+        }
+
         $resolved = Type::create($type);
         if ($resolved->isClass() && $resolved->getName() === RawValue::class) {
             return $this->delegate->fromPayload($payload, $type);

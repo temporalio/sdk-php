@@ -9,14 +9,11 @@ use Temporal\Client\ClientOptions;
 use Temporal\Client\GRPC\ServiceClient;
 use Temporal\Client\WorkflowClient;
 use Temporal\Client\WorkflowOptions;
-use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodingKeys;
-use Temporal\DataConverter\ExternalStorage\ExternalStorage;
-use Temporal\Internal\ExternalStorage\ExternalStorageDataConverter;
-use Temporal\Internal\ExternalStorage\ExternalStorageRunner;
+use Temporal\DataConverter\ExternalStorage\ExternalStorageOptions;
 use Temporal\Internal\ExternalStorage\ReferencePayload;
 use Temporal\Testing\TemporalServer;
-use Temporal\Tests\Unit\Internal\ExternalStorage\Stub\InMemoryStorageDriver;
+use Temporal\Tests\Unit\Internal\ExternalStorage\Stub\RecordingStorageDriver;
 use Temporal\Workflow\WorkflowExecution;
 
 /**
@@ -25,18 +22,21 @@ use Temporal\Workflow\WorkflowExecution;
  */
 final class ExternalStorageTestCase extends AbstractClient
 {
-    public function testServerKeepsTheReferenceAndTheConverterRestoresThePayload(): void
+    public function testServerKeepsTheReferenceAndTheClientRestoresThePayload(): void
     {
-        $driver = new InMemoryStorageDriver();
-        $storage = new ExternalStorage([$driver], payloadSizeThreshold: 1024);
+        $driver = new RecordingStorageDriver();
+        $storage = new ExternalStorageOptions([$driver], payloadSizeThreshold: 1024);
         $client = new WorkflowClient(
             ServiceClient::create(TemporalServer::address()),
             (new ClientOptions())->withExternalStorage($storage),
         );
         $input = \str_repeat('x', 4096);
+        $memo = \str_repeat('m', 4096);
         $stub = $client->newUntypedWorkflowStub(
             'ExternalStorageWithoutWorker',
-            WorkflowOptions::new()->withTaskQueue('external-storage-without-worker'),
+            WorkflowOptions::new()
+                ->withTaskQueue('external-storage-without-worker')
+                ->withMemo(['memo' => $memo]),
         );
 
         $client->start($stub, $input);
@@ -51,12 +51,8 @@ final class ExternalStorageTestCase extends AbstractClient
             self::assertSame('true', $stored->getMetadata()[ReferencePayload::MARKER]);
             self::assertCount(1, $stored->getExternalPayloads());
 
-            $converter = new ExternalStorageDataConverter(
-                DataConverter::createDefault(),
-                new ExternalStorageRunner($storage, 'default'),
-            );
-            self::assertSame($input, $converter->fromPayload($stored, 'string'));
-            self::assertCount(1, $driver->objects);
+            self::assertSame($memo, $stub->describe()->info->memo->getValue('memo', 'string'));
+            self::assertCount(2, $driver->objects);
         } finally {
             $stub->terminate('done');
         }

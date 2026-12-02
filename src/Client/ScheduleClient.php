@@ -35,6 +35,7 @@ use Psr\Log\LoggerInterface;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Internal\Mapper\ScheduleMapper;
+use Temporal\Internal\ExternalStorage\ClientExternalStorage;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Plugin\ConnectionPluginInterface;
 use Temporal\Plugin\PluginRegistry;
@@ -44,8 +45,6 @@ use Temporal\Internal\Marshaller\Mapper\AttributeMapperFactory;
 use Temporal\Internal\Marshaller\Marshaller;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Marshaller\ProtoToArrayConverter;
-use Temporal\Internal\ExternalStorage\ExternalStorageDataConverter;
-use Temporal\Internal\ExternalStorage\ExternalStorageRunner;
 
 final class ScheduleClient implements ScheduleClientInterface
 {
@@ -89,14 +88,11 @@ final class ScheduleClient implements ScheduleClientInterface
             $this->converter = $pluginConverter;
         }
 
-        $externalStorage = null;
-        if ($this->clientOptions->externalStorage !== null) {
-            $externalStorage = new ExternalStorageRunner(
-                $this->clientOptions->externalStorage,
-                $this->clientOptions->namespace,
-            );
-            $this->converter = new ExternalStorageDataConverter($this->converter, $externalStorage);
-        }
+        [$this->converter, $serviceClient] = ClientExternalStorage::apply(
+            $this->clientOptions,
+            $this->converter,
+            $serviceClient,
+        );
 
         $this->marshaller = new Marshaller(
             new AttributeMapperFactory(new AttributeReader()),
@@ -108,10 +104,6 @@ final class ScheduleClient implements ScheduleClientInterface
                 $this->clientOptions->payloadLimits ?? PayloadLimitOptions::new(),
                 $logger ?? new StderrLogger(),
             );
-
-            if ($externalStorage !== null) {
-                $serviceClient = $serviceClient->withExternalStorage($externalStorage);
-            }
         }
 
         // Set Temporal-Namespace metadata
