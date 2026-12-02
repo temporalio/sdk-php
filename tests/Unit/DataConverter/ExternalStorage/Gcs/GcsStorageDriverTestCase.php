@@ -13,7 +13,7 @@ use Temporal\DataConverter\ExternalStorage\StorageDriverActivityInfo;
 use Temporal\DataConverter\ExternalStorage\StorageDriverClaim;
 use Temporal\DataConverter\ExternalStorage\StorageDriverRetrieveContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverStoreContext;
-use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfo;
+use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfoInterface;
 use Temporal\DataConverter\ExternalStorage\StorageDriverWorkflowInfo;
 use Temporal\Exception\DataConverterException;
 use Temporal\Tests\Unit\DataConverter\ExternalStorage\Stub\CountingLimiter;
@@ -48,7 +48,7 @@ final class GcsStorageDriverTestCase extends TestCase
     }
 
     #[DataProvider('provideGoObjectNames')]
-    public function testClaimMatchesTheGoDriver(?StorageDriverTargetInfo $target, string $objectName): void
+    public function testClaimMatchesTheGoDriver(?StorageDriverTargetInfoInterface $target, string $objectName): void
     {
         $client = new InMemoryGcsClient();
         $payload = new Payload();
@@ -111,7 +111,7 @@ final class GcsStorageDriverTestCase extends TestCase
         self::assertSame(1, $client->puts);
     }
 
-    private static function storeContext(?StorageDriverTargetInfo $target): StorageDriverStoreContext
+    private static function storeContext(?StorageDriverTargetInfoInterface $target): StorageDriverStoreContext
     {
         return new StorageDriverStoreContext($target, 'default', new CountingLimiter());
     }

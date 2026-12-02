@@ -17,7 +17,7 @@ use Temporal\DataConverter\ExternalStorage\StorageDriverClaim;
 use Temporal\DataConverter\ExternalStorage\StorageDriverInterface;
 use Temporal\DataConverter\ExternalStorage\StorageDriverRetrieveContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverStoreContext;
-use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfo;
+use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfoInterface;
 use Temporal\DataConverter\ExternalStorage\StorageDriverWorkflowInfo;
 use Temporal\Internal\ExternalStorage\ObjectKey;
 use Temporal\Internal\ExternalStorage\StoredObject;
@@ -102,7 +102,7 @@ final class GcsStorageDriver implements StorageDriverInterface
         return $payloads;
     }
 
-    private static function objectName(?StorageDriverTargetInfo $target, string $digest): string
+    private static function objectName(?StorageDriverTargetInfoInterface $target, string $digest): string
     {
         $name = ObjectKey::build($target, $digest, self::encode(...));
         if (\strlen($name) <= self::MAX_OBJECT_NAME_BYTES) {
