@@ -71,7 +71,7 @@ final class LocalStorageDriversTestCase extends TestCase
     public function testFileDriverRejectsTraversalInTheClaim(): void
     {
         $this->expectException(DataConverterException::class);
-        $this->expectExceptionMessage('Invalid stored object path');
+        $this->expectExceptionMessage("Invalid stored object path '../outside'.");
 
         (new FileStorageDriver($this->directory))->retrieve(self::retrieveContext(), [new StorageDriverClaim([
             'path' => '../outside',
@@ -84,10 +84,16 @@ final class LocalStorageDriversTestCase extends TestCase
     {
         $driver = new FileStorageDriver($this->directory);
         [$claim] = $driver->store(self::storeContext(), [(new Payload())->setData('original')]);
-        \file_put_contents("$this->directory/{$claim->claimData['path']}", (new Payload())->setData('tampered')->serializeToString());
+        $tampered = (new Payload())->setData('tampered')->serializeToString();
+        \file_put_contents("$this->directory/{$claim->claimData['path']}", $tampered);
 
         $this->expectException(DataConverterException::class);
-        $this->expectExceptionMessage('Integrity check failed');
+        $this->expectExceptionMessage(\sprintf(
+            'Integrity check failed [path=%s]: expected hash %s, got %s.',
+            $claim->claimData['path'],
+            $claim->claimData['hash_value'],
+            \hash('sha256', $tampered),
+        ));
 
         $driver->retrieve(self::retrieveContext(), [$claim]);
     }

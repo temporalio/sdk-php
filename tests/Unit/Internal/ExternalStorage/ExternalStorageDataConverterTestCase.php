@@ -69,7 +69,11 @@ final class ExternalStorageDataConverterTestCase extends TestCase
         [, , $reference] = $this->storedValue('payload value');
 
         $this->expectException(DataConverterException::class);
-        $this->expectExceptionMessage('[TMPRL1105]');
+        $this->expectExceptionMessage(
+            '[TMPRL1105] Externally stored payload encountered but no external storage is configured. '
+            . 'Configure ClientOptions::withExternalStorage() for a client, '
+            . 'or the temporal.external_storage section of RoadRunner for a worker.',
+        );
 
         DataConverter::createDefault()->fromPayload($reference, 'string');
     }

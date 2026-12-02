@@ -40,7 +40,7 @@ final class ExternalStorageTestCase extends TestCase
                 new ExternalStorage([new InMemoryStorageDriver()], ...[$budget => 0]);
                 self::fail("A zero `$budget` is accepted.");
             } catch (\InvalidArgumentException $e) {
-                self::assertStringContainsString($budget, $e->getMessage());
+                self::assertSame("`$budget` must be a positive integer.", $e->getMessage());
             }
         }
     }
