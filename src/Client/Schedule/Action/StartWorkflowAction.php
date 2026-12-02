@@ -19,6 +19,7 @@ use Temporal\DataConverter\ValuesInterface;
 use Temporal\Interceptor\HeaderInterface;
 use Temporal\Internal\Marshaller\Meta\Marshal;
 use Temporal\Internal\Marshaller\Type\EncodedCollectionType;
+use Temporal\Internal\Marshaller\Type\EnumValueType;
 use Temporal\Internal\Marshaller\Type\ObjectType;
 use Temporal\Internal\Support\DateInterval;
 use Temporal\Internal\Traits\CloneWith;
@@ -80,7 +81,7 @@ final class StartWorkflowAction extends ScheduleAction
     /**
      * Default {@see IdReusePolicy::AllowDuplicate}
      */
-    #[Marshal(name: 'workflow_id_reuse_policy')]
+    #[Marshal(name: 'workflow_id_reuse_policy', type: EnumValueType::class, of: IdReusePolicy::class)]
     public readonly IdReusePolicy $workflowIdReusePolicy;
 
     /**

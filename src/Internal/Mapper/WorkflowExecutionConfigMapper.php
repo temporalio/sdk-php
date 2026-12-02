@@ -29,8 +29,8 @@ final class WorkflowExecutionConfigMapper
         return new ExecutionConfigDto(
             taskQueue: TaskQueue::new($message->getTaskQueue()?->getName() ?? ''),
             workflowExecutionTimeout: $executionTimeout,
-            workflowRunTimeout: $executionTimeout,
-            defaultWorkflowTaskTimeout: $executionTimeout,
+            workflowRunTimeout: DateInterval::parseOrNull($message->getWorkflowRunTimeout()),
+            defaultWorkflowTaskTimeout: DateInterval::parseOrNull($message->getDefaultWorkflowTaskTimeout()),
             userMetadata: new UserMetadata(
                 $this->fromPayload($metadata?->getSummary(), ''),
                 $this->fromPayload($metadata?->getDetails(), ''),

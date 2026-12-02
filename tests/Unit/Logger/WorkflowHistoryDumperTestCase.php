@@ -100,7 +100,7 @@ final class WorkflowHistoryDumperTestCase extends TestCase
         self::assertSame('EVENT_TYPE_WORKFLOW_EXECUTION_STARTED', $history[0]->attributes['event_type']);
         self::assertSame('wf-1', $history[0]->attributes['workflow_id']);
         self::assertSame('run-1', $history[0]->attributes['run_id']);
-        self::assertSame('1700000000.123', $history[0]->attributes['event_time']);
+        self::assertSame('1700000000.000000123', $history[0]->attributes['event_time']);
         self::assertSame(2, $history[1]->attributes['event_id']);
 
         $dumpedMetas = \array_values(\array_filter(
