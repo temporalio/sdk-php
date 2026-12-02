@@ -7,7 +7,6 @@ namespace Temporal\Tests\Unit\Internal\ExternalStorage\Stub;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\DataConverter\ExternalStorage\StorageDriverClaim;
 use Temporal\DataConverter\ExternalStorage\StorageDriverInterface;
-use Temporal\DataConverter\ExternalStorage\StorageDriverLimiterInterface;
 use Temporal\DataConverter\ExternalStorage\StorageDriverRetrieveContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverStoreContext;
 
@@ -29,7 +28,6 @@ final class InMemoryStorageDriver implements StorageDriverInterface
     public function __construct(
         private readonly string $name = 'memory',
         private readonly ?\Closure $claims = null,
-        private readonly bool $usePermits = true,
     ) {}
 
     public function getName(): string
@@ -49,7 +47,7 @@ final class InMemoryStorageDriver implements StorageDriverInterface
         $claims = [];
         foreach ($payloads as $payload) {
             $id = (string) \count($this->objects);
-            $this->run($context->limiter, $payload, function () use ($id, $payload): void {
+            $context->limiter->permit($payload, function () use ($id, $payload): void {
                 $this->objects[$id] = $payload->serializeToString();
             });
             $claims[] = new StorageDriverClaim(['id' => $id]);
@@ -65,25 +63,12 @@ final class InMemoryStorageDriver implements StorageDriverInterface
         $payloads = [];
         foreach ($claims as $claim) {
             $payload = new Payload();
-            $this->run($context->limiter, $claim, function () use ($payload, $claim): void {
+            $context->limiter->permit($claim, function () use ($payload, $claim): void {
                 $payload->mergeFromString($this->objects[$claim->claimData['id']]);
             });
             $payloads[] = $payload;
         }
 
         return $payloads;
-    }
-
-    private function run(
-        StorageDriverLimiterInterface $limiter,
-        Payload|StorageDriverClaim $item,
-        \Closure $operation,
-    ): void {
-        if ($this->usePermits) {
-            $limiter->permit($item, $operation);
-            return;
-        }
-
-        $operation();
     }
 }

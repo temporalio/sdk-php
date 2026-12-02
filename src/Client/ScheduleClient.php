@@ -94,7 +94,6 @@ final class ScheduleClient implements ScheduleClientInterface
             $externalStorage = new ExternalStorageRunner(
                 $this->clientOptions->externalStorage,
                 $this->clientOptions->namespace,
-                $logger ?? new StderrLogger(),
             );
             $this->converter = new ExternalStorageDataConverter($this->converter, $externalStorage);
         }
