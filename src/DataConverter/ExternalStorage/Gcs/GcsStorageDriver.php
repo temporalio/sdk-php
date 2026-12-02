@@ -104,7 +104,11 @@ final class GcsStorageDriver implements StorageDriverInterface
 
     private static function objectName(?StorageDriverTargetInfoInterface $target, string $digest): string
     {
-        $name = ObjectKey::build($target, $digest, self::encode(...));
+        if ($target === null) {
+            return ObjectKey::VERSION . ObjectKey::digestSegment($digest);
+        }
+
+        $name = ObjectKey::build($target, '', $digest, self::encode(...));
         if (\strlen($name) <= self::MAX_OBJECT_NAME_BYTES) {
             return $name;
         }
