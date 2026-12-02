@@ -118,10 +118,16 @@ final class S3StorageDriverTestCase extends TestCase
         $client = new InMemoryS3Client();
         $driver = new S3StorageDriver($client, 'bucket');
         [$claim] = $driver->store(self::storeContext(null), [(new Payload())->setData('original')]);
-        $client->objects['bucket/' . $claim->claimData['key']] = (new Payload())->setData('tampered')->serializeToString();
+        $tampered = (new Payload())->setData('tampered')->serializeToString();
+        $client->objects['bucket/' . $claim->claimData['key']] = $tampered;
 
         $this->expectException(DataConverterException::class);
-        $this->expectExceptionMessage('Integrity check failed');
+        $this->expectExceptionMessage(\sprintf(
+            'Integrity check failed [bucket=bucket, key=%s]: expected hash %s, got %s.',
+            $claim->claimData['key'],
+            $claim->claimData['hash_value'],
+            \hash('sha256', $tampered),
+        ));
 
         $driver->retrieve(self::retrieveContext(), [$claim]);
     }
@@ -152,15 +158,19 @@ final class S3StorageDriverTestCase extends TestCase
     public function testOversizedPayloadIsRejectedBeforeUpload(): void
     {
         $client = new InMemoryS3Client();
+        $oversized = (new Payload())->setData(\str_repeat('x', 100));
 
         try {
             (new S3StorageDriver($client, 'bucket', maxPayloadSize: 10))->store(
                 self::storeContext(null),
-                [(new Payload())->setData('small'), (new Payload())->setData(\str_repeat('x', 100))],
+                [(new Payload())->setData('small'), $oversized],
             );
             self::fail('The oversized payload is accepted.');
         } catch (DataConverterException $e) {
-            self::assertStringContainsString('exceeds maximum 10', $e->getMessage());
+            self::assertSame(
+                \sprintf('Payload size %d exceeds maximum 10.', \strlen($oversized->serializeToString())),
+                $e->getMessage(),
+            );
         }
 
         self::assertSame(0, $client->puts);
