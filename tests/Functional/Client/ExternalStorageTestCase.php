@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Functional\Client;
 
-use Psr\Log\NullLogger;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Client\ClientOptions;
 use Temporal\Client\GRPC\ServiceClient;
@@ -54,7 +53,7 @@ final class ExternalStorageTestCase extends AbstractClient
 
             $converter = new ExternalStorageDataConverter(
                 DataConverter::createDefault(),
-                new ExternalStorageRunner($storage, 'default', new NullLogger()),
+                new ExternalStorageRunner($storage, 'default'),
             );
             self::assertSame($input, $converter->fromPayload($stored, 'string'));
             self::assertCount(1, $driver->objects);

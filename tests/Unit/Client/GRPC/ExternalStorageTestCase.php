@@ -6,7 +6,6 @@ namespace Temporal\Tests\Unit\Client\GRPC;
 
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
-use Psr\Log\NullLogger;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\Payloads;
 use Temporal\Api\Workflowservice\V1\QueryWorkflowResponse;
@@ -94,7 +93,6 @@ final class ExternalStorageTestCase extends TestCase
         return new ExternalStorageRunner(
             new ExternalStorage([$driver], payloadSizeThreshold: 1024),
             'default',
-            new NullLogger(),
         );
     }
 
