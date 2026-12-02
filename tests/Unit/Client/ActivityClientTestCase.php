@@ -393,7 +393,7 @@ final class ActivityClientTestCase extends TestCase
 
             public function start(StartInput $input, callable $next): StartOutput
             {
-                return new StartOutput('intercepted-id', 'intercepted-run', true);
+                return new StartOutput('intercepted-id', 'intercepted-run');
             }
         };
 
