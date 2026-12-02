@@ -11,7 +11,7 @@ use Temporal\DataConverter\ExternalStorage\S3\S3StorageDriver;
 use Temporal\DataConverter\ExternalStorage\StorageDriverActivityInfo;
 use Temporal\DataConverter\ExternalStorage\StorageDriverClaim;
 use Temporal\DataConverter\ExternalStorage\StorageDriverRetrieveContext;
-use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfo;
+use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfoInterface;
 use Temporal\DataConverter\ExternalStorage\StorageDriverStoreContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverWorkflowInfo;
 use Temporal\Exception\DataConverterException;
@@ -44,7 +44,7 @@ final class S3StorageDriverTestCase extends TestCase
     }
 
     #[DataProvider('provideGoClaims')]
-    public function testClaimMatchesTheGoDriver(?StorageDriverTargetInfo $target, string $key): void
+    public function testClaimMatchesTheGoDriver(?StorageDriverTargetInfoInterface $target, string $key): void
     {
         $client = new InMemoryS3Client();
         $payload = new Payload();
@@ -61,7 +61,7 @@ final class S3StorageDriverTestCase extends TestCase
         self::assertSame(\base64_decode(self::GO_PAYLOAD), $client->objects["bucket/$key"]);
     }
 
-    private static function storeContext(?StorageDriverTargetInfo $target): StorageDriverStoreContext
+    private static function storeContext(?StorageDriverTargetInfoInterface $target): StorageDriverStoreContext
     {
         return new StorageDriverStoreContext($target, 'default', new CountingLimiter());
     }

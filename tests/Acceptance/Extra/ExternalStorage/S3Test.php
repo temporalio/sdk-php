@@ -14,7 +14,7 @@ use Temporal\Client\ClientOptions;
 use Temporal\Client\WorkflowClient;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
-use Temporal\DataConverter\ExternalStorage\ExternalStorage;
+use Temporal\DataConverter\ExternalStorage\ExternalStorageOptions;
 use Temporal\DataConverter\ExternalStorage\S3\AwsS3Client;
 use Temporal\DataConverter\ExternalStorage\S3\S3StorageDriver;
 use Temporal\Internal\ExternalStorage\PayloadWalker;
@@ -54,7 +54,7 @@ class S3Test extends TestCase
             serviceClient: $defaultClient->getServiceClient(),
             options: (new ClientOptions())
                 ->withNamespace($runtime->namespace)
-                ->withExternalStorage(new ExternalStorage(
+                ->withExternalStorage(new ExternalStorageOptions(
                     [new S3StorageDriver(new AwsS3Client($s3), $bucket)],
                     payloadSizeThreshold: self::THRESHOLD,
                 )),
