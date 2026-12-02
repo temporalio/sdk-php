@@ -35,6 +35,7 @@ use Psr\Log\LoggerInterface;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Internal\Mapper\ScheduleMapper;
+use Temporal\Internal\ExternalStorage\ClientExternalStorage;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Plugin\ConnectionPluginInterface;
 use Temporal\Plugin\PluginRegistry;
@@ -86,6 +87,12 @@ final class ScheduleClient implements ScheduleClientInterface
         if ($pluginConverter !== null) {
             $this->converter = $pluginConverter;
         }
+
+        [$this->converter, $serviceClient] = ClientExternalStorage::apply(
+            $this->clientOptions,
+            $this->converter,
+            $serviceClient,
+        );
 
         $this->marshaller = new Marshaller(
             new AttributeMapperFactory(new AttributeReader()),

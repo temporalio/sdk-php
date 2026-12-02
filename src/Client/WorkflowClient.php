@@ -53,6 +53,7 @@ use Temporal\Internal\Client\WorkflowRun;
 use Temporal\Internal\Client\WorkflowStarter;
 use Temporal\Internal\Client\WorkflowStub;
 use Temporal\Internal\Declaration\Reader\WorkflowReader;
+use Temporal\Internal\ExternalStorage\ClientExternalStorage;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Mapper\WorkflowExecutionInfoMapper;
 use Temporal\Internal\Support\Reflection;
@@ -111,6 +112,12 @@ class WorkflowClient implements WorkflowClientInterface
         if ($pluginConverter !== null) {
             $this->converter = $pluginConverter;
         }
+
+        [$this->converter, $serviceClient] = ClientExternalStorage::apply(
+            $this->clientOptions,
+            $this->converter,
+            $serviceClient,
+        );
 
         // Build interceptor pipeline: merge plugin-contributed interceptors with user-provided ones
         $provider = new CompositePipelineProvider(
@@ -322,6 +329,10 @@ class WorkflowClient implements WorkflowClientInterface
         ?WorkflowOptions $options = null,
     ): object {
         $workflow = $this->reader->fromClass($class);
+        $options = ($options ?? WorkflowOptions::new())->mergeWith(
+            $workflow->getMethodRetry(),
+            $workflow->getCronSchedule(),
+        );
 
         return new WorkflowProxy(
             $this,

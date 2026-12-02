@@ -445,7 +445,7 @@
   </file>
   <file src="src/Internal/Declaration/Graph/NodeInterface.php">
     <InvalidDocblock>
-      <code><![CDATA[interface NodeInterface extends \Stringable, \IteratorAggregate, \Countable {}]]></code>
+      <code><![CDATA[interface NodeInterface extends \Stringable, \IteratorAggregate, \Countable]]></code>
     </InvalidDocblock>
     <MissingTemplateParam>
       <code><![CDATA[\IteratorAggregate]]></code>
