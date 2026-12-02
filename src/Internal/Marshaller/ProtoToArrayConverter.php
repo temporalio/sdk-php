@@ -22,6 +22,7 @@ use Temporal\DataConverter\EncodedCollection;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Interceptor\HeaderInterface;
+use Temporal\Internal\Support\DateInterval;
 
 /**
  * @internal
@@ -48,18 +49,9 @@ final class ProtoToArrayConverter
     private function getMapper(Message $message): \Closure
     {
         $mapper = match ($message::class) {
-            Timestamp::class => static fn(Timestamp $input): \DateTimeImmutable => \DateTimeImmutable::createFromFormat(
-                'U.u',
-                \sprintf('%d.%d', $input->getSeconds(), $input->getNanos() / 1000),
-            ),
-            Duration::class => static function (Duration $input): \DateInterval {
-                $now = new \DateTimeImmutable('@0');
-                return $now->diff(
-                    $now->modify(
-                        \sprintf('+%d seconds +%d microseconds', $input->getSeconds(), $input->getNanos() / 1000),
-                    ),
-                );
-            },
+            Timestamp::class => static fn(Timestamp $input): \DateTimeImmutable =>
+                \DateTimeImmutable::createFromMutable($input->toDateTime()),
+            Duration::class => static fn(Duration $input): \DateInterval => DateInterval::parse($input),
             SearchAttributes::class => fn(SearchAttributes $input): EncodedCollection =>
                 EncodedCollection::fromPayloadCollection(
                     $input->getIndexedFields(),
