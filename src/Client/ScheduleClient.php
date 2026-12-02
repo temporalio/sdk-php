@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Client;
 
-use Google\Protobuf\Timestamp;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Api\Common\V1\Memo;
 use Temporal\Api\Common\V1\SearchAttributes;
@@ -161,10 +160,7 @@ final class ScheduleClient implements ScheduleClientInterface
                 'Backfill periods must be of type BackfillPeriod.',
             );
 
-            $backfillRequests[] = (new BackfillRequest())
-                ->setOverlapPolicy($period->overlapPolicy->value)
-                ->setStartTime((new Timestamp())->setSeconds($period->startTime->getTimestamp()))
-                ->setEndTime((new Timestamp())->setSeconds($period->endTime->getTimestamp()));
+            $backfillRequests[] = new BackfillRequest($this->marshaller->marshal($period));
         }
 
         $initialPatch = (new SchedulePatch())->setBackfillRequest($backfillRequests);
