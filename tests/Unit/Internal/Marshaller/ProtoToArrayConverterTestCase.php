@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Marshaller;
 
+use Google\Protobuf\Duration;
+use Google\Protobuf\Timestamp;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\SearchAttributes;
@@ -15,6 +18,7 @@ use Temporal\Api\Schedule\V1\StructuredCalendarSpec;
 use Temporal\Api\Workflowservice\V1\DescribeScheduleResponse;
 use Temporal\DataConverter\DataConverter;
 use Temporal\Internal\Marshaller\ProtoToArrayConverter;
+use Temporal\Internal\Support\DateInterval;
 
 /**
  * @internal
@@ -63,6 +67,32 @@ final class ProtoToArrayConverterTestCase extends TestCase
         $result = $this->converter()->convert(new ScheduleSpec());
 
         $this->assertSame([], $result['structured_calendar']);
+    }
+
+    public function testTimestampKeepsLeadingZerosOfMicroseconds(): void
+    {
+        $timestamp = (new Timestamp())->setSeconds(1700000000)->setNanos(5_000_000);
+
+        $result = $this->converter()->convert($timestamp);
+
+        $this->assertSame('1700000000.005000', $result->format('U.u'));
+    }
+
+    public static function provideDurations(): iterable
+    {
+        yield '40 days' => [40 * 86400, 0];
+        yield '365 days' => [365 * 86400, 0];
+        yield 'one day with fraction' => [90061, 500_000_000];
+    }
+
+    #[DataProvider('provideDurations')]
+    public function testDurationConvertsBackToTheSameDuration(int $seconds, int $nanos): void
+    {
+        $duration = (new Duration())->setSeconds($seconds)->setNanos($nanos);
+
+        $result = DateInterval::toDuration($this->converter()->convert($duration));
+
+        $this->assertSame([$seconds, $nanos], [(int) $result->getSeconds(), $result->getNanos()]);
     }
 
     public function testMapFieldIsConvertedToArray(): void
