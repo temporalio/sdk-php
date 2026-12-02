@@ -72,6 +72,18 @@ final class LocalStorageDriversTestCase extends TestCase
         );
     }
 
+    public function testFileDriverKeepsTheNamespaceWithoutATarget(): void
+    {
+        $payload = (new Payload())->setData('value');
+
+        [$claim] = (new FileStorageDriver($this->directory))->store(self::storeContext(), [$payload]);
+
+        self::assertSame(
+            'v0/ns/default/d/sha256/' . \hash('sha256', $payload->serializeToString()),
+            $claim->claimData['path'],
+        );
+    }
+
     public function testFileDriverHashesALongSegment(): void
     {
         $workflowId = \str_repeat('a', 300);

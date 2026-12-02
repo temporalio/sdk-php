@@ -26,7 +26,12 @@ final class ObjectKey
     /**
      * @param \Closure(string): string $encode
      */
-    public static function build(?StorageDriverTargetInfoInterface $target, string $digest, \Closure $encode): string
+    public static function build(
+        ?StorageDriverTargetInfoInterface $target,
+        string $namespace,
+        string $digest,
+        \Closure $encode,
+    ): string
     {
         $digestSegment = self::digestSegment($digest);
 
@@ -43,7 +48,7 @@ final class ObjectKey
                 . '/ai/' . $encode($target->activityId)
                 . '/ri/' . $encode($target->runId)
                 . $digestSegment,
-            default => self::VERSION . $digestSegment,
+            default => self::VERSION . '/ns/' . $encode($namespace) . $digestSegment,
         };
     }
 
