@@ -313,7 +313,12 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                 $input->arguments->setDataConverter($converter);
                 $input->arguments->setSerializationContext($context);
                 $input->arguments->isEmpty() or $i->setArgs($input->arguments->toPayloads());
-                $input->header->isEmpty() or $i->setHeader($input->header->toHeader());
+                $header = $input->header;
+                \assert($header instanceof Header);
+                if ($header->getDataConverter() === null) {
+                    $header->setDataConverter($converter);
+                }
+                $header->isEmpty() or $i->setHeader($header->toHeader());
                 $r->setInput($i);
 
                 try {
@@ -381,7 +386,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
         );
     }
 
-    public function cancel(): void
+    public function cancel(?string $reason = null): void
     {
         $this->assertStarted(__FUNCTION__);
 
@@ -395,6 +400,9 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                 $request->setIdentity($clientOptions->identity);
                 $request->setNamespace($clientOptions->namespace);
                 $request->setWorkflowExecution($input->workflowExecution->toProtoWorkflowExecution());
+                if ($input->reason !== null) {
+                    $request->setReason($input->reason);
+                }
 
                 $serviceClient->RequestCancelWorkflowExecution($request);
             },
@@ -402,6 +410,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             'cancel',
         )(new CancelInput(
             $this->getExecution(),
+            $reason,
         ));
     }
 

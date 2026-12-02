@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Client;
 
-use Google\Protobuf\Timestamp;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Api\Common\V1\Memo;
 use Temporal\Api\Common\V1\SearchAttributes;
@@ -36,6 +35,7 @@ use Psr\Log\LoggerInterface;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Internal\Mapper\ScheduleMapper;
+use Temporal\Internal\ExternalStorage\ClientExternalStorage;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Plugin\ConnectionPluginInterface;
 use Temporal\Plugin\PluginRegistry;
@@ -87,6 +87,12 @@ final class ScheduleClient implements ScheduleClientInterface
         if ($pluginConverter !== null) {
             $this->converter = $pluginConverter;
         }
+
+        [$this->converter, $serviceClient] = ClientExternalStorage::apply(
+            $this->clientOptions,
+            $this->converter,
+            $serviceClient,
+        );
 
         $this->marshaller = new Marshaller(
             new AttributeMapperFactory(new AttributeReader()),
@@ -145,10 +151,7 @@ final class ScheduleClient implements ScheduleClientInterface
                 'Backfill periods must be of type BackfillPeriod.',
             );
 
-            $backfillRequests[] = (new BackfillRequest())
-                ->setOverlapPolicy($period->overlapPolicy->value)
-                ->setStartTime((new Timestamp())->setSeconds($period->startTime->getTimestamp()))
-                ->setEndTime((new Timestamp())->setSeconds($period->endTime->getTimestamp()));
+            $backfillRequests[] = new BackfillRequest($this->marshaller->marshal($period));
         }
 
         $initialPatch = (new SchedulePatch())->setBackfillRequest($backfillRequests);
