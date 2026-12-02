@@ -60,12 +60,16 @@ final class LocalStorageDriversTestCase extends TestCase
 
     public function testFileDriverEncodesDotSegments(): void
     {
+        $payload = (new Payload())->setData('value');
         [$claim] = (new FileStorageDriver($this->directory))->store(
             new StorageDriverStoreContext(new StorageDriverWorkflowInfo('ns', '..', '.'), 'ns', new CountingLimiter()),
-            [(new Payload())->setData('value')],
+            [$payload],
         );
 
-        self::assertStringStartsWith('v0/ns/ns/wt/null/wi/%2E%2E/ri/%2E/d/sha256/', $claim->claimData['path']);
+        self::assertSame(
+            'v0/ns/ns/wt/null/wi/%2E%2E/ri/%2E/d/sha256/' . \hash('sha256', $payload->serializeToString()),
+            $claim->claimData['path'],
+        );
     }
 
     public function testFileDriverRejectsTraversalInTheClaim(): void
