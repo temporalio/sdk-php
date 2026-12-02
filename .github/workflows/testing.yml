@@ -58,3 +58,44 @@ jobs:
       fail-fast: false
       test-command: composer test:accept-fast
       download-binaries: true
+
+  acceptance-external-storage:
+    permissions:
+      contents: read
+    name: Acceptance Testing (External Storage)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TEMPORAL_HEADLESS: true
+      TEMPORAL_TESTS_S3_ENDPOINT: http://127.0.0.1:9090
+      TEMPORAL_TESTS_S3_BUCKET: temporal-payloads
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+    services:
+      s3:
+        image: adobe/s3mock:5.2.3
+        ports:
+          - 9090:9090
+    steps:
+      - name: Check Out Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: 8.4
+          extensions: dom, sockets, grpc, curl, protobuf
+
+      - name: Install dependencies with composer
+        uses: ramsey/composer-install@5c2bcf28d7b060ef3c601d7b476d5430a7b46c27 # v4
+
+      - name: Download binaries
+        run: composer get:binaries
+
+      - name: Run tests
+        run: composer test:accept-external-storage
+        env:
+          XDEBUG_MODE: off
+          TEMPORAL_TRANSCRIPT_DUMP_ON_FAIL: "1"

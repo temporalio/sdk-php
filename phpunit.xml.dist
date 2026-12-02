@@ -43,6 +43,7 @@
             <exclude>tests/Acceptance/Extra/Workflow/SideEffectTest.php</exclude>
             <exclude>tests/Acceptance/Extra/Workflow/WorkflowInfoTest.php</exclude>
             <exclude>tests/Acceptance/Harness/ContinueAsNew/ContinueAsSameTest.php</exclude>
+            <exclude>tests/Acceptance/Extra/ExternalStorage/S3Test.php</exclude>
         </testsuite>
         <testsuite name="Acceptance-Slow">
             <file>tests/Acceptance/Harness/Query/TimeoutDueToNoActiveWorkersTest.php</file>
@@ -69,6 +70,10 @@
         <testsuite name="Acceptance">
             <directory suffix="Test.php">tests/Acceptance/Extra</directory>
             <directory suffix="Test.php">tests/Acceptance/Harness</directory>
+            <exclude>tests/Acceptance/Extra/ExternalStorage/S3Test.php</exclude>
+        </testsuite>
+        <testsuite name="Acceptance-ExternalStorage">
+            <file>tests/Acceptance/Extra/ExternalStorage/S3Test.php</file>
         </testsuite>
         <testsuite name="Arch">
             <directory suffix="Test.php">tests/Arch</directory>
