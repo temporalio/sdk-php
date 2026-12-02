@@ -259,7 +259,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
         );
 
         $this->expectException(DataConverterException::class);
-        $this->expectExceptionMessage("not registered with this external storage: 'memory'");
+        $this->expectExceptionMessage("Storage driver selector returned a driver not registered with this external storage: 'memory'.");
 
         $runner->store($this->startRequest(self::payload(2000)));
     }
@@ -289,7 +289,10 @@ final class ExternalStorageRunnerTestCase extends TestCase
         $this->runner(new InMemoryStorageDriver(usePermits: false))->store($this->startRequest(self::payload(2000)));
 
         self::assertCount(1, $this->warnings);
-        self::assertStringContainsString("Storage driver 'memory' completed an operation without taking a permit", $this->warnings[0]);
+        self::assertSame(
+            "Storage driver 'memory' completed an operation without taking a permit from the limiter. Its requests are unbounded.",
+            $this->warnings[0],
+        );
     }
 
     public function testDriverWithPermitsIsNotReported(): void
@@ -335,7 +338,9 @@ final class ExternalStorageRunnerTestCase extends TestCase
         );
 
         $this->expectException(DataConverterException::class);
-        $this->expectExceptionMessage('budget of 1 operations is exhausted');
+        $this->expectExceptionMessage(
+            'The external storage budget of 1 operations is exhausted: a storage driver takes a permit inside another permit.',
+        );
 
         $runner->store($this->startRequest(self::payload(1)));
     }
@@ -385,7 +390,9 @@ final class ExternalStorageRunnerTestCase extends TestCase
             ->setData('encrypted');
 
         $this->expectException(DataConverterException::class);
-        $this->expectExceptionMessage('encoded by a payload codec');
+        $this->expectExceptionMessage(
+            'The external storage reference is encoded by a payload codec, and the PHP SDK has no payload codec to decode it.',
+        );
 
         $this->runner(new InMemoryStorageDriver())->retrieve($reference);
     }
