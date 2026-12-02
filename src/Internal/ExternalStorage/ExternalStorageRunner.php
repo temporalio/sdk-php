@@ -12,7 +12,6 @@ declare(strict_types=1);
 namespace Temporal\Internal\ExternalStorage;
 
 use Google\Protobuf\Internal\Message;
-use Psr\Log\LoggerInterface;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\WorkflowExecution;
 use Temporal\Api\Workflowservice\V1\CreateScheduleRequest;
@@ -32,7 +31,6 @@ use Temporal\Api\Workflowservice\V1\UpdateWorkflowExecutionRequest;
 use Temporal\DataConverter\ExternalStorage\ExternalStorage;
 use Temporal\DataConverter\ExternalStorage\StorageDriverActivityInfo;
 use Temporal\DataConverter\ExternalStorage\StorageDriverClaim;
-use Temporal\DataConverter\ExternalStorage\StorageDriverInterface;
 use Temporal\DataConverter\ExternalStorage\StorageDriverRetrieveContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverSelectContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverStoreContext;
@@ -50,7 +48,6 @@ final class ExternalStorageRunner
     public function __construct(
         private readonly ExternalStorage $options,
         private readonly string $namespace,
-        private readonly LoggerInterface $logger,
     ) {
         $this->sharedBudget = new StorageBudget($options->maxDriverOperations);
     }
@@ -75,7 +72,6 @@ final class ExternalStorageRunner
             $batch = \array_map(static fn(int $index): Payload => $payloads[$index], $indexes);
             $claims = $driver->store(new StorageDriverStoreContext($target, $this->namespace, $limiter), $batch);
             self::assertBatch($name, $claims, \count($batch), StorageDriverClaim::class, 'claims', 'payloads');
-            $this->warnWithoutPermit($driver, $limiter);
 
             foreach ($indexes as $position => $index) {
                 $original = $payloads[$index];
@@ -107,7 +103,6 @@ final class ExternalStorageRunner
         $limiter = new StorageLimiter(new StorageBudget($this->options->maxOperationsPerMessage), $this->sharedBudget);
         $retrieved = $driver->retrieve(new StorageDriverRetrieveContext($limiter), [new StorageDriverClaim($claimData)]);
         self::assertBatch($name, $retrieved, 1, Payload::class, 'payloads', 'claims');
-        $this->warnWithoutPermit($driver, $limiter);
 
         return $retrieved[0];
     }
@@ -278,15 +273,5 @@ final class ExternalStorageRunner
         }
 
         return $batches;
-    }
-
-    private function warnWithoutPermit(StorageDriverInterface $driver, StorageLimiter $limiter): void
-    {
-        if (!$limiter->wasUsed()) {
-            $this->logger->warning(\sprintf(
-                "Storage driver '%s' completed an operation without taking a permit from the limiter. Its requests are unbounded.",
-                $driver->getName(),
-            ));
-        }
     }
 }

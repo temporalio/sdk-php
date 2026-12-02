@@ -355,7 +355,7 @@ final class ExternalStorageClientsTestCase extends TestCase
 
     private function reference(StorageDriverInterface $driver, string $value): Payload
     {
-        $runner = new ExternalStorageRunner($this->options($driver), 'default', new NullLogger());
+        $runner = new ExternalStorageRunner($this->options($driver), 'default');
         $payloads = new Payloads(['payloads' => [DataConverter::createDefault()->toPayload($value)]]);
 
         return $runner->store($payloads)->getPayloads()[0];

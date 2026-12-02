@@ -20,8 +20,6 @@ use Temporal\DataConverter\ExternalStorage\StorageDriverLimiterInterface;
  */
 final class StorageLimiter implements StorageDriverLimiterInterface
 {
-    private bool $used = false;
-
     public function __construct(
         private readonly StorageBudget $messageBudget,
         private readonly StorageBudget $sharedBudget,
@@ -29,7 +27,6 @@ final class StorageLimiter implements StorageDriverLimiterInterface
 
     public function permit(Payload|StorageDriverClaim $item, \Closure $operation): mixed
     {
-        $this->used = true;
         $this->messageBudget->acquire();
         try {
             $this->sharedBudget->acquire();
@@ -41,10 +38,5 @@ final class StorageLimiter implements StorageDriverLimiterInterface
         } finally {
             $this->messageBudget->release();
         }
-    }
-
-    public function wasUsed(): bool
-    {
-        return $this->used;
     }
 }

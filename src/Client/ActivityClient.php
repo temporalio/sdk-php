@@ -95,7 +95,6 @@ final class ActivityClient implements ActivityClientInterface
             $externalStorage = new ExternalStorageRunner(
                 $this->clientOptions->externalStorage,
                 $this->clientOptions->namespace,
-                $logger ?? new StderrLogger(),
             );
             $this->converter = new ExternalStorageDataConverter($this->converter, $externalStorage);
         }

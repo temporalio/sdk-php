@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Internal\ExternalStorage;
 
 use PHPUnit\Framework\TestCase;
-use Psr\Log\AbstractLogger;
-use Psr\Log\NullLogger;
 use Temporal\Api\Common\V1\ActivityType;
 use Temporal\Api\Common\V1\Header;
 use Temporal\Api\Common\V1\Memo;
@@ -41,9 +39,6 @@ use Temporal\Tests\Unit\Internal\ExternalStorage\Stub\InMemoryStorageDriver;
 final class ExternalStorageRunnerTestCase extends TestCase
 {
     private const THRESHOLD = 1024;
-
-    /** @var list<string> */
-    private array $warnings = [];
 
     public function testSmallPayloadsStayInline(): void
     {
@@ -236,7 +231,6 @@ final class ExternalStorageRunnerTestCase extends TestCase
                 self::THRESHOLD,
             ),
             'client-ns',
-            new NullLogger(),
         );
         $request = (new StartWorkflowExecutionRequest())->setInput(new Payloads([
             'payloads' => [self::payload(4000), self::payload(2000), self::payload(1200)],
@@ -255,7 +249,6 @@ final class ExternalStorageRunnerTestCase extends TestCase
         $runner = new ExternalStorageRunner(
             new ExternalStorage([new InMemoryStorageDriver()], static fn() => new InMemoryStorageDriver(), self::THRESHOLD),
             'client-ns',
-            new NullLogger(),
         );
 
         $this->expectException(DataConverterException::class);
@@ -282,24 +275,6 @@ final class ExternalStorageRunnerTestCase extends TestCase
         $this->expectExceptionMessage("Storage driver 'memory' returned an invalid element at position 0 of the claims.");
 
         $this->runner($driver)->store($this->startRequest(self::payload(2000)));
-    }
-
-    public function testDriverWithoutPermitsIsReported(): void
-    {
-        $this->runner(new InMemoryStorageDriver(usePermits: false))->store($this->startRequest(self::payload(2000)));
-
-        self::assertCount(1, $this->warnings);
-        self::assertSame(
-            "Storage driver 'memory' completed an operation without taking a permit from the limiter. Its requests are unbounded.",
-            $this->warnings[0],
-        );
-    }
-
-    public function testDriverWithPermitsIsNotReported(): void
-    {
-        $this->runner(new InMemoryStorageDriver())->store($this->startRequest(self::payload(2000)));
-
-        self::assertSame([], $this->warnings);
     }
 
     public function testNestedPermitsBeyondTheMessageBudgetFail(): void
@@ -334,7 +309,6 @@ final class ExternalStorageRunnerTestCase extends TestCase
         $runner = new ExternalStorageRunner(
             new ExternalStorage([$driver], payloadSizeThreshold: 0, maxOperationsPerMessage: 1),
             'client-ns',
-            new NullLogger(),
         );
 
         $this->expectException(DataConverterException::class);
@@ -414,12 +388,6 @@ final class ExternalStorageRunnerTestCase extends TestCase
         self::assertSame($value, $this->runner(new InMemoryStorageDriver(), threshold: 0)->store($value));
     }
 
-    protected function setUp(): void
-    {
-        $this->warnings = [];
-        parent::setUp();
-    }
-
     private static function payload(int $size): Payload
     {
         return (new Payload())->setData(\str_repeat('x', $size));
@@ -443,14 +411,6 @@ final class ExternalStorageRunnerTestCase extends TestCase
         return new ExternalStorageRunner(
             new ExternalStorage([$driver], payloadSizeThreshold: $threshold),
             'client-ns',
-            new class($this->warnings) extends AbstractLogger {
-                public function __construct(private array &$warnings) {}
-
-                public function log($level, \Stringable|string $message, array $context = []): void
-                {
-                    $this->warnings[] = (string) $message;
-                }
-            },
         );
     }
 

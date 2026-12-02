@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Internal\ExternalStorage;
 
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\Payloads;
 use Temporal\Api\Workflowservice\V1\StartWorkflowExecutionRequest;
@@ -87,7 +86,6 @@ final class ExternalStorageDataConverterTestCase extends TestCase
         $runner = new ExternalStorageRunner(
             new ExternalStorage([$driver], payloadSizeThreshold: 0),
             'default',
-            new NullLogger(),
         );
         $converter = new ExternalStorageDataConverter(DataConverter::createDefault(), $runner);
         $request = (new StartWorkflowExecutionRequest())->setInput(
