@@ -12,7 +12,7 @@ declare(strict_types=1);
 namespace Temporal\Internal\ExternalStorage;
 
 use Temporal\DataConverter\ExternalStorage\StorageDriverActivityInfo;
-use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfo;
+use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfoInterface;
 use Temporal\DataConverter\ExternalStorage\StorageDriverWorkflowInfo;
 
 /**
@@ -26,7 +26,7 @@ final class ObjectKey
     /**
      * @param \Closure(string): string $encode
      */
-    public static function build(?StorageDriverTargetInfo $target, string $digest, \Closure $encode): string
+    public static function build(?StorageDriverTargetInfoInterface $target, string $digest, \Closure $encode): string
     {
         $digestSegment = self::digestSegment($digest);
 

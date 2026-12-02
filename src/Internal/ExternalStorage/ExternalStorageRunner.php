@@ -28,14 +28,14 @@ use Temporal\Api\Workflowservice\V1\StartWorkflowExecutionRequest;
 use Temporal\Api\Workflowservice\V1\TerminateWorkflowExecutionRequest;
 use Temporal\Api\Workflowservice\V1\UpdateScheduleRequest;
 use Temporal\Api\Workflowservice\V1\UpdateWorkflowExecutionRequest;
-use Temporal\DataConverter\ExternalStorage\ExternalStorage;
+use Temporal\DataConverter\ExternalStorage\ExternalStorageOptions;
 use Temporal\DataConverter\ExternalStorage\StorageDriverActivityInfo;
 use Temporal\DataConverter\ExternalStorage\StorageDriverClaim;
 use Temporal\DataConverter\ExternalStorage\StorageDriverInterface;
 use Temporal\DataConverter\ExternalStorage\StorageDriverRetrieveContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverSelectContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverStoreContext;
-use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfo;
+use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfoInterface;
 use Temporal\DataConverter\ExternalStorage\StorageDriverWorkflowInfo;
 use Temporal\Exception\DataConverterException;
 
@@ -47,13 +47,13 @@ final class ExternalStorageRunner
     private readonly StorageBudget $sharedBudget;
 
     public function __construct(
-        private readonly ExternalStorage $options,
+        private readonly ExternalStorageOptions $options,
         private readonly string $namespace,
     ) {
         $this->sharedBudget = new StorageBudget($options->maxDriverOperations);
     }
 
-    public function store(object $request, ?StorageDriverTargetInfo $target = null): object
+    public function store(object $request, ?StorageDriverTargetInfoInterface $target = null): object
     {
         if (!$request instanceof Message) {
             return $request;
@@ -156,7 +156,7 @@ final class ExternalStorageRunner
         }
     }
 
-    private static function target(Message $request): ?StorageDriverTargetInfo
+    private static function target(Message $request): ?StorageDriverTargetInfoInterface
     {
         switch (true) {
             case $request instanceof StartWorkflowExecutionRequest:

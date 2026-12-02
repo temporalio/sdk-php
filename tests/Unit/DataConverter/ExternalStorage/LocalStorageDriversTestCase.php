@@ -6,8 +6,8 @@ namespace Temporal\Tests\Unit\DataConverter\ExternalStorage;
 
 use PHPUnit\Framework\TestCase;
 use Temporal\Api\Common\V1\Payload;
-use Temporal\DataConverter\ExternalStorage\FileStorageDriver;
-use Temporal\DataConverter\ExternalStorage\InMemoryStorageDriver;
+use Temporal\Testing\ExternalStorage\FileStorageDriver;
+use Temporal\Testing\ExternalStorage\InMemoryStorageDriver;
 use Temporal\DataConverter\ExternalStorage\StorageDriverClaim;
 use Temporal\DataConverter\ExternalStorage\StorageDriverRetrieveContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverStoreContext;

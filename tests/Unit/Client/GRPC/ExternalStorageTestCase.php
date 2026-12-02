@@ -17,10 +17,10 @@ use Temporal\Client\GRPC\ServiceClient;
 use Temporal\Client\WorkflowClient;
 use Temporal\Common\PayloadLimitOptions;
 use Temporal\DataConverter\EncodingKeys;
-use Temporal\DataConverter\ExternalStorage\ExternalStorage;
+use Temporal\DataConverter\ExternalStorage\ExternalStorageOptions;
 use Temporal\Internal\ExternalStorage\ExternalStorageRunner;
 use Temporal\Internal\ExternalStorage\ReferencePayload;
-use Temporal\Tests\Unit\Internal\ExternalStorage\Stub\InMemoryStorageDriver;
+use Temporal\Tests\Unit\Internal\ExternalStorage\Stub\RecordingStorageDriver;
 
 final class ExternalStorageTestCase extends TestCase
 {
@@ -32,7 +32,7 @@ final class ExternalStorageTestCase extends TestCase
 
     public function testRequestIsStoredAndResponseStaysRaw(): void
     {
-        $client = $this->createClient()->withExternalStorage($this->runner(new InMemoryStorageDriver()));
+        $client = $this->createClient()->withExternalStorage($this->runner(new RecordingStorageDriver()));
 
         $response = $client->testCall($this->request(2000));
 
@@ -48,7 +48,7 @@ final class ExternalStorageTestCase extends TestCase
     {
         $client = $this->createClient()
             ->withPayloadLimits(new PayloadLimitOptions(1024, 1024), $this->createLogger())
-            ->withExternalStorage($this->runner(new InMemoryStorageDriver()));
+            ->withExternalStorage($this->runner(new RecordingStorageDriver()));
 
         $client->testCall($this->request(2000));
 
@@ -65,7 +65,7 @@ final class ExternalStorageTestCase extends TestCase
     public function testExternalStorageCanBeRemoved(): void
     {
         $client = $this->createClient()
-            ->withExternalStorage($this->runner(new InMemoryStorageDriver()))
+            ->withExternalStorage($this->runner(new RecordingStorageDriver()))
             ->withExternalStorage(null);
 
         $client->testCall($this->request(2000));
@@ -75,10 +75,10 @@ final class ExternalStorageTestCase extends TestCase
 
     public function testWorkflowClientAppliesClientOptions(): void
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
         $client = new WorkflowClient(
             $this->createClient(),
-            (new ClientOptions())->withExternalStorage(new ExternalStorage([$driver], payloadSizeThreshold: 1024)),
+            (new ClientOptions())->withExternalStorage(new ExternalStorageOptions([$driver], payloadSizeThreshold: 1024)),
         );
 
         $serviceClient = $client->getServiceClient();
@@ -88,10 +88,10 @@ final class ExternalStorageTestCase extends TestCase
         self::assertCount(1, $driver->objects);
     }
 
-    private function runner(InMemoryStorageDriver $driver): ExternalStorageRunner
+    private function runner(RecordingStorageDriver $driver): ExternalStorageRunner
     {
         return new ExternalStorageRunner(
-            new ExternalStorage([$driver], payloadSizeThreshold: 1024),
+            new ExternalStorageOptions([$driver], payloadSizeThreshold: 1024),
             'default',
         );
     }

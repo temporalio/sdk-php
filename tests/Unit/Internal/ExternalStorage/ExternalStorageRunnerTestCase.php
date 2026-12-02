@@ -23,7 +23,7 @@ use Temporal\Api\Workflowservice\V1\SignalWorkflowExecutionRequest;
 use Temporal\Api\Workflowservice\V1\StartActivityExecutionRequest;
 use Temporal\Api\Workflowservice\V1\StartWorkflowExecutionRequest;
 use Temporal\DataConverter\EncodingKeys;
-use Temporal\DataConverter\ExternalStorage\ExternalStorage;
+use Temporal\DataConverter\ExternalStorage\ExternalStorageOptions;
 use Temporal\DataConverter\ExternalStorage\StorageDriverActivityInfo;
 use Temporal\DataConverter\ExternalStorage\StorageDriverClaim;
 use Temporal\DataConverter\ExternalStorage\StorageDriverInterface;
@@ -34,7 +34,7 @@ use Temporal\DataConverter\ExternalStorage\StorageDriverWorkflowInfo;
 use Temporal\Exception\DataConverterException;
 use Temporal\Internal\ExternalStorage\ExternalStorageRunner;
 use Temporal\Internal\ExternalStorage\ReferencePayload;
-use Temporal\Tests\Unit\Internal\ExternalStorage\Stub\InMemoryStorageDriver;
+use Temporal\Tests\Unit\Internal\ExternalStorage\Stub\RecordingStorageDriver;
 
 final class ExternalStorageRunnerTestCase extends TestCase
 {
@@ -42,7 +42,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testSmallPayloadsStayInline(): void
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
         $request = $this->startRequest(self::payload(10));
 
         $result = $this->runner($driver)->store($request);
@@ -53,7 +53,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testLargePayloadIsReplacedWithMarkedReference(): void
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
         $original = self::payload(2000);
 
         $result = $this->runner($driver)->store($this->startRequest($original));
@@ -77,7 +77,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
         $request = $this->startRequest($original);
         $before = $request->serializeToString();
 
-        $this->runner(new InMemoryStorageDriver())->store($request);
+        $this->runner(new RecordingStorageDriver())->store($request);
 
         self::assertSame($before, $request->serializeToString());
         self::assertSame(\str_repeat('x', 2000), $original->getData());
@@ -85,7 +85,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testStoreContextCarriesTheTargetAndTheNamespace(): void
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
 
         $this->runner($driver)->store($this->startRequest(self::payload(2000)));
 
@@ -148,7 +148,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testFailureDetailsAreStored(): void
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
         $request = (new RespondActivityTaskFailedByIdRequest())
             ->setNamespace('ns')
             ->setWorkflowId('wf-id')
@@ -168,7 +168,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testMemoAndHeaderPayloadsAreStoredInOneBatch(): void
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
         $request = $this->startRequest(self::payload(2000))
             ->setMemo(new Memo(['fields' => ['memo' => self::payload(2000)]]))
             ->setHeader(new Header(['fields' => ['header' => self::payload(2000)]]));
@@ -181,7 +181,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testSearchAttributesAreNotStored(): void
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
         $request = $this->startRequest(self::payload(10))
             ->setSearchAttributes(new SearchAttributes(['indexed_fields' => ['attr' => self::payload(2000)]]));
 
@@ -193,7 +193,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testZeroThresholdStoresEveryPayload(): void
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
 
         $this->runner($driver, threshold: 0)->store($this->startRequest(self::payload(1)));
 
@@ -202,7 +202,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testExistingReferenceIsNotStoredAgain(): void
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
         $runner = $this->runner($driver, threshold: 0);
         $reference = $runner->store($this->startRequest(self::payload(1)))->getInput()->getPayloads()[0];
 
@@ -214,11 +214,11 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testSelectorGetsTheSelectContextAndRoutesPayloads(): void
     {
-        $small = new InMemoryStorageDriver('small');
-        $large = new InMemoryStorageDriver('large');
+        $small = new RecordingStorageDriver('small');
+        $large = new RecordingStorageDriver('large');
         $contexts = [];
         $runner = new ExternalStorageRunner(
-            new ExternalStorage(
+            new ExternalStorageOptions(
                 [$small, $large],
                 static function (StorageDriverSelectContext $context, Payload $payload) use ($small, $large, &$contexts): ?StorageDriverInterface {
                     $contexts[] = $context;
@@ -247,7 +247,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
     public function testSelectorReturningANonDriverFails(): void
     {
         $runner = new ExternalStorageRunner(
-            new ExternalStorage([new InMemoryStorageDriver()], static fn() => new \stdClass(), self::THRESHOLD),
+            new ExternalStorageOptions([new RecordingStorageDriver()], static fn() => new \stdClass(), self::THRESHOLD),
             'client-ns',
         );
 
@@ -260,7 +260,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
     public function testRequestIsNotCopiedWhenNothingIsStored(): void
     {
         $runner = new ExternalStorageRunner(
-            new ExternalStorage([new InMemoryStorageDriver()], static fn() => null, self::THRESHOLD),
+            new ExternalStorageOptions([new RecordingStorageDriver()], static fn() => null, self::THRESHOLD),
             'client-ns',
         );
         $request = $this->startRequest(self::payload(2000));
@@ -271,7 +271,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
     public function testSelectorReturningUnregisteredDriverFails(): void
     {
         $runner = new ExternalStorageRunner(
-            new ExternalStorage([new InMemoryStorageDriver()], static fn() => new InMemoryStorageDriver(), self::THRESHOLD),
+            new ExternalStorageOptions([new RecordingStorageDriver()], static fn() => new RecordingStorageDriver(), self::THRESHOLD),
             'client-ns',
         );
 
@@ -283,7 +283,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testDriverReturningWrongClaimCountFails(): void
     {
-        $driver = new InMemoryStorageDriver(claims: static fn(): array => []);
+        $driver = new RecordingStorageDriver(claims: static fn(): array => []);
 
         $this->expectException(DataConverterException::class);
         $this->expectExceptionMessage("Storage driver 'memory' returned 0 claims for 1 payloads.");
@@ -293,7 +293,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testDriverReturningNullClaimFails(): void
     {
-        $driver = new InMemoryStorageDriver(claims: static fn(): array => [null]);
+        $driver = new RecordingStorageDriver(claims: static fn(): array => [null]);
 
         $this->expectException(DataConverterException::class);
         $this->expectExceptionMessage("Storage driver 'memory' returned an invalid element at position 0 of the claims.");
@@ -331,7 +331,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
             }
         };
         $runner = new ExternalStorageRunner(
-            new ExternalStorage([$driver], payloadSizeThreshold: 0, maxOperationsPerMessage: 1),
+            new ExternalStorageOptions([$driver], payloadSizeThreshold: 0, maxOperationsPerMessage: 1),
             'client-ns',
         );
 
@@ -345,7 +345,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testStoredPayloadIsRetrieved(): void
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
         $runner = $this->runner($driver);
         $original = (new Payload())
             ->setMetadata([EncodingKeys::METADATA_ENCODING_KEY => EncodingKeys::METADATA_ENCODING_JSON])
@@ -370,12 +370,12 @@ final class ExternalStorageRunnerTestCase extends TestCase
         $this->expectException(DataConverterException::class);
         $this->expectExceptionMessage('The external storage reference is not valid JSON.');
 
-        $this->runner(new InMemoryStorageDriver())->retrieve($reference);
+        $this->runner(new RecordingStorageDriver())->retrieve($reference);
     }
 
     public function testInlinePayloadIsNotRetrieved(): void
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
         $payload = self::payload(10);
 
         self::assertSame($payload, $this->runner($driver)->retrieve($payload));
@@ -384,7 +384,7 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     public function testUnmarkedReferenceWrittenByAnotherSdkIsRetrieved(): void
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
         $driver->objects['7'] = self::payload(5)->serializeToString();
         $reference = (new Payload())
             ->setMetadata([
@@ -407,24 +407,24 @@ final class ExternalStorageRunnerTestCase extends TestCase
             'The external storage reference is encoded by a payload codec, and the PHP SDK has no payload codec to decode it.',
         );
 
-        $this->runner(new InMemoryStorageDriver())->retrieve($reference);
+        $this->runner(new RecordingStorageDriver())->retrieve($reference);
     }
 
     public function testReferenceOfUnknownDriverFails(): void
     {
-        $stored = $this->runner(new InMemoryStorageDriver('other'))->store($this->startRequest(self::payload(2000)));
+        $stored = $this->runner(new RecordingStorageDriver('other'))->store($this->startRequest(self::payload(2000)));
 
         $this->expectException(DataConverterException::class);
         $this->expectExceptionMessage("No storage driver registered with name 'other'.");
 
-        $this->runner(new InMemoryStorageDriver())->retrieve($stored->getInput()->getPayloads()[0]);
+        $this->runner(new RecordingStorageDriver())->retrieve($stored->getInput()->getPayloads()[0]);
     }
 
     public function testNonProtobufRequestPassesThrough(): void
     {
         $value = (object) ['result' => true];
 
-        self::assertSame($value, $this->runner(new InMemoryStorageDriver(), threshold: 0)->store($value));
+        self::assertSame($value, $this->runner(new RecordingStorageDriver(), threshold: 0)->store($value));
     }
 
     private static function payload(int $size): Payload
@@ -439,16 +439,16 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
     private function storeTarget(object $request): mixed
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
         $this->runner($driver)->store($request);
 
         return $driver->storeContexts[0]->target;
     }
 
-    private function runner(InMemoryStorageDriver $driver, int $threshold = self::THRESHOLD): ExternalStorageRunner
+    private function runner(RecordingStorageDriver $driver, int $threshold = self::THRESHOLD): ExternalStorageRunner
     {
         return new ExternalStorageRunner(
-            new ExternalStorage([$driver], payloadSizeThreshold: $threshold),
+            new ExternalStorageOptions([$driver], payloadSizeThreshold: $threshold),
             'client-ns',
         );
     }

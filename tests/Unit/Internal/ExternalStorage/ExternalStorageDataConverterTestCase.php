@@ -10,14 +10,14 @@ use Temporal\Api\Common\V1\Payloads;
 use Temporal\Api\Workflowservice\V1\StartWorkflowExecutionRequest;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
-use Temporal\DataConverter\ExternalStorage\ExternalStorage;
+use Temporal\DataConverter\ExternalStorage\ExternalStorageOptions;
 use Temporal\DataConverter\RawValue;
 use Temporal\DataConverter\WorkflowSerializationContext;
 use Temporal\Exception\DataConverterException;
 use Temporal\Internal\ExternalStorage\ExternalStorageDataConverter;
 use Temporal\Internal\ExternalStorage\ExternalStorageRunner;
 use Temporal\Internal\ExternalStorage\ReferencePayload;
-use Temporal\Tests\Unit\Internal\ExternalStorage\Stub\InMemoryStorageDriver;
+use Temporal\Tests\Unit\Internal\ExternalStorage\Stub\RecordingStorageDriver;
 
 final class ExternalStorageDataConverterTestCase extends TestCase
 {
@@ -78,13 +78,13 @@ final class ExternalStorageDataConverterTestCase extends TestCase
     }
 
     /**
-     * @return array{ExternalStorageDataConverter, InMemoryStorageDriver, Payload}
+     * @return array{ExternalStorageDataConverter, RecordingStorageDriver, Payload}
      */
     private function storedValue(string $value): array
     {
-        $driver = new InMemoryStorageDriver();
+        $driver = new RecordingStorageDriver();
         $runner = new ExternalStorageRunner(
-            new ExternalStorage([$driver], payloadSizeThreshold: 0),
+            new ExternalStorageOptions([$driver], payloadSizeThreshold: 0),
             'default',
         );
         $converter = new ExternalStorageDataConverter(DataConverter::createDefault(), $runner);

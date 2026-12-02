@@ -16,7 +16,7 @@ use Temporal\Api\Common\V1\Payload;
 /**
  * @experimental This API is experimental and may change in the future.
  */
-final class ExternalStorage
+final class ExternalStorageOptions
 {
     public const DEFAULT_PAYLOAD_SIZE_THRESHOLD = 256 * 1024;
     public const DEFAULT_MAX_OPERATIONS_PER_MESSAGE = 8;

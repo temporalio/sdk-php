@@ -31,9 +31,9 @@ use Temporal\Client\GRPC\ServiceClient;
 use Temporal\Client\WorkflowClient;
 use Temporal\Client\WorkflowOptions;
 use Temporal\DataConverter\DataConverter;
-use Temporal\DataConverter\ExternalStorage\ExternalStorage;
-use Temporal\DataConverter\ExternalStorage\FileStorageDriver;
-use Temporal\DataConverter\ExternalStorage\InMemoryStorageDriver;
+use Temporal\DataConverter\ExternalStorage\ExternalStorageOptions;
+use Temporal\Testing\ExternalStorage\FileStorageDriver;
+use Temporal\Testing\ExternalStorage\InMemoryStorageDriver;
 use Temporal\DataConverter\ExternalStorage\StorageDriverInterface;
 use Temporal\Exception\Client\WorkflowFailedException;
 use Temporal\Exception\Failure\ApplicationFailure;
@@ -65,7 +65,7 @@ use Temporal\DataConverter\ActivitySerializationContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverActivityInfo;
 use Temporal\DataConverter\ExternalStorage\StorageDriverStoreContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverWorkflowInfo;
-use Temporal\Tests\Unit\Internal\ExternalStorage\Stub\InMemoryStorageDriver as RecordingStorageDriver;
+use Temporal\Tests\Unit\Internal\ExternalStorage\Stub\RecordingStorageDriver;
 
 final class ExternalStorageClientsTestCase extends TestCase
 {
@@ -234,10 +234,13 @@ final class ExternalStorageClientsTestCase extends TestCase
                 ),
         );
 
-        foreach ($client->getWorkflowHistory(new WorkflowExecution('wf-id', 'run-id')) as $event) {
-            $payload = $event->getWorkflowExecutionCompletedEventAttributes()->getResult()->getPayloads()[0];
-            self::assertTrue(ReferencePayload::isReference($payload));
-        }
+        $events = \iterator_to_array($client->getWorkflowHistory(new WorkflowExecution('wf-id', 'run-id')), false);
+
+        self::assertCount(1, $events);
+        self::assertSame(
+            $result->serializeToString(),
+            $events[0]->getWorkflowExecutionCompletedEventAttributes()->getResult()->getPayloads()[0]->serializeToString(),
+        );
     }
 
     #[DataProvider('provideDrivers')]
@@ -433,9 +436,9 @@ final class ExternalStorageClientsTestCase extends TestCase
         return $runner->store($payloads)->getPayloads()[0];
     }
 
-    private function options(StorageDriverInterface $driver): ExternalStorage
+    private function options(StorageDriverInterface $driver): ExternalStorageOptions
     {
-        return new ExternalStorage([$driver], payloadSizeThreshold: self::THRESHOLD);
+        return new ExternalStorageOptions([$driver], payloadSizeThreshold: self::THRESHOLD);
     }
 
     private function clientOptions(StorageDriverInterface $driver): ClientOptions
