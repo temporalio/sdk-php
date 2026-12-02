@@ -50,7 +50,7 @@ final class FileStorageDriver implements StorageDriverInterface
     {
         $claims = [];
         foreach (StoredObject::serialize($payloads, $this->maxPayloadSize) as $index => [$data, $digest]) {
-            $path = ObjectKey::build($context->target, $digest, self::encode(...));
+            $path = ObjectKey::build($context->target, $context->namespace, $digest, self::encode(...));
             $context->limiter->permit($payloads[$index], fn() => $this->write($path, $data));
 
             $claims[] = new StorageDriverClaim([
