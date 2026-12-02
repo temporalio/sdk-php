@@ -1,16 +1,13 @@
 <?php
 
-/**
- * This file is part of Temporal package.
- *
- * For the full copyright and license information, please view the LICENSE
- * file that was distributed with this source code.
- */
-
 declare(strict_types=1);
 
-namespace Temporal\DataConverter\ExternalStorage;
+namespace Temporal\Testing\ExternalStorage;
 
+use Temporal\DataConverter\ExternalStorage\StorageDriverClaim;
+use Temporal\DataConverter\ExternalStorage\StorageDriverInterface;
+use Temporal\DataConverter\ExternalStorage\StorageDriverRetrieveContext;
+use Temporal\DataConverter\ExternalStorage\StorageDriverStoreContext;
 use Temporal\Exception\DataConverterException;
 use Temporal\Internal\ExternalStorage\ObjectKey;
 use Temporal\Internal\ExternalStorage\StoredObject;
@@ -24,6 +21,9 @@ final class FileStorageDriver implements StorageDriverInterface
     public const DEFAULT_NAME = 'temporal.filedriver';
     public const DEFAULT_MAX_PAYLOAD_SIZE = 50 * 1024 * 1024;
     private const UNSAFE_CHARACTERS = '/[^A-Za-z0-9\-_.]/';
+    private const MAX_SEGMENT_LENGTH = 200;
+    private const HASHED_SEGMENT_PREFIX = '~';
+    private const SEGMENT_PATTERN = '/^[A-Za-z0-9\-_.%~]+$/';
 
     /**
      * @param non-empty-string $directory
@@ -78,6 +78,9 @@ final class FileStorageDriver implements StorageDriverInterface
     private static function encode(string $value): string
     {
         $encoded = ObjectKey::encodeBytes($value, self::UNSAFE_CHARACTERS);
+        if (\strlen($encoded) > self::MAX_SEGMENT_LENGTH) {
+            return self::HASHED_SEGMENT_PREFIX . \hash(StoredObject::HASH_ALGORITHM, $value);
+        }
 
         return match ($encoded) {
             '.' => '%2E',
@@ -94,12 +97,16 @@ final class FileStorageDriver implements StorageDriverInterface
         }
 
         $directory = \dirname($file);
-        if (!\is_dir($directory) && !@\mkdir($directory, 0777, true) && !\is_dir($directory)) {
+        if (!\is_dir($directory) && !@\mkdir($directory, 0700, true) && !\is_dir($directory)) {
             throw new DataConverterException("Unable to create the directory '$directory'.");
         }
 
         $temporary = $file . '.' . \bin2hex(\random_bytes(8)) . '.tmp';
-        if (@\file_put_contents($temporary, $data) !== \strlen($data) || !@\rename($temporary, $file)) {
+        if (
+            @\file_put_contents($temporary, $data) !== \strlen($data)
+            || !@\chmod($temporary, 0600)
+            || !@\rename($temporary, $file)
+        ) {
             @\unlink($temporary);
             throw new DataConverterException("Unable to write the file '$file'.");
         }
@@ -107,8 +114,10 @@ final class FileStorageDriver implements StorageDriverInterface
 
     private function read(string $path): string
     {
-        if (\str_contains('/' . $path . '/', '/../')) {
-            throw new DataConverterException("Invalid stored object path '$path'.");
+        foreach (\explode('/', $path) as $segment) {
+            if ($segment === '.' || $segment === '..' || \preg_match(self::SEGMENT_PATTERN, $segment) !== 1) {
+                throw new DataConverterException("Invalid stored object path '$path'.");
+            }
         }
 
         $file = $this->directory . '/' . $path;

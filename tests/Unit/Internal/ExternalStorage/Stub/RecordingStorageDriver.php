@@ -10,7 +10,7 @@ use Temporal\DataConverter\ExternalStorage\StorageDriverInterface;
 use Temporal\DataConverter\ExternalStorage\StorageDriverRetrieveContext;
 use Temporal\DataConverter\ExternalStorage\StorageDriverStoreContext;
 
-final class InMemoryStorageDriver implements StorageDriverInterface
+final class RecordingStorageDriver implements StorageDriverInterface
 {
     /** @var array<string, string> */
     public array $objects = [];

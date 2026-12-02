@@ -17,7 +17,7 @@ namespace Temporal\DataConverter\ExternalStorage;
 final class StorageDriverStoreContext
 {
     public function __construct(
-        public readonly ?StorageDriverTargetInfo $target,
+        public readonly ?StorageDriverTargetInfoInterface $target,
         public readonly string $namespace,
         public readonly StorageDriverLimiterInterface $limiter,
     ) {}

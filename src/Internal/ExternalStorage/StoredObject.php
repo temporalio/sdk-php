@@ -24,12 +24,11 @@ final class StoredObject
 
     /**
      * @param list<Payload> $payloads
-     * @return list<array{string, string}>
+     * @return \Generator<int, array{string, string}>
      */
-    public static function serialize(array $payloads, int $maxPayloadSize): array
+    public static function serialize(array $payloads, int $maxPayloadSize): \Generator
     {
-        $objects = [];
-        foreach ($payloads as $payload) {
+        foreach ($payloads as $index => $payload) {
             $data = $payload->serializeToString();
             if (\strlen($data) > $maxPayloadSize) {
                 throw new DataConverterException(
@@ -37,10 +36,8 @@ final class StoredObject
                 );
             }
 
-            $objects[] = [$data, \hash(self::HASH_ALGORITHM, $data)];
+            yield $index => [$data, \hash(self::HASH_ALGORITHM, $data)];
         }
-
-        return $objects;
     }
 
     public static function restore(string $data, StorageDriverClaim $claim, string $location): Payload
