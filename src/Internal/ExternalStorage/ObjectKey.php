@@ -31,8 +31,7 @@ final class ObjectKey
         string $namespace,
         string $digest,
         \Closure $encode,
-    ): string
-    {
+    ): string {
         $digestSegment = self::digestSegment($digest);
 
         return match (true) {
