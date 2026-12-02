@@ -244,6 +244,30 @@ final class ExternalStorageRunnerTestCase extends TestCase
         self::assertSame('client-ns', $contexts[0]->namespace);
     }
 
+    public function testSelectorReturningANonDriverFails(): void
+    {
+        $runner = new ExternalStorageRunner(
+            new ExternalStorage([new InMemoryStorageDriver()], static fn() => new \stdClass(), self::THRESHOLD),
+            'client-ns',
+        );
+
+        $this->expectException(DataConverterException::class);
+        $this->expectExceptionMessage('Storage driver selector returned a value that is not a storage driver.');
+
+        $runner->store($this->startRequest(self::payload(2000)));
+    }
+
+    public function testRequestIsNotCopiedWhenNothingIsStored(): void
+    {
+        $runner = new ExternalStorageRunner(
+            new ExternalStorage([new InMemoryStorageDriver()], static fn() => null, self::THRESHOLD),
+            'client-ns',
+        );
+        $request = $this->startRequest(self::payload(2000));
+
+        self::assertSame($request, $runner->store($request));
+    }
+
     public function testSelectorReturningUnregisteredDriverFails(): void
     {
         $runner = new ExternalStorageRunner(
@@ -332,6 +356,21 @@ final class ExternalStorageRunnerTestCase extends TestCase
 
         self::assertSame($original->serializeToString(), $retrieved->serializeToString());
         self::assertSame([1], $driver->retrieveBatchSizes);
+    }
+
+    public function testMalformedReferenceFails(): void
+    {
+        $reference = (new Payload())
+            ->setMetadata([
+                EncodingKeys::METADATA_ENCODING_KEY => EncodingKeys::METADATA_ENCODING_PROTOBUF_JSON,
+                EncodingKeys::METADATA_MESSAGE_TYPE => ReferencePayload::MESSAGE_TYPE,
+            ])
+            ->setData('not json');
+
+        $this->expectException(DataConverterException::class);
+        $this->expectExceptionMessage('The external storage reference is not valid JSON.');
+
+        $this->runner(new InMemoryStorageDriver())->retrieve($reference);
     }
 
     public function testInlinePayloadIsNotRetrieved(): void

@@ -72,6 +72,37 @@ final class LocalStorageDriversTestCase extends TestCase
         );
     }
 
+    public function testFileDriverHashesALongSegment(): void
+    {
+        $workflowId = \str_repeat('a', 300);
+        $payload = (new Payload())->setData('value');
+        $driver = new FileStorageDriver($this->directory);
+
+        [$claim] = $driver->store(
+            new StorageDriverStoreContext(new StorageDriverWorkflowInfo('ns', $workflowId), 'ns', new CountingLimiter()),
+            [$payload],
+        );
+
+        self::assertSame(
+            'v0/ns/ns/wt/null/wi/~' . \hash('sha256', $workflowId) . '/ri/null/d/sha256/'
+            . \hash('sha256', $payload->serializeToString()),
+            $claim->claimData['path'],
+        );
+        self::assertSame('value', $driver->retrieve(self::retrieveContext(), [$claim])[0]->getData());
+    }
+
+    public function testFileDriverRejectsABackslashInTheClaim(): void
+    {
+        $this->expectException(DataConverterException::class);
+        $this->expectExceptionMessage("Invalid stored object path '..\\..\\secret'.");
+
+        (new FileStorageDriver($this->directory))->retrieve(self::retrieveContext(), [new StorageDriverClaim([
+            'path' => '..\\..\\secret',
+            'hash_algorithm' => 'sha256',
+            'hash_value' => 'x',
+        ])]);
+    }
+
     public function testFileDriverRejectsTraversalInTheClaim(): void
     {
         $this->expectException(DataConverterException::class);

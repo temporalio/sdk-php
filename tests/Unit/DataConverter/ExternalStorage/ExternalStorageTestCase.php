@@ -25,6 +25,15 @@ final class ExternalStorageTestCase extends TestCase
         self::assertSame(64, $options->maxDriverOperations);
     }
 
+    public function testSingleDriverUnderAStringKeyIsSelectedByDefault(): void
+    {
+        $driver = new InMemoryStorageDriver();
+
+        $options = new ExternalStorage(['main' => $driver]);
+
+        self::assertSame($driver, ($options->driverSelector)(new StorageDriverSelectContext(null, 'default'), new Payload()));
+    }
+
     public function testEmptyDriverNameIsRejected(): void
     {
         $this->expectException(\InvalidArgumentException::class);

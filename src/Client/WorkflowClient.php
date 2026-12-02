@@ -53,14 +53,13 @@ use Temporal\Internal\Client\WorkflowRun;
 use Temporal\Internal\Client\WorkflowStarter;
 use Temporal\Internal\Client\WorkflowStub;
 use Temporal\Internal\Declaration\Reader\WorkflowReader;
+use Temporal\Internal\ExternalStorage\ClientExternalStorage;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Mapper\WorkflowExecutionInfoMapper;
 use Temporal\Internal\Support\Reflection;
 use Temporal\Workflow\WorkflowExecution;
 use Temporal\Workflow\WorkflowRunInterface;
 use Temporal\Workflow\WorkflowStub as WorkflowStubConverter;
-use Temporal\Internal\ExternalStorage\ExternalStorageDataConverter;
-use Temporal\Internal\ExternalStorage\ExternalStorageRunner;
 
 class WorkflowClient implements WorkflowClientInterface
 {
@@ -114,14 +113,11 @@ class WorkflowClient implements WorkflowClientInterface
             $this->converter = $pluginConverter;
         }
 
-        $externalStorage = null;
-        if ($this->clientOptions->externalStorage !== null) {
-            $externalStorage = new ExternalStorageRunner(
-                $this->clientOptions->externalStorage,
-                $this->clientOptions->namespace,
-            );
-            $this->converter = new ExternalStorageDataConverter($this->converter, $externalStorage);
-        }
+        [$this->converter, $serviceClient] = ClientExternalStorage::apply(
+            $this->clientOptions,
+            $this->converter,
+            $serviceClient,
+        );
 
         // Build interceptor pipeline: merge plugin-contributed interceptors with user-provided ones
         $provider = new CompositePipelineProvider(
@@ -137,10 +133,6 @@ class WorkflowClient implements WorkflowClientInterface
                 $this->clientOptions->payloadLimits ?? PayloadLimitOptions::new(),
                 $logger ?? new StderrLogger(),
             );
-
-            if ($externalStorage !== null) {
-                $serviceClient = $serviceClient->withExternalStorage($externalStorage);
-            }
         }
 
         // Set Temporal-Namespace metadata

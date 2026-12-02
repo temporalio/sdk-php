@@ -78,6 +78,7 @@ final class ExternalStorage
         }
 
         $this->drivers = $byName;
-        $this->driverSelector = $driverSelector ?? static fn(): StorageDriverInterface => $drivers[0];
+        $onlyDriver = \reset($byName);
+        $this->driverSelector = $driverSelector ?? static fn(): StorageDriverInterface => $onlyDriver;
     }
 }

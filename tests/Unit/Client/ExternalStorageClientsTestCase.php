@@ -59,6 +59,13 @@ use Temporal\Client\Schedule\Schedule;
 use Temporal\Client\ScheduleClient;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Workflow\WorkflowExecution;
+use Temporal\Client\GRPC\BaseClient;
+use Temporal\Client\GRPC\ServiceClientInterface;
+use Temporal\DataConverter\ActivitySerializationContext;
+use Temporal\DataConverter\ExternalStorage\StorageDriverActivityInfo;
+use Temporal\DataConverter\ExternalStorage\StorageDriverStoreContext;
+use Temporal\DataConverter\ExternalStorage\StorageDriverWorkflowInfo;
+use Temporal\Tests\Unit\Internal\ExternalStorage\Stub\InMemoryStorageDriver as RecordingStorageDriver;
 
 final class ExternalStorageClientsTestCase extends TestCase
 {
@@ -318,6 +325,71 @@ final class ExternalStorageClientsTestCase extends TestCase
         $client->newUntypedRunningWorkflowStub('wf-id', 'run-id', 'Wf')->signal('signal', 'small');
 
         self::assertFalse(ReferencePayload::isReference($this->requests['SignalWorkflowExecution'][0]->getInput()->getPayloads()[0]));
+    }
+
+    public function testClientWithoutStorageSendsInlineThroughASharedServiceClient(): void
+    {
+        $shared = $this->workflowClient(new InMemoryStorageDriver())->getServiceClient();
+        $client = new WorkflowClient($shared, new ClientOptions(), logger: new NullLogger());
+
+        $client->newUntypedRunningWorkflowStub('wf-id', 'run-id', 'Wf')->signal('signal', self::big('signal'));
+
+        self::assertFalse(ReferencePayload::isReference($this->requests['SignalWorkflowExecution'][0]->getInput()->getPayloads()[0]));
+    }
+
+    public function testStorageRequiresABaseClient(): void
+    {
+        $serviceClient = $this->createMock(ServiceClientInterface::class);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage(\sprintf(
+            'External storage requires a service client that extends %s, %s given.',
+            BaseClient::class,
+            $serviceClient::class,
+        ));
+
+        new WorkflowClient($serviceClient, $this->clientOptions(new InMemoryStorageDriver()), logger: new NullLogger());
+    }
+
+    public function testCompletionWithAWorkflowContextSendsAWorkflowTarget(): void
+    {
+        $driver = new RecordingStorageDriver();
+        $completion = $this->workflowClient($driver)
+            ->newActivityCompletionClient()
+            ->withContext(new ActivitySerializationContext('ns', 'Act', 'q', 'wf-id', 'WfType'));
+
+        $completion->completeByToken('token', self::big('result'));
+        $completion->complete('other-wf', 'run-id', 'act-id', self::big('result'));
+
+        self::assertEquals(
+            [
+                new StorageDriverWorkflowInfo('ns', 'wf-id', '', 'WfType'),
+                new StorageDriverWorkflowInfo('ns', 'other-wf', 'run-id', 'WfType'),
+            ],
+            \array_map(static fn(StorageDriverStoreContext $context) => $context->target, $driver->storeContexts),
+        );
+    }
+
+    public function testCompletionWithAStandaloneContextSendsAnActivityTarget(): void
+    {
+        $driver = new RecordingStorageDriver();
+        $completion = $this->workflowClient($driver)
+            ->newActivityCompletionClient()
+            ->withContext(new ActivitySerializationContext('ns', 'Act', 'q'));
+
+        $completion->completeByToken('token', self::big('result'));
+
+        self::assertEquals(new StorageDriverActivityInfo('ns', '', '', 'Act'), $driver->storeContexts[0]->target);
+    }
+
+    public function testCompletionByTokenWithoutContextSendsNoTarget(): void
+    {
+        $driver = new RecordingStorageDriver();
+
+        $this->workflowClient($driver)->newActivityCompletionClient()->completeByToken('token', self::big('result'));
+
+        self::assertCount(1, $driver->storeContexts);
+        self::assertNull($driver->storeContexts[0]->target);
     }
 
     protected function setUp(): void

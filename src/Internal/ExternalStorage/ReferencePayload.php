@@ -28,7 +28,8 @@ final class ReferencePayload
 
     public static function isReference(Payload $payload): bool
     {
-        $metadata = \iterator_to_array($payload->getMetadata());
+        /** @var \ArrayAccess $metadata */
+        $metadata = $payload->getMetadata();
 
         return isset($metadata[self::MARKER]) || self::isPlainReference($metadata);
     }
@@ -53,7 +54,8 @@ final class ReferencePayload
 
     public static function parse(Payload $payload): ?ExternalStorageReference
     {
-        $metadata = \iterator_to_array($payload->getMetadata());
+        /** @var \ArrayAccess $metadata */
+        $metadata = $payload->getMetadata();
         if (!self::isPlainReference($metadata)) {
             if (isset($metadata[self::MARKER])) {
                 throw new DataConverterException(
@@ -65,15 +67,16 @@ final class ReferencePayload
         }
 
         $reference = new ExternalStorageReference();
-        $reference->mergeFromJsonString($payload->getData(), true);
+        try {
+            $reference->mergeFromJsonString($payload->getData(), true);
+        } catch (\Exception $e) {
+            throw new DataConverterException('The external storage reference is not valid JSON.', previous: $e);
+        }
 
         return $reference;
     }
 
-    /**
-     * @param array<array-key, mixed> $metadata
-     */
-    private static function isPlainReference(array $metadata): bool
+    private static function isPlainReference(\ArrayAccess $metadata): bool
     {
         return ($metadata[EncodingKeys::METADATA_ENCODING_KEY] ?? null) === EncodingKeys::METADATA_ENCODING_PROTOBUF_JSON
             && ($metadata[EncodingKeys::METADATA_MESSAGE_TYPE] ?? null) === self::MESSAGE_TYPE;
