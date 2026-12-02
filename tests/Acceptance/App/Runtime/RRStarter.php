@@ -62,16 +62,15 @@ final class RRStarter
             $rrCommand[] = '-o';
             $rrCommand[] = "tls.cert={$run->tlsCert}";
         }
-        $s3Endpoint = \getenv('TEMPORAL_TESTS_S3_ENDPOINT');
-        if (\is_string($s3Endpoint) && $s3Endpoint !== '') {
-            $rrCommand[] = '-o';
-            $rrCommand[] = 'temporal.external_storage.payload_size_threshold=1024';
-            $rrCommand[] = '-o';
-            $rrCommand[] = 'temporal.external_storage.s3.bucket=' . \getenv('TEMPORAL_TESTS_S3_BUCKET');
-            $rrCommand[] = '-o';
-            $rrCommand[] = "temporal.external_storage.s3.endpoint={$s3Endpoint}";
-            $rrCommand[] = '-o';
-            $rrCommand[] = 'temporal.external_storage.s3.force_path_style=true';
+        foreach ($allowedTestClasses as $class) {
+            if (!\is_subclass_of($class, RoadRunnerOptionsProvider::class)) {
+                continue;
+            }
+
+            foreach ($class::roadRunnerOptions() as $option) {
+                $rrCommand[] = '-o';
+                $rrCommand[] = $option;
+            }
         }
 
         $envs = [];

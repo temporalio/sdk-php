@@ -68,17 +68,22 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TEMPORAL_HEADLESS: true
-      TEMPORAL_TESTS_S3_ENDPOINT: http://127.0.0.1:9090
-      TEMPORAL_TESTS_S3_BUCKET: temporal-payloads
+      TEMPORAL_S3_ENDPOINT: http://127.0.0.1:9090
+      TEMPORAL_S3_BUCKET: temporal-payloads
       AWS_REGION: us-east-1
       AWS_ACCESS_KEY_ID: test
       AWS_SECRET_ACCESS_KEY: test
     services:
       s3:
-        image: adobe/s3mock:5.2.3
+        image: adobe/s3mock:5.2.3@sha256:ab01a6946750f451ca215a47e91030695b260e4003b8a5a6201d25029b8fca92
         ports:
           - 9090:9090
     steps:
+      - name: Set Git To Use LF
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+
       - name: Check Out Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
@@ -88,11 +93,31 @@ jobs:
           php-version: 8.4
           extensions: dom, sockets, grpc, curl, protobuf
 
+      - name: Validate composer.json and composer.lock
+        run: composer validate --strict
+
       - name: Install dependencies with composer
         uses: ramsey/composer-install@5c2bcf28d7b060ef3c601d7b476d5430a7b46c27 # v4
 
+      - name: Restore the DLoad version registry
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: runtime/dload-cache
+          key: dload-registry-${{ github.run_id }}-external-storage
+          restore-keys: dload-registry-
+
       - name: Download binaries
         run: composer get:binaries
+        env:
+          DLOAD_CACHE_DIR: runtime/dload-cache
+
+      - name: Wait for the S3 server
+        run: |
+          for attempt in $(seq 1 60); do
+            curl --silent --fail --output /dev/null "$TEMPORAL_S3_ENDPOINT" && exit 0
+            sleep 1
+          done
+          exit 1
 
       - name: Run tests
         run: composer test:accept-external-storage

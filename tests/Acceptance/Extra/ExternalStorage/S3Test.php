@@ -20,6 +20,7 @@ use Temporal\DataConverter\ExternalStorage\S3\S3StorageDriver;
 use Temporal\Internal\ExternalStorage\PayloadWalker;
 use Temporal\Internal\ExternalStorage\ReferencePayload;
 use Temporal\Tests\Acceptance\App\Runtime\Feature;
+use Temporal\Tests\Acceptance\App\Runtime\RoadRunnerOptionsProvider;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
 use Temporal\Workflow;
@@ -29,10 +30,20 @@ use Temporal\Workflow\UpdateMethod;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-class S3Test extends TestCase
+class S3Test extends TestCase implements RoadRunnerOptionsProvider
 {
     private const THRESHOLD = 1024;
     private const SIZE = 4096;
+
+    public static function roadRunnerOptions(): array
+    {
+        return [
+            'temporal.external_storage.payload_size_threshold=' . self::THRESHOLD,
+            'temporal.external_storage.s3.bucket=' . self::env('TEMPORAL_S3_BUCKET'),
+            'temporal.external_storage.s3.endpoint=' . self::env('TEMPORAL_S3_ENDPOINT'),
+            'temporal.external_storage.s3.force_path_style=true',
+        ];
+    }
 
     #[Test]
     public function clientAndWorkerExchangePayloadsThroughTheBucket(
@@ -40,11 +51,15 @@ class S3Test extends TestCase
         State $runtime,
         Feature $feature,
     ): void {
-        $bucket = self::env('TEMPORAL_TESTS_S3_BUCKET');
+        $bucket = self::env('TEMPORAL_S3_BUCKET');
         $s3 = new S3Client([
             'region' => self::env('AWS_REGION'),
-            'endpoint' => self::env('TEMPORAL_TESTS_S3_ENDPOINT'),
+            'endpoint' => self::env('TEMPORAL_S3_ENDPOINT'),
             'use_path_style_endpoint' => true,
+            'credentials' => [
+                'key' => self::env('AWS_ACCESS_KEY_ID'),
+                'secret' => self::env('AWS_SECRET_ACCESS_KEY'),
+            ],
         ]);
         if (!$s3->doesBucketExistV2($bucket)) {
             $s3->createBucket(['Bucket' => $bucket]);

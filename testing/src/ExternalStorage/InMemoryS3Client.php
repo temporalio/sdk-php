@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Temporal\Testing\ExternalStorage;
 
-use Temporal\DataConverter\ExternalStorage\S3\S3ClientInterface;
+use Temporal\DataConverter\ExternalStorage\S3\S3StorageClientInterface;
 
-final class InMemoryS3Client implements S3ClientInterface
+/**
+ * @experimental This API is experimental and may change in the future.
+ */
+final class InMemoryS3Client implements S3StorageClientInterface
 {
     /** @var array<string, string> */
     public array $objects = [];
@@ -26,6 +29,10 @@ final class InMemoryS3Client implements S3ClientInterface
 
     public function getObject(string $bucket, string $key): string
     {
+        if (!isset($this->objects["$bucket/$key"])) {
+            throw new \RuntimeException("No object '$bucket/$key'.");
+        }
+
         return $this->objects["$bucket/$key"];
     }
 }

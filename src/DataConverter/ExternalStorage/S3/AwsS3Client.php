@@ -12,15 +12,15 @@ declare(strict_types=1);
 namespace Temporal\DataConverter\ExternalStorage\S3;
 
 use Aws\S3\Exception\S3Exception;
-use Aws\S3\S3ClientInterface as AwsS3ClientInterface;
+use Aws\S3\S3ClientInterface;
 
 /**
  * @experimental This API is experimental and may change in the future.
  */
-final class AwsS3Client implements S3ClientInterface
+final class AwsS3Client implements S3StorageClientInterface
 {
     public function __construct(
-        private readonly AwsS3ClientInterface $client,
+        private readonly S3ClientInterface $client,
     ) {}
 
     public function putObject(string $bucket, string $key, string $data): void

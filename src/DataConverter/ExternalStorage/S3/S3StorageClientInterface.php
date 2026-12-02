@@ -14,7 +14,7 @@ namespace Temporal\DataConverter\ExternalStorage\S3;
 /**
  * @experimental This API is experimental and may change in the future.
  */
-interface S3ClientInterface
+interface S3StorageClientInterface
 {
     public function putObject(string $bucket, string $key, string $data): void;
 
