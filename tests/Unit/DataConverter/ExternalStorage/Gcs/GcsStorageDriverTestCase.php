@@ -86,10 +86,16 @@ final class GcsStorageDriverTestCase extends TestCase
         $client = new InMemoryGcsClient();
         $driver = new GcsStorageDriver($client, 'bucket');
         [$claim] = $driver->store(self::storeContext(null), [(new Payload())->setData('original')]);
-        $client->objects['bucket/' . $claim->claimData['object_name']] = (new Payload())->setData('tampered')->serializeToString();
+        $tampered = (new Payload())->setData('tampered')->serializeToString();
+        $client->objects['bucket/' . $claim->claimData['object_name']] = $tampered;
 
         $this->expectException(DataConverterException::class);
-        $this->expectExceptionMessage('Integrity check failed');
+        $this->expectExceptionMessage(\sprintf(
+            'Integrity check failed [bucket=bucket, object_name=%s]: expected hash %s, got %s.',
+            $claim->claimData['object_name'],
+            $claim->claimData['hash_value'],
+            \hash('sha256', $tampered),
+        ));
 
         $driver->retrieve(self::retrieveContext(), [$claim]);
     }
