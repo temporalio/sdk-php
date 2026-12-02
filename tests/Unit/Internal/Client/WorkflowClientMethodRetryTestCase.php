@@ -47,11 +47,18 @@ final class WorkflowClientMethodRetryTestCase extends TestCase
         self::assertSame(30, $request->getRetryPolicy()?->getMaximumInterval()?->getSeconds());
     }
 
-    public function testCronScheduleIsIgnored(): void
+    public function testCronScheduleComesFromCronScheduleAttribute(): void
     {
         $request = $this->startRequest(null);
 
-        self::assertSame('', $request->getCronSchedule());
+        self::assertSame('0 * * * *', $request->getCronSchedule());
+    }
+
+    public function testUserCronScheduleTakesPrecedenceOverCronScheduleAttribute(): void
+    {
+        $request = $this->startRequest(WorkflowOptions::new()->withCronSchedule('*/5 * * * *'));
+
+        self::assertSame('*/5 * * * *', $request->getCronSchedule());
     }
 
     private function startRequest(?WorkflowOptions $options): StartWorkflowExecutionRequest

@@ -322,7 +322,10 @@ class WorkflowClient implements WorkflowClientInterface
         ?WorkflowOptions $options = null,
     ): object {
         $workflow = $this->reader->fromClass($class);
-        $options = ($options ?? WorkflowOptions::new())->mergeWith($workflow->getMethodRetry());
+        $options = ($options ?? WorkflowOptions::new())->mergeWith(
+            $workflow->getMethodRetry(),
+            $workflow->getCronSchedule(),
+        );
 
         return new WorkflowProxy(
             $this,
