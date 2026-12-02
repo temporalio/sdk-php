@@ -62,16 +62,6 @@ final class RRStarter
             $rrCommand[] = '-o';
             $rrCommand[] = "tls.cert={$run->tlsCert}";
         }
-        foreach ($allowedTestClasses as $class) {
-            if (!\is_subclass_of($class, RoadRunnerOptionsProvider::class)) {
-                continue;
-            }
-
-            foreach ($class::roadRunnerOptions() as $option) {
-                $rrCommand[] = '-o';
-                $rrCommand[] = $option;
-            }
-        }
 
         $envs = [];
         $runId = \getenv('TEMPORAL_TRANSCRIPT_RUN_ID');
