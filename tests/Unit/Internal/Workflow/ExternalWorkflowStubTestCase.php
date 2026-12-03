@@ -68,7 +68,7 @@ final class ExternalWorkflowStubTestCase extends TestCase
             new WorkflowExecution('workflow-id', 'run-id'),
             (new PipelineProvider([]))->getPipeline(WorkflowOutboundCallsInterceptor::class),
         );
-        $stub->cancel($reason);
+        $stub->cancelAsync($reason);
 
         self::assertInstanceOf(CancelExternalWorkflow::class, $captured);
 
