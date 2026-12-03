@@ -30,11 +30,11 @@ interface ExternalWorkflowStubInterface
      */
     public function signalAsync(string $name, array $args = []): PromiseInterface;
 
-    public function cancel(): void;
+    public function cancel(?string $reason = null): void;
 
     /**
      * @internal
      * @return PromiseInterface<mixed>
      */
-    public function cancelAsync(): PromiseInterface;
+    public function cancelAsync(?string $reason = null): PromiseInterface;
 }

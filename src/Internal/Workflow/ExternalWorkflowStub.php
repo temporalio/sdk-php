@@ -73,21 +73,31 @@ final class ExternalWorkflowStub implements ExternalWorkflowStubInterface
         ));
     }
 
-    public function cancel(): void
+    public function cancel(?string $reason = null): void
     {
         Awaiter::assertManaged();
 
-        Awaiter::await($this->cancelAsync(), interruptOnCancel: false);
+        Awaiter::await($this->cancelAsync($reason), interruptOnCancel: false);
     }
 
-    public function cancelAsync(): PromiseInterface
+    public function cancelAsync(?string $reason = null): PromiseInterface
     {
         return $this->callsInterceptor->with(
             fn(CancelExternalWorkflowInput $input): PromiseInterface => $this
-                ->request(new CancelExternalWorkflow($input->namespace, $input->workflowId, $input->runId)),
+                ->request(new CancelExternalWorkflow(
+                    $input->namespace,
+                    $input->workflowId,
+                    $input->runId,
+                    $input->reason,
+                )),
             /** @see WorkflowOutboundCallsInterceptor::cancelExternalWorkflow() */
             'cancelExternalWorkflow',
-        )(new CancelExternalWorkflowInput('', $this->execution->getID(), $this->execution->getRunID()));
+        )(new CancelExternalWorkflowInput(
+            '',
+            $this->execution->getID(),
+            $this->execution->getRunID(),
+            $reason,
+        ));
     }
 
     private function request(RequestInterface $request): PromiseInterface
