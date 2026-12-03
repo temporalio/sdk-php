@@ -54,6 +54,79 @@ final class ScopeCancelCommandOrderTestCase extends TestCase
         self::assertSame(['Cancel', 'NewTimer'], $this->queuedCommandNames());
     }
 
+    public function testChildScopeTimerCancelIsQueuedBeforeCommandsFromTheCatchBlock(): void
+    {
+        $this->startRoot(static function (): string {
+            Workflow::async(static fn() => Workflow::timer(100));
+
+            try {
+                Workflow::await(static fn(): bool => false);
+            } catch (CanceledFailure) {
+                Workflow::asyncDetached(static fn() => Workflow::timer(7));
+            }
+
+            return 'done';
+        });
+        $this->flush();
+        $this->sendQueuedCommands();
+
+        $this->root->cancel(new CanceledFailure('operator asked'));
+        $this->flush();
+
+        self::assertSame(['Cancel', 'NewTimer'], $this->queuedCommandNames());
+    }
+
+    public function testActivityCancelAfterAChildScopeIsQueuedBeforeCommandsFromTheCatchBlock(): void
+    {
+        $this->startRoot(static function (): string {
+            Workflow::async(static fn() => Workflow::await(static fn(): bool => false));
+            Workflow::newUntypedActivityStub(ActivityOptions::new()->withStartToCloseTimeout(5))
+                ->executeAsync('PendingActivity');
+
+            try {
+                Workflow::await(static fn(): bool => false);
+            } catch (CanceledFailure) {
+                Workflow::asyncDetached(static fn() => Workflow::timer(7));
+            }
+
+            return 'done';
+        });
+        $this->flush();
+        $this->sendQueuedCommands();
+
+        $this->root->cancel(new CanceledFailure('operator asked'));
+        $this->flush();
+
+        self::assertSame(['Cancel', 'NewTimer'], $this->queuedCommandNames());
+    }
+
+    public function testChildScopeTimerCancelIsQueuedBeforeTheWorkflowCompletes(): void
+    {
+        $queuedOnCompletion = null;
+
+        $this->startRoot(static function (): string {
+            Workflow::async(static fn() => Workflow::timer(100));
+
+            try {
+                Workflow::await(static fn(): bool => false);
+            } catch (CanceledFailure) {
+                return 'cancelled';
+            }
+
+            return 'done';
+        });
+        $this->root->then(function () use (&$queuedOnCompletion): void {
+            $queuedOnCompletion = $this->queuedCommandNames();
+        });
+        $this->flush();
+        $this->sendQueuedCommands();
+
+        $this->root->cancel(new CanceledFailure('operator asked'));
+        $this->flush();
+
+        self::assertSame(['Cancel'], $queuedOnCompletion);
+    }
+
     protected function setUp(): void
     {
         $this->factory = new WorkerFactoryMock(DataConverter::createDefault());

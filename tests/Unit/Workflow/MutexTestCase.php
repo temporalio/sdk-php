@@ -10,7 +10,6 @@ use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\ExceptionInterceptor;
-use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
 use Temporal\Internal\Declaration\WorkflowInstance\QueryDispatcher;
@@ -61,22 +60,29 @@ final class MutexTestCase extends TestCase
         self::assertTrue($mutex->tryLock());
     }
 
-    public function testTryLockFailsWhileWaitersAreQueuedEvenWhenUnlocked(): void
+    public function testUnlockHandsTheLockToTheFirstWaiter(): void
     {
         $mutex = new Mutex();
+        $acquired = false;
 
-        $this->startRoot(static function () use ($mutex): void {
+        $this->startRoot(static function () use ($mutex, &$acquired): void {
             $mutex->lock();
-            Workflow::async(static function () use ($mutex): void {
+            Workflow::async(static function () use ($mutex, &$acquired): void {
                 $mutex->lock();
+                $acquired = true;
             });
         });
 
-        self::assertSame(1, $this->context->pendingConditionCount());
+        self::assertFalse($acquired);
 
         $mutex->unlock();
-        self::assertFalse($mutex->isLocked());
+        self::assertTrue($mutex->isLocked());
         self::assertFalse($mutex->tryLock());
+
+        $this->flushConditions();
+
+        self::assertTrue($acquired);
+        self::assertTrue($mutex->isLocked());
     }
 
     public function testQueuedLocksAcquireInRegistrationOrder(): void
@@ -111,7 +117,6 @@ final class MutexTestCase extends TestCase
         });
 
         self::assertSame([], $events);
-        self::assertSame(3, $this->context->pendingConditionCount());
 
         $mutex->unlock();
         $this->flushConditions();
@@ -124,10 +129,9 @@ final class MutexTestCase extends TestCase
 
         self::assertSame(['first', 'second', 'third'], $events);
         self::assertFalse($mutex->isLocked());
-        self::assertSame(0, $this->context->pendingConditionCount());
     }
 
-    public function testCancellingQueuedLockRemovesWaiterAndUnblocksTheNextOne(): void
+    public function testCancellingAScopeDoesNotInterruptItsQueuedLock(): void
     {
         $mutex = new Mutex();
         $events = [];
@@ -140,6 +144,7 @@ final class MutexTestCase extends TestCase
             $cancelled = Workflow::async(static function () use ($mutex, &$events): void {
                 $mutex->lock();
                 $events[] = 'cancelled';
+                $mutex->unlock();
             });
             $cancelled->catch(static function (\Throwable $reason) use (&$error): void {
                 $error = $reason;
@@ -153,19 +158,18 @@ final class MutexTestCase extends TestCase
         });
 
         self::assertInstanceOf(CancellationScopeInterface::class, $cancelled);
-        self::assertSame(2, $this->context->pendingConditionCount());
 
         $cancelled->cancel();
         $this->factory->tick();
 
         self::assertTrue($cancelled->isCancelled());
-        self::assertInstanceOf(CanceledFailure::class, $error);
+        self::assertNull($error);
         self::assertSame([], $events);
 
         $mutex->unlock();
         $this->flushConditions();
 
-        self::assertSame(['next'], $events);
+        self::assertSame(['cancelled', 'next'], $events);
         self::assertFalse($mutex->isLocked());
     }
 

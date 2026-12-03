@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Temporal\Workflow;
 
-use Temporal\Internal\Workflow\WorkflowContext;
-use Temporal\Workflow;
+use React\Promise\Deferred;
+use Temporal\Internal\Workflow\Process\Awaiter;
 
 /**
  * Use the mutex as an await condition when the Workflow should continue only
@@ -22,7 +22,7 @@ final class Mutex
 {
     private bool $locked = false;
 
-    /** @var list<object> FIFO acquisition tickets. */
+    /** @var Deferred[] */
     private array $waiters = [];
 
     /**
@@ -41,31 +41,11 @@ final class Mutex
             return $this;
         }
 
-        $ticket = new \stdClass();
-        $this->waiters[] = $ticket;
-        $acquired = false;
+        $waiter = new Deferred();
+        $this->waiters[] = $waiter;
+        Awaiter::await($waiter->promise(), interruptOnCancel: false);
 
-        try {
-            Workflow::await(
-                fn(): bool => !$this->locked && ($this->waiters[0] ?? null) === $ticket,
-            );
-            $this->locked = true;
-            $acquired = true;
-            return $this;
-        } finally {
-            $wasFirst = ($this->waiters[0] ?? null) === $ticket;
-            $index = \array_search($ticket, $this->waiters, true);
-            if ($index !== false) {
-                \array_splice($this->waiters, $index, 1);
-            }
-
-            if (!$acquired && $wasFirst && !$this->locked) {
-                $context = Workflow::getCurrentContext();
-                if ($context instanceof WorkflowContext) {
-                    $context->resolveConditions();
-                }
-            }
-        }
+        return $this;
     }
 
     /**
@@ -75,7 +55,7 @@ final class Mutex
      */
     public function tryLock(): bool
     {
-        if ($this->locked || $this->waiters !== []) {
+        if ($this->locked) {
             return false;
         }
 
@@ -88,7 +68,12 @@ final class Mutex
      */
     public function unlock(): void
     {
-        $this->locked = false;
+        if ($this->waiters === []) {
+            $this->locked = false;
+            return;
+        }
+
+        \array_shift($this->waiters)->resolve($this);
     }
 
     /**
