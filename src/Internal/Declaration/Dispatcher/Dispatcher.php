@@ -112,19 +112,20 @@ class Dispatcher implements DispatcherInterface
                     throw new \BadMethodCallException($message, $type, $error);
                 });
 
-
-                if (!$fun->isStatic()) {
-                    return $closure->call($ctx, ...$arguments);
-                }
-
-                $bound = $closure->bindTo(null, $ctx::class);
-
-                return $bound === null
-                    ? $closure(...$arguments)
-                    : $bound(...$arguments);
+                $bound = $fun->isStatic()
+                    ? $closure->bindTo(null, $ctx::class)
+                    : \Closure::bind($closure, $ctx, $ctx::class);
             } finally {
                 \restore_error_handler();
             }
+
+            if (!$fun->isStatic()) {
+                return $closure->call($ctx, ...$arguments);
+            }
+
+            return $bound === null
+                ? $closure(...$arguments)
+                : $bound(...$arguments);
         };
     }
 

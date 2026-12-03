@@ -449,7 +449,20 @@ class Scope implements CancellationScopeInterface, Destroyable
             return $handlers;
         }
 
-        return [$suspensionID => $handlers[$suspensionID]] + $handlers;
+        $suspension = [$suspensionID => $handlers[$suspensionID]];
+        unset($handlers[$suspensionID]);
+
+        $firstChildID = \array_key_first(\array_intersect_key($handlers, $this->children));
+
+        if ($firstChildID === null) {
+            return $handlers + $suspension;
+        }
+
+        $position = \array_search($firstChildID, \array_keys($handlers), true);
+
+        return \array_slice($handlers, 0, $position, true)
+            + $suspension
+            + \array_slice($handlers, $position, null, true);
     }
 
     private function addOnCancel(callable $handler, bool $cancellable = true): int

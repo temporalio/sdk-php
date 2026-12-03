@@ -25,6 +25,7 @@ use Temporal\Internal\Workflow\Input;
 use Temporal\Internal\Workflow\ScopeContext;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
+use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\Logger\StderrLogger;
 use Temporal\Workflow;
 use Temporal\Workflow\CancellationScopeInterface;
@@ -398,8 +399,9 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         }
     }
 
-    public function testAwaitPredicateIsAllowedToSuspendTheEnclosingFiber(): void
+    public function testAwaitPredicateIsAllowedToSuspendTheEnclosingFiberWithoutReadOnlyCallbacks(): void
     {
+        FeatureFlags::$readOnlyWorkflowCallbacks = false;
         $gate = new Deferred();
         $log = [];
         $flag = false;
@@ -471,6 +473,7 @@ final class ScopeFiberFlowControlTestCase extends TestCase
 
     protected function tearDown(): void
     {
+        FeatureFlags::$readOnlyWorkflowCallbacks = true;
         Workflow::setCurrentContext(null);
     }
 

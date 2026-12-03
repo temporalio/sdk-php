@@ -23,4 +23,19 @@ final class DispatcherTestCase extends TestCase
         self::assertNull($dispatcher->dispatch($this, []));
         self::assertSame(1, $calls);
     }
+
+    public function testClosureKeepsItsStaticVariablesBetweenDispatches(): void
+    {
+        $handler = function (): int {
+            static $calls = 0;
+            return ++$calls;
+        };
+
+        $dispatcher = new Dispatcher(new \ReflectionFunction($handler));
+
+        self::assertSame(
+            [1, 2, 3],
+            [$dispatcher->dispatch($this, []), $dispatcher->dispatch($this, []), $dispatcher->dispatch($this, [])],
+        );
+    }
 }

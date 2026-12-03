@@ -51,11 +51,9 @@ final class Awaiter
 
     public static function assertManaged(): void
     {
-        $fiber = \Fiber::getCurrent();
+        $context = Workflow::getCurrentContext();
 
-        if ($fiber === null || self::$managedFibers === null || !isset(self::$managedFibers[$fiber])) {
-            $context = Workflow::getCurrentContext();
-
+        if (!self::isManaged()) {
             if ($context instanceof WorkflowContext) {
                 $context->assertWritable();
             }
@@ -64,6 +62,10 @@ final class Awaiter
                 'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. '
                 . 'This one was called from a promise callback or another unmanaged context.',
             );
+        }
+
+        if ($context instanceof WorkflowContext) {
+            $context->assertOutsideReadOnlyCallback();
         }
     }
 
