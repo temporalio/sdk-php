@@ -24,6 +24,7 @@ use Temporal\Interceptor\WorkflowInbound\UpdateInput;
 use Temporal\Internal\Declaration\MethodHandler;
 use Temporal\Internal\ServiceContainer;
 use Temporal\Internal\Support\Facade;
+use Temporal\Internal\Transport\CompletableResult;
 use Temporal\Internal\Transport\Request\Cancel;
 use Temporal\Internal\Workflow\ScopeContext;
 use Temporal\Internal\Workflow\WorkflowContext;
@@ -518,9 +519,12 @@ class Scope implements CancellationScopeInterface, Destroyable
                     $this->handleError($e);
                 },
             );
-
-            throw $e;
         };
+
+        if ($promise instanceof CompletableResult) {
+            $promise->addAwaiter($onFulfilled, $onRejected);
+            return;
+        }
 
         $promise
             ->then($onFulfilled, $onRejected)

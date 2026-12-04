@@ -17,6 +17,9 @@ use Temporal\Worker\LoopInterface;
 use Temporal\Internal\Support\Facade;
 use Temporal\Workflow\WorkflowContextInterface;
 
+use function React\Promise\reject;
+use function React\Promise\resolve;
+
 /**
  * @template T of mixed
  * @implements CompletableResultInterface<T>
@@ -33,8 +36,15 @@ class CompletableResult implements CompletableResultInterface
     private WorkflowContextInterface $context;
     private LoopInterface $loop;
     private PromiseInterface $promise;
-    private Deferred $deferred;
+    private ?\Throwable $error = null;
+    private ?Deferred $deferred = null;
+    private ?PromiseInterface $settled = null;
     private string $layer;
+
+    /**
+     * @var list<array{callable(mixed): mixed, callable(\Throwable): mixed}>
+     */
+    private array $awaiters = [];
 
     /**
      * CompletableResult constructor.
@@ -47,7 +57,6 @@ class CompletableResult implements CompletableResultInterface
     ) {
         $this->context = $context;
         $this->loop = $loop;
-        $this->deferred = new Deferred();
         $this->layer = $layer;
 
         $this->promise = $promise->then(
@@ -88,7 +97,40 @@ class CompletableResult implements CompletableResultInterface
      */
     public function promise(): PromiseInterface
     {
+        if ($this->deferred === null) {
+            $this->deferred = new Deferred();
+
+            foreach ($this->awaiters as [$onFulfilled, $onRejected]) {
+                $this->then($onFulfilled, $onRejected);
+            }
+
+            $this->awaiters = [];
+
+            if ($this->settled !== null) {
+                $this->deferred->resolve($this->settled);
+            }
+        }
+
         return $this->deferred->promise();
+    }
+
+    /**
+     * @param callable(mixed): mixed $onFulfilled
+     * @param callable(\Throwable): mixed $onRejected
+     */
+    public function addAwaiter(callable $onFulfilled, callable $onRejected): void
+    {
+        if ($this->deferred !== null) {
+            $this->then($onFulfilled, $onRejected);
+            return;
+        }
+
+        if ($this->settled !== null) {
+            $this->notify($this->settled, $onFulfilled, $onRejected);
+            return;
+        }
+
+        $this->awaiters[] = [$onFulfilled, $onRejected];
     }
 
     public function catch(callable $onRejected): PromiseInterface
@@ -131,22 +173,48 @@ class CompletableResult implements CompletableResultInterface
 
         $this->loop->once(
             $this->layer,//LoopInterface::ON_CALLBACK,
-            function (): void {
-                Facade::usingContext($this->context, fn() => $this->deferred->resolve($this->value));
-            },
+            $this->settle(...),
         );
     }
 
     private function onRejected(\Throwable $e): void
     {
         $this->resolved = true;
+        $this->error = $e;
 
         $this->loop->once(
             $this->layer,//  LoopInterface::ON_CALLBACK,
-            function () use ($e): void {
-                Facade::usingContext($this->context, fn() => $this->deferred->reject($e));
-            },
+            $this->settle(...),
         );
+    }
+
+    private function settle(): void
+    {
+        $deferred = $this->deferred;
+        if ($deferred !== null) {
+            Facade::usingContext($this->context, function () use ($deferred): void {
+                if ($this->error === null) {
+                    $deferred->resolve($this->value);
+                    return;
+                }
+
+                $deferred->reject($this->error);
+            });
+            return;
+        }
+
+        $settled = $this->settled = $this->error === null ? resolve($this->value) : reject($this->error);
+        $awaiters = $this->awaiters;
+        $this->awaiters = [];
+
+        foreach ($awaiters as [$onFulfilled, $onRejected]) {
+            $this->notify($settled, $onFulfilled, $onRejected);
+        }
+    }
+
+    private function notify(PromiseInterface $settled, callable $onFulfilled, callable $onRejected): void
+    {
+        Facade::usingContext($this->context, static fn(): PromiseInterface => $settled->then($onFulfilled, $onRejected));
     }
 
     /**
