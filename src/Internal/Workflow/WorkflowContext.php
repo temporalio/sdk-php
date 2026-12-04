@@ -187,24 +187,26 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
 
     public function setReadonly(bool $value = true): static
     {
-        $this->readonly = $value;
+        $this->root()->readonly = $value;
         return $this;
     }
 
     public function isReadonly(): bool
     {
-        return $this->readonly || $this->inReadOnlyCallback;
+        $root = $this->root();
+        return $root->readonly || $root->inReadOnlyCallback;
     }
 
     public function assertWritable(): void
     {
-        if ($this->inReadOnlyCallback) {
+        $root = $this->root();
+        if ($root->inReadOnlyCallback) {
             throw new IllegalStateException(
                 'Workflow calls that send commands are not allowed inside read-only callbacks.',
             );
         }
 
-        if ($this->readonly) {
+        if ($root->readonly) {
             throw new \RuntimeException('Workflow is not initialized.');
         }
     }
@@ -216,16 +218,17 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
      */
     public function runReadOnly(callable $callback): mixed
     {
-        if ($this->inReadOnlyCallback || !FeatureFlags::$readOnlyWorkflowCallbacks) {
+        $root = $this->root();
+        if ($root->inReadOnlyCallback || !FeatureFlags::$readOnlyWorkflowCallbacks) {
             return $callback();
         }
 
-        $this->inReadOnlyCallback = true;
+        $root->inReadOnlyCallback = true;
 
         try {
             return $callback();
         } finally {
-            $this->inReadOnlyCallback = false;
+            $root->inReadOnlyCallback = false;
         }
     }
 
@@ -583,12 +586,12 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
 
     public function getStackTrace(): string
     {
-        return StackRenderer::renderString($this->trace);
+        return StackRenderer::renderString($this->root()->trace);
     }
 
     public function getEnhancedStackTrace(): EnhancedStackTrace
     {
-        return StackRenderer::renderProto($this->trace);
+        return StackRenderer::renderProto($this->root()->trace);
     }
 
     public function allHandlersFinished(): bool
@@ -947,7 +950,12 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             return;
         }
 
-        $this->trace = \debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS);
+        $this->root()->trace = \debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS);
+    }
+
+    protected function root(): self
+    {
+        return $this;
     }
 
     private function bindOutboundSerializationContext(RequestInterface $request): void

@@ -14,7 +14,6 @@ namespace Temporal\Internal\Workflow;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
 use Temporal\Exception\Failure\CanceledFailure;
-use Temporal\Exception\IllegalStateException;
 use Temporal\Internal\Transport\CompletableResult;
 use Temporal\Internal\Workflow\Process\Scope;
 use Temporal\Worker\Transport\Command\RequestInterface;
@@ -28,6 +27,7 @@ class ScopeContext extends WorkflowContext implements ScopedContextInterface
     private \Closure $onRequest;
 
     private WorkflowContext $parent;
+    private WorkflowContext $root;
     private Scope $scope;
     private ?UpdateContext $updateContext = null;
 
@@ -52,30 +52,15 @@ class ScopeContext extends WorkflowContext implements ScopedContextInterface
         );
 
         $ctx->parent = $context;
+        $ctx->root = $context->root();
         $ctx->scope = $scope;
         $ctx->onRequest = $onRequest;
         $ctx->updateContext = $updateContext;
-        $ctx->readonly = $context->readonly;
-        /** @psalm-suppress UnsupportedPropertyReferenceUsage */
-        $ctx->inReadOnlyCallback = &$context->inReadOnlyCallback;
         $ctx->continueAsNew = $context->continueAsNew;
-        $ctx->trace = &$context->trace;
         $ctx->currentDetails = &$context->currentDetails;
         $ctx->childWorkflowSequence = &$context->childWorkflowSequence;
 
         return $ctx;
-    }
-
-    #[\Override]
-    public function assertWritable(): void
-    {
-        if ($this->inReadOnlyCallback) {
-            throw new IllegalStateException(
-                'Workflow calls that send commands are not allowed inside read-only callbacks.',
-            );
-        }
-
-        $this->parent->assertWritable();
     }
 
     public function async(callable $handler): CancellationScopeInterface
@@ -144,6 +129,12 @@ class ScopeContext extends WorkflowContext implements ScopedContextInterface
     {
         parent::destroy();
         unset($this->scope, $this->parent, $this->onRequest);
+    }
+
+    #[\Override]
+    protected function root(): WorkflowContext
+    {
+        return $this->root;
     }
 
     protected function addCondition(string $conditionGroupId, callable $condition): PromiseInterface

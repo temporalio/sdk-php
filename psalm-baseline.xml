@@ -1006,12 +1006,12 @@
     <PropertyNotSetInConstructor>
       <code><![CDATA[$onRequest]]></code>
       <code><![CDATA[$parent]]></code>
+      <code><![CDATA[$root]]></code>
       <code><![CDATA[$scope]]></code>
     </PropertyNotSetInConstructor>
     <UnsupportedPropertyReferenceUsage>
       <code><![CDATA[$ctx->childWorkflowSequence = &$context->childWorkflowSequence]]></code>
       <code><![CDATA[$ctx->currentDetails = &$context->currentDetails]]></code>
-      <code><![CDATA[$ctx->trace = &$context->trace]]></code>
     </UnsupportedPropertyReferenceUsage>
   </file>
   <file src="src/Internal/Workflow/WorkflowContext.php">
