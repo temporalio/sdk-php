@@ -60,10 +60,18 @@ final class ProtoCodec implements CodecInterface
             $frame = new Frame();
             $frame->mergeFromString($batch);
 
+            $tickTime = null;
+            $time = null;
             foreach ($frame->getMessages() as $msg) {
+                $messageTickTime = $headers['tickTime'] ?? $msg->getTickTime();
+                if ($time === null || $messageTickTime === '' || $messageTickTime !== $tickTime) {
+                    $time = (new \DateTimeImmutable($messageTickTime))->setTimezone($this->hostTimeZone);
+                    $tickTime = $messageTickTime;
+                }
+
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $info = new TickInfo(
-                    time: (new \DateTimeImmutable($headers['tickTime'] ?? $msg->getTickTime()))->setTimezone($this->hostTimeZone),
+                    time: $time,
                     historyLength: (int) ($headers['history_length'] ?? $msg->getHistoryLength()),
                     historySize: (int) ($headers['history_size'] ?? $msg->getHistorySize()),
                     continueAsNewSuggested: (bool) ($headers['continue_as_new_suggested'] ?? $msg->getContinueAsNewSuggested()),
