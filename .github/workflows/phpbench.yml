@@ -61,19 +61,25 @@ jobs:
           rm -rf tests/Benchmark
           cp -R ../head/tests/Benchmark tests/Benchmark
           cp ../head/phpbench.json phpbench.json
-          ../head/vendor/bin/phpbench run --tag=base --progress=none
+          ../head/vendor/bin/phpbench run --tag=base --progress=none --report=aggregate
 
       - name: Compare the branch with the base branch
         working-directory: head
         run: |
           cp -R ../base/.phpbench .phpbench
           status=0
-          vendor/bin/phpbench run --ref=base --progress=dots --report=aggregate \
-            --assert='mode(variant.time.avg) <= mode(baseline.time.avg) +/- 10%' > phpbench.txt || status=$?
-          cat phpbench.txt
-          {
+          vendor/bin/phpbench run --tag=head --ref=base --progress=none --report=compare \
+            --assert='mode(variant.time.avg) <= mode(baseline.time.avg) +/- 10%' > ../phpbench-compare.txt || status=$?
+          vendor/bin/phpbench report --ref=base --report=aggregate > ../phpbench-base.txt
+          vendor/bin/phpbench report --ref=head --report=aggregate > ../phpbench-head.txt
+          for part in "Branch:head" "Comparison:compare"; do
+            echo "${part%%:*}"
+            cat "../phpbench-${part#*:}.txt"
+          done
+          for part in "Base branch:base" "Branch:head" "Comparison:compare"; do
+            echo "### ${part%%:*}"
             echo '```'
-            cat phpbench.txt
+            cat "../phpbench-${part#*:}.txt"
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          done >> "$GITHUB_STEP_SUMMARY"
           exit $status

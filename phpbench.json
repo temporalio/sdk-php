@@ -8,5 +8,28 @@
         "xdebug.mode": "off",
         "pcov.enabled": 0
     },
-    "storage.xml_storage_path": ".phpbench"
+    "storage.xml_storage_path": ".phpbench",
+    "report.generators": {
+        "compare": {
+            "generator": "expression",
+            "title": "Head compared with base",
+            "cols": [
+                "benchmark",
+                "subject",
+                "set",
+                "base",
+                "head",
+                "diff",
+                "base_rstdev",
+                "head_rstdev"
+            ],
+            "expressions": {
+                "base": "display_as_time(mode(baseline_time_avg), coalesce(first(subject_time_unit), \"time\"), first(subject_time_precision), first(subject_time_mode))",
+                "head": "display_as_time(mode(result_time_avg), coalesce(first(subject_time_unit), \"time\"), first(subject_time_precision), first(subject_time_mode))",
+                "diff": "percent_diff(mode(baseline_time_avg), mode(result_time_avg), rstdev(result_time_avg))",
+                "base_rstdev": "rstdev(baseline_time_avg)",
+                "head_rstdev": "rstdev(result_time_avg)"
+            }
+        }
+    }
 }
