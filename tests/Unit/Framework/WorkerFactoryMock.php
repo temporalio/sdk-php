@@ -167,10 +167,12 @@ class WorkerFactoryMock implements WorkerFactoryInterface, LoopInterface
 
     public function tick(): void
     {
-        $this->emit(LoopInterface::ON_SIGNAL);
-        $this->emit(LoopInterface::ON_CALLBACK);
-        $this->emit(LoopInterface::ON_QUERY);
-        $this->emit(LoopInterface::ON_TICK);
+        $this->emitLayers(
+            LoopInterface::ON_SIGNAL,
+            LoopInterface::ON_CALLBACK,
+            LoopInterface::ON_QUERY,
+            LoopInterface::ON_TICK,
+        );
     }
 
     private function boot(): void

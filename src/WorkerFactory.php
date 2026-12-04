@@ -277,11 +277,13 @@ class WorkerFactory implements WorkerFactoryInterface, LoopInterface
 
     public function tick(): void
     {
-        $this->emit(LoopInterface::ON_SIGNAL);
-        $this->emit(LoopInterface::ON_CALLBACK);
-        $this->emit(LoopInterface::ON_QUERY);
-        $this->emit(LoopInterface::ON_TICK);
-        $this->emit(LoopInterface::ON_FINALLY);
+        $this->emitLayers(
+            LoopInterface::ON_SIGNAL,
+            LoopInterface::ON_CALLBACK,
+            LoopInterface::ON_QUERY,
+            LoopInterface::ON_TICK,
+            LoopInterface::ON_FINALLY,
+        );
     }
 
     protected function createReader(): ReaderInterface

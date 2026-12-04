@@ -100,4 +100,6 @@ final class FeatureFlags
      * @since SDK 2.20.0
      */
     public static bool $readOnlyWorkflowCallbacks = true;
+
+    public static bool $flatWorkflowLoop = false;
 }

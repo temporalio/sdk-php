@@ -6,9 +6,22 @@ namespace Temporal\Tests\Unit\Internal\Events;
 
 use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Events\EventEmitterTrait;
+use Temporal\Worker\FeatureFlags;
 
 final class EventEmitterTraitTestCase extends TestCase
 {
+    private bool $flatWorkflowLoop;
+
+    protected function setUp(): void
+    {
+        $this->flatWorkflowLoop = FeatureFlags::$flatWorkflowLoop;
+    }
+
+    protected function tearDown(): void
+    {
+        FeatureFlags::$flatWorkflowLoop = $this->flatWorkflowLoop;
+    }
+
     public function testCallbacksRunInRegistrationOrderAndOnlyOnce(): void
     {
         $emitter = $this->emitter();
@@ -110,6 +123,99 @@ final class EventEmitterTraitTestCase extends TestCase
             $elapsed,
             \sprintf('Draining %d callbacks took %.2f s; the queue is not drained in linear time.', $count, $elapsed),
         );
+    }
+
+    public function testATickCalledFromACallbackRunsNestedWhenTheFlatLoopIsOff(): void
+    {
+        FeatureFlags::$flatWorkflowLoop = false;
+
+        self::assertSame(['a', 'signal', 'b', 'a after tick'], $this->runTickCalledFromACallback());
+    }
+
+    public function testATickCalledFromACallbackRestartsTheLayersAfterTheCallbackWhenTheFlatLoopIsOn(): void
+    {
+        FeatureFlags::$flatWorkflowLoop = true;
+
+        self::assertSame(['a', 'a after tick', 'signal', 'b'], $this->runTickCalledFromACallback());
+    }
+
+    public function testACallbackForAnEarlierLayerWaitsForTheNextTickWhenNoTickIsCalled(): void
+    {
+        FeatureFlags::$flatWorkflowLoop = true;
+        $loop = $this->layeredLoop();
+        $seen = [];
+
+        $loop->once('tick', static function () use ($loop, &$seen): void {
+            $seen[] = 'tick';
+            $loop->once('signal', static function () use (&$seen): void {
+                $seen[] = 'signal';
+            });
+        });
+
+        $loop->tick();
+        $afterFirstTick = $seen;
+        $loop->tick();
+
+        self::assertSame(['tick'], $afterFirstTick);
+        self::assertSame(['tick', 'signal'], $seen);
+    }
+
+    public function testChainedTicksKeepTheStackDepthConstantWhenTheFlatLoopIsOn(): void
+    {
+        FeatureFlags::$flatWorkflowLoop = true;
+        $loop = $this->layeredLoop();
+        $depths = [];
+        $chain = static function (int $left) use ($loop, &$depths, &$chain): void {
+            $depths[] = \count(\debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS));
+            if ($left === 0) {
+                return;
+            }
+            $loop->once('tick', static fn() => $chain($left - 1));
+            $loop->tick();
+        };
+
+        $loop->once('tick', static fn() => $chain(1_000));
+        $loop->tick();
+
+        self::assertCount(1_001, $depths);
+        self::assertSame([$depths[0]], \array_values(\array_unique($depths)));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function runTickCalledFromACallback(): array
+    {
+        $loop = $this->layeredLoop();
+        $seen = [];
+
+        $loop->once('tick', static function () use ($loop, &$seen): void {
+            $seen[] = 'a';
+            $loop->once('signal', static function () use (&$seen): void {
+                $seen[] = 'signal';
+            });
+            $loop->tick();
+            $seen[] = 'a after tick';
+        });
+        $loop->once('tick', static function () use (&$seen): void {
+            $seen[] = 'b';
+        });
+
+        $loop->tick();
+
+        return $seen;
+    }
+
+    private function layeredLoop(): object
+    {
+        return new class {
+            use EventEmitterTrait;
+
+            public function tick(): void
+            {
+                $this->emitLayers('signal', 'tick');
+            }
+        };
     }
 
     private function emitter(): object
