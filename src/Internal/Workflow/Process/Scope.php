@@ -285,21 +285,19 @@ class Scope implements CancellationScopeInterface, Destroyable
     /**
      * Connects promise to scope context to be cancelled on promise cancel.
      */
-    public function onAwait(Deferred $deferred): void
+    public function onAwait(Deferred $deferred): \Closure
     {
         $cancelID = $this->addOnCancel(static function (?\Throwable $e = null) use ($deferred): void {
             $deferred->reject($e ?? new CanceledFailure(''));
         });
 
         // do not cancel already complete promises
-        $cleanup = function () use ($cancelID): void {
+        return function () use ($cancelID): void {
             Facade::usingContext($this->scopeContext, function () use ($cancelID): void {
                 $this->context->resolveConditions();
                 unset($this->onCancel[$cancelID]);
             });
         };
-
-        $deferred->promise()->then($cleanup, $cleanup);
     }
 
     public function destroy(): void
@@ -377,7 +375,7 @@ class Scope implements CancellationScopeInterface, Destroyable
         }, $values)->catch($this->onException(...));
     }
 
-    protected function onRequest(RequestInterface $request, PromiseInterface $promise, bool $cancellable = true): void
+    protected function onRequest(RequestInterface $request, bool $cancellable = true): \Closure
     {
         $cancelID = $this->addOnCancel(function (?\Throwable $reason = null) use ($request, $cancellable): void {
             $client = $this->context->getClient();
@@ -401,14 +399,12 @@ class Scope implements CancellationScopeInterface, Destroyable
         }, $cancellable);
 
         // do not cancel already complete promises
-        $cleanup = function () use ($cancelID): void {
+        return function () use ($cancelID): void {
             Facade::usingContext($this->scopeContext, function () use ($cancelID): void {
                 $this->context->resolveConditions();
                 unset($this->onCancel[$cancelID]);
             });
         };
-
-        $promise->then($cleanup, $cleanup);
     }
 
     protected function makeCurrent(): void

@@ -6,8 +6,8 @@ namespace Temporal\Tests\Unit\Internal\Workflow\Process;
 
 use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
-use React\Promise\PromiseInterface;
 use Temporal\Internal\Transport\ClientInterface;
+use Temporal\Internal\Transport\Request\Cancel;
 use Temporal\Internal\Workflow\Process\Scope;
 use Temporal\Internal\Workflow\ScopeContext;
 use Temporal\Internal\Workflow\WorkflowContext;
@@ -38,7 +38,49 @@ final class ScopeOnRequestCancelTestCase extends TestCase
         $scope = new OnRequestProbeScope($context, $this->createMock(ScopeContext::class));
         $scope->cancel();
 
-        $scope->callOnRequest($request, $this->createMock(PromiseInterface::class), cancellable: false);
+        $scope->callOnRequest($request, cancellable: false);
+    }
+
+    #[Test]
+    public function pendingRequestIsCancelledWithTheScope(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->method('isQueued')->willReturn(false);
+        $client->expects($this->once())
+            ->method('request')
+            ->with($this->callback(static fn(object $command): bool => $command instanceof Cancel && $command->getRequestIds() === [42]));
+
+        $context = $this->createMock(WorkflowContext::class);
+        $context->method('getClient')->willReturn($client);
+
+        $request = $this->createMock(RequestInterface::class);
+        $request->method('getID')->willReturn(42);
+
+        $scope = new OnRequestProbeScope($context, $this->createMock(ScopeContext::class));
+        $scope->callOnRequest($request);
+
+        $scope->cancel();
+    }
+
+    #[Test]
+    public function settledRequestIsNotCancelledWithTheScope(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->never())->method('isQueued');
+        $client->expects($this->never())->method('request');
+
+        $context = $this->createMock(WorkflowContext::class);
+        $context->method('getClient')->willReturn($client);
+        $context->expects($this->once())->method('resolveConditions');
+
+        $request = $this->createMock(RequestInterface::class);
+        $request->method('getID')->willReturn(42);
+
+        $scope = new OnRequestProbeScope($context, $this->createMock(ScopeContext::class));
+        $onSettled = $scope->callOnRequest($request);
+        $onSettled();
+
+        $scope->cancel();
     }
 }
 
@@ -50,9 +92,9 @@ final class OnRequestProbeScope extends Scope
         $this->scopeContext = $scopeContext;
     }
 
-    public function callOnRequest(RequestInterface $request, PromiseInterface $promise, bool $cancellable = true): void
+    public function callOnRequest(RequestInterface $request, bool $cancellable = true): \Closure
     {
-        $this->onRequest($request, $promise, $cancellable);
+        return $this->onRequest($request, $cancellable);
     }
 
     protected function makeCurrent(): void

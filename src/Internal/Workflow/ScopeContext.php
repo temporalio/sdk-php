@@ -24,7 +24,7 @@ use Temporal\Workflow\UpdateContext;
 
 class ScopeContext extends WorkflowContext implements ScopedContextInterface
 {
-    /** @var \Closure(RequestInterface, PromiseInterface, bool $cancellable): void */
+    /** @var \Closure(RequestInterface, bool $cancellable): (\Closure(): void) */
     private \Closure $onRequest;
 
     private WorkflowContext $parent;
@@ -34,7 +34,7 @@ class ScopeContext extends WorkflowContext implements ScopedContextInterface
     /**
      * Creates scope specific context.
      *
-     * @param \Closure(RequestInterface, PromiseInterface, bool $cancellable): void $onRequest
+     * @param \Closure(RequestInterface, bool $cancellable): (\Closure(): void) $onRequest
      */
     public static function fromWorkflowContext(
         WorkflowContext $context,
@@ -109,13 +109,13 @@ class ScopeContext extends WorkflowContext implements ScopedContextInterface
         }
 
         $promise = $this->parent->request($request, cancellable: $cancellable);
-        ($this->onRequest)($request, $promise, $cancellable);
 
         return new CompletableResult(
             $this,
             $this->services->loop,
             $promise,
             $this->scope->getLayer(),
+            ($this->onRequest)($request, $cancellable),
         );
     }
 
@@ -150,13 +150,13 @@ class ScopeContext extends WorkflowContext implements ScopedContextInterface
     {
         $deferred = new Deferred();
         $this->parent->awaits[$conditionGroupId][] = [$condition, $deferred];
-        $this->scope->onAwait($deferred);
 
         return new CompletableResult(
             $this,
             $this->services->loop,
             $deferred->promise(),
             $this->scope->getLayer(),
+            $this->scope->onAwait($deferred),
         );
     }
 }

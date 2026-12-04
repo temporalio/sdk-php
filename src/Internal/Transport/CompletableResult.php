@@ -37,18 +37,27 @@ class CompletableResult implements CompletableResultInterface
     private string $layer;
 
     /**
+     * @var \Closure(): void
+     */
+    private \Closure $onSettled;
+
+    /**
      * CompletableResult constructor.
+     *
+     * @param \Closure(): void $onSettled
      */
     public function __construct(
         WorkflowContextInterface $context,
         LoopInterface $loop,
         PromiseInterface $promise,
         string $layer,
+        \Closure $onSettled,
     ) {
         $this->context = $context;
         $this->loop = $loop;
         $this->deferred = new Deferred();
         $this->layer = $layer;
+        $this->onSettled = $onSettled;
 
         $this->promise = $promise->then(
             $this->onFulfilled(...),
@@ -126,27 +135,35 @@ class CompletableResult implements CompletableResultInterface
 
     private function onFulfilled(mixed $result): void
     {
-        $this->resolved = true;
-        $this->value = $result;
+        try {
+            ($this->onSettled)();
+        } finally {
+            $this->resolved = true;
+            $this->value = $result;
 
-        $this->loop->once(
-            $this->layer,//LoopInterface::ON_CALLBACK,
-            function (): void {
-                Facade::usingContext($this->context, fn() => $this->deferred->resolve($this->value));
-            },
-        );
+            $this->loop->once(
+                $this->layer,//LoopInterface::ON_CALLBACK,
+                function (): void {
+                    Facade::usingContext($this->context, fn() => $this->deferred->resolve($this->value));
+                },
+            );
+        }
     }
 
     private function onRejected(\Throwable $e): void
     {
-        $this->resolved = true;
+        try {
+            ($this->onSettled)();
+        } finally {
+            $this->resolved = true;
 
-        $this->loop->once(
-            $this->layer,//  LoopInterface::ON_CALLBACK,
-            function () use ($e): void {
-                Facade::usingContext($this->context, fn() => $this->deferred->reject($e));
-            },
-        );
+            $this->loop->once(
+                $this->layer,//  LoopInterface::ON_CALLBACK,
+                function () use ($e): void {
+                    Facade::usingContext($this->context, fn() => $this->deferred->reject($e));
+                },
+            );
+        }
     }
 
     /**
