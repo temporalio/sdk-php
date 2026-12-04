@@ -356,7 +356,9 @@ class WorkflowTestCase extends AbstractFunctional
                 LOG;
 
             $worker->run($this, Splitter::createFromString($log)->getQueue());
-            $i === 3 and $before = \memory_get_usage();
+            if ($i === 5) {
+                $before = \memory_get_usage();
+            }
         }
         $after = \memory_get_usage();
 

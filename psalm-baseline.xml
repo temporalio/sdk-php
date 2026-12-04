@@ -987,9 +987,6 @@
       <code><![CDATA[$this->context]]></code>
       <code><![CDATA[$this->scopeContext]]></code>
     </TypeDoesNotContainNull>
-    <UnusedClosureParam>
-      <code><![CDATA[$e]]></code>
-    </UnusedClosureParam>
   </file>
   <file src="src/Internal/Workflow/Proxy.php">
     <MissingReturnType>

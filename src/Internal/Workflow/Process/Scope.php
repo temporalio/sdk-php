@@ -518,14 +518,9 @@ class Scope implements CancellationScopeInterface, Destroyable
                     $this->handleError($e);
                 },
             );
-
-            throw $e;
         };
 
-        $promise
-            ->then($onFulfilled, $onRejected)
-            // Handle last error
-            ->then(null, static fn(\Throwable $e) => null);
+        $promise->then($onFulfilled, $onRejected);
     }
 
     /**
