@@ -160,6 +160,10 @@ final class DateIntervalTestCase extends TestCase
         yield 'native fraction' => [\DateInterval::createFromDateString('3 seconds + 7 microseconds')];
         yield 'days' => [CarbonInterval::days(3)->hours(2)];
         yield 'months' => [CarbonInterval::months(1)];
+        yield 'years months days' => [CarbonInterval::create(2, 3, 0, 4, 5, 6, 7, 123000)];
+        yield 'weeks' => [new \DateInterval('P2W')];
+        yield 'inverted months' => [CarbonInterval::months(1)->days(2)->invert()];
+        yield 'diff across months' => [CarbonInterval::diff('2026-01-01 00:00:00', '2026-03-01 00:00:00')];
         yield 'diff' => [CarbonInterval::diff('2026-01-01 00:00:00', '2026-01-01 05:06:07.5')];
         yield 'negative seconds' => [CarbonInterval::seconds(-5)];
         yield 'mixed signs' => [CarbonInterval::seconds(-5)->microseconds(250000)];
@@ -181,6 +185,25 @@ final class DateIntervalTestCase extends TestCase
 
         $this->assertSame((int) $parsed->totalSeconds, $result->getSeconds());
         $this->assertSame($parsed->microseconds * 1000, $result->getNanos());
+    }
+
+    #[DataProvider('provideIntervalsForDuration')]
+    public function testToMillisecondsSameAsCarbonTotal(\DateInterval $interval): void
+    {
+        $parsed = DateInterval::parse($interval);
+
+        $result = DateInterval::toMilliseconds($interval);
+
+        $this->assertSame((int) $parsed->totalMilliseconds, $result);
+    }
+
+    public function testToMillisecondsCountsRealDaysOfNativeDiff(): void
+    {
+        $interval = (new \DateTimeImmutable('2026-01-01 00:00:00'))->diff(new \DateTimeImmutable('2026-03-01 00:00:01.5'));
+
+        $result = DateInterval::toMilliseconds($interval);
+
+        $this->assertSame(5_097_601_500, $result);
     }
 
     public function testToDurationWithNull(): void

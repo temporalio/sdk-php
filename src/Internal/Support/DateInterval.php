@@ -37,6 +37,13 @@ final class DateInterval
     public const FORMAT_NANOSECONDS = 'nanoseconds';
     private const MICROSECONDS_PER_SECOND = 1_000_000;
     private const MICROSECONDS_PER_SECOND_FLOAT = 1_000_000.0;
+    private const MICROSECONDS_PER_MILLISECOND = 1_000;
+    private const SECONDS_PER_MINUTE = 60;
+    private const MINUTES_PER_HOUR = 60;
+    private const HOURS_PER_DAY = 24;
+    private const DAYS_PER_WEEK = 7;
+    private const CARBON_WEEKS_PER_MONTH = 4;
+    private const MONTHS_PER_YEAR = 12;
     private const NANOSECONDS_PER_SECOND = 1_000_000_000;
     private const NANOSECONDS_PER_SECOND_FLOAT = 1_000_000_000.0;
     private const ERROR_INVALID_DATETIME = 'Unrecognized date time interval format';
@@ -215,6 +222,18 @@ final class DateInterval
             + (int) \round($i->f * self::MICROSECONDS_PER_SECOND_FLOAT);
 
         return $i->invert === 1 ? -$micros : $micros;
+    }
+
+    public static function toMilliseconds(\DateInterval $i): int
+    {
+        $days = $i->days === false
+            ? ($i->y * self::MONTHS_PER_YEAR + $i->m) * self::CARBON_WEEKS_PER_MONTH * self::DAYS_PER_WEEK + $i->d
+            : $i->days;
+        $seconds = (($days * self::HOURS_PER_DAY + $i->h) * self::MINUTES_PER_HOUR + $i->i) * self::SECONDS_PER_MINUTE + $i->s;
+        $micros = $seconds * self::MICROSECONDS_PER_SECOND + (int) \round($i->f * self::MICROSECONDS_PER_SECOND_FLOAT);
+        $millis = \intdiv($micros, self::MICROSECONDS_PER_MILLISECOND);
+
+        return $i->invert === 1 ? -$millis : $millis;
     }
 
     private static function validateFormat(string $format): void

@@ -11,7 +11,7 @@ declare(strict_types=1);
 
 namespace Temporal\Internal\Transport\Request;
 
-use Carbon\CarbonInterval;
+use Temporal\Internal\Support\DateInterval;
 use Temporal\Worker\Transport\Command\Client\Request;
 use Temporal\Workflow\AwaitOptions;
 
@@ -26,7 +26,7 @@ final class NewTimer extends Request
         private readonly AwaitOptions $awaitOptions,
     ) {
         $options = [
-            'ms' => (int) CarbonInterval::make($awaitOptions->interval)?->totalMilliseconds,
+            'ms' => DateInterval::toMilliseconds($awaitOptions->interval),
         ];
         if ($this->awaitOptions->options !== null) {
             $options['summary'] = $this->awaitOptions->options->summary;
