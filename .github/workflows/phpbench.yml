@@ -68,10 +68,14 @@ jobs:
         run: |
           cp -R ../base/.phpbench .phpbench
           status=0
-          vendor/bin/phpbench run --tag=head --ref=base --progress=none --report=compare \
+          vendor/bin/phpbench run tests/Benchmark/*Bench.php --tag=head --ref=base --progress=none --report=compare \
             --assert='mode(variant.time.avg) <= mode(baseline.time.avg) +/- 10%' > ../phpbench-compare.txt || status=$?
+          vendor/bin/phpbench run tests/Benchmark/Scenario --tag=head_scenario --ref=base --progress=none \
+            --report=compare >> ../phpbench-compare.txt
           vendor/bin/phpbench report --ref=base --report=aggregate > ../phpbench-base.txt
-          vendor/bin/phpbench report --ref=head --report=aggregate > ../phpbench-head.txt
+          for tag in head head_scenario; do
+            vendor/bin/phpbench report --ref="$tag" --report=aggregate
+          done > ../phpbench-head.txt
           for part in "Branch:head" "Comparison:compare"; do
             echo "${part%%:*}"
             cat "../phpbench-${part#*:}.txt"

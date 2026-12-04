@@ -7,9 +7,11 @@ namespace Temporal\Tests\Benchmark\Scenario\Activity;
 use Temporal\Activity\ActivityInterface;
 use Temporal\Activity\ActivityMethod;
 
-#[ActivityInterface(prefix: 'BenchActivity.')]
+#[ActivityInterface(prefix: self::PREFIX)]
 final class BenchActivity
 {
+    public const PREFIX = 'BenchActivity.';
+
     #[ActivityMethod]
     public function echo(string $value): string
     {
