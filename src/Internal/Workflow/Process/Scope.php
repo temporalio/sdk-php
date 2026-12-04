@@ -571,6 +571,7 @@ class Scope implements CancellationScopeInterface, Destroyable
         }
 
         $this->closed = true;
+        unset($this->coroutine);
         $this->deferred->resolve($result);
 
         $this->makeCurrent();
