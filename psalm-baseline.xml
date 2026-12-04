@@ -1389,6 +1389,11 @@
       <code><![CDATA[ChannelCredentials]]></code>
     </UndefinedClass>
   </file>
+  <file src="testing/src/Transcript/RecordingHost.php">
+    <RiskyTruthyFalsyComparison>
+      <code><![CDATA[\getmypid()]]></code>
+    </RiskyTruthyFalsyComparison>
+  </file>
   <file src="testing/src/Transcript/TranscriptActivityInterceptor.php">
     <PossiblyNullReference>
       <code><![CDATA[getID]]></code>

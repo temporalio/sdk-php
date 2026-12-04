@@ -10,6 +10,7 @@ use PhpBench\Attributes\ParamProviders;
 use PhpBench\Attributes\Revs;
 use PhpBench\Attributes\Warmup;
 use RoadRunner\Temporal\DTO\V1\Frame;
+use Temporal\Testing\Replay\RecordedRoadRunner;
 use Temporal\Tests\Benchmark\Scenario\Activity\BenchActivity;
 use Temporal\Tests\Benchmark\Scenario\Activity\BenchLocalActivity;
 use Temporal\Tests\Benchmark\Scenario\Workflow\ActivityFailureWorkflow;
@@ -107,7 +108,7 @@ final class ScenarioBench
         $simulation = new SimulatedRoadRunner($scenario);
         $replays = [];
         foreach ([$simulation, null, null] as $host) {
-            $host ??= $replays[] = new RecordedRoadRunner($simulation->batches);
+            $host ??= $replays[] = new RecordedRoadRunner($simulation->batches, self::FIRST_REQUEST_ID);
             Request::resetLastId(self::FIRST_REQUEST_ID);
             $this->factory->run($host);
         }
@@ -133,8 +134,7 @@ final class ScenarioBench
     #[ParamProviders('provideScenarios')]
     public function benchScenario(): void
     {
-        Request::resetLastId(self::FIRST_REQUEST_ID);
-        $this->factory->run(new RecordedRoadRunner($this->batches));
+        $this->factory->run(new RecordedRoadRunner($this->batches, self::FIRST_REQUEST_ID));
     }
 
     /**
@@ -147,8 +147,7 @@ final class ScenarioBench
     #[Warmup(1)]
     public function benchLongHistory(): void
     {
-        Request::resetLastId(self::FIRST_REQUEST_ID);
-        $this->factory->run(new RecordedRoadRunner($this->batches));
+        $this->factory->run(new RecordedRoadRunner($this->batches, self::FIRST_REQUEST_ID));
     }
 
     /**

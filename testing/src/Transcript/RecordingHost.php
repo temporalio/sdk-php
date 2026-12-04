@@ -2,23 +2,25 @@
 
 declare(strict_types=1);
 
-namespace Temporal\Tests\Acceptance\App\Transport;
+namespace Temporal\Testing\Transcript;
 
-use Temporal\Testing\Transcript\TranscriptWriter;
+use Temporal\Worker\Transport\Command\Client\Request;
 use Temporal\Worker\Transport\CommandBatch;
 use Temporal\Worker\Transport\HostConnectionInterface;
 
 final class RecordingHost implements HostConnectionInterface
 {
-    private int $inboundBatchId = 0;
+    public const RECORDING_STARTED = 'host_recording_started';
+    public const REQUEST_ID_BASE = 'host_request_id_base';
 
+    private int $inboundBatchId = 0;
     private int $outboundSeq = 0;
 
     public function __construct(
         private readonly HostConnectionInterface $inner,
         private readonly TranscriptWriter $transcript,
     ) {
-        $this->record(fn() => $this->transcript->writeMeta('host_recording_started', [
+        $this->record(fn() => $this->transcript->writeMeta(self::RECORDING_STARTED, [
             'inner' => $inner::class,
             'pid' => \getmypid() ?: 0,
             'transcript_path' => $this->transcript->getPath(),
@@ -35,6 +37,11 @@ final class RecordingHost implements HostConnectionInterface
         }
         if ($batch === null) {
             return null;
+        }
+        if ($this->inboundBatchId === 0) {
+            $this->record(fn() => $this->transcript->writeMeta(self::REQUEST_ID_BASE, [
+                'last_request_id' => Request::getLastId(),
+            ]));
         }
         $this->inboundBatchId++;
         $this->outboundSeq = 0;

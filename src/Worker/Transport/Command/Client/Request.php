@@ -56,6 +56,14 @@ class Request implements RequestInterface
         self::$lastID = $lastID;
     }
 
+    /**
+     * @internal
+     */
+    public static function getLastId(): int
+    {
+        return self::$lastID;
+    }
+
     public function getID(): int
     {
         return $this->id;

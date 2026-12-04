@@ -93,6 +93,7 @@ final class TranscriptWriter
         ], [
             'headers' => $headers,
             'body' => $this->safeDecodeFrame($frame),
+            'frame' => \base64_encode($frame),
         ]);
     }
 
@@ -104,6 +105,7 @@ final class TranscriptWriter
             'bytes' => \strlen($frame),
         ], [
             'body' => $this->safeDecodeFrame($frame),
+            'frame' => \base64_encode($frame),
         ]);
     }
 
