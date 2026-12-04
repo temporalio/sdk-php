@@ -1,0 +1,13 @@
+version: "3"
+rpc:
+  listen: tcp://127.0.0.1:6091
+server:
+  command: "php ${BENCH_PHP_FLAGS} bench/worker.php"
+temporal:
+  address: 127.0.0.1:7477
+  namespace: default
+  activities:
+    num_workers: 1
+logs:
+  mode: production
+  level: warn

@@ -262,12 +262,20 @@ class WorkerFactory implements WorkerFactoryInterface, LoopInterface
         $pipeline = Pipeline::prepare($plugins);
 
         return $pipeline->with(function () use ($host): int {
+            $benchStatsFile = \getenv('BENCH_BUSY_LOG');
+            $benchWaitStart = \hrtime(true);
             while ($msg = $host->waitBatch()) {
+                $benchGot = \hrtime(true);
                 try {
                     $host->send($this->dispatch($msg->messages, $msg->context));
                 } catch (\Throwable $e) {
                     $host->error($e);
                 }
+                $benchSent = \hrtime(true);
+                if ($benchStatsFile !== false) {
+                    \file_put_contents($benchStatsFile, \sprintf("%d %d %d %d %d %d\n", \getmypid(), $benchGot - $benchWaitStart, $benchSent - $benchGot, $benchSent, \memory_get_usage(), \memory_get_peak_usage()), \FILE_APPEND);
+                }
+                $benchWaitStart = \hrtime(true);
             }
 
             return 0;
