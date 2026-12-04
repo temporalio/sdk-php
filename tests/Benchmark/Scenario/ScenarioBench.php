@@ -35,7 +35,6 @@ use Temporal\WorkerFactory;
 #[Iterations(10)]
 #[Warmup(10)]
 #[BeforeMethods('prepare')]
-#[ParamProviders('provideScenarios')]
 final class ScenarioBench
 {
     private const FIRST_REQUEST_ID = 1_000_000;
@@ -123,7 +122,30 @@ final class ScenarioBench
         $this->batches = $simulation->batches;
     }
 
+    public function provideLongHistories(): iterable
+    {
+        foreach ([166 => '1k', 1666 => '10k'] as $activities => $events) {
+            yield "{$events}_events" => self::workflow('ActivityWorkflow', [$activities, self::PAYLOAD]);
+            yield "{$events}_events_replay" => ['replay' => true] + self::workflow('ActivityWorkflow', [$activities, self::PAYLOAD]);
+        }
+    }
+
+    #[ParamProviders('provideScenarios')]
     public function benchScenario(): void
+    {
+        Request::resetLastId(self::FIRST_REQUEST_ID);
+        $this->factory->run(new RecordedRoadRunner($this->batches));
+    }
+
+    /**
+     * @param list<string> $frames
+     * @return list<string>
+     */
+    #[ParamProviders('provideLongHistories')]
+    #[Revs(3)]
+    #[Iterations(5)]
+    #[Warmup(1)]
+    public function benchLongHistory(): void
     {
         Request::resetLastId(self::FIRST_REQUEST_ID);
         $this->factory->run(new RecordedRoadRunner($this->batches));

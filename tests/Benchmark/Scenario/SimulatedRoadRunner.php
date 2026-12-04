@@ -50,6 +50,7 @@ final class SimulatedRoadRunner implements HostConnectionInterface
     private array $pending = [];
 
     private bool $isWorkflow;
+    private bool $isReplay;
     private int $tick = 0;
     private int $historyLength = 3;
     private int $updates = 0;
@@ -57,6 +58,7 @@ final class SimulatedRoadRunner implements HostConnectionInterface
     public function __construct(array $scenario)
     {
         $this->isWorkflow = isset($scenario['workflow']);
+        $this->isReplay = $scenario['replay'] ?? false;
         $this->rounds = $scenario['inbound'] ?? [];
         $this->next = [$this->isWorkflow ? self::startWorkflow($scenario) : self::invokeActivity($scenario)];
     }
@@ -80,7 +82,7 @@ final class SimulatedRoadRunner implements HostConnectionInterface
         $headers = \json_encode([
             'taskQueue' => self::TASK_QUEUE,
             'tickTime' => $tickTime,
-            'replay' => false,
+            'replay' => $this->isReplay,
             'history_length' => $this->historyLength,
             'history_size' => $this->historyLength * 200,
             'continue_as_new_suggested' => false,
