@@ -75,8 +75,13 @@ final class ProtoToArrayConverter
             ],
 
             UserMetadata::class => fn(UserMetadata $metadata) => [
-                'summary' => $this->converter->fromPayload($metadata->getSummary(), 'string'),
-                'details' => $this->converter->fromPayload($metadata->getDetails(), 'string'),
+                // Both payloads are optional: other clients may set only one of them
+                'summary' => $metadata->hasSummary()
+                    ? $this->converter->fromPayload($metadata->getSummary(), 'string')
+                    : '',
+                'details' => $metadata->hasDetails()
+                    ? $this->converter->fromPayload($metadata->getDetails(), 'string')
+                    : '',
             ],
 
             default => null,
