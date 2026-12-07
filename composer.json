@@ -92,7 +92,8 @@
         "buggregator/trap": "For better debugging",
         "roadrunner/psr-logger": "RoadRunner PSR-3 logger integration",
         "internal/toml": "To load TOML config files",
-        "aws/aws-sdk-php": "For the S3 external storage driver"
+        "aws/aws-sdk-php": "For the S3 external storage driver",
+        "llm/skills": "To install the Temporal developer skill for AI coding agents"
     },
     "scripts": {
         "get:binaries": [
