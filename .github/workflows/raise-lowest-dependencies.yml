@@ -1,0 +1,43 @@
+name: Raise Lowest Dependencies
+
+on:
+  schedule:
+    - cron: '0 6,18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  raise:
+    permissions:
+      contents: write
+      pull-requests: write
+    name: Raise the minimum versions of dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Out Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: 8.2
+          extensions: dom, sockets, grpc, curl
+
+      - name: Install lowest dependencies with composer
+        uses: ramsey/composer-install@5c2bcf28d7b060ef3c601d7b476d5430a7b46c27 # v4
+        with:
+          dependency-versions: lowest
+
+      - name: Raise the minimum versions
+        run: composer bump --no-dev-only
+
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          add-paths: composer.json
+          branch: chore/raise-lowest-dependencies
+          commit-message: 'chore: raise the minimum versions of dependencies'
+          title: 'chore: raise the minimum versions of dependencies'
+          body: The lowest dependency set resolves above the defined minimums. `composer bump --no-dev-only` raised them.
