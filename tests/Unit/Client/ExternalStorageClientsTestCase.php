@@ -305,7 +305,7 @@ final class ExternalStorageClientsTestCase extends TestCase
         $storage = $driver($this->directory);
         $client = ActivityClient::create($this->serviceClient(), $this->clientOptions($storage), logger: new NullLogger());
         $result = $this->reference($storage, self::big('result'));
-        $this->responses['StartActivityExecution'] = static fn(): object => (new StartActivityExecutionResponse())->setRunId('run-id');
+        $this->responses['StartActivityExecution'] = static fn(): object => (new StartActivityExecutionResponse())->setRunId('run-id')->setStarted(true);
         $this->responses['PollActivityExecution'] = static fn(): object => (new PollActivityExecutionResponse())
             ->setRunId('run-id')
             ->setOutcome(new ActivityExecutionOutcome(['result' => new Payloads(['payloads' => [$result]])]));
