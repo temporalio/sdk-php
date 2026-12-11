@@ -20,10 +20,11 @@ use Temporal\Plugin\PluginRegistry;
 use Temporal\Plugin\WorkerPluginInterface;
 use Temporal\Worker\Transport\Command\Client\FailedClientResponse;
 use Temporal\Worker\Transport\Command\Client\SuccessClientResponse;
+use Temporal\Worker\Transport\Command\CommandInterface;
 use Temporal\Worker\Transport\Command\FailureResponseInterface;
 use Temporal\Worker\Transport\Command\RequestInterface;
+use Temporal\Worker\Transport\Command\ResponseInterface;
 use Temporal\Worker\Transport\Command\ServerRequestInterface;
-use Temporal\Worker\Transport\Command\SuccessResponseInterface;
 
 /**
  * @psalm-import-type OnMessageHandler from ServerInterface
@@ -84,12 +85,14 @@ final class Server implements ServerInterface
     }
 
     /**
-     * @return \Closure(mixed): SuccessResponseInterface
+     * @return \Closure(mixed): CommandInterface
      */
     private function onFulfilled(ServerRequestInterface $request): \Closure
     {
-        return function ($result) use ($request) {
-            $response = new SuccessClientResponse($request->getID(), $result);
+        return function ($result) use ($request): CommandInterface {
+            $response = $result instanceof ResponseInterface
+                ? $result
+                : new SuccessClientResponse($request->getID(), $result);
             $this->queue->push($response);
 
             return $response;
