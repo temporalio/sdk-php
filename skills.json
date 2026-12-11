@@ -1,0 +1,11 @@
+{
+    "$schema": "https://raw.githubusercontent.com/roxblnfk/skills/master/resources/skills.schema.json",
+    "sources": [
+        {
+            "from": "github",
+            "package": "temporalio/skill-temporal-developer",
+            "ref": "^0.7.0"
+        }
+    ],
+    "target": ".claude/skills"
+}
