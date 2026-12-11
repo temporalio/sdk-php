@@ -7,14 +7,24 @@ namespace Temporal\Tests\Unit\Schedule;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Google\Protobuf\Duration;
 use Spiral\Attributes\AttributeReader;
+use Temporal\Api\Common\V1\Header as HeaderMessage;
+use Temporal\Api\Common\V1\Priority as PriorityMessage;
+use Temporal\Api\Common\V1\WorkflowType as WorkflowTypeMessage;
+use Temporal\Api\Deployment\V1\WorkerDeploymentVersion as WorkerDeploymentVersionMessage;
 use Temporal\Api\Schedule\V1\BackfillRequest;
 use Temporal\Api\Schedule\V1\IntervalSpec as IntervalSpecMessage;
 use Temporal\Api\Schedule\V1\Range;
 use Temporal\Api\Schedule\V1\Schedule as ScheduleMessage;
+use Temporal\Api\Schedule\V1\ScheduleAction as ScheduleActionMessage;
 use Temporal\Api\Schedule\V1\SchedulePolicies as SchedulePoliciesMessage;
 use Temporal\Api\Schedule\V1\ScheduleSpec as ScheduleSpecMessage;
 use Temporal\Api\Schedule\V1\ScheduleState as ScheduleStateMessage;
 use Temporal\Api\Schedule\V1\StructuredCalendarSpec as StructuredCalendarSpecMessage;
+use Temporal\Api\Sdk\V1\UserMetadata as UserMetadataMessage;
+use Temporal\Api\Taskqueue\V1\TaskQueue as TaskQueueMessage;
+use Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo;
+use Temporal\Api\Workflow\V1\VersioningOverride as VersioningOverrideMessage;
+use Temporal\Api\Workflow\V1\VersioningOverride\PinnedOverride;
 use Temporal\Api\Workflowservice\V1\DeleteScheduleRequest;
 use Temporal\Api\Workflowservice\V1\DeleteScheduleResponse;
 use Temporal\Api\Workflowservice\V1\DescribeScheduleRequest;
@@ -306,6 +316,123 @@ class ScheduleHandleTestCase extends TestCase
         $schedule = $testContext->request->getSchedule();
         $this->assertSame(40 * 86400, (int) $schedule->getSpec()->getInterval()[0]->getInterval()->getSeconds());
         $this->assertSame(365 * 86400, (int) $schedule->getPolicies()->getCatchupWindow()->getSeconds());
+    }
+
+    public function testUpdatePreservesPriorityAndPinnedVersioningOverride(): void
+    {
+        $testContext = new class {
+            public UpdateScheduleRequest $request;
+        };
+        $converter = DataConverter::createDefault();
+        $emptyPayload = $converter->toPayload('');
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn((new DescribeScheduleResponse())->setSchedule(
+                (new ScheduleMessage())
+                    ->setSpec(new ScheduleSpecMessage())
+                    ->setPolicies(new SchedulePoliciesMessage())
+                    ->setState(new ScheduleStateMessage())
+                    ->setAction(
+                        (new ScheduleActionMessage())->setStartWorkflow(
+                            (new NewWorkflowExecutionInfo())
+                                ->setWorkflowId('wf-id')
+                                ->setWorkflowType((new WorkflowTypeMessage())->setName('MyWorkflow'))
+                                ->setTaskQueue((new TaskQueueMessage())->setName('default'))
+                                ->setHeader(new HeaderMessage())
+                                ->setUserMetadata((new UserMetadataMessage())->setSummary($emptyPayload)->setDetails($emptyPayload))
+                                ->setPriority(
+                                    (new PriorityMessage())
+                                        ->setPriorityKey(2)
+                                        ->setFairnessKey('tenant-a')
+                                        ->setFairnessWeight(3.5),
+                                )
+                                ->setVersioningOverride(
+                                    (new VersioningOverrideMessage())->setPinned(
+                                        (new PinnedOverride())
+                                            ->setBehavior(\Temporal\Common\Versioning\VersioningBehavior::Pinned->value)
+                                            ->setVersion(
+                                                (new WorkerDeploymentVersionMessage())
+                                                    ->setDeploymentName('my-deployment')
+                                                    ->setBuildId('v1'),
+                                            ),
+                                    ),
+                                ),
+                        ),
+                    ),
+            ));
+        $clientMock->expects($this->once())
+            ->method('UpdateSchedule')
+            ->with($this->callback(fn (UpdateScheduleRequest $request) => $testContext->request = $request or true))
+            ->willReturn(new UpdateScheduleResponse());
+        $scheduleHandle = $this->createScheduleHandle(client: $clientMock);
+
+        $scheduleHandle->update(
+            static fn(ScheduleUpdateInput $input): ScheduleUpdate => ScheduleUpdate::new($input->description->schedule),
+        );
+
+        $startWorkflow = $testContext->request->getSchedule()->getAction()->getStartWorkflow();
+        $this->assertNotNull($startWorkflow);
+
+        $priority = $startWorkflow->getPriority();
+        $this->assertNotNull($priority);
+        $this->assertSame(2, $priority->getPriorityKey());
+        $this->assertSame('tenant-a', $priority->getFairnessKey());
+        $this->assertSame(3.5, $priority->getFairnessWeight());
+
+        $override = $startWorkflow->getVersioningOverride();
+        $this->assertNotNull($override);
+        $this->assertNotNull($override->getPinned());
+        $this->assertSame('my-deployment', $override->getPinned()->getVersion()->getDeploymentName());
+        $this->assertSame('v1', $override->getPinned()->getVersion()->getBuildId());
+    }
+
+    public function testUpdatePreservesAutoUpgradeVersioningOverride(): void
+    {
+        $testContext = new class {
+            public UpdateScheduleRequest $request;
+        };
+        $converter = DataConverter::createDefault();
+        $emptyPayload = $converter->toPayload('');
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn((new DescribeScheduleResponse())->setSchedule(
+                (new ScheduleMessage())
+                    ->setSpec(new ScheduleSpecMessage())
+                    ->setPolicies(new SchedulePoliciesMessage())
+                    ->setState(new ScheduleStateMessage())
+                    ->setAction(
+                        (new ScheduleActionMessage())->setStartWorkflow(
+                            (new NewWorkflowExecutionInfo())
+                                ->setWorkflowId('wf-id')
+                                ->setWorkflowType((new WorkflowTypeMessage())->setName('MyWorkflow'))
+                                ->setTaskQueue((new TaskQueueMessage())->setName('default'))
+                                ->setHeader(new HeaderMessage())
+                                ->setUserMetadata((new UserMetadataMessage())->setSummary($emptyPayload)->setDetails($emptyPayload))
+                                ->setVersioningOverride(
+                                    (new VersioningOverrideMessage())->setAutoUpgrade(true),
+                                ),
+                        ),
+                    ),
+            ));
+        $clientMock->expects($this->once())
+            ->method('UpdateSchedule')
+            ->with($this->callback(fn (UpdateScheduleRequest $request) => $testContext->request = $request or true))
+            ->willReturn(new UpdateScheduleResponse());
+        $scheduleHandle = $this->createScheduleHandle(client: $clientMock);
+
+        $scheduleHandle->update(
+            static fn(ScheduleUpdateInput $input): ScheduleUpdate => ScheduleUpdate::new($input->description->schedule),
+        );
+
+        $startWorkflow = $testContext->request->getSchedule()->getAction()->getStartWorkflow();
+        $this->assertNotNull($startWorkflow);
+        $this->assertNull($startWorkflow->getPriority());
+
+        $override = $startWorkflow->getVersioningOverride();
+        $this->assertNotNull($override);
+        $this->assertTrue($override->getAutoUpgrade());
     }
 
     public function testDescribe(): void

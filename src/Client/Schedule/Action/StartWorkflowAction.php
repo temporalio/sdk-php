@@ -10,9 +10,11 @@ use Temporal\Api\Common\V1\Memo;
 use Temporal\Api\Common\V1\SearchAttributes;
 use Temporal\Client\Workflow\UserMetadata;
 use Temporal\Common\IdReusePolicy;
+use Temporal\Common\Priority;
 use Temporal\Common\RetryOptions;
 use Temporal\Common\TaskQueue\TaskQueue;
 use Temporal\Common\Uuid;
+use Temporal\Common\Versioning\VersioningOverride;
 use Temporal\DataConverter\EncodedCollection;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
@@ -116,6 +118,19 @@ final class StartWorkflowAction extends ScheduleAction
     #[Marshal(name: 'user_metadata')]
     public readonly UserMetadata $userMetadata;
 
+    /**
+     * Optional priority settings that control relative ordering of task processing when tasks are
+     * backed up in a queue.
+     */
+    #[Marshal(name: 'priority')]
+    public readonly ?Priority $priority;
+
+    /**
+     * Optional versioning override for the workflow execution.
+     */
+    #[Marshal(name: 'versioning_override')]
+    public readonly ?VersioningOverride $versioningOverride;
+
     private function __construct(WorkflowType $workflowType)
     {
         $this->workflowId = Uuid::v4();
@@ -131,6 +146,8 @@ final class StartWorkflowAction extends ScheduleAction
         $this->searchAttributes = EncodedCollection::empty();
         $this->header = \Temporal\Interceptor\Header::empty();
         $this->userMetadata = new UserMetadata('', '');
+        $this->priority = null;
+        $this->versioningOverride = null;
     }
 
     public static function new(string|WorkflowType $workflowType): self
@@ -299,6 +316,25 @@ final class StartWorkflowAction extends ScheduleAction
     {
         /** @see self::$userMetadata */
         return $this->cloneWith('userMetadata', $this->userMetadata->withDetails($details));
+    }
+
+    /**
+     * Optional priority settings that control relative ordering of task processing when tasks are
+     * backed up in a queue.
+     */
+    public function withPriority(?Priority $priority): self
+    {
+        /** @see self::$priority */
+        return $this->cloneWith('priority', $priority);
+    }
+
+    /**
+     * Optional versioning override for the workflow execution.
+     */
+    public function withVersioningOverride(?VersioningOverride $override): self
+    {
+        /** @see self::$versioningOverride */
+        return $this->cloneWith('versioningOverride', $override);
     }
 
     private static function createWorkflowType(string $name): WorkflowType
