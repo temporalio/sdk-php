@@ -1001,4 +1001,25 @@ final class ConfigTomlTestCase extends TestCase
         self::assertArrayHasKey('alpha', $roundTrip->profiles);
         self::assertArrayHasKey('beta', $roundTrip->profiles);
     }
+
+    public function testFromStringNormalizesGrpcMetaUnderscoresToHyphens(): void
+    {
+        // Arrange
+        $toml = <<<'TOML'
+            [profile.default]
+            address = "127.0.0.1:7233"
+            [profile.default.grpc_meta]
+            X_Custom_Header = "from-toml"
+            another_header = "value2"
+            TOML;
+
+        // Act
+        $config = ConfigToml::fromString($toml);
+
+        // Assert
+        self::assertSame([
+            'x-custom-header' => ['from-toml'],
+            'another-header' => ['value2'],
+        ], $config->profiles['default']->grpcMeta);
+    }
 }

@@ -541,11 +541,11 @@ final class ConfigClientTestCase extends TestCase
 
         // Assert
         self::assertArrayHasKey('temporal-namespace', $profile->grpcMeta);
-        self::assertArrayHasKey('temporal_client', $profile->grpcMeta);
-        self::assertArrayHasKey('custom_header', $profile->grpcMeta);
+        self::assertArrayHasKey('temporal-client', $profile->grpcMeta);
+        self::assertArrayHasKey('custom-header', $profile->grpcMeta);
         self::assertSame(['value1'], $profile->grpcMeta['temporal-namespace']);
-        self::assertSame(['value2'], $profile->grpcMeta['temporal_client']);
-        self::assertSame(['value3'], $profile->grpcMeta['custom_header']);
+        self::assertSame(['value2'], $profile->grpcMeta['temporal-client']);
+        self::assertSame(['value3'], $profile->grpcMeta['custom-header']);
     }
 
     public function testGrpcMetadataStringValuesConvertedToArrays(): void
@@ -593,11 +593,13 @@ final class ConfigClientTestCase extends TestCase
         $merged = $profile1->mergeWith($profile2);
 
         // Assert
-        self::assertArrayHasKey('temporal_namespace', $merged->grpcMeta);
+        self::assertCount(3, $merged->grpcMeta);
+        self::assertArrayHasKey('temporal-namespace', $merged->grpcMeta);
+        self::assertArrayNotHasKey('temporal_namespace', $merged->grpcMeta);
         self::assertArrayHasKey('custom-header', $merged->grpcMeta);
         self::assertArrayHasKey('new-header', $merged->grpcMeta);
-        // Values should be replaced for same key (case-insensitive)
-        self::assertSame(['value2'], $merged->grpcMeta['temporal_namespace']);
+        // Values should be replaced for same key (case-insensitive and underscore-to-hyphen)
+        self::assertSame(['value2'], $merged->grpcMeta['temporal-namespace']);
         self::assertSame(['base'], $merged->grpcMeta['custom-header']);
         self::assertSame(['new'], $merged->grpcMeta['new-header']);
     }
