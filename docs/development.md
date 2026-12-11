@@ -2,24 +2,24 @@
 
 ## Components
 
-The SDK works together with components that are not in this repository.
+The SDK uses these components from other repositories.
 
 - **RoadRunner** (`rr`, Go) starts and supervises the PHP worker processes. `composer run get:binaries` downloads it (see `dload.xml`).
-- **The Temporal plugin of RoadRunner** (`temporalio/roadrunner-temporal`, Go) is part of the `rr` binary. It uses `go.temporal.io/sdk` to connect to the Temporal server, poll the task queues and execute the commands that PHP sends.
+- **The Temporal plugin of RoadRunner** (`temporalio/roadrunner-temporal`, Go) is part of the `rr` binary. It uses `go.temporal.io/sdk`. It connects to the Temporal server and polls the task queues. It executes the commands from PHP.
 - **`roadrunner/api-dto`** contains the generated protobuf classes:
   - `Temporal\Api\*` are the Temporal API messages and the gRPC service stubs.
   - `RoadRunner\Temporal\DTO\V1\*` are the messages between the SDK and RoadRunner.
 
-  The source is `roadrunner-php/roadrunner-api-dto`. Make a change to these classes in that repository, not in `vendor`.
+  The source is `roadrunner-php/roadrunner-api-dto`.
 - **PHP extensions.** The Client needs `ext-grpc`. `ext-protobuf` is optional and makes serialization faster. Without it, `google/protobuf` uses its PHP implementation.
-- **Test servers.** The Acceptance suite uses the `temporal` CLI dev server. The Functional suite uses `temporal-test-server` from `temporalio/sdk-java`, which supports time skipping.
+- **Test servers.** The Acceptance suite uses the `temporal` CLI dev server. The Functional suite uses `temporal-test-server` from `temporalio/sdk-java`. This server supports time skipping.
 
 ## Namespaces
 
 - `Temporal\` is in `src`. `Temporal\Internal\` is not public API.
-- `Temporal\Testing\` is in `testing/src`. It is the public test framework that ships with the package: `TestService`, `WorkerFactory`, `WorkerMock`, `ActivityMocker`, time skipping.
+- `Temporal\Testing\` is in `testing/src`. It is the public test framework of the package. It contains `TestService`, `WorkerFactory`, `WorkerMock`, `ActivityMocker` and the time skipping tools.
 - `testing/api` contains the generated test service classes.
-- `Temporal\Workflow` and `Temporal\Activity` are static facades. They extend `Internal\Support\Facade` and call the methods of the current context. The SDK sets the current context with `Facade::setCurrentContext()` before it calls workflow or activity code.
+- `Temporal\Workflow` and `Temporal\Activity` are static facades. They extend `Internal\Support\Facade`. They call the methods of the current context. The SDK sets this context with `Facade::setCurrentContext()`. Then it calls the workflow or activity code.
 
 ## Worker and RoadRunner
 
@@ -36,7 +36,7 @@ The codec of the batch body:
 
 - With `RR_CODEC=protobuf`, `ProtoCodec` reads and writes a `RoadRunner\Temporal\DTO\V1\Frame` with a list of `Message`.
 - With another value or without `RR_CODEC`, `JsonCodec` reads and writes a JSON array of commands.
-- In both codecs, `payloads`, `header` and `failure` are serialized Temporal API messages (`Payloads`, `Header`, `Failure`). `JsonCodec` encodes them in base64.
+- In both codecs, `payloads`, `header` and `failure` contain the binary form of the Temporal API messages `Payloads`, `Header` and `Failure`. `JsonCodec` encodes them in base64.
 - The `options` of a command are JSON. The `Marshaller` makes them from the option DTOs with the `#[Marshal]` attributes, for example `#[Marshal(name: 'WorkflowID')]`.
 
 One batch goes through these steps:
@@ -59,7 +59,7 @@ Other parts of the worker:
 ## Client and gRPC
 
 - `WorkflowClient`, `ScheduleClient` and `ActivityClient` call the Temporal server directly over gRPC through `Client\GRPC\ServiceClient`. These calls do not go through RoadRunner.
-- `ServiceClient`, `OperatorClient` and `CloudClient` are generated from the gRPC stubs in `roadrunner/api-dto`.
+- `make generate-client` makes `ServiceClient`, `OperatorClient` and `CloudClient` from the gRPC stubs in `roadrunner/api-dto`.
 - `ServiceClient::create()` makes an insecure connection. `ServiceClient::createSSL()` makes a TLS connection. `withAuthKey()` adds the `Authorization: Bearer` metadata.
 - `ContextInterface` holds the deadline, the metadata and the retry options of a call.
 - `BaseClient` retries the retryable status codes with `RpcRetryOptions`. It converts `DEADLINE_EXCEEDED` to `TimeoutException` and `CANCELLED` to `CanceledException`.
@@ -73,11 +73,12 @@ Other parts of the worker:
 
 ## Extension points
 
-- Interceptors are in `src/Interceptor`. There is one interface for each call group: workflow client, workflow inbound, workflow outbound, activity inbound, activity client, gRPC client. A `PipelineProvider` (`SimplePipelineProvider`) builds a pipeline for each interface.
+- Interceptors are in `src/Interceptor`. Each call group has an interface: workflow client, workflow inbound, workflow outbound, activity inbound, activity client, gRPC client.
+- A `PipelineProvider` (`SimplePipelineProvider`) builds a pipeline for each interceptor interface.
 - Plugins are in `src/Plugin`. `PluginRegistry` holds them. A plugin implements one or more of `ConnectionPluginInterface`, `ClientPluginInterface`, `ScheduleClientPluginInterface` and `WorkerPluginInterface`. `TemporalPluginInterface` combines all four.
-- `Worker\FeatureFlags` holds static flags that change the SDK behavior. Set the flags before the SDK classes are initialized.
+- `Worker\FeatureFlags` holds static flags that change the SDK behavior. Set the flags before you use other SDK classes.
 
 ## Rules
 
 - Put a behavior change that can affect existing workflows behind a flag in `Worker\FeatureFlags`.
-- A change to the command names, the command options or the message format needs the same change in `temporalio/roadrunner-temporal`.
+- When you change the command names, the command options or the message format, make the same change in `temporalio/roadrunner-temporal`.
