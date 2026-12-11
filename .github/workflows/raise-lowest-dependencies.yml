@@ -34,11 +34,20 @@ jobs:
         run: composer bump --no-dev-only
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
-        with:
-          add-paths: composer.json
-          branch: deps/raise-lowest-dependencies
-          labels: dependencies
-          commit-message: 'chore: raise the minimum versions of dependencies'
-          title: 'chore: raise the minimum versions of dependencies'
-          body: The lowest dependency set resolves above the defined minimums. `composer bump --no-dev-only` raised them.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: deps/raise-lowest-dependencies
+          TITLE: 'chore: raise the minimum versions of dependencies'
+          BODY: The lowest dependency set resolves above the defined minimums. `composer bump --no-dev-only` raised them.
+        run: |
+          if git diff --quiet -- composer.json; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -C "$BRANCH"
+          git commit -m "$TITLE" -- composer.json
+          git push --force origin "$BRANCH"
+          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')" ]; then
+            gh pr create --head "$BRANCH" --title "$TITLE" --body "$BODY" --label dependencies
+          fi
