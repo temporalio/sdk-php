@@ -29,7 +29,7 @@
         "grpc/grpc": "^1.84.1",
         "internal/destroy": "^1.0",
         "internal/promise": "^3.4",
-        "nesbot/carbon": "^3.8.4",
+        "nesbot/carbon": "^3.15.2",
         "psr/log": "^2.0 || ^3.0.2",
         "ramsey/uuid": "^4.7.6",
         "roadrunner/api-dto": "^2.1",
