@@ -132,28 +132,12 @@ final class ConfigEnv
      * Reads all environment variables with prefix TEMPORAL_GRPC_META_
      * and converts them to gRPC metadata headers.
      *
-     * Header names are transformed:
-     * - Converted to lowercase
-     * - Underscores (_) are replaced with hyphens (-)
-     *
-     * Example: TEMPORAL_GRPC_META_X_CUSTOM_HEADER=value
-     * Results in: ['x-custom-header' => 'value']
-     *
      * @return array<non-empty-string, string>
      */
     private static function fetchGrpcMeta(array $env): array
     {
-        $meta = self::getByPrefix($env, 'TEMPORAL_GRPC_META_', stripPrefix: true);
-        $result = [];
-
-        foreach ($meta as $key => $value) {
-            // Transform header name: lowercase and replace _ with -
-            /** @var non-empty-string $headerName */
-            $headerName = \str_replace('_', '-', $key);
-            $result[$headerName] = $value;
-        }
-
-        return $result;
+        /** @var array<non-empty-string, string> */
+        return self::getByPrefix($env, 'TEMPORAL_GRPC_META_', stripPrefix: true);
     }
 
     /**
