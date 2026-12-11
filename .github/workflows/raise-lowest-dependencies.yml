@@ -37,7 +37,8 @@ jobs:
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           add-paths: composer.json
-          branch: chore/raise-lowest-dependencies
+          branch: deps/raise-lowest-dependencies
+          labels: dependencies
           commit-message: 'chore: raise the minimum versions of dependencies'
           title: 'chore: raise the minimum versions of dependencies'
           body: The lowest dependency set resolves above the defined minimums. `composer bump --no-dev-only` raised them.
