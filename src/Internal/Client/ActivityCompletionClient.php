@@ -170,7 +170,9 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
         try {
             $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskCanceledById($r);
         } catch (ServiceClientException $e) {
-            // There is nothing that can be done at this point so let's just ignore.
+            if ($e->getCode() !== StatusCode::NOT_FOUND) {
+                throw ActivityCompletionFailureException::fromPreviousWithActivityId($activityId, $e);
+            }
         }
     }
 
@@ -190,7 +192,9 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
         try {
             $this->targetedClient()->RespondActivityTaskCanceled($r);
         } catch (ServiceClientException $e) {
-            // There is nothing that can be done at this point so let's just ignore.
+            if ($e->getCode() !== StatusCode::NOT_FOUND) {
+                throw ActivityCompletionFailureException::fromPrevious($e);
+            }
         }
     }
 
