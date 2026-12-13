@@ -27,4 +27,5 @@ temporal-test-server
 .phpbench
 
 # Agent skills installed by llm/skills
-.claude/skills/
+.agents/skills/
+.claude/skills
