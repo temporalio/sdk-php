@@ -100,7 +100,10 @@ final class DelayedCallbackScheduler
 
             $nextWholeSecond = $this->testService->getCurrentTime()->getTimestamp() + 1;
             foreach ($sorted as $entry) {
-                $this->testService->unlockTimeSkippingWithSleepUntil($nextWholeSecond + $entry['delay']);
+                if ($entry['delay'] > 0) {
+                    $this->testService->unlockTimeSkippingWithSleepUntil($nextWholeSecond + $entry['delay']);
+                }
+
                 $this->fire($entry['delay'], $entry['callback'], $stub, $execution);
             }
         } finally {
