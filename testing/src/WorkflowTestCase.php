@@ -7,6 +7,7 @@ namespace Temporal\Testing;
 use PHPUnit\Framework\TestCase;
 use Temporal\Client\GRPC\ServiceClient;
 use Temporal\Client\WorkflowClient;
+use Temporal\Interceptor\GrpcClientInterceptor;
 use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Internal\Interceptor\Interceptor;
 use Temporal\Testing\Interactions\WorkflowInteractions;
@@ -31,9 +32,12 @@ class WorkflowTestCase extends TestCase
         $this->activityMocks = new ActivityMocker();
         $this->workflowMocks = new WorkflowMocker();
         $this->searchAttributeMocks = new SearchAttributeMocker();
+        $interceptorProvider = new SimplePipelineProvider($this->clientInterceptors());
         $this->workflowClient = new WorkflowClient(
-            ServiceClient::create($temporalAddress),
-            interceptorProvider: new SimplePipelineProvider($this->clientInterceptors()),
+            ServiceClient::create($temporalAddress)->withInterceptorPipeline(
+                $interceptorProvider->getPipeline(GrpcClientInterceptor::class),
+            ),
+            interceptorProvider: $interceptorProvider,
         );
         $this->delayedCallbacks = new DelayedCallbackScheduler($this->workflowClient, $this->testingService);
 
