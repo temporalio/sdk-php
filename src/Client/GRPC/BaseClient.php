@@ -20,11 +20,13 @@ use Temporal\Client\Common\RpcRetryOptions;
 use Temporal\Client\GRPC\Connection\Connection;
 use Temporal\Client\GRPC\Connection\ConnectionInterface;
 use Temporal\Common\PayloadLimitOptions;
+use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfoInterface;
 use Temporal\Exception\Client\CanceledException;
 use Temporal\Exception\Client\ServiceClientException;
 use Temporal\Exception\Client\TimeoutException;
 use Temporal\Interceptor\GrpcClientInterceptor;
 use Temporal\Internal\Client\PayloadSizeChecker;
+use Temporal\Internal\ExternalStorage\ExternalStorageRunner;
 use Temporal\Internal\Interceptor\Pipeline;
 
 abstract class BaseClient implements GrpcClientInterface
@@ -43,6 +45,8 @@ abstract class BaseClient implements GrpcClientInterface
     private \Stringable|string $apiKey = '';
     private ?PayloadSizeChecker $payloadSizeChecker = null;
     private bool $payloadLimitsConfigured = false;
+    private ?ExternalStorageRunner $externalStorage = null;
+    private ?StorageDriverTargetInfoInterface $storageTarget = null;
 
     /**
      * @param BaseStub|\Closure(): BaseStub $serviceClient Service Client or its factory
@@ -197,6 +201,26 @@ abstract class BaseClient implements GrpcClientInterface
     }
 
     /**
+     * @internal
+     */
+    final public function withExternalStorage(?ExternalStorageRunner $externalStorage): static
+    {
+        $clone = clone $this;
+        $clone->externalStorage = $externalStorage;
+        return $clone;
+    }
+
+    /**
+     * @internal
+     */
+    final public function withStorageTarget(?StorageDriverTargetInfoInterface $target): static
+    {
+        $clone = clone $this;
+        $clone->storageTarget = $target;
+        return $clone;
+    }
+
+    /**
      * @param null|Pipeline<GrpcClientInterceptor, object> $pipeline
      */
     final public function withInterceptorPipeline(?Pipeline $pipeline): static
@@ -241,6 +265,10 @@ abstract class BaseClient implements GrpcClientInterface
             ] + $ctx->getMetadata());
         }
 
+        if ($this->externalStorage !== null) {
+            $arg = $this->externalStorage->store($arg, $this->storageTarget);
+        }
+
         $this->payloadSizeChecker?->check($method, $arg);
 
         return $this->invokePipeline !== null
@@ -267,6 +295,7 @@ abstract class BaseClient implements GrpcClientInterface
         $attempt = 0;
         $retryOption = RpcRetryOptions::fromRetryOptions($ctx->getRetryOptions());
         $initialIntervalMs = $congestionInitialIntervalMs = $throttler = null;
+        $deadline = $ctx->getDeadline();
 
         do {
             ++$attempt;
@@ -336,6 +365,10 @@ abstract class BaseClient implements GrpcClientInterface
                     : $initialIntervalMs;
 
                 $wait = $throttler->calculateSleepTime(failureCount: $attempt, initialInterval: $baseInterval) * 1000;
+
+                if ($deadline !== null && new \DateTimeImmutable("+{$wait} microseconds") > $deadline) {
+                    throw new TimeoutException('Call timeout has been reached', $e->getCode(), $e);
+                }
 
                 // wait till the next call
                 $this->usleep($wait);

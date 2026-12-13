@@ -13,6 +13,7 @@ use Temporal\Api\Workflowservice\V1\ListSchedulesResponse;
 use Temporal\Client\ClientOptions;
 use Temporal\Client\GRPC\ServiceClientInterface;
 use Temporal\Client\Schedule\Action\StartWorkflowAction;
+use Temporal\Client\Schedule\BackfillPeriod;
 use Temporal\Client\Schedule\Policy\ScheduleOverlapPolicy;
 use Temporal\Client\Schedule\Policy\SchedulePolicies;
 use Temporal\Client\Schedule\Schedule;
@@ -62,6 +63,32 @@ class ScheduleClientTestCase extends TestCase
             'workflow-id',
             $testContext->request->getSchedule()->getAction()->getStartWorkflow()->getWorkflowId(),
         );
+    }
+
+    public function testCreateScheduleBackfillKeepsSubSecondTime(): void
+    {
+        $testContext = new class {
+            public CreateScheduleRequest $request;
+        };
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->method('withContext')->willReturnSelf();
+        $clientMock->expects($this->once())
+            ->method('CreateSchedule')
+            ->with($this->callback(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true))
+            ->willReturn(new CreateScheduleResponse());
+        $scheduleClient = $this->createScheduleClient(
+            client: $clientMock,
+        );
+
+        $scheduleClient->createSchedule(
+            $this->getScheduleDto(),
+            ScheduleOptions::new()->withBackfills(BackfillPeriod::new('@1700000000.005', '@1700000060.5')),
+            'test-id',
+        );
+
+        $backfill = $testContext->request->getInitialPatch()->getBackfillRequest()[0];
+        $this->assertSame([1700000000, 5_000_000], [$backfill->getStartTime()->getSeconds(), $backfill->getStartTime()->getNanos()]);
+        $this->assertSame([1700000060, 500_000_000], [$backfill->getEndTime()->getSeconds(), $backfill->getEndTime()->getNanos()]);
     }
 
     public function testCreateScheduleNamespaceFromOptions(): void

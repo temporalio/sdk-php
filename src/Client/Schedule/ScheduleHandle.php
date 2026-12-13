@@ -164,17 +164,21 @@ final class ScheduleHandle
         \DateTimeInterface $startTime,
         \DateTimeInterface $endTime,
     ): \Countable&\Traversable {
+        $start = new Timestamp();
+        $start->fromDateTime(\DateTime::createFromInterface($startTime));
+        $end = new Timestamp();
+        $end->fromDateTime(\DateTime::createFromInterface($endTime));
         $request = (new ListScheduleMatchingTimesRequest())
             ->setScheduleId($this->id)
             ->setNamespace($this->namespace)
-            ->setStartTime((new Timestamp())->setSeconds($startTime->getTimestamp()))
-            ->setEndTime((new Timestamp())->setSeconds($endTime->getTimestamp()));
+            ->setStartTime($start)
+            ->setEndTime($end);
 
         $response = $this->client->ListScheduleMatchingTimes($request);
         /** @var list<\DateTimeInterface> $list */
         $list = [];
         foreach ($response->getStartTime() as $timestamp) {
-            $list[] = new \DateTimeImmutable("@{$timestamp->getSeconds()}");
+            $list[] = \DateTimeImmutable::createFromMutable($timestamp->toDateTime());
         }
 
         return new \ArrayIterator($list);
@@ -194,10 +198,7 @@ final class ScheduleHandle
                 'Backfill periods must be of type BackfillPeriod.',
             );
 
-            $backfill[] = (new BackfillRequest())
-                ->setOverlapPolicy($period->overlapPolicy->value)
-                ->setStartTime((new Timestamp())->setSeconds($period->startTime->getTimestamp()))
-                ->setEndTime((new Timestamp())->setSeconds($period->endTime->getTimestamp()));
+            $backfill[] = new BackfillRequest($this->marshaller->marshal($period));
         }
 
         $request = $this->patch((new SchedulePatch())->setBackfillRequest($backfill));

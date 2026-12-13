@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Schedule;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use Google\Protobuf\Duration;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Api\Schedule\V1\BackfillRequest;
+use Temporal\Api\Schedule\V1\IntervalSpec as IntervalSpecMessage;
 use Temporal\Api\Schedule\V1\Range;
 use Temporal\Api\Schedule\V1\Schedule as ScheduleMessage;
+use Temporal\Api\Schedule\V1\SchedulePolicies as SchedulePoliciesMessage;
 use Temporal\Api\Schedule\V1\ScheduleSpec as ScheduleSpecMessage;
+use Temporal\Api\Schedule\V1\ScheduleState as ScheduleStateMessage;
 use Temporal\Api\Schedule\V1\StructuredCalendarSpec as StructuredCalendarSpecMessage;
 use Temporal\Api\Workflowservice\V1\DeleteScheduleRequest;
 use Temporal\Api\Workflowservice\V1\DeleteScheduleResponse;
@@ -271,6 +275,39 @@ class ScheduleHandleTestCase extends TestCase
         $this->assertSame(['foo' => 'bar'], $sa);
     }
 
+    public function testUpdateKeepsDurationsOfDescribedSchedule(): void
+    {
+        $testContext = new class {
+            public UpdateScheduleRequest $request;
+        };
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn((new DescribeScheduleResponse())->setSchedule(
+                (new ScheduleMessage())
+                    ->setSpec((new ScheduleSpecMessage())->setInterval([
+                        (new IntervalSpecMessage())->setInterval((new Duration())->setSeconds(40 * 86400)),
+                    ]))
+                    ->setPolicies((new SchedulePoliciesMessage())->setCatchupWindow(
+                        (new Duration())->setSeconds(365 * 86400),
+                    ))
+                    ->setState(new ScheduleStateMessage()),
+            ));
+        $clientMock->expects($this->once())
+            ->method('UpdateSchedule')
+            ->with($this->callback(fn (UpdateScheduleRequest $request) => $testContext->request = $request or true))
+            ->willReturn(new UpdateScheduleResponse());
+        $scheduleHandle = $this->createScheduleHandle(client: $clientMock);
+
+        $scheduleHandle->update(
+            static fn(ScheduleUpdateInput $input): ScheduleUpdate => ScheduleUpdate::new($input->description->schedule),
+        );
+
+        $schedule = $testContext->request->getSchedule();
+        $this->assertSame(40 * 86400, (int) $schedule->getSpec()->getInterval()[0]->getInterval()->getSeconds());
+        $this->assertSame(365 * 86400, (int) $schedule->getPolicies()->getCatchupWindow()->getSeconds());
+    }
+
     public function testDescribe(): void
     {
         $testContext = new class {
@@ -363,6 +400,59 @@ class ScheduleHandleTestCase extends TestCase
         $this->assertInstanceOf(\Countable::class, $result);
         $this->assertCount(4, $result);
         $this->assertEquals($resultList, \iterator_to_array($result));
+    }
+
+    public function testBackfillKeepsSubSecondTime(): void
+    {
+        $testContext = new class {
+            public PatchScheduleRequest $request;
+        };
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('PatchSchedule')
+            ->with($this->callback(fn (PatchScheduleRequest $request) => $testContext->request = $request or true))
+            ->willReturn(new PatchScheduleResponse());
+        $scheduleHandle = $this->createScheduleHandle(
+            client: $clientMock,
+        );
+
+        $scheduleHandle->backfill([
+            BackfillPeriod::new('@1700000000.005', '@1700000060.5'),
+        ]);
+
+        $backfill = $testContext->request->getPatch()->getBackfillRequest()[0];
+        $this->assertSame([1700000000, 5_000_000], [$backfill->getStartTime()->getSeconds(), $backfill->getStartTime()->getNanos()]);
+        $this->assertSame([1700000060, 500_000_000], [$backfill->getEndTime()->getSeconds(), $backfill->getEndTime()->getNanos()]);
+    }
+
+    public function testListScheduleMatchingTimesKeepsSubSecondTime(): void
+    {
+        $testContext = new class {
+            public ListSchedulesRequest $request;
+        };
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('ListScheduleMatchingTimes')
+            ->with($this->callback(fn (ListSchedulesRequest $request) => $testContext->request = $request or true))
+            ->willReturn((new ListScheduleMatchingTimesResponse())->setStartTime([
+                (new \Google\Protobuf\Timestamp())->setSeconds(1700000030)->setNanos(300_000_000),
+            ]));
+        $scheduleHandle = $this->createScheduleHandle(
+            client: $clientMock,
+        );
+
+        $result = $scheduleHandle->listScheduleMatchingTimes(
+            new \DateTimeImmutable('@1700000000.005'),
+            new \DateTimeImmutable('@1700000060.5'),
+        );
+
+        $request = $testContext->request;
+        $this->assertSame([1700000000, 5_000_000], [$request->getStartTime()->getSeconds(), $request->getStartTime()->getNanos()]);
+        $this->assertSame([1700000060, 500_000_000], [$request->getEndTime()->getSeconds(), $request->getEndTime()->getNanos()]);
+        $this->assertSame(['1700000030.300000'], \array_map(
+            static fn(\DateTimeImmutable $time): string => $time->format('U.u'),
+            \iterator_to_array($result),
+        ));
     }
 
     public function testBackfillWithWrongArguments(): void

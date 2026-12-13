@@ -46,7 +46,6 @@ final class ScheduleMapper
         }
 
         $array = $this->marshaller->marshal($dto);
-        $array['policies']['overlap_policy'] = $dto->policies->overlapPolicy->value;
 
         $array['policies'] = new SchedulePolicies($array['policies'] ?? []);
         $array['spec'] = $this->prepareSpec($array['spec'] ?? []);
@@ -76,7 +75,6 @@ final class ScheduleMapper
                     ->setName($values['workflow_type']['Name']);
                 $values['task_queue'] = new TaskQueue($values['task_queue']);
                 $values['input'] = $action->input->toPayloads();
-                $values['workflow_id_reuse_policy'] = $action->workflowIdReusePolicy->value;
                 $values['retry_policy'] = $action->retryPolicy?->toWorkflowRetryPolicy();
                 $values['user_metadata'] = (new UserMetadata())
                     ->setSummary($this->converter->toPayload($action->userMetadata->summary))
