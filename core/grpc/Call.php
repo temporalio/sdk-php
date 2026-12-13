@@ -98,6 +98,11 @@ class Call
         return CALL_OK;
     }
 
+    final public function __clone()
+    {
+        throw new \LogicException('A gRPC call owns a native handle and cannot be cloned');
+    }
+
     public function __destruct()
     {
         $this->cancel();

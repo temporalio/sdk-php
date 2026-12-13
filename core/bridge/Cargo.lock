@@ -2183,7 +2183,6 @@ dependencies = [
  "futures-util",
  "h2",
  "hyper-util",
- "libc",
  "mimalloc",
  "prost",
  "serde",

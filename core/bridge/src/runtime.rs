@@ -1,9 +1,10 @@
 use crate::config::{RuntimeJson, parse};
-use crate::ffi::{bytes, construct};
+use crate::ffi::{CALL_FAILED, CALL_OK, bytes, construct, guard, object};
 use crate::queue::Queue;
 use std::collections::HashMap;
+use std::ffi::c_char;
 use std::net::SocketAddr;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 use temporalio_client::Connection;
 use temporalio_common::telemetry::{
@@ -21,7 +22,7 @@ pub struct TpbRuntime {
     pub connections: Mutex<HashMap<String, Connection>>,
 }
 
-struct QueueLog(Arc<OnceLock<Arc<Queue>>>);
+struct QueueLog(Arc<OnceLock<Weak<Queue>>>);
 
 impl std::fmt::Debug for QueueLog {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -31,7 +32,7 @@ impl std::fmt::Debug for QueueLog {
 
 impl CoreLogConsumer for QueueLog {
     fn on_log(&self, log: CoreLog) {
-        if let Some(queue) = self.0.get() {
+        if let Some(queue) = self.0.get().and_then(Weak::upgrade) {
             queue.push_log(log.level.as_str(), &log.target, &log.message, &log.fields);
         }
     }
@@ -59,7 +60,7 @@ fn prometheus_meter(
                 .build(),
         ) {
             Ok(server) => {
-                let message = format!("Prometheus metrics on http://{socket_addr}/metrics");
+                let message = format!("Prometheus metrics on http://{}/metrics", server.bound_addr);
                 queue.push_log("INFO", env!("CARGO_CRATE_NAME"), &message, &HashMap::new());
                 return Ok(server.meter);
             }
@@ -106,7 +107,7 @@ fn new_runtime(config: &[u8]) -> Result<TpbRuntime, String> {
     tokio.inner.worker_threads(config.threads.get());
     let mut core = CoreRuntime::new(options, tokio).map_err(|e| e.to_string())?;
     let queue = Arc::new(Queue::new(core.tokio_handle()));
-    let _ = log_queue.set(queue.clone());
+    let _ = log_queue.set(Arc::downgrade(&queue));
     let meter = {
         let _guard = core.tokio_handle().enter();
         match (config.prometheus, config.otel) {
@@ -130,12 +131,29 @@ fn new_runtime(config: &[u8]) -> Result<TpbRuntime, String> {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_runtime_new(
-    config: *const libc::c_char,
+    config: *const c_char,
     config_len: usize,
     err: *mut *mut u8,
     err_len: *mut usize,
 ) -> *mut TpbRuntime {
-    construct(err, err_len, || new_runtime(bytes(config, config_len)))
+    unsafe { construct(err, err_len, || new_runtime(bytes(config, config_len)?)) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tpb_runtime_try_free(rt: *mut TpbRuntime) -> i32 {
+    guard(
+        |_| CALL_FAILED,
+        || {
+            let Some(runtime) = (unsafe { object(rt) }) else {
+                return CALL_OK;
+            };
+            if Arc::strong_count(&runtime.queue) > 1 {
+                return CALL_FAILED;
+            }
+            drop(unsafe { Box::from_raw(rt) });
+            CALL_OK
+        },
+    )
 }
 
 #[cfg(test)]
@@ -408,7 +426,7 @@ mod tests {
     fn pending_logs_stop_at_the_cap_and_the_loss_is_logged_when_logs_fit_again() -> Checked {
         let runtime = new_runtime(br#"{"threads":1,"log":"off"}"#)?;
         let rt = std::ptr::from_ref(&runtime).cast_mut();
-        let consumer = QueueLog(Arc::new(OnceLock::from(runtime.queue.clone())));
+        let consumer = QueueLog(Arc::new(OnceLock::from(Arc::downgrade(&runtime.queue))));
         let log = |message: String| CoreLog {
             target: "temporalio_sdk_core".into(),
             message,
@@ -464,6 +482,22 @@ mod tests {
     }
 
     #[test]
+    fn runtime_is_freed_only_when_nothing_else_owns_its_queue() {
+        let rt = crate::testing::runtime();
+        let owner = unsafe { &*rt }.queue.clone();
+        assert_eq!(unsafe { tpb_runtime_try_free(rt) }, CALL_FAILED);
+
+        let queue = Arc::downgrade(&owner);
+        drop(owner);
+        assert_eq!(unsafe { tpb_runtime_try_free(rt) }, CALL_OK);
+        assert!(queue.upgrade().is_none());
+        assert_eq!(
+            unsafe { tpb_runtime_try_free(std::ptr::null_mut()) },
+            CALL_OK
+        );
+    }
+
+    #[test]
     fn invalid_prometheus_address_is_an_error() {
         let config = br#"{"threads":1,"log":"off","prometheus":"not an address"}"#;
 
@@ -478,7 +512,7 @@ mod tests {
         let rt = unsafe { tpb_runtime_new(config.as_ptr().cast(), 1, &mut err, &mut err_len) };
 
         assert!(rt.is_null());
-        let message = bytes(err.cast(), err_len);
+        let message = crate::testing::view(err, err_len);
         assert!(message.starts_with(b"Invalid runtime config JSON: "));
         unsafe { tpb_bytes_free(err, err_len) };
     }

@@ -1,4 +1,4 @@
-use crate::ffi::{TpbEvent, bytes, tpb_bytes_free};
+use crate::ffi::{TpbEvent, tpb_bytes_free};
 use crate::queue::tpb_next_events;
 use crate::replay::tpb_replayer_new;
 use crate::runtime::{TpbRuntime, tpb_runtime_new};
@@ -25,6 +25,14 @@ pub fn only<const N: usize>(events: Vec<Event>) -> Result<[Event; N], String> {
     events
         .try_into()
         .map_err(|events| format!("expected {N} events, received {events:?}"))
+}
+
+pub fn view<'a>(data: *const u8, len: usize) -> &'a [u8] {
+    unsafe { crate::ffi::bytes(data.cast(), len) }.unwrap_or_default()
+}
+
+pub fn release<T>(value: *mut T) {
+    unsafe { crate::ffi::release(value) }
 }
 
 pub fn runtime() -> *mut TpbRuntime {
@@ -62,12 +70,7 @@ fn take_events(rt: *mut TpbRuntime, timeout_ms: u32) -> Vec<Event> {
     buf[..taken]
         .iter()
         .map(|e| {
-            let event = (
-                e.tag,
-                e.kind,
-                e.status,
-                bytes(e.data.cast(), e.len).to_vec(),
-            );
+            let event = (e.tag, e.kind, e.status, view(e.data, e.len).to_vec());
             unsafe { tpb_bytes_free(e.data, e.len) };
             event
         })
@@ -302,7 +305,7 @@ fn created<T>(object: *mut T, err: *mut u8, err_len: usize) -> Result<*mut T, St
     if !object.is_null() {
         return Ok(object);
     }
-    let message = String::from_utf8_lossy(bytes(err.cast(), err_len)).into_owned();
+    let message = String::from_utf8_lossy(view(err, err_len)).into_owned();
     unsafe { tpb_bytes_free(err, err_len) };
     Err(message)
 }

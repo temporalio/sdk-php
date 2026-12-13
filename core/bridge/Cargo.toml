@@ -10,7 +10,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 base64 = "0.22"
-libc = "0.2"
 mimalloc = { version = "0.1", default-features = false }
 futures-util = "0.3"
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }

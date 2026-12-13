@@ -66,17 +66,19 @@ class Channel
 
     public function close(): void
     {
-        if (Bridge::started()) {
-            if ($this->connecting !== null) {
-                Bridge::shared()->forgetCall($this->connecting);
-            }
-            if ($this->client !== null) {
-                Bridge::shared()->freeClient($this->client);
-            }
-        }
+        [$client, $connecting] = [$this->client, $this->connecting];
         $this->client = null;
         $this->connecting = null;
         $this->closed = true;
+        if (!Bridge::started()) {
+            return;
+        }
+        if ($connecting !== null) {
+            Bridge::shared()->forgetCall($connecting);
+        }
+        if ($client !== null) {
+            Bridge::shared()->freeClient($client);
+        }
     }
 
     /**
@@ -136,6 +138,11 @@ class Channel
         if (Bridge::started()) {
             Bridge::shared()->forgetCall($tag);
         }
+    }
+
+    final public function __clone()
+    {
+        throw new \LogicException('A gRPC channel owns a native handle and cannot be cloned');
     }
 
     public function __destruct()

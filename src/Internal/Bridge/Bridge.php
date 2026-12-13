@@ -33,6 +33,7 @@ final class Bridge
     public const POLL_TIMEOUT_MS = 500;
     public const FORKED_AFTER_START = 'The sdk-core runtime started before fork() and cannot be used in the forked process';
     private const FINALIZE_TIMEOUT_SECONDS = 5.0;
+    private const EVENT_QUEUE_FAILED = 'The sdk-core bridge failed to read its event queue';
     private const CALL_OK = 0;
     private const EVENT_BUFFER_SIZE = 256;
     private const DEFAULT_THREADS = 1;
@@ -49,6 +50,7 @@ final class Bridge
     private readonly \FFI $ffi;
     private readonly \FFI\CData $runtime;
     private readonly \FFI\CData $events;
+    private readonly int $creatorPid;
 
     /** @var list<array{int, int, int, string}> */
     private array $backlog = [];
@@ -69,6 +71,10 @@ final class Bridge
         }
 
         $this->ffi = \FFI::cdef((string) \file_get_contents(self::HEADER), $library);
+        $this->creatorPid = (int) \getmypid();
+        /** @var \FFI\CData $events */
+        $events = $this->ffi->new(\sprintf('TpbEvent[%d]', self::EVENT_BUFFER_SIZE));
+        $this->events = $events;
         $config = self::json([
             'threads' => CoreEnvironment::integer(CoreEnvironment::THREADS, self::DEFAULT_THREADS, 1),
             'log' => CoreEnvironment::string(CoreEnvironment::LOG) ?? self::DEFAULT_LOG_FILTER,
@@ -79,9 +85,6 @@ final class Bridge
             'worker_heartbeat_interval_ms' => CoreEnvironment::integer(CoreEnvironment::WORKER_HEARTBEAT_INTERVAL, self::DEFAULT_WORKER_HEARTBEAT_INTERVAL_MS, 0) ?: null,
         ]);
         $this->runtime = $this->construct('tpb_runtime_new', $config, \strlen($config));
-        /** @var \FFI\CData $events */
-        $events = $this->ffi->new(\sprintf('TpbEvent[%d]', self::EVENT_BUFFER_SIZE));
-        $this->events = $events;
     }
 
     public static function shared(): self
@@ -238,28 +241,31 @@ final class Bridge
      */
     public function shutdownWorkers(array $workers): array
     {
-        foreach ($workers as $tag => $worker) {
-            $this->ffi->tpb_worker_finalize_shutdown($worker, $tag);
-        }
+        try {
+            foreach ($workers as $tag => $worker) {
+                $this->ffi->tpb_worker_finalize_shutdown($worker, $tag);
+            }
 
-        $pending = $workers;
-        $errors = [];
-        $deadline = \microtime(true) + self::FINALIZE_TIMEOUT_SECONDS;
-        while ($pending !== [] && \microtime(true) < $deadline) {
-            foreach ($this->nextEvents(self::POLL_TIMEOUT_MS) as [$tag, $kind, $status, $data]) {
-                if (isset($workers[$tag]) && $status !== self::STATUS_OK && $status !== self::STATUS_SHUTDOWN) {
-                    $errors[$tag][] = $data;
-                }
-                if ($kind === self::KIND_SHUTDOWN_FINALIZED) {
-                    unset($pending[$tag]);
+            $pending = $workers;
+            $errors = [];
+            $deadline = \microtime(true) + self::FINALIZE_TIMEOUT_SECONDS;
+            while ($pending !== [] && \microtime(true) < $deadline) {
+                foreach ($this->nextEvents(self::POLL_TIMEOUT_MS) as [$tag, $kind, $status, $data]) {
+                    if (isset($workers[$tag]) && $status !== self::STATUS_OK && $status !== self::STATUS_SHUTDOWN) {
+                        $errors[$tag][] = $data;
+                    }
+                    if ($kind === self::KIND_SHUTDOWN_FINALIZED) {
+                        unset($pending[$tag]);
+                    }
                 }
             }
-        }
-        foreach (\array_keys($pending) as $tag) {
-            $errors[$tag][] = 'The sdk-core worker did not finalize in time';
-        }
-        foreach ($workers as $worker) {
-            $this->ffi->tpb_worker_free($worker);
+            foreach (\array_keys($pending) as $tag) {
+                $errors[$tag][] = 'The sdk-core worker did not finalize in time';
+            }
+        } finally {
+            foreach ($workers as $worker) {
+                $this->ffi->tpb_worker_free($worker);
+            }
         }
 
         return \array_map(static fn(array $messages): string => \implode('; ', $messages), $errors);
@@ -289,6 +295,15 @@ final class Bridge
         \array_push($this->backlog, ...$events);
 
         return $events;
+    }
+
+    private function __clone() {}
+
+    public function __destruct()
+    {
+        if (isset($this->runtime) && $this->creatorPid === (int) \getmypid()) {
+            $this->ffi->tpb_runtime_try_free($this->runtime);
+        }
     }
 
     private static function nowMilliseconds(): int
@@ -341,27 +356,44 @@ final class Bridge
     private function fetch(int $timeoutMs): array
     {
         $result = [];
+        $logs = [];
         do {
             $count = $this->ffi->tpb_next_events($this->runtime, $timeoutMs, $this->events, self::EVENT_BUFFER_SIZE);
+            if ($count < 0 || $count > self::EVENT_BUFFER_SIZE) {
+                throw new \RuntimeException(self::EVENT_QUEUE_FAILED);
+            }
             $timeoutMs = 0;
+            $batch = [];
             for ($i = 0; $i < $count; ++$i) {
                 $event = $this->events[$i];
-                $data = $this->take($event->data, $event->len);
-                if ($event->kind === self::KIND_LOG) {
-                    $this->log($data);
+                $batch[] = [$event->tag, $event->kind, $event->status, $event->data, $event->len];
+            }
+            foreach ($batch as $index => [$tag, $kind, $status, $data, $len]) {
+                $batch[$index] = [$tag, $kind, $status, $this->take($data, $len)];
+            }
+            foreach ($batch as [$tag, $kind, $status, $data]) {
+                if ($kind === self::KIND_LOG) {
+                    $logs[] = $data;
                     continue;
                 }
-                if ($event->kind !== self::KIND_RPC_RESULT) {
-                    $result[] = [$event->tag, $event->kind, $event->status, $data];
+                if ($kind !== self::KIND_RPC_RESULT) {
+                    $result[] = [$tag, $kind, $status, $data];
                     continue;
                 }
-                if (!\array_key_exists($event->tag, $this->rpcResults)) {
-                    continue;
+                if (\array_key_exists($tag, $this->rpcResults)) {
+                    $this->rpcResults[$tag] = [$status, $data];
                 }
-                $grpcCode = $event->status;
-                $this->rpcResults[$event->tag] = [$grpcCode, $data];
             }
         } while ($count === self::EVENT_BUFFER_SIZE);
+
+        try {
+            foreach ($logs as $log) {
+                $this->log($log);
+            }
+        } catch (\Throwable $e) {
+            \array_push($this->backlog, ...$result);
+            throw $e;
+        }
 
         return $result;
     }
@@ -383,9 +415,10 @@ final class Bridge
             return '';
         }
 
-        $bytes = \FFI::string($data, $len);
-        $this->ffi->tpb_bytes_free($data, $len);
-
-        return $bytes;
+        try {
+            return \FFI::string($data, $len);
+        } finally {
+            $this->ffi->tpb_bytes_free($data, $len);
+        }
     }
 }

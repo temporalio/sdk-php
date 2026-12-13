@@ -1,6 +1,6 @@
 use crate::ffi::{
-    KIND_LOG, STATUS_ERROR, STATUS_OK, STATUS_SHUTDOWN, TpbEvent, call, events_out, into_raw_bytes,
-    panic_message,
+    KIND_LOG, NEXT_EVENTS_FAILED, STATUS_ERROR, STATUS_OK, STATUS_SHUTDOWN, TpbEvent, events_out,
+    guard, into_raw_bytes, object, panic_message,
 };
 use crate::runtime::TpbRuntime;
 use futures_util::FutureExt;
@@ -9,6 +9,7 @@ use serde_json::Value;
 use std::{
     collections::{HashMap, VecDeque},
     future::Future,
+    mem::MaybeUninit,
     panic::AssertUnwindSafe,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     time::Duration,
@@ -33,7 +34,7 @@ struct Events {
 }
 
 impl Events {
-    fn add(&mut self, tag: u64, kind: i32, status: i32, data: Vec<u8>) {
+    fn add(&mut self, tag: u64, kind: i32, status: i32, data: Box<[u8]>) {
         if kind == KIND_LOG {
             self.logs += 1;
         }
@@ -41,20 +42,38 @@ impl Events {
             tag,
             kind,
             status,
-            data: data.into_boxed_slice(),
+            data,
         });
+    }
+
+    fn logs_full(&self) -> bool {
+        self.logs + usize::from(self.dropped_logs > 0) >= MAX_PENDING_LOGS
     }
 }
 
-fn log_entry(level: &str, target: &str, message: &str, fields: &HashMap<String, Value>) -> Vec<u8> {
-    serde_json::json!({
-        "level": level,
-        "target": target,
-        "message": message,
-        "fields": fields,
-    })
-    .to_string()
-    .into_bytes()
+#[derive(serde::Serialize)]
+struct LogEntry<'a> {
+    level: &'a str,
+    target: &'a str,
+    message: &'a str,
+    fields: &'a HashMap<String, Value>,
+}
+
+fn log_entry(
+    level: &str,
+    target: &str,
+    message: &str,
+    fields: &HashMap<String, Value>,
+) -> Box<[u8]> {
+    let entry = LogEntry {
+        level,
+        target,
+        message,
+        fields,
+    };
+    serde_json::to_vec(&entry)
+        .unwrap_or_else(|e| format!("{{\"level\":\"ERROR\",\"message\":\"{e}\"}}").into_bytes())
+        .into_boxed_slice()
 }
 
 pub struct Queue {
@@ -77,6 +96,7 @@ impl Queue {
     }
 
     pub fn push(&self, tag: u64, kind: i32, status: i32, data: Vec<u8>) {
+        let data = data.into_boxed_slice();
         let mut events = self.events();
         events.add(tag, kind, status, data);
         self.wake(events);
@@ -89,13 +109,20 @@ impl Queue {
         message: &str,
         fields: &HashMap<String, Value>,
     ) {
+        {
+            let mut events = self.events();
+            if events.logs_full() {
+                events.dropped_logs += 1;
+                return;
+            }
+        }
         let entry = log_entry(level, target, message, fields);
         let mut events = self.events();
-        let dropped = events.dropped_logs;
-        if events.logs + usize::from(dropped > 0) >= MAX_PENDING_LOGS {
+        if events.logs_full() {
             events.dropped_logs += 1;
             return;
         }
+        let dropped = events.dropped_logs;
         if dropped > 0 {
             let notice = format!("{dropped} log records were dropped: the event queue was full");
             let notice = log_entry("WARN", env!("CARGO_CRATE_NAME"), &notice, &HashMap::new());
@@ -142,7 +169,7 @@ impl Queue {
         });
     }
 
-    fn take(&self, timeout_ms: u32, out: &mut [TpbEvent]) -> usize {
+    fn take(&self, timeout_ms: u32, out: &mut [MaybeUninit<TpbEvent>]) -> usize {
         let mut events = self.events();
         if events.list.is_empty() && timeout_ms > 0 {
             let timeout = Duration::from_millis(timeout_ms.into());
@@ -159,13 +186,13 @@ impl Queue {
                 events.logs -= 1;
             }
             let (data, len) = into_raw_bytes(event.data);
-            *slot = TpbEvent {
+            slot.write(TpbEvent {
                 tag: event.tag,
                 kind: event.kind,
                 status: event.status,
                 data,
                 len,
-            };
+            });
         }
         count
     }
@@ -182,30 +209,38 @@ pub unsafe extern "C" fn tpb_next_events(
     out: *mut TpbEvent,
     max: usize,
 ) -> usize {
-    call(rt, 0, |rt| rt.queue.take(timeout_ms, events_out(out, max)))
+    guard(
+        |_| NEXT_EVENTS_FAILED,
+        || {
+            unsafe { object(rt) }.map_or(0, |rt| {
+                rt.queue.take(timeout_ms, unsafe { events_out(out, max) })
+            })
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::{KIND_ACTIVITY_TASK, release};
-    use crate::testing::{Checked, empty_events, events, only, runtime};
+    use crate::ffi::KIND_ACTIVITY_TASK;
+    use crate::testing::{Checked, empty_events, events, only, release, runtime};
     use temporalio_common::protos::coresdk::activity_task::ActivityTask;
 
     #[test]
     fn take_fills_at_most_the_buffer_and_returns_at_once_without_timeout() {
         let rt = runtime();
         let queue = &unsafe { &*rt }.queue;
-        let mut out: [TpbEvent; 2] = empty_events();
+        let mut out = [const { MaybeUninit::uninit() }; 2];
         assert_eq!(queue.take(0, &mut out), 0);
 
         for tag in 1..=3 {
             queue.push(tag, 0, STATUS_OK, Vec::new());
         }
         assert_eq!(queue.take(0, &mut out), 2);
-        assert_eq!([out[0].tag, out[1].tag], [1, 2]);
+        let tag = |slot: &MaybeUninit<TpbEvent>| unsafe { slot.assume_init_ref() }.tag;
+        assert_eq!([tag(&out[0]), tag(&out[1])], [1, 2]);
         assert_eq!(queue.take(0, &mut out), 1);
-        assert_eq!(out[0].tag, 3);
+        assert_eq!(tag(&out[0]), 3);
         release(rt);
     }
 

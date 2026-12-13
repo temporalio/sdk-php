@@ -78,6 +78,8 @@ struct TpbRuntime *tpb_runtime_new(const char *config,
                                    uint8_t **err,
                                    size_t *err_len);
 
+int32_t tpb_runtime_try_free(struct TpbRuntime *rt);
+
 struct TpbWorker *tpb_worker_new(struct TpbRuntime *rt,
                                  const char *config,
                                  size_t config_len,

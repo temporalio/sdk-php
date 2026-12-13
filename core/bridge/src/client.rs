@@ -5,6 +5,7 @@ use crate::runtime::TpbRuntime;
 use base64::{Engine, prelude::BASE64_STANDARD};
 use hyper_util::rt::TokioIo;
 use prost::bytes::{Buf, BufMut};
+use std::ffi::c_char;
 use std::{
     collections::HashMap,
     future::Future,
@@ -26,6 +27,17 @@ use tower::{Service, service_fn};
 
 const MAX_GRPC_TIMEOUT: Duration = Duration::from_secs(99_999_999 * 60 * 60);
 const CHANNEL_CLOSED: &str = "Channel is closed";
+const DEFAULT_MAX_INCOMING_GRPC_BYTES: usize = 128 * 1024 * 1024;
+
+fn max_incoming_grpc_bytes() -> usize {
+    static MAX: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *MAX.get_or_init(|| {
+        std::env::var("TEMPORAL_MAX_INCOMING_GRPC_BYTES")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(DEFAULT_MAX_INCOMING_GRPC_BYTES)
+    })
+}
 
 pub struct TpbClient {
     target: Target,
@@ -241,7 +253,7 @@ async fn call(
     path: PathAndQuery,
     request: Request<Vec<u8>>,
 ) -> Result<Vec<u8>, Status> {
-    let mut grpc = Grpc::new(channel);
+    let mut grpc = Grpc::new(channel).max_decoding_message_size(max_incoming_grpc_bytes());
     grpc.ready()
         .await
         .map_err(|e| Status::unavailable(e.to_string()))?;
@@ -317,41 +329,47 @@ fn internal_error(message: String) -> (i32, Vec<u8>) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_client_new(
     rt: *mut TpbRuntime,
-    config: *const libc::c_char,
+    config: *const c_char,
     config_len: usize,
     err: *mut *mut u8,
     err_len: *mut usize,
 ) -> *mut TpbClient {
-    construct(err, err_len, || {
-        new_client(required(rt, "runtime")?, bytes(config, config_len))
-    })
+    unsafe {
+        construct(err, err_len, || {
+            new_client(required(rt, "runtime")?, bytes(config, config_len)?)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_client_call(
     c: *mut TpbClient,
     tag: u64,
-    path: *const libc::c_char,
+    path: *const c_char,
     path_len: usize,
-    body: *const libc::c_char,
+    body: *const c_char,
     body_len: usize,
-    metadata: *const libc::c_char,
+    metadata: *const c_char,
     metadata_len: usize,
     timeout_ms: u64,
 ) {
-    let Some(c) = object(c) else {
+    let Some(c) = (unsafe { object(c) }) else {
         return;
     };
-    let (path, body, metadata) = (
-        bytes(path, path_len),
-        bytes(body, body_len),
-        bytes(metadata, metadata_len),
-    );
-    let timeout = timeout(timeout_ms);
     guard(c.push_panic(tag), || {
-        let prepared = PathAndQuery::try_from(path.to_vec())
-            .map_err(|e| Status::invalid_argument(format!("Invalid RPC path: {e}")))
-            .and_then(|path| Ok((path, request(body.to_vec(), metadata, timeout)?)));
+        let timeout = timeout(timeout_ms);
+        let invalid = |e: String| Status::invalid_argument(e);
+        let prepared = unsafe { bytes(path, path_len) }
+            .map_err(invalid)
+            .and_then(|path| {
+                PathAndQuery::try_from(path.to_vec())
+                    .map_err(|e| Status::invalid_argument(format!("Invalid RPC path: {e}")))
+            })
+            .and_then(|path| {
+                let body = unsafe { bytes(body, body_len) }.map_err(invalid)?;
+                let metadata = unsafe { bytes(metadata, metadata_len) }.map_err(invalid)?;
+                Ok((path, request(body.to_vec(), metadata, timeout)?))
+            });
         let (path, request) = match prepared {
             Ok(prepared) => prepared,
             Err(status) => return c.push(tag, grpc_result(Err(status))),
@@ -367,7 +385,7 @@ pub unsafe extern "C" fn tpb_client_call(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_client_connect(c: *mut TpbClient, tag: u64, timeout_ms: u64) {
-    let Some(c) = object(c) else {
+    let Some(c) = (unsafe { object(c) }) else {
         return;
     };
     guard(c.push_panic(tag), || {
@@ -383,14 +401,14 @@ pub unsafe extern "C" fn tpb_client_connect(c: *mut TpbClient, tag: u64, timeout
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_client_free(c: *mut TpbClient) {
-    release(c)
+    unsafe { release(c) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::{bytes, tpb_bytes_free};
-    use crate::testing::{Checked, Event, events, grpc_server, only, runtime};
+    use crate::ffi::tpb_bytes_free;
+    use crate::testing::{Checked, Event, events, grpc_server, only, release, runtime, view};
 
     const GET_SYSTEM_INFO: &[u8] =
         b"/temporal.api.workflowservice.v1.WorkflowService/GetSystemInfo";
@@ -596,7 +614,7 @@ mod tests {
             )
         };
         assert!(c.is_null());
-        assert_eq!(bytes(err.cast(), err_len), b"The runtime pointer is null");
+        assert_eq!(view(err, err_len), b"The runtime pointer is null");
         unsafe { tpb_bytes_free(err, err_len) };
 
         call(c, 1, GET_SYSTEM_INFO, b"", 0);

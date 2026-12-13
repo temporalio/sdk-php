@@ -2,15 +2,18 @@ use crate::config::WorkerJson;
 use crate::ffi::{
     CALL_FAILED, CALL_OK, KIND_ACTIVITY_COMPLETED, KIND_ACTIVITY_TASK, KIND_SHUTDOWN_FINALIZED,
     KIND_WORKFLOW_ACTIVATION, KIND_WORKFLOW_COMPLETED, STATUS_ERROR, STATUS_OK, bytes, call,
-    construct, release, required,
+    construct, guard, object, panic_message, release, required,
 };
 use crate::queue::{Queue, error_status};
 use crate::runtime::TpbRuntime;
+use futures_util::{FutureExt, future::BoxFuture};
 use prost::Message;
 use std::{
-    collections::hash_map::Entry,
+    collections::{HashMap, hash_map::Entry},
+    ffi::c_char,
     fmt::Display,
     future::Future,
+    panic::AssertUnwindSafe,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -18,18 +21,23 @@ use std::{
 };
 use temporalio_client::Connection;
 use temporalio_common::protos::coresdk::{
-    ActivityHeartbeat, ActivityTaskCompletion, workflow_completion::WorkflowActivationCompletion,
+    ActivityHeartbeat, ActivityTaskCompletion, activity_task::ActivityTask,
+    workflow_activation::WorkflowActivation, workflow_completion::WorkflowActivationCompletion,
 };
-use temporalio_sdk_core::{PollError, Worker};
+use temporalio_sdk_core::{CompleteActivityError, CompleteWfError, PollError, Worker};
 use tokio::sync::{OwnedRwLockReadGuard, RwLock};
+use tonic::metadata::AsciiMetadataValue;
 
 const FINALIZED: &str = "Worker is already finalized";
 
 type Core = OwnedRwLockReadGuard<Option<Worker>, Worker>;
+type Polled<'a, T> = BoxFuture<'a, Result<T, PollError>>;
+type Completed<'a, E> = BoxFuture<'a, Result<(), E>>;
 
 pub struct TpbWorker {
     worker: Arc<RwLock<Option<Worker>>>,
     shutdown_initiated: AtomicBool,
+    finalize_claimed: AtomicBool,
     queue: Arc<Queue>,
 }
 
@@ -38,120 +46,189 @@ impl TpbWorker {
         Self {
             worker: Arc::new(RwLock::new(Some(worker))),
             shutdown_initiated: AtomicBool::new(false),
+            finalize_claimed: AtomicBool::new(false),
             queue,
         }
     }
 
+    fn push_failure(&self, tag: u64, kind: i32, message: String) {
+        self.queue
+            .push(tag, kind, STATUS_ERROR, message.into_bytes());
+    }
+
     fn core(&self, tag: u64, kind: i32) -> Option<Core> {
-        let core = self
-            .worker
-            .clone()
-            .try_read_owned()
-            .ok()
-            .and_then(|worker| OwnedRwLockReadGuard::try_map(worker, Option::as_ref).ok());
+        let core = match self.finalize_claimed.load(Ordering::Acquire) {
+            true => None,
+            false => self
+                .worker
+                .clone()
+                .try_read_owned()
+                .ok()
+                .and_then(|worker| OwnedRwLockReadGuard::try_map(worker, Option::as_ref).ok()),
+        };
         if core.is_none() {
-            self.queue
-                .push(tag, kind, STATUS_ERROR, FINALIZED.as_bytes().to_vec());
+            self.push_failure(tag, kind, FINALIZED.into());
         }
         core
     }
 
-    fn call(&self, body: impl FnOnce(&Worker)) -> i32 {
-        let Ok(worker) = self.worker.try_read() else {
-            return CALL_FAILED;
-        };
-        let Some(core) = worker.as_ref() else {
-            return CALL_FAILED;
-        };
+    fn with_core<R>(&self, body: impl FnOnce(&Worker) -> R) -> Option<R> {
+        let worker = self.worker.try_read().ok()?;
+        let core = worker.as_ref()?;
         let _guard = self.queue.handle.enter();
-        body(core);
-        CALL_OK
+        Some(body(core))
+    }
+
+    fn call(&self, body: impl FnOnce(&Worker)) -> i32 {
+        if self.finalize_claimed.load(Ordering::Acquire) {
+            return CALL_FAILED;
+        }
+        self.with_core(body).map_or(CALL_FAILED, |()| CALL_OK)
     }
 
     fn set_api_key(&self, api_key: Option<String>) -> i32 {
-        let Ok(worker) = self.worker.try_read() else {
-            return CALL_FAILED;
-        };
-        let Some(connection) = worker.as_ref().and_then(Worker::get_client_connection) else {
-            return CALL_FAILED;
-        };
-        connection.set_api_key(api_key);
-        CALL_OK
+        let set = self.with_core(|core| {
+            core.get_client_connection()
+                .map(|connection| connection.set_api_key(api_key))
+        });
+        match set {
+            Some(Some(())) => CALL_OK,
+            _ => CALL_FAILED,
+        }
     }
 
     fn initiate_shutdown(&self) -> i32 {
         if self.shutdown_initiated.load(Ordering::Acquire) {
             return CALL_OK;
         }
-        let status = self.call(Worker::initiate_shutdown);
+        let status = self
+            .with_core(Worker::initiate_shutdown)
+            .map_or(CALL_FAILED, |()| CALL_OK);
         if status == CALL_OK {
             self.shutdown_initiated.store(true, Ordering::Release);
         }
         status
     }
 
-    fn finalize(&self) -> impl Future<Output = bool> + Send + 'static {
+    fn claim_finalize(&self) -> Option<impl Future<Output = bool> + Send + 'static> {
+        if self.finalize_claimed.swap(true, Ordering::AcqRel) {
+            return None;
+        }
         self.initiate_shutdown();
         let worker = self.worker.clone();
-        async move {
-            let core = worker.write().await.take();
-            let Some(core) = core else {
+        Some(async move {
+            let Some(core) = worker.write().await.take() else {
                 return false;
             };
             core.finalize_shutdown().await;
             true
-        }
+        })
     }
 
-    fn poll<T, F>(&self, tag: u64, kind: i32, poll: impl FnOnce(Core) -> F)
-    where
-        T: Message,
-        F: Future<Output = Result<T, PollError>> + Send + 'static,
-    {
-        let Some(core) = self.core(tag, kind) else {
-            return;
-        };
-        let queue = self.queue.clone();
-        let result = poll(core);
-        self.queue.spawn(tag, kind, error_status, async move {
-            queue.push_poll(tag, kind, result.await);
-        });
-    }
-
-    fn complete<C, E, F>(
+    fn poll<T: Message + 'static>(
         &self,
         tag: u64,
         kind: i32,
-        data: &[u8],
-        complete: impl FnOnce(Core, C) -> F,
+        poll: for<'a> fn(&'a Worker) -> Polled<'a, T>,
+    ) {
+        let Some(core) = self.core(tag, kind) else {
+            return;
+        };
+        let queue = self.queue.clone();
+        self.queue.spawn(tag, kind, error_status, async move {
+            let result = poll(&core).await;
+            queue.push_poll(tag, kind, result);
+            drop(core);
+        });
+    }
+
+    fn complete<C, E>(
+        &self,
+        tag: u64,
+        kind: i32,
+        data: Result<&[u8], String>,
+        complete: for<'a> fn(&'a Worker, C) -> Completed<'a, E>,
     ) where
-        C: Message + Default,
-        E: Display,
-        F: Future<Output = Result<(), E>> + Send + 'static,
+        C: Message + Default + Send + 'static,
+        E: Display + 'static,
     {
-        let completion = match C::decode(data) {
+        let completion = match data
+            .and_then(|data| C::decode(data).map_err(|e| format!("Decode failure: {e}")))
+        {
             Ok(completion) => completion,
-            Err(e) => {
-                return self
-                    .queue
-                    .push_error(tag, kind, Err(format!("Decode failure: {e}")));
-            }
+            Err(message) => return self.push_failure(tag, kind, message),
         };
         let Some(core) = self.core(tag, kind) else {
             return;
         };
         let queue = self.queue.clone();
-        let result = complete(core, completion);
         self.queue.spawn(tag, kind, error_status, async move {
-            queue.push_error(tag, kind, result.await.map_err(|e| e.to_string()));
+            let result = complete(&core, completion).await;
+            queue.push_error(tag, kind, result.map_err(|e| e.to_string()));
+            drop(core);
         });
     }
 }
 
 impl Drop for TpbWorker {
     fn drop(&mut self) {
-        self.queue.handle.spawn(self.finalize());
+        let Some(finalize) = self.claim_finalize() else {
+            return;
+        };
+        let queue = self.queue.clone();
+        self.queue.handle.spawn(async move {
+            if let Err(panic) = AssertUnwindSafe(finalize).catch_unwind().await {
+                let message = panic_message(panic);
+                queue.push_log("ERROR", env!("CARGO_CRATE_NAME"), &message, &HashMap::new());
+            }
+        });
     }
+}
+
+fn poll_workflow_activation(core: &Worker) -> Polled<'_, WorkflowActivation> {
+    core.poll_workflow_activation().boxed()
+}
+
+fn poll_activity_task(core: &Worker) -> Polled<'_, ActivityTask> {
+    core.poll_activity_task().boxed()
+}
+
+fn complete_workflow_activation(
+    core: &Worker,
+    completion: WorkflowActivationCompletion,
+) -> Completed<'_, CompleteWfError> {
+    core.complete_workflow_activation(completion).boxed()
+}
+
+fn complete_activity_task(
+    core: &Worker,
+    completion: ActivityTaskCompletion,
+) -> Completed<'_, CompleteActivityError> {
+    core.complete_activity_task(completion).boxed()
+}
+
+fn parse_api_key(data: &[u8]) -> Option<Option<String>> {
+    if data.is_empty() {
+        return Some(None);
+    }
+    let api_key = std::str::from_utf8(data).ok()?;
+    AsciiMetadataValue::try_from(format!("Bearer {api_key}")).ok()?;
+    Some(Some(api_key.to_owned()))
+}
+
+unsafe fn submit(w: *mut TpbWorker, tag: u64, kind: i32, body: impl FnOnce(&TpbWorker)) {
+    guard(
+        |_| (),
+        || {
+            let Some(worker) = (unsafe { object(w) }) else {
+                return;
+            };
+            guard(
+                |message| worker.push_failure(tag, kind, message),
+                || body(worker),
+            )
+        },
+    )
 }
 
 fn new_worker(rt: &TpbRuntime, config: &[u8]) -> Result<TpbWorker, String> {
@@ -184,121 +261,140 @@ fn new_worker(rt: &TpbRuntime, config: &[u8]) -> Result<TpbWorker, String> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_worker_new(
     rt: *mut TpbRuntime,
-    config: *const libc::c_char,
+    config: *const c_char,
     config_len: usize,
     err: *mut *mut u8,
     err_len: *mut usize,
 ) -> *mut TpbWorker {
-    construct(err, err_len, || {
-        new_worker(required(rt, "runtime")?, bytes(config, config_len))
-    })
+    unsafe {
+        construct(err, err_len, || {
+            new_worker(required(rt, "runtime")?, bytes(config, config_len)?)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_poll_workflow_activation(w: *mut TpbWorker, tag: u64) {
-    call(w, (), |w| {
-        w.poll(tag, KIND_WORKFLOW_ACTIVATION, |core| async move {
-            core.poll_workflow_activation().await
+    unsafe {
+        submit(w, tag, KIND_WORKFLOW_ACTIVATION, |w| {
+            w.poll(tag, KIND_WORKFLOW_ACTIVATION, poll_workflow_activation)
         })
-    })
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_poll_activity_task(w: *mut TpbWorker, tag: u64) {
-    call(w, (), |w| {
-        w.poll(tag, KIND_ACTIVITY_TASK, |core| async move {
-            core.poll_activity_task().await
+    unsafe {
+        submit(w, tag, KIND_ACTIVITY_TASK, |w| {
+            w.poll(tag, KIND_ACTIVITY_TASK, poll_activity_task)
         })
-    })
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_complete_workflow_activation(
     w: *mut TpbWorker,
     tag: u64,
-    data: *const libc::c_char,
+    data: *const c_char,
     len: usize,
 ) {
-    call(w, (), |w| {
-        w.complete(
-            tag,
-            KIND_WORKFLOW_COMPLETED,
-            bytes(data, len),
-            |core, completion: WorkflowActivationCompletion| async move {
-                core.complete_workflow_activation(completion).await
-            },
-        )
-    })
+    unsafe {
+        submit(w, tag, KIND_WORKFLOW_COMPLETED, |w| {
+            w.complete(
+                tag,
+                KIND_WORKFLOW_COMPLETED,
+                bytes(data, len),
+                complete_workflow_activation,
+            )
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_complete_activity_task(
     w: *mut TpbWorker,
     tag: u64,
-    data: *const libc::c_char,
+    data: *const c_char,
     len: usize,
 ) {
-    call(w, (), |w| {
-        w.complete(
-            tag,
-            KIND_ACTIVITY_COMPLETED,
-            bytes(data, len),
-            |core, completion: ActivityTaskCompletion| async move {
-                core.complete_activity_task(completion).await
-            },
-        )
-    })
+    unsafe {
+        submit(w, tag, KIND_ACTIVITY_COMPLETED, |w| {
+            w.complete(
+                tag,
+                KIND_ACTIVITY_COMPLETED,
+                bytes(data, len),
+                complete_activity_task,
+            )
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_record_activity_heartbeat(
     w: *mut TpbWorker,
-    data: *const libc::c_char,
+    data: *const c_char,
     len: usize,
 ) -> i32 {
-    call(w, CALL_FAILED, |w| {
-        let Ok(heartbeat) = ActivityHeartbeat::decode(bytes(data, len)) else {
-            return CALL_FAILED;
-        };
-        w.call(|core| core.record_activity_heartbeat(heartbeat))
-    })
+    unsafe {
+        call(w, CALL_FAILED, |w| {
+            let Some(heartbeat) = bytes(data, len)
+                .ok()
+                .and_then(|data| ActivityHeartbeat::decode(data).ok())
+            else {
+                return CALL_FAILED;
+            };
+            w.call(|core| core.record_activity_heartbeat(heartbeat))
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_worker_set_api_key(
     w: *mut TpbWorker,
-    api_key: *const libc::c_char,
+    api_key: *const c_char,
     len: usize,
 ) -> i32 {
-    call(w, CALL_FAILED, |w| {
-        let api_key = bytes(api_key, len);
-        w.set_api_key((!api_key.is_empty()).then(|| String::from_utf8_lossy(api_key).into_owned()))
-    })
+    unsafe {
+        call(w, CALL_FAILED, |w| {
+            match bytes(api_key, len).ok().and_then(parse_api_key) {
+                Some(api_key) => w.set_api_key(api_key),
+                None => CALL_FAILED,
+            }
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_worker_initiate_shutdown(w: *mut TpbWorker) -> i32 {
-    call(w, CALL_FAILED, TpbWorker::initiate_shutdown)
+    unsafe { call(w, CALL_FAILED, TpbWorker::initiate_shutdown) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_worker_finalize_shutdown(w: *mut TpbWorker, tag: u64) {
-    call(w, (), |w| {
-        let finalize = w.finalize();
-        let queue = w.queue.clone();
-        w.queue
-            .spawn(tag, KIND_SHUTDOWN_FINALIZED, error_status, async move {
-                if !finalize.await {
-                    return queue.push_error(tag, KIND_SHUTDOWN_FINALIZED, Err(FINALIZED.into()));
-                }
-                queue.push(tag, KIND_SHUTDOWN_FINALIZED, STATUS_OK, Vec::new());
-            });
-    })
+    unsafe {
+        submit(w, tag, KIND_SHUTDOWN_FINALIZED, |w| {
+            let Some(finalize) = w.claim_finalize() else {
+                return w.push_failure(tag, KIND_SHUTDOWN_FINALIZED, FINALIZED.into());
+            };
+            let queue = w.queue.clone();
+            w.queue
+                .spawn(tag, KIND_SHUTDOWN_FINALIZED, error_status, async move {
+                    if !finalize.await {
+                        return queue.push_error(
+                            tag,
+                            KIND_SHUTDOWN_FINALIZED,
+                            Err(FINALIZED.into()),
+                        );
+                    }
+                    queue.push(tag, KIND_SHUTDOWN_FINALIZED, STATUS_OK, Vec::new());
+                });
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_worker_free(w: *mut TpbWorker) {
-    release(w)
+    unsafe { release(w) }
 }
 
 #[cfg(test)]
@@ -307,7 +403,8 @@ mod tests {
     use crate::ffi::STATUS_SHUTDOWN;
     use crate::testing::{
         Authorizations, Checked, GRPC_OK, events, grpc_server, grpc_server_seeing_authorizations,
-        grpc_server_with, only, pending_events, replayer, runtime, start_worker, worker_json,
+        grpc_server_with, only, pending_events, release, replayer, runtime, start_worker,
+        worker_json,
     };
     use std::{
         sync::PoisonError,
@@ -639,6 +736,7 @@ mod tests {
         let w = Box::into_raw(Box::new(TpbWorker {
             worker: Arc::new(RwLock::new(None)),
             shutdown_initiated: AtomicBool::new(false),
+            finalize_claimed: AtomicBool::new(false),
             queue: queue.clone(),
         }));
         unsafe {
