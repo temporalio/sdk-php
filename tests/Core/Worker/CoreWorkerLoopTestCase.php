@@ -166,7 +166,7 @@ final class CoreWorkerLoopTestCase extends TestCase
         return new CoreWorkerHandle(
             Replayers::create(Bridge::shared(), self::FIRST_TASK_EVENT_ID),
             'default',
-            new WorkflowActivations(DataConverter::createDefault(), $dispatch, 'default', 'default', [], false),
+            new WorkflowActivations(DataConverter::createDefault(), $dispatch, 'default', 'default', [], 0, false),
             $workflows,
             $activities,
         );

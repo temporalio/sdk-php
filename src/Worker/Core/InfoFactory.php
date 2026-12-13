@@ -94,8 +94,10 @@ final class InfoFactory
 
         $info = (new \ReflectionClass(ActivityInfo::class))->newInstanceWithoutConstructor();
         $info->taskToken = $token;
-        $info->workflowType = new WorkflowType();
-        $info->workflowType->name = $start->getWorkflowType();
+        if (($start->getWorkflowExecution()?->getWorkflowId() ?? '') !== '') {
+            $info->workflowType = new WorkflowType();
+            $info->workflowType->name = $start->getWorkflowType();
+        }
         $info->workflowNamespace = $start->getWorkflowNamespace();
         $info->workflowExecution = new WorkflowExecution(
             $start->getWorkflowExecution()?->getWorkflowId() ?? '',

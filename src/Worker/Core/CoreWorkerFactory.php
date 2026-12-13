@@ -167,7 +167,12 @@ class CoreWorkerFactory extends WorkerFactory
     private function activations(WorkerInterface $worker, \Closure $dispatch): WorkflowActivations
     {
         $behaviors = [];
+        $dynamicBehavior = 0;
         foreach ($worker->getWorkflows() as $workflow) {
+            if ($workflow->isDynamic()) {
+                $dynamicBehavior = $workflow->getVersioningBehavior()->value;
+                continue;
+            }
             $behaviors[$workflow->getID()] = $workflow->getVersioningBehavior()->value;
         }
 
@@ -177,6 +182,7 @@ class CoreWorkerFactory extends WorkerFactory
             $this->options->namespace,
             (string) $worker->getID(),
             $behaviors,
+            $dynamicBehavior,
             $worker->getOptions()->workflowPanicPolicy === WorkflowPanicPolicy::FailWorkflow,
         );
     }

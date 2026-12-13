@@ -28,7 +28,7 @@ class CancelReasonTest extends TestCase
             WorkflowOptions::new()->withTaskQueue($stub->getOptions()->taskQueue),
         );
         $client->start($probe);
-        $forwarded = $this->cancelFromWorkflow($client, $probe, 'probe');
+        $forwarded = $this->cancelFromWorkflow($client, $probe, 'probe') !== '';
 
         $stub->cancel('operator asked');
 
@@ -49,16 +49,16 @@ class CancelReasonTest extends TestCase
         #[Stub('Extra_Workflow_CancelReasonTarget')] WorkflowStubInterface $target,
         WorkflowClientInterface $client,
     ): void {
-        $forwarded = $this->cancelFromWorkflow($client, $target, 'from canceller');
+        $recorded = $this->cancelFromWorkflow($client, $target, 'from canceller');
 
-        $this->assertSame($forwarded ? 'from canceller' : '', $target->getResult(timeout: 10));
+        $this->assertSame($recorded, $target->getResult(timeout: 10));
     }
 
     private function cancelFromWorkflow(
         WorkflowClientInterface $client,
         WorkflowStubInterface $target,
         string $reason,
-    ): bool {
+    ): string {
         $canceller = $client->newUntypedWorkflowStub(
             'Extra_Workflow_CancelReasonCanceller',
             WorkflowOptions::new()->withTaskQueue($target->getOptions()->taskQueue),
@@ -69,8 +69,13 @@ class CancelReasonTest extends TestCase
         foreach ($client->getWorkflowHistory($canceller->getExecution()) as $event) {
             if ($event->hasRequestCancelExternalWorkflowExecutionInitiatedEventAttributes()) {
                 $recorded = $event->getRequestCancelExternalWorkflowExecutionInitiatedEventAttributes()->getReason();
-                $this->assertContains($recorded, ['', $reason]);
-                return $recorded === $reason;
+                $coreRecorded = \sprintf(
+                    'Cancel requested by workflow with run id %s with reason: %s',
+                    $canceller->getExecution()->getRunID(),
+                    $reason,
+                );
+                $this->assertContains($recorded, ['', $reason, $coreRecorded]);
+                return $recorded;
             }
         }
 

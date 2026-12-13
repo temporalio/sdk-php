@@ -57,6 +57,7 @@ final class WorkflowActivations
         private readonly string $namespace,
         private readonly string $taskQueue,
         private readonly array $versioningBehaviors,
+        private readonly int $dynamicVersioningBehavior,
         bool $failWorkflowOnPanic,
     ) {
         $this->timeZone = new \DateTimeZone(\date_default_timezone_get());
@@ -110,7 +111,7 @@ final class WorkflowActivations
         foreach ($activation->getJobs() as $job) {
             switch ($job->getVariant()) {
                 case 'initialize_workflow':
-                    $run->versioningBehavior = $this->versioningBehaviors[$job->getInitializeWorkflow()->getWorkflowType()] ?? 0;
+                    $run->versioningBehavior = $this->versioningBehaviors[$job->getInitializeWorkflow()->getWorkflowType()] ?? $this->dynamicVersioningBehavior;
                     $messages[] = $this->startWorkflow($job->getInitializeWorkflow(), $runId, $tick);
                     break;
                 case 'fire_timer':
@@ -145,7 +146,12 @@ final class WorkflowActivations
                     $queries[] = $job->getQueryWorkflow();
                     break;
                 case 'cancel_workflow':
-                    $messages[] = new ServerRequest('CancelWorkflow', $tick, ['runId' => $runId], id: $runId);
+                    $messages[] = new ServerRequest(
+                        'CancelWorkflow',
+                        $tick,
+                        ['runId' => $runId, 'cause' => $job->getCancelWorkflow()->getReason()],
+                        id: $runId,
+                    );
                     break;
                 case 'do_update':
                     $messages[] = $this->update($run, $job->getDoUpdate(), $tick);

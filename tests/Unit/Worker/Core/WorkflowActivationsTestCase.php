@@ -170,10 +170,11 @@ final class WorkflowActivationsTestCase extends TestCase
             },
         ];
         yield 'cancel workflow' => [
-            [[self::job('cancel_workflow', new CancelWorkflow())]],
+            [[self::job('cancel_workflow', new CancelWorkflow(['reason' => 'operator asked']))]],
             static fn(): array => [],
             static function (array $completions, array $dispatched): void {
                 self::assertSame('CancelWorkflow', $dispatched[0]->getName());
+                self::assertSame('operator asked', $dispatched[0]->getOptions()['cause']);
             },
         ];
         yield 'update' => [
@@ -263,11 +264,32 @@ final class WorkflowActivationsTestCase extends TestCase
         $handler = new WorkflowActivations(DataConverter::createDefault(), static function (array $messages) use ($dispatch, &$dispatched): array {
             \array_push($dispatched, ...$messages);
             return $dispatch($messages);
-        }, 'ns', 'queue', ['Wf' => self::VERSIONING_BEHAVIOR], false);
+        }, 'ns', 'queue', ['Wf' => self::VERSIONING_BEHAVIOR], 0, false);
 
         $completions = \array_map(fn(array $jobs): WorkflowActivationCompletion => $this->complete($handler, $jobs), $activations);
 
         $assert($completions, $dispatched);
+    }
+
+    public function testUnregisteredWorkflowTypeUsesTheDynamicVersioningBehavior(): void
+    {
+        $dynamicBehavior = 1;
+        $handler = new WorkflowActivations(
+            DataConverter::createDefault(),
+            static fn(): array => [],
+            'ns',
+            'queue',
+            ['Wf' => self::VERSIONING_BEHAVIOR],
+            $dynamicBehavior,
+            false,
+        );
+
+        $completion = $this->complete($handler, [new WorkflowActivationJob(['initialize_workflow' => new InitializeWorkflow([
+            'workflow_type' => 'Unregistered',
+            'workflow_id' => 'wf-id',
+        ])])]);
+
+        self::assertSame($dynamicBehavior, $completion->getSuccessful()->getVersioningBehavior());
     }
 
     public function testTypedSearchAttributesUseMetadataNames(): void
@@ -499,7 +521,7 @@ final class WorkflowActivationsTestCase extends TestCase
 
     private function activations(\Closure $dispatch): WorkflowActivations
     {
-        return new WorkflowActivations(DataConverter::createDefault(), $dispatch, 'ns', 'queue', [], false);
+        return new WorkflowActivations(DataConverter::createDefault(), $dispatch, 'ns', 'queue', [], 0, false);
     }
 
     private function resolutions(): ResolutionMapper

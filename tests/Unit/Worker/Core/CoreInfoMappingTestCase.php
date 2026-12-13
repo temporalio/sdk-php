@@ -285,7 +285,7 @@ final class CoreInfoMappingTestCase extends TestCase
 
         return [
             'TaskToken' => $token,
-            'WorkflowType' => ['Name' => $start->getWorkflowType()],
+            'WorkflowType' => $start->getWorkflowExecution()?->getWorkflowId() ? ['Name' => $start->getWorkflowType()] : null,
             'WorkflowNamespace' => $start->getWorkflowNamespace(),
             'WorkflowExecution' => [
                 'ID' => $start->getWorkflowExecution()?->getWorkflowId() ?? '',

@@ -420,7 +420,7 @@ final class CommandTranslator
 
     private function cancelExternal(RunState $run, RequestInterface $command): WorkflowCommand
     {
-        /** @var array{namespace: string, workflowID: string, runID: ?string} $options */
+        /** @var array{namespace: string, workflowID: string, runID: ?string, reason: ?string} $options */
         $options = $command->getOptions();
 
         return new WorkflowCommand(['request_cancel_external_workflow_execution' => new RequestCancelExternalWorkflowExecution([
@@ -430,6 +430,7 @@ final class CommandTranslator
                 'workflow_id' => $options['workflowID'],
                 'run_id' => $options['runID'] ?? '',
             ]),
+            'reason' => $options['reason'] ?? '',
         ])]);
     }
 

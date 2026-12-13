@@ -79,6 +79,6 @@ final class CoreReplayerTestCase extends TestCase
 
     private static function activations(\Closure $dispatch): WorkflowActivations
     {
-        return new WorkflowActivations(DataConverter::createDefault(), $dispatch, 'default', 'default', [], false);
+        return new WorkflowActivations(DataConverter::createDefault(), $dispatch, 'default', 'default', [], 0, false);
     }
 }

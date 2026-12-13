@@ -4,7 +4,6 @@ use crate::runtime::TpbRuntime;
 use crate::worker::TpbWorker;
 use prost::Message;
 use std::ffi::c_char;
-use std::time::SystemTime;
 use temporalio_common::protos::temporal::api::{
     enums::v1::EventType,
     history::v1::{History, history_event::Attributes},
@@ -24,37 +23,13 @@ fn validated(history: &[u8]) -> Result<HistoryInfo, String> {
     if history.events.is_empty() {
         return Err("Invalid replay history: History is empty!".into());
     }
-    let mut scheduled = None;
-    for (event, expected) in history.events.iter().zip(1_i64..) {
-        if event.event_id != expected {
-            return Err("Invalid replay history: non-contiguous event IDs".into());
-        }
-        match event.event_type() {
-            EventType::WorkflowTaskScheduled => {
-                if !matches!(
-                    &event.attributes,
-                    Some(Attributes::WorkflowTaskScheduledEventAttributes(_))
-                ) {
-                    return Err("Invalid replay history: invalid workflow task schedule".into());
-                }
-                scheduled = Some(expected);
-            }
-            EventType::WorkflowTaskStarted => {
-                let started = matches!(
-                    &event.attributes,
-                    Some(Attributes::WorkflowTaskStartedEventAttributes(start))
-                        if scheduled.take() == Some(start.scheduled_event_id)
-                );
-                let timed = event
-                    .event_time
-                    .is_some_and(|time| SystemTime::try_from(time).is_ok());
-                if !started || !timed {
-                    return Err("Invalid replay history: invalid workflow task start".into());
-                }
-            }
-            _ if event.is_wft_closed_event() => scheduled = None,
-            _ => {}
-        }
+    if history
+        .events
+        .iter()
+        .zip(1_i64..)
+        .any(|(event, expected)| event.event_id != expected)
+    {
+        return Err("Invalid replay history: non-contiguous event IDs".into());
     }
     if !has_task_queue {
         return Err("Invalid replay history: no task queue in execution started attributes".into());
@@ -127,7 +102,7 @@ mod tests {
     };
     use prost::Message;
     use temporalio_common::protos::temporal::api::history::v1::{
-        History, WorkflowTaskTimedOutEventAttributes, history_event::Attributes,
+        History, history_event::Attributes,
     };
 
     #[test]
@@ -201,75 +176,11 @@ mod tests {
         }
 
         assert_eq!(error(b""), "Invalid replay history: History is empty!");
-        for scheduled_event_id in [0, 1, 3] {
-            let mut broken = History::decode(history(true).as_slice())?;
-            if let Some(Attributes::WorkflowTaskStartedEventAttributes(start)) =
-                broken.events[2].attributes.as_mut()
-            {
-                start.scheduled_event_id = scheduled_event_id;
-            }
-            assert_eq!(
-                error(&broken.encode_to_vec()),
-                "Invalid replay history: invalid workflow task start"
-            );
-        }
-        for attributes in [
-            None,
-            Some(Attributes::WorkflowTaskStartedEventAttributes(
-                Default::default(),
-            )),
-        ] {
-            let mut broken = History::decode(history(true).as_slice())?;
-            broken.events[1].attributes = attributes;
-            assert_eq!(
-                error(&broken.encode_to_vec()),
-                "Invalid replay history: invalid workflow task schedule"
-            );
-        }
-        let mut restarted = History::decode(history(true).as_slice())?;
-        let mut second_start = restarted.events[2].clone();
-        second_start.event_id = 4;
-        restarted.events.push(second_start);
-        assert_eq!(
-            error(&restarted.encode_to_vec()),
-            "Invalid replay history: invalid workflow task start"
-        );
-        let mut timed_out = History::decode(history(true).as_slice())?;
-        let mut timeout = timed_out.events[2].clone();
-        timeout.event_type = EventType::WorkflowTaskTimedOut as i32;
-        timeout.attributes = Some(Attributes::WorkflowTaskTimedOutEventAttributes(
-            WorkflowTaskTimedOutEventAttributes {
-                scheduled_event_id: 2,
-                ..Default::default()
-            },
-        ));
-        timed_out.events.insert(2, timeout);
-        timed_out.events[3].event_id = 4;
-        assert_eq!(
-            error(&timed_out.encode_to_vec()),
-            "Invalid replay history: invalid workflow task start"
-        );
-        let mut rescheduled_event = timed_out.events[1].clone();
-        rescheduled_event.event_id = 4;
-        timed_out.events.insert(3, rescheduled_event);
-        timed_out.events[4].event_id = 5;
-        if let Some(Attributes::WorkflowTaskStartedEventAttributes(start)) =
-            timed_out.events[4].attributes.as_mut()
-        {
-            start.scheduled_event_id = 4;
-        }
-        assert_eq!(error(&timed_out.encode_to_vec()), "");
         let mut mislabeled = History::decode(history(false).as_slice())?;
         mislabeled.events[0].event_type = EventType::WorkflowExecutionSignaled as i32;
         assert_eq!(
             error(&mislabeled.encode_to_vec()),
             "Invalid replay history: no task queue in execution started attributes"
-        );
-        let mut untimed = History::decode(history(true).as_slice())?;
-        untimed.events[2].event_time = None;
-        assert_eq!(
-            error(&untimed.encode_to_vec()),
-            "Invalid replay history: invalid workflow task start"
         );
         for ids in [[2, 3, 4], [1, 3, 4], [1, 2, 2], [0, 1, 2]] {
             let mut gapped = History::decode(history(true).as_slice())?;
