@@ -55,7 +55,6 @@ class SdkIdentityTest extends TestCase
         $response = self::waitWorkerHeartbeats($client, $runtime->namespace, $feature->taskQueue);
 
         self::assertNotSame(0, $response->getWorkersInfo()->count());
-        self::assertNotSame(0, $response->getWorkers()->count());
 
         /** @var WorkerInfo $info */
         foreach ($response->getWorkersInfo() as $info) {

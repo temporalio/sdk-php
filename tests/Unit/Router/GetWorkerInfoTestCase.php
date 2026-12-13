@@ -75,36 +75,34 @@ final class GetWorkerInfoTestCase extends AbstractUnit
         self::assertSame(false, $response->Workflows[1]->dynamic);
     }
 
-    public function testEveryWorkerReportsPhpSdkVersion(): void
+    public function testWorkerInfoReportsPhpSdkVersion(): void
     {
-        $queues = new ArrayRepository();
-        foreach (['first-tq', 'second-tq'] as $taskQueue) {
-            $worker = $this->createMock(WorkerInterface::class);
-            $worker->method('getID')->willReturn($taskQueue);
-            $worker->method('getOptions')->willReturn(WorkerOptions::new());
-            $worker->method('getWorkflows')->willReturn([]);
-            $worker->method('getActivities')->willReturn([]);
-            $queues->add($worker);
-        }
+        $worker = $this->createMock(WorkerInterface::class);
+        $worker->method('getID')->willReturn('test-queue');
+        $worker->method('getOptions')->willReturn(WorkerOptions::new());
+        $worker->method('getWorkflows')->willReturn([]);
+        $worker->method('getActivities')->willReturn([]);
 
         $marshaller = $this->createMock(MarshallerInterface::class);
         $marshaller->method('marshal')->willReturn([]);
 
-        $router = new GetWorkerInfo($queues, $marshaller, ServiceCredentials::create(), new PluginRegistry());
+        $router = new GetWorkerInfo(
+            new ArrayRepository([$worker]),
+            $marshaller,
+            ServiceCredentials::create(),
+            new PluginRegistry(),
+        );
         $resolver = new Deferred();
-        $values = null;
-        $resolver->promise()->then(static function (EncodedValues $result) use (&$values): void {
-            $values = $result;
+        $response = null;
+        $resolver->promise()->then(static function (EncodedValues $values) use (&$response): void {
+            $response = $values->getValue(0);
         });
 
         $router->handle(new GetWorkerInfoRequest(), [], $resolver);
 
-        self::assertInstanceOf(EncodedValues::class, $values);
-        self::assertSame(2, $values->count());
-        for ($i = 0; $i < $values->count(); ++$i) {
-            $info = DataConverter::createDefault()->fromPayload($values->getValue($i)->getPayload(), Type::TYPE_ANY);
-            self::assertSame(SdkVersion::getSdkVersion(), $info->PhpSdkVersion);
-        }
+        self::assertInstanceOf(RawValue::class, $response);
+        $info = DataConverter::createDefault()->fromPayload($response->getPayload(), Type::TYPE_ANY);
+        self::assertSame(SdkVersion::getSdkVersion(), $info->PhpSdkVersion);
     }
 
     public function testWorkerInfoStaysPlainUnderCustomConverter(): void

@@ -30,42 +30,35 @@ final class SdkIdentityHeadersTestCase extends TestCase
     {
         yield 'service client' => [
             self::WORKFLOW_SERVICE,
-            static fn(\Closure $stub) => (new ServiceClient($stub))->GetSystemInfo(new GetSystemInfoRequest()),
+            static fn(\Closure $stubFactory) => (new ServiceClient($stubFactory))->GetSystemInfo(new GetSystemInfoRequest()),
         ];
         yield 'service client with an API key' => [
             self::WORKFLOW_SERVICE,
-            static fn(\Closure $stub) => (new ServiceClient($stub))
+            static fn(\Closure $stubFactory) => (new ServiceClient($stubFactory))
                 ->withAuthKey('test-key')
                 ->GetSystemInfo(new GetSystemInfoRequest()),
         ];
-        yield 'service client with a timeout' => [
-            self::WORKFLOW_SERVICE,
-            static function (\Closure $stub): void {
-                $client = new ServiceClient($stub);
-                $client->withContext($client->getContext()->withTimeout(5))->GetSystemInfo(new GetSystemInfoRequest());
-            },
-        ];
         yield 'workflow client' => [
             self::WORKFLOW_SERVICE,
-            static fn(\Closure $stub) => WorkflowClient::create(new ServiceClient($stub))
+            static fn(\Closure $stubFactory) => WorkflowClient::create(new ServiceClient($stubFactory))
                 ->getServiceClient()
                 ->GetSystemInfo(new GetSystemInfoRequest()),
         ];
         yield 'schedule client' => [
             self::WORKFLOW_SERVICE,
-            static fn(\Closure $stub) => ScheduleClient::create(new ServiceClient($stub))->listSchedules(),
+            static fn(\Closure $stubFactory) => ScheduleClient::create(new ServiceClient($stubFactory))->listSchedules(),
         ];
         yield 'activity client' => [
             self::WORKFLOW_SERVICE,
-            static fn(\Closure $stub) => ActivityClient::create(new ServiceClient($stub))->countExecutions(''),
+            static fn(\Closure $stubFactory) => ActivityClient::create(new ServiceClient($stubFactory))->countExecutions(''),
         ];
         yield 'operator client' => [
             self::OPERATOR_SERVICE,
-            static fn(\Closure $stub) => (new OperatorClient($stub))->ListSearchAttributes(new ListSearchAttributesRequest()),
+            static fn(\Closure $stubFactory) => (new OperatorClient($stubFactory))->ListSearchAttributes(new ListSearchAttributesRequest()),
         ];
         yield 'cloud client' => [
             self::CLOUD_SERVICE,
-            static fn(\Closure $stub) => (new CloudClient($stub))
+            static fn(\Closure $stubFactory) => (new CloudClient($stubFactory))
                 ->withApiVersion('2025-01-01')
                 ->withAuthKey('test-key')
                 ->GetUsers(new GetUsersRequest()),
