@@ -68,15 +68,7 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
             $r->setResult($input->toPayloads());
         }
 
-        try {
-            $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskCompletedById($r);
-        } catch (ServiceClientException $e) {
-            if ($e->getCode() === StatusCode::NOT_FOUND) {
-                throw ActivityNotExistsException::fromPreviousWithActivityId($activityId, $e);
-            }
-
-            throw ActivityCompletionFailureException::fromPreviousWithActivityId($activityId, $e);
-        }
+        $this->send(fn() => $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskCompletedById($r), $activityId);
     }
 
     public function completeByToken(string $taskToken, $result = null): void
@@ -93,15 +85,7 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
             $r->setResult($input->toPayloads());
         }
 
-        try {
-            $this->targetedClient()->RespondActivityTaskCompleted($r);
-        } catch (ServiceClientException $e) {
-            if ($e->getCode() === StatusCode::NOT_FOUND) {
-                throw ActivityNotExistsException::fromPrevious($e);
-            }
-
-            throw ActivityCompletionFailureException::fromPrevious($e);
-        }
+        $this->send(fn() => $this->targetedClient()->RespondActivityTaskCompleted($r), null);
     }
 
     public function completeExceptionally(
@@ -120,15 +104,7 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
 
         $r->setFailure(FailureConverter::mapExceptionToFailure($error, $this->converter, $this->context));
 
-        try {
-            $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskFailedById($r);
-        } catch (ServiceClientException $e) {
-            if ($e->getCode() === StatusCode::NOT_FOUND) {
-                throw ActivityNotExistsException::fromPreviousWithActivityId($activityId, $e);
-            }
-
-            throw ActivityCompletionFailureException::fromPreviousWithActivityId($activityId, $e);
-        }
+        $this->send(fn() => $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskFailedById($r), $activityId);
     }
 
     public function completeExceptionallyByToken(string $taskToken, \Throwable $error): void
@@ -141,15 +117,7 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
 
         $r->setFailure(FailureConverter::mapExceptionToFailure($error, $this->converter, $this->context));
 
-        try {
-            $this->targetedClient()->RespondActivityTaskFailed($r);
-        } catch (ServiceClientException $e) {
-            if ($e->getCode() === StatusCode::NOT_FOUND) {
-                throw ActivityNotExistsException::fromPrevious($e);
-            }
-
-            throw ActivityCompletionFailureException::fromPrevious($e);
-        }
+        $this->send(fn() => $this->targetedClient()->RespondActivityTaskFailed($r), null);
     }
 
     public function reportCancellation(string $workflowId, ?string $runId, string $activityId, $details = null): void
@@ -168,11 +136,8 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
         }
 
         try {
-            $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskCanceledById($r);
-        } catch (ServiceClientException $e) {
-            if ($e->getCode() !== StatusCode::NOT_FOUND) {
-                throw ActivityCompletionFailureException::fromPreviousWithActivityId($activityId, $e);
-            }
+            $this->send(fn() => $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskCanceledById($r), $activityId);
+        } catch (ActivityNotExistsException) {
         }
     }
 
@@ -190,11 +155,8 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
         }
 
         try {
-            $this->targetedClient()->RespondActivityTaskCanceled($r);
-        } catch (ServiceClientException $e) {
-            if ($e->getCode() !== StatusCode::NOT_FOUND) {
-                throw ActivityCompletionFailureException::fromPrevious($e);
-            }
+            $this->send(fn() => $this->targetedClient()->RespondActivityTaskCanceled($r), null);
+        } catch (ActivityNotExistsException) {
         }
     }
 
@@ -213,17 +175,9 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
             $r->setDetails($input->toPayloads());
         }
 
-        try {
-            $response = $this->targetedClient($workflowId, $runId, $activityId)->RecordActivityTaskHeartbeatById($r);
-            if ($response->getCancelRequested()) {
-                throw new ActivityCanceledException();
-            }
-        } catch (ServiceClientException $e) {
-            if ($e->getCode() === StatusCode::NOT_FOUND) {
-                throw ActivityNotExistsException::fromPreviousWithActivityId($activityId, $e);
-            }
-
-            throw ActivityCompletionFailureException::fromPreviousWithActivityId($activityId, $e);
+        $response = $this->send(fn() => $this->targetedClient($workflowId, $runId, $activityId)->RecordActivityTaskHeartbeatById($r), $activityId);
+        if ($response->getCancelRequested()) {
+            throw new ActivityCanceledException();
         }
     }
 
@@ -240,17 +194,26 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
             $r->setDetails($input->toPayloads());
         }
 
+        $response = $this->send(fn() => $this->targetedClient()->RecordActivityTaskHeartbeat($r), null);
+        if ($response->getCancelRequested()) {
+            throw new ActivityCanceledException();
+        }
+    }
+
+    private function send(\Closure $call, ?string $activityId): mixed
+    {
         try {
-            $response = $this->targetedClient()->RecordActivityTaskHeartbeat($r);
-            if ($response->getCancelRequested()) {
-                throw new ActivityCanceledException();
-            }
+            return $call();
         } catch (ServiceClientException $e) {
             if ($e->getCode() === StatusCode::NOT_FOUND) {
-                throw ActivityNotExistsException::fromPrevious($e);
+                throw $activityId === null
+                    ? ActivityNotExistsException::fromPrevious($e)
+                    : ActivityNotExistsException::fromPreviousWithActivityId($activityId, $e);
             }
 
-            throw ActivityCompletionFailureException::fromPrevious($e);
+            throw $activityId === null
+                ? ActivityCompletionFailureException::fromPrevious($e)
+                : ActivityCompletionFailureException::fromPreviousWithActivityId($activityId, $e);
         }
     }
 
