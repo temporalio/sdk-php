@@ -305,6 +305,7 @@ async fn connect(target: Target, deadline: Instant) -> Result<Channel, Status> {
     }
     match tokio::time::timeout_at(deadline, target.connect()).await {
         Err(_) => Err(expired()),
+        Ok(Ok(_)) if Instant::now() >= deadline => Err(expired()),
         Ok(result) => result.map_err(|e| Status::from_error(e.into())),
     }
 }
@@ -320,7 +321,11 @@ async fn with_deadline(
         .await
         .unwrap_or_else(|_| Err(Status::deadline_exceeded(DEADLINE_EXCEEDED)));
     let expired = Instant::now() >= deadline;
-    result.map_err(|status| client_status(status, expired))
+    match result {
+        Ok(_) if expired => Err(Status::deadline_exceeded(DEADLINE_EXCEEDED)),
+        Ok(bytes) => Ok(bytes),
+        Err(status) => Err(client_status(status, expired)),
+    }
 }
 
 fn client_status(status: Status, expired: bool) -> Status {
@@ -703,6 +708,8 @@ mod tests {
         assert!(endpoint_of("https://127.0.0.1:7233", &tls(r#""example.com""#)).is_ok());
         assert!(endpoint_of("https://127.0.0.1:7233", &tls("null")).is_ok());
         assert!(endpoint_of("http://127.0.0.1:7233", &tls("null")).is_err());
+        assert!(endpoint_of("https://127.0.0.1:7233", "null").is_err());
+        assert!(endpoint_of("http://127.0.0.1:7233", "null").is_ok());
         assert!(endpoint_of("not a url", "null").is_err());
     }
 
@@ -807,6 +814,22 @@ mod tests {
             Some(Code::DeadlineExceeded)
         );
         assert!(!started.load(std::sync::atomic::Ordering::SeqCst));
+        Ok(())
+    }
+
+    #[test]
+    fn a_success_after_the_deadline_is_deadline_exceeded() -> Checked {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?;
+        let late = rt.block_on(with_deadline(
+            async {
+                std::thread::sleep(Duration::from_millis(30));
+                Ok(vec![1])
+            },
+            Instant::now() + Duration::from_millis(10),
+        ));
+        assert_eq!(late.err().map(|s| s.code()), Some(Code::DeadlineExceeded));
         Ok(())
     }
 

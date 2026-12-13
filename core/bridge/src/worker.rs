@@ -130,12 +130,9 @@ impl TpbWorker {
                 let draining = worker.read().await;
                 if let Some(core) = draining.as_ref() {
                     if !activities_polled {
-                        drain_unpolled_activities(core).await;
+                        drain_unpolled_activities(core, false).await;
                     }
-                    shutdown = AssertUnwindSafe(core.shutdown())
-                        .catch_unwind()
-                        .await
-                        .map_err(panic_message);
+                    shutdown = shutdown_result(core).await;
                 }
             }
             let core = worker
@@ -146,11 +143,11 @@ impl TpbWorker {
             if detached {
                 tokio::join!(
                     drain_detached_workflows(&core),
-                    drain_unpolled_activities(&core)
+                    drain_unpolled_activities(&core, true)
                 );
+                shutdown = shutdown_result(&core).await;
             }
-            core.finalize_shutdown().await;
-            shutdown
+            cleaned_up(shutdown, core).await
         })
     }
 
@@ -226,6 +223,38 @@ impl Drop for TpbWorker {
     }
 }
 
+async fn shutdown_result(core: &Worker) -> Result<(), String> {
+    AssertUnwindSafe(core.shutdown())
+        .catch_unwind()
+        .await
+        .map_err(panic_message)
+}
+
+async fn cleaned_up(shutdown: Result<(), String>, core: Worker) -> Result<(), String> {
+    let cleanup = AssertUnwindSafe(core.finalize_shutdown())
+        .catch_unwind()
+        .await
+        .map_err(panic_message);
+    match (shutdown, cleanup) {
+        (Err(first), Err(second)) => Err(format!("{first}\n{second}")),
+        (first, second) => first.and(second),
+    }
+}
+
+fn worker_shutdown_failure(non_retryable: bool) -> Failure {
+    Failure {
+        message: SHUTTING_DOWN.into(),
+        failure_info: Some(FailureInfo::ApplicationFailureInfo(
+            ApplicationFailureInfo {
+                r#type: WORKER_SHUTDOWN.into(),
+                non_retryable,
+                ..Default::default()
+            },
+        )),
+        ..Default::default()
+    }
+}
+
 async fn drain_detached_workflows(core: &Worker) {
     if !core.get_config().task_types.enable_workflows {
         return;
@@ -248,7 +277,7 @@ async fn drain_detached_workflows(core: &Worker) {
     }
 }
 
-async fn drain_unpolled_activities(core: &Worker) {
+async fn drain_unpolled_activities(core: &Worker, detached: bool) {
     let task_types = &core.get_config().task_types;
     if !task_types.enable_remote_activities && !task_types.enable_local_activities {
         return;
@@ -259,23 +288,19 @@ async fn drain_unpolled_activities(core: &Worker) {
             Err(PollError::ShutDown) => return,
             Err(_) => continue,
         };
-        if !matches!(task.variant, Some(activity_task::Variant::Start(_))) {
-            continue;
-        }
-        let failure = Failure {
-            message: SHUTTING_DOWN.into(),
-            failure_info: Some(FailureInfo::ApplicationFailureInfo(
-                ApplicationFailureInfo {
-                    r#type: WORKER_SHUTDOWN.into(),
-                    ..Default::default()
-                },
-            )),
-            ..Default::default()
+        let result = match task.variant {
+            Some(activity_task::Variant::Start(start)) => {
+                ActivityExecutionResult::fail(worker_shutdown_failure(detached && start.is_local))
+            }
+            Some(activity_task::Variant::Cancel(_)) => {
+                ActivityExecutionResult::cancel_from_details(None)
+            }
+            None => continue,
         };
         let _ = core
             .complete_activity_task(ActivityTaskCompletion {
                 task_token: task.task_token,
-                result: Some(ActivityExecutionResult::fail(failure)),
+                result: Some(result),
             })
             .await;
     }
@@ -358,9 +383,13 @@ fn new_worker(rt: &TpbRuntime, config: &[u8]) -> Result<TpbWorker, String> {
             .map_err(|e| format!("Worker start failed: {e}"))?;
         if let Err(e) = worker.validate().await {
             worker.initiate_shutdown();
-            drain_unpolled_activities(&worker).await;
-            worker.finalize_shutdown().await;
-            return Err(format!("Worker validation failed: {e}"));
+            drain_unpolled_activities(&worker, false).await;
+            let shutdown = shutdown_result(&worker).await;
+            let validation = format!("Worker validation failed: {e}");
+            return Err(match cleaned_up(shutdown, worker).await {
+                Ok(()) => validation,
+                Err(cleanup) => format!("{validation}\n{cleanup}"),
+            });
         }
         Ok::<_, String>(worker)
     })?;

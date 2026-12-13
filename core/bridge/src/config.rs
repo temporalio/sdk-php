@@ -159,10 +159,11 @@ pub(crate) fn validate_api_key(api_key: &str) -> Result<(), String> {
 }
 
 pub(crate) fn require_https_for_tls(tls: bool, scheme: Option<&str>) -> Result<(), String> {
-    if tls && scheme != Some("https") {
-        return Err("TLS requires an HTTPS target".into());
+    match (tls, scheme == Some("https")) {
+        (true, false) => Err("TLS requires an HTTPS target".into()),
+        (false, true) => Err("HTTPS requires a TLS configuration".into()),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 impl ConnectionJson {
@@ -317,6 +318,11 @@ impl WorkerJson {
                 .is_none()
         {
             return Err("Activity rate produces an unrepresentable interval".into());
+        }
+        if self.workflows
+            && std::alloc::Layout::array::<[usize; 2]>(self.max_cached_workflows).is_err()
+        {
+            return Err("Workflow cache capacity is not addressable".into());
         }
         let exceeds_limit = |slots: usize| slots > tokio::sync::Semaphore::MAX_PERMITS;
         if exceeds_limit(self.max_outstanding_local_activities)
@@ -773,6 +779,10 @@ mod tests {
         let mut json = worker();
         json["connection"]["api_key"] = "valid".into();
         assert!(parse_worker(&json)?.0.options(None).is_ok());
+
+        let https_without_tls = worker_json("https://127.0.0.1:7233");
+        let error = parse_worker(&https_without_tls)?.0.options(None).err();
+        assert_eq!(error.as_deref(), Some("HTTPS requires a TLS configuration"));
         Ok(())
     }
 
@@ -786,6 +796,16 @@ mod tests {
             Err("Activity rate produces an unrepresentable interval".to_owned())
         );
         json["max_worker_activities_per_second"] = 0.5.into();
+        assert!(worker_config(&json).is_ok());
+
+        let mut json = worker();
+        json["workflows"] = true.into();
+        json["max_cached_workflows"] = usize::MAX.into();
+        assert_eq!(
+            worker_config(&json).map(|_| ()),
+            Err("Workflow cache capacity is not addressable".to_owned())
+        );
+        json["max_cached_workflows"] = 10_000.into();
         assert!(worker_config(&json).is_ok());
 
         let tuned = |workflow_slots: Value, local_slots: usize| {
