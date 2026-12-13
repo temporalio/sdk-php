@@ -60,7 +60,11 @@ pub unsafe fn bytes<'a>(data: *const c_char, len: usize) -> Result<&'a [u8], Str
 }
 
 pub unsafe fn events_out<'a>(out: *mut TpbEvent, max: usize) -> &'a mut [MaybeUninit<TpbEvent>] {
-    if out.is_null() || max == 0 || max > isize::MAX as usize / size_of::<TpbEvent>() {
+    if out.is_null()
+        || !out.is_aligned()
+        || max == 0
+        || max > isize::MAX as usize / size_of::<TpbEvent>()
+    {
         return &mut [];
     }
     unsafe { std::slice::from_raw_parts_mut(out.cast(), max) }
@@ -222,6 +226,17 @@ mod tests {
         let mut event = MaybeUninit::<TpbEvent>::uninit();
         assert!(unsafe { events_out(event.as_mut_ptr(), usize::MAX) }.is_empty());
         assert_eq!(unsafe { events_out(event.as_mut_ptr(), 1) }.len(), 1);
+    }
+
+    #[test]
+    fn misaligned_event_buffers_take_nothing() {
+        let mut storage = [const { MaybeUninit::<TpbEvent>::uninit() }; 2];
+        let misaligned = storage
+            .as_mut_ptr()
+            .cast::<u8>()
+            .wrapping_add(1)
+            .cast::<TpbEvent>();
+        assert!(unsafe { events_out(misaligned, 1) }.is_empty());
     }
 
     #[test]

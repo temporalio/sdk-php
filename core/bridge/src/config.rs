@@ -312,7 +312,8 @@ impl WorkerJson {
             && rate > 0.0
             && Duration::try_from_secs_f64(rate.recip())
                 .ok()
-                .and_then(|interval| std::time::Instant::now().checked_add(interval))
+                .and_then(|interval| interval.checked_mul(2))
+                .and_then(|horizon| std::time::Instant::now().checked_add(horizon))
                 .is_none()
         {
             return Err("Activity rate produces an unrepresentable interval".into());
@@ -328,6 +329,11 @@ impl WorkerJson {
         let Some(tuner) = &self.tuner else {
             return Ok(());
         };
+        if !(0.0..=1.0).contains(&tuner.target_memory_usage)
+            || !(0.0..=1.0).contains(&tuner.target_cpu_usage)
+        {
+            return Err("Resource usage targets must be between 0 and 1".into());
+        }
         for (enabled, slots) in [
             (self.workflows, &tuner.workflow_slots),
             (self.remote_activities, &tuner.activity_slots),
@@ -808,6 +814,20 @@ mod tests {
             Err("Fixed slot count exceeds the semaphore limit".to_owned())
         );
         assert_eq!(tuned(slots(1, 5), 1), Ok(()));
+
+        for (memory, cpu) in [(-0.1, 0.5), (0.5, 1.1), (80.0, 0.5)] {
+            let mut json = worker();
+            json["tuner"] = json!({
+                "target_memory_usage": memory,
+                "target_cpu_usage": cpu,
+                "workflow_slots": {"min_slots": 1, "max_slots": 4, "ramp_throttle_ms": 0},
+                "activity_slots": {"min_slots": 1, "max_slots": 4, "ramp_throttle_ms": 0},
+            });
+            assert_eq!(
+                worker_config(&json).map(|_| ()),
+                Err("Resource usage targets must be between 0 and 1".to_owned())
+            );
+        }
     }
 
     #[test]

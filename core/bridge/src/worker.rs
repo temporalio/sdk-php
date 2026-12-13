@@ -36,6 +36,7 @@ use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 const FINALIZED: &str = "Worker is already finalized";
 const SHUTTING_DOWN: &str = "Worker is shutting down";
 const WORKER_SHUTDOWN: &str = "WorkerShutdown";
+const CONNECTION_TIMEOUT: &str = "Connection failed: connection timeout expired";
 
 type Core = OwnedRwLockReadGuard<Option<Worker>, Worker>;
 type Polled<'a, T> = BoxFuture<'a, Result<T, PollError>>;
@@ -104,9 +105,7 @@ impl TpbWorker {
         if self.shutdown_initiated.load(Ordering::Acquire) {
             return CALL_OK;
         }
-        let status = self
-            .with_core(Worker::initiate_shutdown)
-            .map_or(CALL_FAILED, |()| CALL_OK);
+        let status = self.call(Worker::initiate_shutdown);
         if status == CALL_OK {
             self.shutdown_initiated.store(true, Ordering::Release);
         }
@@ -116,7 +115,7 @@ impl TpbWorker {
     fn claim_finalize(
         &self,
         detached: bool,
-    ) -> Option<impl Future<Output = bool> + Send + 'static> {
+    ) -> Option<impl Future<Output = Result<(), String>> + Send + 'static> {
         if self.finalize_claimed.load(Ordering::Acquire)
             || self.initiate_shutdown() != CALL_OK
             || self.finalize_claimed.swap(true, Ordering::AcqRel)
@@ -126,23 +125,32 @@ impl TpbWorker {
         let activities_polled = self.activities_polled.load(Ordering::Acquire);
         let worker = self.worker.clone();
         Some(async move {
+            let mut shutdown = Ok(());
             if !detached {
                 let draining = worker.read().await;
                 if let Some(core) = draining.as_ref() {
                     if !activities_polled {
                         drain_unpolled_activities(core).await;
                     }
-                    core.shutdown().await;
+                    shutdown = AssertUnwindSafe(core.shutdown())
+                        .catch_unwind()
+                        .await
+                        .map_err(panic_message);
                 }
             }
-            let Some(core) = worker.write().await.take() else {
-                return false;
-            };
+            let core = worker
+                .write()
+                .await
+                .take()
+                .ok_or_else(|| FINALIZED.to_owned())?;
             if detached {
-                drain_unpolled_activities(&core).await;
+                tokio::join!(
+                    drain_detached_workflows(&core),
+                    drain_unpolled_activities(&core)
+                );
             }
             core.finalize_shutdown().await;
-            true
+            shutdown
         })
     }
 
@@ -207,16 +215,42 @@ impl Drop for TpbWorker {
         };
         let queue = self.queue.clone();
         self.queue.handle.spawn(async move {
-            if let Err(panic) = AssertUnwindSafe(finalize).catch_unwind().await {
-                let message = panic_message(panic);
+            let finalized = AssertUnwindSafe(finalize)
+                .catch_unwind()
+                .await
+                .unwrap_or_else(|panic| Err(panic_message(panic)));
+            if let Err(message) = finalized {
                 queue.push_log("ERROR", env!("CARGO_CRATE_NAME"), &message, &HashMap::new());
             }
         });
     }
 }
 
+async fn drain_detached_workflows(core: &Worker) {
+    if !core.get_config().task_types.enable_workflows {
+        return;
+    }
+    loop {
+        let activation = match core.poll_workflow_activation().await {
+            Ok(activation) => activation,
+            Err(PollError::ShutDown) => return,
+            Err(_) => continue,
+        };
+        let completion = match activation.is_only_eviction() {
+            true => WorkflowActivationCompletion::empty(activation.run_id),
+            false => WorkflowActivationCompletion::fail(
+                activation.run_id,
+                Failure::application_failure(SHUTTING_DOWN.into(), false),
+                None,
+            ),
+        };
+        let _ = core.complete_workflow_activation(completion).await;
+    }
+}
+
 async fn drain_unpolled_activities(core: &Worker) {
-    if !core.get_config().task_types.enable_remote_activities {
+    let task_types = &core.get_config().task_types;
+    if !task_types.enable_remote_activities && !task_types.enable_local_activities {
         return;
     }
     loop {
@@ -296,15 +330,22 @@ unsafe fn submit(w: *mut TpbWorker, tag: u64, kind: i32, body: impl FnOnce(&TpbW
 fn new_worker(rt: &TpbRuntime, config: &[u8]) -> Result<TpbWorker, String> {
     let (connection_key, connection, config) = WorkerJson::parse_with_connection(config)?;
     let worker_config = config.worker_config()?;
-    let options = connection.options(rt.core.telemetry().get_temporal_metric_meter())?;
     let worker = rt.queue.handle.block_on(async {
         let cached = rt.connections.lock().await.get(&connection_key).cloned();
         let connection = match cached {
             Some(connection) => connection,
             None => {
-                let connected = Connection::connect(options)
-                    .await
-                    .map_err(|e| format!("Connection failed: {e}"))?;
+                let options =
+                    connection.options(rt.core.telemetry().get_temporal_metric_meter())?;
+                let limit = options.connect_timeout;
+                let connecting = Connection::connect(options);
+                let connected = match limit {
+                    Some(limit) => tokio::time::timeout(limit, connecting)
+                        .await
+                        .map_err(|_| CONNECTION_TIMEOUT.to_owned())?,
+                    None => connecting.await,
+                }
+                .map_err(|e| format!("Connection failed: {e}"))?;
                 rt.connections
                     .lock()
                     .await
@@ -445,17 +486,12 @@ pub unsafe extern "C" fn tpb_worker_finalize_shutdown(w: *mut TpbWorker, tag: u6
             let Some(finalize) = w.claim_finalize(false) else {
                 return w.push_failure(tag, KIND_SHUTDOWN_FINALIZED, FINALIZED.into());
             };
-            let queue = w.queue.clone();
             w.queue
                 .spawn(tag, KIND_SHUTDOWN_FINALIZED, error_status, async move {
-                    if !finalize.await {
-                        return queue.push_error(
-                            tag,
-                            KIND_SHUTDOWN_FINALIZED,
-                            Err(FINALIZED.into()),
-                        );
+                    match finalize.await {
+                        Ok(()) => (STATUS_OK, Vec::new()),
+                        Err(message) => error_status(message),
                     }
-                    queue.push(tag, KIND_SHUTDOWN_FINALIZED, STATUS_OK, Vec::new());
                 });
         })
     }

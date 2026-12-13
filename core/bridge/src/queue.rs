@@ -157,15 +157,15 @@ impl Queue {
         tag: u64,
         kind: i32,
         on_panic: fn(String) -> (i32, Vec<u8>),
-        task: impl Future<Output = ()> + Send + 'static,
+        task: impl Future<Output = (i32, Vec<u8>)> + Send + 'static,
     ) {
         let queue = self.clone();
-        let task = AssertUnwindSafe(task).catch_unwind();
         self.handle.spawn(async move {
-            if let Err(panic) = task.await {
-                let (status, data) = on_panic(panic_message(panic));
-                queue.push(tag, kind, status, data);
-            }
+            let (status, data) = AssertUnwindSafe(task)
+                .catch_unwind()
+                .await
+                .unwrap_or_else(|panic| on_panic(panic_message(panic)));
+            queue.push(tag, kind, status, data);
         });
     }
 

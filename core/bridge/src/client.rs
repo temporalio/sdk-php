@@ -70,17 +70,14 @@ impl TpbClient {
         tag: u64,
         task: impl Future<Output = Result<Vec<u8>, Status>> + Send + 'static,
     ) {
-        let queue = self.queue.clone();
         let mut open = self.open.subscribe();
         self.queue
             .spawn(tag, KIND_RPC_RESULT, internal_error, async move {
-                let result = tokio::select! {
+                grpc_result(tokio::select! {
                     biased;
                     _ = open.changed() => Err(Status::cancelled(CHANNEL_CLOSED)),
                     result = task => result,
-                };
-                let (grpc_code, data) = grpc_result(result);
-                queue.push(tag, KIND_RPC_RESULT, grpc_code, data);
+                })
             });
     }
 }
@@ -188,9 +185,10 @@ fn grpc_target(target_url: &str) -> (String, Option<Arc<str>>) {
 fn target(config: ClientJson) -> Result<Target, String> {
     let (uri, socket) = grpc_target(&config.target_url);
     let keep_alive = ClientKeepAliveOptions::default();
+    let connect_timeout = Duration::from_millis(config.connect_timeout_ms);
     let endpoint = Endpoint::from_shared(uri)
         .map_err(|e| e.to_string())?
-        .connect_timeout(Duration::from_millis(config.connect_timeout_ms))
+        .connect_timeout(connect_timeout)
         .keep_alive_while_idle(true)
         .http2_keep_alive_interval(keep_alive.interval)
         .keep_alive_timeout(keep_alive.timeout);
@@ -203,7 +201,9 @@ fn target(config: ClientJson) -> Result<Target, String> {
         Some(origin) => endpoint.origin(origin),
         None => endpoint,
     };
-    let endpoint = endpoint.tls_config(tls).map_err(|e| e.to_string())?;
+    let endpoint = endpoint
+        .tls_config(tls.timeout(connect_timeout))
+        .map_err(|e| e.to_string())?;
     Ok(Target { endpoint, socket })
 }
 
@@ -252,6 +252,9 @@ fn request(body: Vec<u8>, metadata: &[u8], timeout: Duration) -> Result<Request<
     let invalid =
         |e: &dyn std::fmt::Display| Status::invalid_argument(format!("Invalid metadata: {e}"));
     for (mut key, values) in metadata {
+        if values.is_empty() {
+            continue;
+        }
         key.make_ascii_lowercase();
         if key.ends_with("-bin") {
             let name = BinaryMetadataKey::from_bytes(key.as_bytes()).map_err(|e| invalid(&e))?;
