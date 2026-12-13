@@ -61,9 +61,13 @@ final class ActivityTasks implements RPCConnectionInterface
     /** @psalm-suppress PropertyNotSetInConstructor */
     private InfoFactory $info;
 
-    public function bind(Bridge $bridge, \Closure $dispatch, DataConverterInterface $converter): void
+    /** @psalm-suppress PropertyNotSetInConstructor */
+    private string $namespace;
+
+    public function bind(Bridge $bridge, \Closure $dispatch, DataConverterInterface $converter, string $namespace): void
     {
         $this->bridge = $bridge;
+        $this->namespace = $namespace;
         $this->dispatch = $dispatch;
         $this->payloads = new PayloadMapper($converter);
         $this->info = new InfoFactory($this->payloads);
@@ -206,7 +210,7 @@ final class ActivityTasks implements RPCConnectionInterface
             info: new TickInfo(new \DateTimeImmutable()),
             options: [
                 'name' => $start->getActivityType(),
-                'info' => $this->info->activityInfo($token, $start, $taskQueue),
+                'info' => $this->info->activityInfo($token, $start, $this->namespace, $taskQueue),
                 'heartbeatDetails' => \count($details),
             ],
             payloads: $this->payloads->values($payloads),

@@ -61,6 +61,7 @@ final class CoreInfoMappingTestCase extends TestCase
                 'non_retryable_error_types' => ['A', 'B'],
             ]),
             'priority' => new Priority(['priority_key' => 2, 'fairness_key' => 'tenant', 'fairness_weight' => 1.3]),
+            'run_id' => 'activity-run-id',
         ])];
         yield 'minimal' => [new Start([
             'workflow_type' => 'WfType',
@@ -122,9 +123,9 @@ final class CoreInfoMappingTestCase extends TestCase
     public function testActivityInfoEqualsMarshalledRoadRunnerShape(Start $start): void
     {
         $token = "token\x00bytes";
-        $actual = $this->info->activityInfo($token, $start, 'queue');
+        $actual = $this->info->activityInfo($token, $start, 'ns', 'queue');
 
-        $expected = $this->marshaller->unmarshal($this->activityInfoArray($token, $start, 'queue'), new ActivityInfo());
+        $expected = $this->marshaller->unmarshal($this->activityInfoArray($token, $start, 'ns', 'queue'), new ActivityInfo());
 
         self::assertEquals($expected, $actual);
         self::assertSame($expected->deadline->format('Y-m-d\TH:i:s.uP'), $actual->deadline->format('Y-m-d\TH:i:s.uP'));
@@ -135,7 +136,7 @@ final class CoreInfoMappingTestCase extends TestCase
     {
         [$start] = \iterator_to_array(self::provideStarts())['retry started late, schedule-to-close binds'];
 
-        $info = $this->info->activityInfo('token', $start, 'queue');
+        $info = $this->info->activityInfo('token', $start, 'ns', 'queue');
 
         self::assertSame('2026-09-21T14:14:20.000250+00:00', $info->deadline->format('Y-m-d\TH:i:s.uP'));
     }
@@ -146,7 +147,7 @@ final class CoreInfoMappingTestCase extends TestCase
 
         self::assertEqualsCanonicalizing(
             self::marshalledNames(ActivityInfo::class),
-            \array_keys($this->activityInfoArray('token', $start, 'queue')),
+            \array_keys($this->activityInfoArray('token', $start, 'ns', 'queue')),
         );
     }
 
@@ -271,7 +272,7 @@ final class CoreInfoMappingTestCase extends TestCase
         return EncodedCollection::fromPayloadCollection($message->$getter(), $this->converter)->getValues();
     }
 
-    private function activityInfoArray(string $token, Start $start, string $taskQueue): array
+    private function activityInfoArray(string $token, Start $start, string $namespace, string $taskQueue): array
     {
         $scheduled = $this->timestampNanos($start->getScheduledTime());
         $started = $this->timestampNanos($start->getStartedTime());
@@ -291,6 +292,8 @@ final class CoreInfoMappingTestCase extends TestCase
                 'RunID' => $start->getWorkflowExecution()?->getRunId() ?? '',
             ],
             'ActivityID' => $start->getActivityId(),
+            'ActivityRunID' => $start->getRunId(),
+            'Namespace' => $namespace,
             'ActivityType' => ['Name' => $start->getActivityType()],
             'TaskQueue' => $taskQueue,
             'HeartbeatTimeout' => $this->nanos($start->getHeartbeatTimeout()),

@@ -299,7 +299,6 @@ abstract class BaseClient implements GrpcClientInterface
 
         do {
             ++$attempt;
-            $deadline = $ctx->getDeadline();
             try {
                 $options = $ctx->getOptions();
                 if ($deadline !== null) {

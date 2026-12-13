@@ -148,7 +148,7 @@ final class CoreWorkerLoopTestCase extends TestCase
     private function loop(?int $supervisorPid = null, ?\Closure $apiKey = null): CoreWorkerLoop
     {
         $activityTasks = new ActivityTasks();
-        $activityTasks->bind($this->bridge, static fn(): array => [], DataConverter::createDefault());
+        $activityTasks->bind($this->bridge, static fn(): array => [], DataConverter::createDefault(), 'default');
 
         return new CoreWorkerLoop($this->bridge, $activityTasks, $this->logger, $supervisorPid, $apiKey ?? static fn(): string => '');
     }

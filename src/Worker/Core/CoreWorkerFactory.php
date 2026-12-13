@@ -120,7 +120,7 @@ class CoreWorkerFactory extends WorkerFactory
     {
         $bridge = Bridge::shared();
         $bridge->useLogger($this->logger);
-        $this->activityTasks->bind($bridge, $this->dispatch(...), $this->converter);
+        $this->activityTasks->bind($bridge, $this->dispatch(...), $this->converter, $this->options->namespace);
         $loop = new CoreWorkerLoop(
             $bridge,
             $this->activityTasks,

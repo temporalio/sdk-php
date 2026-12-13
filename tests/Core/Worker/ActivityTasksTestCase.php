@@ -120,7 +120,7 @@ final class ActivityTasksTestCase extends TestCase
             $tasks->handle($worker, 'queue', (new ActivityTask(['task_token' => self::TOKEN, 'cancel' => new Cancel(['reason' => $reason])]))->serializeToString());
             $heartbeats[] = $tasks->call('temporal.RecordActivityHeartbeat', self::heartbeat());
             return [new FailedClientResponse($commands[0]->getID(), new CanceledFailure('canceled'))];
-        }, DataConverter::createDefault());
+        }, DataConverter::createDefault(), 'default');
 
         $completion = self::completion($tasks->handle($worker, 'queue', self::start('Act')));
         $bridge->shutdownWorkers([1 => $worker]);
@@ -137,7 +137,7 @@ final class ActivityTasksTestCase extends TestCase
     private static function tasks(\Closure $dispatch): ActivityTasks
     {
         $tasks = new ActivityTasks();
-        $tasks->bind((new \ReflectionClass(Bridge::class))->newInstanceWithoutConstructor(), $dispatch, DataConverter::createDefault());
+        $tasks->bind((new \ReflectionClass(Bridge::class))->newInstanceWithoutConstructor(), $dispatch, DataConverter::createDefault(), 'default');
 
         return $tasks;
     }

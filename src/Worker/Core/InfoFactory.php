@@ -87,7 +87,7 @@ final class InfoFactory
     /**
      * @psalm-suppress InaccessibleProperty, ArgumentTypeCoercion
      */
-    public function activityInfo(string $token, Start $start, string $taskQueue): ActivityInfo
+    public function activityInfo(string $token, Start $start, string $namespace, string $taskQueue): ActivityInfo
     {
         $scheduledTime = ProtoTime::micros($start->getScheduledTime());
         $startedTime = ProtoTime::micros($start->getStartedTime());
@@ -102,6 +102,8 @@ final class InfoFactory
             $start->getWorkflowExecution()?->getRunId() ?? '',
         );
         $info->id = $start->getActivityId();
+        $info->activityRunId = $start->getRunId();
+        $info->namespace = $namespace;
         $info->type = new ActivityType();
         $info->type->name = $start->getActivityType();
         $info->taskQueue = $taskQueue;
