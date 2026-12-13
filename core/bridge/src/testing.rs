@@ -60,13 +60,14 @@ pub fn empty_events<const N: usize>() -> [TpbEvent; N] {
 }
 
 pub fn pending_events(rt: *mut TpbRuntime) -> usize {
-    let mut buf: [TpbEvent; 1] = empty_events();
-    unsafe { tpb_next_events(rt, 300, buf.as_mut_ptr(), buf.len()) }
+    take_events(rt, 300, 1).len()
 }
 
-fn take_events(rt: *mut TpbRuntime, timeout_ms: u32) -> Vec<Event> {
+fn take_events(rt: *mut TpbRuntime, timeout_ms: u32, limit: usize) -> Vec<Event> {
     let mut buf: [TpbEvent; 8] = empty_events();
-    let taken = unsafe { tpb_next_events(rt, timeout_ms, buf.as_mut_ptr(), buf.len()) };
+    let max = limit.min(buf.len());
+    let taken = unsafe { tpb_next_events(rt, timeout_ms, buf.as_mut_ptr(), max) };
+    assert!(taken <= max);
     buf[..taken]
         .iter()
         .map(|e| {
@@ -80,7 +81,7 @@ fn take_events(rt: *mut TpbRuntime, timeout_ms: u32) -> Vec<Event> {
 pub fn events(rt: *mut TpbRuntime, count: usize) -> Vec<Event> {
     let mut events = Vec::new();
     while events.len() < count {
-        let taken = take_events(rt, 5_000);
+        let taken = take_events(rt, 5_000, count - events.len());
         assert!(
             !taken.is_empty(),
             "no event in 5 seconds, received {events:?}"
@@ -94,7 +95,7 @@ pub fn events(rt: *mut TpbRuntime, count: usize) -> Vec<Event> {
 pub fn drain_events(rt: *mut TpbRuntime) -> Vec<Event> {
     let mut events = Vec::new();
     loop {
-        let taken = take_events(rt, 0);
+        let taken = take_events(rt, 0, usize::MAX);
         if taken.is_empty() {
             return events;
         }

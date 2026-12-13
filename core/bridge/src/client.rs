@@ -31,7 +31,11 @@ const MAX_GRPC_TIMEOUT: Duration = Duration::from_secs(99_999_999 * 60 * 60);
 const OTHER_CALL_TIMEOUT: Duration = Duration::from_secs(30);
 const LONG_POLL_TIMEOUT: Duration = Duration::from_secs(70);
 const WORKFLOW_SERVICE: &str = "/temporal.api.workflowservice.v1.WorkflowService/";
-const ALWAYS_LONG_POLL_METHODS: [&str; 2] = ["UpdateWorkflowExecution", "ExecuteMultiOperation"];
+const ALWAYS_LONG_POLL_METHODS: [&str; 3] = [
+    "UpdateWorkflowExecution",
+    "ExecuteMultiOperation",
+    "PollWorkflowExecutionTimeSkipping",
+];
 const CHANNEL_CLOSED: &str = "Channel is closed";
 const DEFAULT_MAX_INCOMING_GRPC_BYTES: usize = 128 * 1024 * 1024;
 
@@ -264,15 +268,24 @@ fn request(body: Vec<u8>, metadata: &[u8], timeout: Duration) -> Result<Request<
     Ok(request)
 }
 
+fn remaining(deadline: Instant) -> Result<Duration, Status> {
+    deadline
+        .checked_duration_since(Instant::now())
+        .filter(|remaining| !remaining.is_zero())
+        .ok_or_else(|| Status::deadline_exceeded(DEADLINE_EXCEEDED))
+}
+
 async fn call(
     channel: Channel,
     path: PathAndQuery,
-    request: Request<Vec<u8>>,
+    mut request: Request<Vec<u8>>,
+    deadline: Instant,
 ) -> Result<Vec<u8>, Status> {
     let mut grpc = Grpc::new(channel).max_decoding_message_size(max_incoming_grpc_bytes());
     grpc.ready()
         .await
         .map_err(|e| Status::unavailable(e.to_string()))?;
+    request.set_timeout(remaining(deadline)?);
     Ok(grpc.unary(request, path, RawCodec).await?.into_inner())
 }
 
@@ -289,6 +302,7 @@ async fn with_deadline(
     call: impl Future<Output = Result<Vec<u8>, Status>>,
     deadline: Instant,
 ) -> Result<Vec<u8>, Status> {
+    remaining(deadline)?;
     let result = tokio::time::timeout_at(deadline, call)
         .await
         .unwrap_or_else(|_| Err(Status::deadline_exceeded(DEADLINE_EXCEEDED)));
@@ -393,7 +407,10 @@ pub unsafe extern "C" fn tpb_client_call(
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        c.spawn(tag, with_deadline(call(channel, path, request), deadline));
+        c.spawn(
+            tag,
+            with_deadline(call(channel, path, request, deadline), deadline),
+        );
     })
 }
 
@@ -735,12 +752,37 @@ mod tests {
             timeout(1500, &path("GetWorkflowExecutionHistory")?, &waiting),
             Duration::from_millis(1500)
         );
+        assert_eq!(
+            timeout(0, &path("PollWorkflowExecutionTimeSkipping")?, b""),
+            LONG_POLL_TIMEOUT
+        );
         let defaulted = request(vec![], b"", OTHER_CALL_TIMEOUT)?;
         let grpc_timeout = defaulted.metadata().get("grpc-timeout");
         assert_eq!(
             grpc_timeout.and_then(|v| v.to_str().ok()),
             Some("30000000u")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn an_expired_deadline_never_starts_the_call() -> Checked {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?;
+        let started = std::sync::atomic::AtomicBool::new(false);
+        let expired = rt.block_on(with_deadline(
+            async {
+                started.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(vec![])
+            },
+            Instant::now(),
+        ));
+        assert_eq!(
+            expired.err().map(|s| s.code()),
+            Some(Code::DeadlineExceeded)
+        );
+        assert!(!started.load(std::sync::atomic::Ordering::SeqCst));
         Ok(())
     }
 

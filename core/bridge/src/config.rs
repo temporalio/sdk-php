@@ -356,6 +356,12 @@ impl WorkerJson {
     }
 
     fn versioning_strategy(&self) -> Result<WorkerVersioningStrategy, String> {
+        if let Some(deployment) = &self.deployment
+            && deployment.version.is_none()
+            && (deployment.use_versioning || deployment.default_versioning_behavior != 0)
+        {
+            return Err("Deployment version is required for versioning".into());
+        }
         let Some((deployment, version)) = self
             .deployment
             .as_ref()
@@ -597,6 +603,20 @@ mod tests {
 
         json["deployment"]["DefaultVersioningBehavior"] = json!(99);
         assert!(worker_config(&json).is_err());
+
+        let required = Err("Deployment version is required for versioning".to_owned());
+        json["deployment"] =
+            json!({"UseVersioning": true, "Version": null, "DefaultVersioningBehavior": 0});
+        assert_eq!(worker_config(&json).map(|_| ()), required);
+        json["deployment"] =
+            json!({"UseVersioning": false, "Version": null, "DefaultVersioningBehavior": 2});
+        assert_eq!(worker_config(&json).map(|_| ()), required);
+        json["deployment"] =
+            json!({"UseVersioning": false, "Version": null, "DefaultVersioningBehavior": 0});
+        assert!(matches!(
+            worker_config(&json)?.versioning_strategy,
+            WorkerVersioningStrategy::None { .. }
+        ));
         Ok(())
     }
 

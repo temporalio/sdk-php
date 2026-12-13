@@ -170,6 +170,9 @@ impl Queue {
     }
 
     fn take(&self, timeout_ms: u32, out: &mut [MaybeUninit<TpbEvent>]) -> usize {
+        if out.is_empty() {
+            return 0;
+        }
         let mut events = self.events();
         if events.list.is_empty() && timeout_ms > 0 {
             let timeout = Duration::from_millis(timeout_ms.into());

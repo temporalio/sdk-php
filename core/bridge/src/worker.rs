@@ -20,15 +20,22 @@ use std::{
     },
 };
 use temporalio_client::Connection;
-use temporalio_common::protos::coresdk::{
-    ActivityHeartbeat, ActivityTaskCompletion, activity_task::ActivityTask,
-    workflow_activation::WorkflowActivation, workflow_completion::WorkflowActivationCompletion,
+use temporalio_common::protos::{
+    coresdk::{
+        ActivityHeartbeat, ActivityTaskCompletion,
+        activity_result::ActivityExecutionResult,
+        activity_task::{ActivityTask, activity_task},
+        workflow_activation::WorkflowActivation,
+        workflow_completion::WorkflowActivationCompletion,
+    },
+    temporal::api::failure::v1::Failure,
 };
 use temporalio_sdk_core::{CompleteActivityError, CompleteWfError, PollError, Worker};
 use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 use tonic::metadata::AsciiMetadataValue;
 
 const FINALIZED: &str = "Worker is already finalized";
+const SHUTTING_DOWN: &str = "Worker is shutting down";
 
 type Core = OwnedRwLockReadGuard<Option<Worker>, Worker>;
 type Polled<'a, T> = BoxFuture<'a, Result<T, PollError>>;
@@ -107,10 +114,13 @@ impl TpbWorker {
     }
 
     fn claim_finalize(&self) -> Option<impl Future<Output = bool> + Send + 'static> {
-        if self.finalize_claimed.swap(true, Ordering::AcqRel) {
+        if self.finalize_claimed.load(Ordering::Acquire) {
             return None;
         }
         self.initiate_shutdown();
+        if self.finalize_claimed.swap(true, Ordering::AcqRel) {
+            return None;
+        }
         let activities_polled = self.activities_polled.load(Ordering::Acquire);
         let worker = self.worker.clone();
         Some(async move {
@@ -141,8 +151,10 @@ impl TpbWorker {
         };
         let queue = self.queue.clone();
         self.queue.spawn(tag, kind, error_status, async move {
-            let result = poll(&core).await;
-            queue.push_poll(tag, kind, result);
+            match AssertUnwindSafe(poll(&core)).catch_unwind().await {
+                Ok(result) => queue.push_poll(tag, kind, result),
+                Err(panic) => queue.push_error(tag, kind, Err(panic_message(panic))),
+            }
             drop(core);
         });
     }
@@ -168,8 +180,12 @@ impl TpbWorker {
         };
         let queue = self.queue.clone();
         self.queue.spawn(tag, kind, error_status, async move {
-            let result = complete(&core, completion).await;
-            queue.push_error(tag, kind, result.map_err(|e| e.to_string()));
+            let result = AssertUnwindSafe(complete(&core, completion))
+                .catch_unwind()
+                .await
+                .map_err(panic_message)
+                .and_then(|result| result.map_err(|e| e.to_string()));
+            queue.push_error(tag, kind, result);
             drop(core);
         });
     }
@@ -191,8 +207,19 @@ impl Drop for TpbWorker {
 }
 
 async fn drain_unpolled_activities(core: &Worker) {
-    if core.get_config().task_types.enable_remote_activities {
-        while core.poll_activity_task().await.is_ok() {}
+    if !core.get_config().task_types.enable_remote_activities {
+        return;
+    }
+    while let Ok(task) = core.poll_activity_task().await {
+        if matches!(task.variant, Some(activity_task::Variant::Start(_))) {
+            let failure = Failure::application_failure(SHUTTING_DOWN.into(), false);
+            let _ = core
+                .complete_activity_task(ActivityTaskCompletion {
+                    task_token: task.task_token,
+                    result: Some(ActivityExecutionResult::fail(failure)),
+                })
+                .await;
+        }
     }
 }
 
@@ -429,7 +456,6 @@ mod tests {
         time::{Duration, Instant},
     };
     use temporalio_common::protos::coresdk::{
-        activity_result::ActivityExecutionResult,
         workflow_activation::WorkflowActivation,
         workflow_completion::{Success, workflow_activation_completion::Status},
     };

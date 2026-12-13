@@ -13,12 +13,14 @@ fn validated(history: &[u8]) -> Result<HistoryInfo, String> {
         history.events.first().and_then(|event| event.attributes.as_ref()),
         Some(Attributes::WorkflowExecutionStartedEventAttributes(started)) if started.task_queue.is_some()
     );
-    let info = HistoryInfo::new_from_history(&history, None)
-        .map_err(|e| format!("Invalid replay history: {e}"))?;
+    if history.events.is_empty() {
+        return Err("Invalid replay history: History is empty!".into());
+    }
     if !has_task_queue {
         return Err("Invalid replay history: no task queue in execution started attributes".into());
     }
-    Ok(info)
+    HistoryInfo::new_from_history(&history, None)
+        .map_err(|_| "Invalid replay history: invalid event sequence".into())
 }
 
 fn new_replayer(
