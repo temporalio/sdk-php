@@ -1,3 +1,4 @@
+use crate::client::before;
 use crate::config::{WorkerJson, validate_api_key};
 use crate::ffi::{
     CALL_FAILED, CALL_OK, KIND_ACTIVITY_COMPLETED, KIND_ACTIVITY_TASK, KIND_SHUTDOWN_FINALIZED,
@@ -22,15 +23,12 @@ use std::{
 use temporalio_client::Connection;
 use temporalio_common::protos::{
     coresdk::{
-        ActivityHeartbeat, ActivityTaskCompletion,
-        activity_result::ActivityExecutionResult,
-        activity_task::{ActivityTask, activity_task},
-        workflow_activation::WorkflowActivation,
-        workflow_completion::WorkflowActivationCompletion,
+        ActivityHeartbeat, ActivityTaskCompletion, activity_result::ActivityExecutionResult,
+        activity_task::activity_task, workflow_completion::WorkflowActivationCompletion,
     },
     temporal::api::failure::v1::{ApplicationFailureInfo, Failure, failure::FailureInfo},
 };
-use temporalio_sdk_core::{CompleteActivityError, CompleteWfError, PollError, Worker};
+use temporalio_sdk_core::{PollError, Worker};
 use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 
 const FINALIZED: &str = "Worker is already finalized";
@@ -306,28 +304,6 @@ async fn drain_unpolled_activities(core: &Worker, detached: bool) {
     }
 }
 
-fn poll_workflow_activation(core: &Worker) -> Polled<'_, WorkflowActivation> {
-    core.poll_workflow_activation().boxed()
-}
-
-fn poll_activity_task(core: &Worker) -> Polled<'_, ActivityTask> {
-    core.poll_activity_task().boxed()
-}
-
-fn complete_workflow_activation(
-    core: &Worker,
-    completion: WorkflowActivationCompletion,
-) -> Completed<'_, CompleteWfError> {
-    core.complete_workflow_activation(completion).boxed()
-}
-
-fn complete_activity_task(
-    core: &Worker,
-    completion: ActivityTaskCompletion,
-) -> Completed<'_, CompleteActivityError> {
-    core.complete_activity_task(completion).boxed()
-}
-
 fn parse_api_key(data: &[u8]) -> Option<Option<String>> {
     if data.is_empty() {
         return Some(None);
@@ -365,9 +341,9 @@ fn new_worker(rt: &TpbRuntime, config: &[u8]) -> Result<TpbWorker, String> {
                 let limit = options.connect_timeout;
                 let connecting = Connection::connect(options);
                 let connected = match limit {
-                    Some(limit) => tokio::time::timeout(limit, connecting)
+                    Some(limit) => before(tokio::time::Instant::now() + limit, connecting)
                         .await
-                        .map_err(|_| CONNECTION_TIMEOUT.to_owned())?,
+                        .ok_or_else(|| CONNECTION_TIMEOUT.to_owned())?,
                     None => connecting.await,
                 }
                 .map_err(|e| format!("Connection failed: {e}"))?;
@@ -379,19 +355,33 @@ fn new_worker(rt: &TpbRuntime, config: &[u8]) -> Result<TpbWorker, String> {
                     .clone()
             }
         };
+        let workers = connection.workers();
         let worker = temporalio_sdk_core::init_worker(&rt.core, worker_config, connection)
             .map_err(|e| format!("Worker start failed: {e}"))?;
-        if let Err(e) = worker.validate().await {
+        let key = worker.worker_instance_key();
+        let reason = match AssertUnwindSafe(worker.validate()).catch_unwind().await {
+            Ok(Ok(_)) => return Ok::<_, String>(worker),
+            Ok(Err(e)) => e.to_string(),
+            Err(panic) => panic_message(panic),
+        };
+        let cleanup = AssertUnwindSafe(async move {
             worker.initiate_shutdown();
             drain_unpolled_activities(&worker, false).await;
             let shutdown = shutdown_result(&worker).await;
-            let validation = format!("Worker validation failed: {e}");
-            return Err(match cleaned_up(shutdown, worker).await {
-                Ok(()) => validation,
-                Err(cleanup) => format!("{validation}\n{cleanup}"),
-            });
-        }
-        Ok::<_, String>(worker)
+            cleaned_up(shutdown, worker).await
+        })
+        .catch_unwind()
+        .await
+        .unwrap_or_else(|panic| Err(panic_message(panic)));
+        let validation = format!("Worker validation failed: {reason}");
+        Err(match cleanup {
+            Ok(()) => validation,
+            Err(cleanup) => {
+                let _ = workers.unregister_slot_provider(key);
+                let _ = workers.finalize_unregister(key);
+                format!("{validation}\n{cleanup}")
+            }
+        })
     })?;
     Ok(TpbWorker::new(worker, rt.queue.clone()))
 }
@@ -415,7 +405,9 @@ pub unsafe extern "C" fn tpb_worker_new(
 pub unsafe extern "C" fn tpb_poll_workflow_activation(w: *mut TpbWorker, tag: u64) {
     unsafe {
         submit(w, tag, KIND_WORKFLOW_ACTIVATION, |w| {
-            w.poll(tag, KIND_WORKFLOW_ACTIVATION, poll_workflow_activation)
+            w.poll(tag, KIND_WORKFLOW_ACTIVATION, |core| {
+                core.poll_workflow_activation().boxed()
+            })
         })
     }
 }
@@ -425,7 +417,9 @@ pub unsafe extern "C" fn tpb_poll_activity_task(w: *mut TpbWorker, tag: u64) {
     unsafe {
         submit(w, tag, KIND_ACTIVITY_TASK, |w| {
             w.activities_polled.store(true, Ordering::Release);
-            w.poll(tag, KIND_ACTIVITY_TASK, poll_activity_task)
+            w.poll(tag, KIND_ACTIVITY_TASK, |core| {
+                core.poll_activity_task().boxed()
+            })
         })
     }
 }
@@ -443,7 +437,9 @@ pub unsafe extern "C" fn tpb_complete_workflow_activation(
                 tag,
                 KIND_WORKFLOW_COMPLETED,
                 bytes(data, len),
-                complete_workflow_activation,
+                |core, completion: WorkflowActivationCompletion| {
+                    core.complete_workflow_activation(completion).boxed()
+                },
             )
         })
     }
@@ -462,7 +458,9 @@ pub unsafe extern "C" fn tpb_complete_activity_task(
                 tag,
                 KIND_ACTIVITY_COMPLETED,
                 bytes(data, len),
-                complete_activity_task,
+                |core, completion: ActivityTaskCompletion| {
+                    core.complete_activity_task(completion).boxed()
+                },
             )
         })
     }
@@ -545,7 +543,7 @@ mod tests {
         time::{Duration, Instant},
     };
     use temporalio_common::protos::coresdk::{
-        workflow_activation::WorkflowActivation,
+        workflow_activation::{WorkflowActivation, workflow_activation_job},
         workflow_completion::{Success, workflow_activation_completion::Status},
     };
 
@@ -764,7 +762,12 @@ mod tests {
             (tag, kind, status),
             (1, KIND_WORKFLOW_ACTIVATION, STATUS_OK)
         );
-        let run_id = WorkflowActivation::decode(&activation[..])?.run_id;
+        let activation = WorkflowActivation::decode(&activation[..])?;
+        assert!(activation.jobs.iter().any(|job| matches!(
+            job.variant,
+            Some(workflow_activation_job::Variant::InitializeWorkflow(_))
+        )));
+        let run_id = activation.run_id;
         assert_eq!(run_id, "run");
 
         let completion = WorkflowActivationCompletion {

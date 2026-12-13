@@ -37,6 +37,7 @@ const ALWAYS_LONG_POLL_METHODS: [&str; 3] = [
     "PollWorkflowExecutionTimeSkipping",
 ];
 const CHANNEL_CLOSED: &str = "Channel is closed";
+const TRANSPORT_HEADERS: usize = 3;
 const DEFAULT_MAX_INCOMING_GRPC_BYTES: usize = 128 * 1024 * 1024;
 
 fn max_incoming_grpc_bytes() -> usize {
@@ -251,6 +252,15 @@ fn request(body: Vec<u8>, metadata: &[u8], timeout: Duration) -> Result<Request<
         parse(metadata, "metadata").map_err(Status::invalid_argument)?;
     let invalid =
         |e: &dyn std::fmt::Display| Status::invalid_argument(format!("Invalid metadata: {e}"));
+    let names = metadata
+        .values()
+        .filter(|values| !values.is_empty())
+        .count();
+    let mut headers = std::mem::take(request.metadata_mut()).into_headers();
+    headers
+        .try_reserve(names + TRANSPORT_HEADERS)
+        .map_err(|e| invalid(&e))?;
+    *request.metadata_mut() = tonic::metadata::MetadataMap::from_headers(headers);
     for (mut key, values) in metadata {
         if values.is_empty() {
             continue;
@@ -262,13 +272,13 @@ fn request(body: Vec<u8>, metadata: &[u8], timeout: Duration) -> Result<Request<
                 let value = BASE64_STANDARD.decode(value).map_err(|e| invalid(&e))?;
                 request
                     .metadata_mut()
-                    .append_bin(name.clone(), BinaryMetadataValue::from_bytes(&value));
+                    .append_bin(&name, BinaryMetadataValue::from_bytes(&value));
             }
         } else {
             let name = AsciiMetadataKey::from_bytes(key.as_bytes()).map_err(|e| invalid(&e))?;
             for value in values {
                 let value = AsciiMetadataValue::try_from(value).map_err(|e| invalid(&e))?;
-                request.metadata_mut().append(name.clone(), value);
+                request.metadata_mut().append(&name, value);
             }
         }
     }
@@ -298,16 +308,19 @@ async fn call(
 
 const CONNECTION_TIMEOUT: &str = "Connection timeout expired";
 
-async fn connect(target: Target, deadline: Instant) -> Result<Channel, Status> {
-    let expired = || Status::deadline_exceeded(CONNECTION_TIMEOUT);
+pub(crate) async fn before<T>(deadline: Instant, future: impl Future<Output = T>) -> Option<T> {
     if deadline <= Instant::now() {
-        return Err(expired());
+        return None;
     }
-    match tokio::time::timeout_at(deadline, target.connect()).await {
-        Err(_) => Err(expired()),
-        Ok(Ok(_)) if Instant::now() >= deadline => Err(expired()),
-        Ok(result) => result.map_err(|e| Status::from_error(e.into())),
-    }
+    let result = tokio::time::timeout_at(deadline, future).await.ok()?;
+    (Instant::now() < deadline).then_some(result)
+}
+
+async fn connect(target: Target, deadline: Instant) -> Result<Channel, Status> {
+    before(deadline, target.connect())
+        .await
+        .ok_or_else(|| Status::deadline_exceeded(CONNECTION_TIMEOUT))?
+        .map_err(|e| Status::from_error(e.into()))
 }
 
 const DEADLINE_EXCEEDED: &str = "Deadline Exceeded";
@@ -316,24 +329,17 @@ async fn with_deadline(
     call: impl Future<Output = Result<Vec<u8>, Status>>,
     deadline: Instant,
 ) -> Result<Vec<u8>, Status> {
-    remaining(deadline)?;
-    let result = tokio::time::timeout_at(deadline, call)
+    before(deadline, call)
         .await
-        .unwrap_or_else(|_| Err(Status::deadline_exceeded(DEADLINE_EXCEEDED)));
-    let expired = Instant::now() >= deadline;
-    match result {
-        Ok(_) if expired => Err(Status::deadline_exceeded(DEADLINE_EXCEEDED)),
-        Ok(bytes) => Ok(bytes),
-        Err(status) => Err(client_status(status, expired)),
-    }
+        .ok_or_else(|| Status::deadline_exceeded(DEADLINE_EXCEEDED))?
+        .map_err(client_status)
 }
 
-fn client_status(status: Status, expired: bool) -> Status {
+fn client_status(status: Status) -> Status {
     if timed_out(&status) {
         return Status::deadline_exceeded(DEADLINE_EXCEEDED);
     }
     match (status.code(), std::error::Error::source(&status)) {
-        (Code::Cancelled, Some(_)) if expired => Status::deadline_exceeded(DEADLINE_EXCEEDED),
         (Code::Cancelled | Code::Unknown, Some(_)) => Status::unavailable(status.message()),
         _ => status,
     }
@@ -731,6 +737,16 @@ mod tests {
             .filter_map(|v| v.to_bytes().ok().map(|b| b.to_vec()))
             .collect();
         assert_eq!(traces, vec![vec![0, 1, 2], vec![3, 4]]);
+        let too_many: HashMap<String, Vec<String>> = (0..25_000)
+            .map(|i| (format!("h{i}"), vec!["v".to_owned()]))
+            .collect();
+        let too_many = serde_json::to_vec(&too_many)?;
+        assert_eq!(
+            request(vec![], &too_many, OTHER_CALL_TIMEOUT)
+                .err()
+                .map(|s| s.code()),
+            Some(Code::InvalidArgument)
+        );
         assert!(request(vec![], br#"{"bad key":["x"]}"#, OTHER_CALL_TIMEOUT).is_err());
         assert!(request(vec![], br#"{"key":"x"}"#, OTHER_CALL_TIMEOUT).is_err());
         assert!(request(vec![], br#"{"key":[1]}"#, OTHER_CALL_TIMEOUT).is_err());
@@ -896,18 +912,14 @@ mod tests {
 
     #[test]
     fn transport_failures_are_unavailable_and_server_statuses_are_kept() {
-        let transport = |error: std::io::Error| {
-            client_status(Status::from_error(Box::new(error)), false).code()
-        };
+        let transport =
+            |error: std::io::Error| client_status(Status::from_error(Box::new(error))).code();
         let reset = std::io::Error::other("connection reset");
         assert_eq!(transport(reset), Code::Unavailable);
         let canceled = std::io::Error::other(Status::cancelled("operation was canceled"));
         assert_eq!(transport(canceled), Code::Unavailable);
         for code in [Code::Cancelled, Code::Unknown, Code::Internal] {
-            assert_eq!(
-                client_status(Status::new(code, "server"), true).code(),
-                code
-            );
+            assert_eq!(client_status(Status::new(code, "server")).code(), code);
         }
     }
 

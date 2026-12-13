@@ -17,9 +17,9 @@ use tokio::sync::Mutex;
 const PROMETHEUS_PORT_ATTEMPTS: u16 = 64;
 
 pub struct TpbRuntime {
+    pub connections: Mutex<HashMap<String, Connection>>,
     pub core: CoreRuntime,
     pub queue: Arc<Queue>,
-    pub connections: Mutex<HashMap<String, Connection>>,
 }
 
 struct QueueLog(Arc<OnceLock<Weak<Queue>>>);
@@ -338,6 +338,29 @@ mod tests {
         assert_eq!(
             new_runtime(config).err().as_deref(),
             Some("Invalid OpenTelemetry URL not a url: relative URL without a base")
+        );
+    }
+
+    #[test]
+    fn opentelemetry_rejects_grpcs_and_invalid_http_headers() {
+        let otel = |url: &str, headers: &str| {
+            let config = format!(
+                r#"{{"threads":1,"log":"off","otel":{{"url":"{url}","headers":{headers},"metric_periodicity_ms":1000,"protocol":"http","use_seconds_for_durations":false}}}}"#
+            );
+            new_runtime(config.as_bytes()).err()
+        };
+
+        assert_eq!(
+            otel("grpcs://127.0.0.1:4317", "null").as_deref(),
+            Some("Use https:// for a TLS connection")
+        );
+        assert_eq!(
+            otel("http://127.0.0.1:4318", r#"{"bad header":"x"}"#).as_deref(),
+            Some("Invalid OpenTelemetry header name")
+        );
+        assert_eq!(
+            otel("http://127.0.0.1:4318", r#"{"authorization":"a\nb"}"#).as_deref(),
+            Some("Invalid OpenTelemetry header value")
         );
     }
 

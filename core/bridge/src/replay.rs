@@ -16,6 +16,14 @@ fn validated(history: &[u8]) -> Result<HistoryInfo, String> {
     if history.events.is_empty() {
         return Err("Invalid replay history: History is empty!".into());
     }
+    if history
+        .events
+        .iter()
+        .zip(1_i64..)
+        .any(|(event, expected)| event.event_id != expected)
+    {
+        return Err("Invalid replay history: non-contiguous event IDs".into());
+    }
     if !has_task_queue {
         return Err("Invalid replay history: no task queue in execution started attributes".into());
     }
@@ -159,6 +167,16 @@ mod tests {
         }
 
         assert_eq!(error(b""), "Invalid replay history: History is empty!");
+        for ids in [[2, 3, 4], [1, 3, 4], [1, 2, 2], [0, 1, 2]] {
+            let mut gapped = History::decode(history(true).as_slice())?;
+            for (event, id) in gapped.events.iter_mut().zip(ids) {
+                event.event_id = id;
+            }
+            assert_eq!(
+                error(&gapped.encode_to_vec()),
+                "Invalid replay history: non-contiguous event IDs"
+            );
+        }
         assert_eq!(
             error(&without_task_queue.encode_to_vec()),
             "Invalid replay history: no task queue in execution started attributes"

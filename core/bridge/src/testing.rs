@@ -9,7 +9,8 @@ use temporalio_common::protos::temporal::api::{
     common::v1::WorkflowType,
     enums::v1::EventType,
     history::v1::{
-        History, HistoryEvent, WorkflowExecutionStartedEventAttributes, history_event::Attributes,
+        History, HistoryEvent, WorkflowExecutionStartedEventAttributes,
+        WorkflowTaskStartedEventAttributes, history_event::Attributes,
     },
     taskqueue::v1::TaskQueue,
 };
@@ -244,7 +245,10 @@ pub fn history(with_workflow_task: bool) -> Vec<u8> {
         ));
         events.push((
             EventType::WorkflowTaskStarted,
-            Attributes::WorkflowTaskStartedEventAttributes(Default::default()),
+            Attributes::WorkflowTaskStartedEventAttributes(WorkflowTaskStartedEventAttributes {
+                scheduled_event_id: 2,
+                ..Default::default()
+            }),
         ));
     }
     History {
@@ -252,6 +256,10 @@ pub fn history(with_workflow_task: bool) -> Vec<u8> {
             .zip(events)
             .map(|(event_id, (event_type, attributes))| HistoryEvent {
                 event_id,
+                event_time: Some(
+                    (std::time::UNIX_EPOCH + std::time::Duration::from_secs(event_id as u64))
+                        .into(),
+                ),
                 event_type: event_type as i32,
                 attributes: Some(attributes),
                 ..Default::default()

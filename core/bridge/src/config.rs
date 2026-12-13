@@ -58,11 +58,21 @@ impl OtelJson {
         self,
         global_tags: Option<HashMap<String, String>>,
     ) -> Result<OtelCollectorOptions, String> {
+        let url = Url::parse(&self.url)
+            .map_err(|e| format!("Invalid OpenTelemetry URL {}: {e}", self.url))?;
+        reject_grpcs(url.scheme())?;
+        if matches!(self.protocol, OtelProtocol::Http)
+            && let Some(headers) = &self.headers
+        {
+            for (name, value) in headers {
+                tonic::codegen::http::HeaderName::from_bytes(name.as_bytes())
+                    .map_err(|_| "Invalid OpenTelemetry header name".to_owned())?;
+                tonic::codegen::http::HeaderValue::from_str(value)
+                    .map_err(|_| "Invalid OpenTelemetry header value".to_owned())?;
+            }
+        }
         Ok(OtelCollectorOptions::builder()
-            .url(
-                Url::parse(&self.url)
-                    .map_err(|e| format!("Invalid OpenTelemetry URL {}: {e}", self.url))?,
-            )
+            .url(url)
             .maybe_headers(self.headers)
             .metric_periodicity(Duration::from_millis(self.metric_periodicity_ms))
             .protocol(match self.protocol {
@@ -158,7 +168,17 @@ pub(crate) fn validate_api_key(api_key: &str) -> Result<(), String> {
         .map_err(|_| "Invalid API key".to_owned())
 }
 
+fn reject_grpcs(scheme: &str) -> Result<(), String> {
+    if scheme.eq_ignore_ascii_case("grpcs") {
+        return Err("Use https:// for a TLS connection".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn require_https_for_tls(tls: bool, scheme: Option<&str>) -> Result<(), String> {
+    if let Some(scheme) = scheme {
+        reject_grpcs(scheme)?;
+    }
     match (tls, scheme == Some("https")) {
         (true, false) => Err("TLS requires an HTTPS target".into()),
         (false, true) => Err("HTTPS requires a TLS configuration".into()),
@@ -319,10 +339,14 @@ impl WorkerJson {
         {
             return Err("Activity rate produces an unrepresentable interval".into());
         }
-        if self.workflows
-            && std::alloc::Layout::array::<[usize; 2]>(self.max_cached_workflows).is_err()
-        {
-            return Err("Workflow cache capacity is not addressable".into());
+        if self.workflows {
+            let capacity = self.max_cached_workflows;
+            let buckets = capacity
+                .checked_add(capacity / 7)
+                .and_then(usize::checked_next_power_of_two);
+            if buckets.is_none_or(|count| std::alloc::Layout::array::<[usize; 2]>(count).is_err()) {
+                return Err("Workflow cache capacity is not addressable".into());
+            }
         }
         let exceeds_limit = |slots: usize| slots > tokio::sync::Semaphore::MAX_PERMITS;
         if exceeds_limit(self.max_outstanding_local_activities)
@@ -780,6 +804,10 @@ mod tests {
         json["connection"]["api_key"] = "valid".into();
         assert!(parse_worker(&json)?.0.options(None).is_ok());
 
+        let grpcs = worker_json("grpcs://127.0.0.1:7233");
+        let error = parse_worker(&grpcs)?.0.options(None).err();
+        assert_eq!(error.as_deref(), Some("Use https:// for a TLS connection"));
+
         let https_without_tls = worker_json("https://127.0.0.1:7233");
         let error = parse_worker(&https_without_tls)?.0.options(None).err();
         assert_eq!(error.as_deref(), Some("HTTPS requires a TLS configuration"));
@@ -805,6 +833,14 @@ mod tests {
             worker_config(&json).map(|_| ()),
             Err("Workflow cache capacity is not addressable".to_owned())
         );
+        #[cfg(target_pointer_width = "64")]
+        {
+            json["max_cached_workflows"] = (1usize << 58).into();
+            assert_eq!(
+                worker_config(&json).map(|_| ()),
+                Err("Workflow cache capacity is not addressable".to_owned())
+            );
+        }
         json["max_cached_workflows"] = 10_000.into();
         assert!(worker_config(&json).is_ok());
 
