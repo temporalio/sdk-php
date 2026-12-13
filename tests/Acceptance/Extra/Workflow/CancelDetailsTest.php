@@ -5,15 +5,26 @@ declare(strict_types=1);
 namespace Temporal\Tests\Acceptance\Extra\Workflow\CancelDetails;
 
 use PHPUnit\Framework\Attributes\Test;
+use Temporal\Activity;
+use Temporal\Activity\ActivityCancellationType;
+use Temporal\Activity\ActivityInterface;
+use Temporal\Activity\ActivityMethod;
+use Temporal\Activity\ActivityOptions;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowStubInterface;
+use Temporal\Common\RetryOptions;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
+use Temporal\Exception\Client\ActivityCanceledException;
 use Temporal\Exception\Client\WorkflowFailedException;
+use Temporal\Exception\Failure\ActivityFailure;
 use Temporal\Exception\Failure\CanceledFailure;
+use Temporal\Exception\Failure\ChildWorkflowFailure;
 use Temporal\Tests\Acceptance\App\Attribute\Stub;
 use Temporal\Tests\Acceptance\App\TestCase;
 use Temporal\Workflow;
+use Temporal\Workflow\ChildWorkflowCancellationType;
+use Temporal\Workflow\ChildWorkflowOptions;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
@@ -58,6 +69,26 @@ class CancelDetailsTest extends TestCase
         foreach ($client->getWorkflowHistory($stub->getExecution()) as $event) {
             $this->assertFalse($event->hasWorkflowExecutionCancelRequestedEventAttributes());
         }
+    }
+
+    #[Test]
+    public function canceledActivityDetailsReachWorkflow(
+        #[Stub('Extra_Workflow_CancelDetailsActivityParent')] WorkflowStubInterface $stub,
+    ): void {
+        $this->assertSame(
+            [ActivityFailure::class, CanceledFailure::class, 'activity cleanup', 7],
+            $stub->getResult('array', timeout: 30),
+        );
+    }
+
+    #[Test]
+    public function canceledChildDetailsReachParent(
+        #[Stub('Extra_Workflow_CancelDetailsChildParent')] WorkflowStubInterface $stub,
+    ): void {
+        $this->assertSame(
+            [ChildWorkflowFailure::class, CanceledFailure::class, 'cleanup finished', 123],
+            $stub->getResult('array', timeout: 30),
+        );
     }
 
     private function getCanceledDetails(WorkflowStubInterface $stub): ValuesInterface
@@ -117,4 +148,96 @@ class WithoutRequestWorkflow
 
         throw new CanceledFailure('canceled by itself', EncodedValues::fromValues(['canceled by itself']));
     }
+}
+
+#[WorkflowInterface]
+class ActivityParentWorkflow
+{
+    private ?array $result = null;
+
+    #[WorkflowMethod(name: 'Extra_Workflow_CancelDetailsActivityParent')]
+    public function handle()
+    {
+        $activity = Workflow::newActivityStub(
+            CancelableActivity::class,
+            ActivityOptions::new()
+                ->withScheduleToCloseTimeout('1 minute')
+                ->withHeartbeatTimeout('2 seconds')
+                ->withRetryOptions(RetryOptions::new()->withMaximumAttempts(1))
+                ->withCancellationType(ActivityCancellationType::WaitCancellationCompleted),
+        );
+
+        $scope = Workflow::async(function () use ($activity) {
+            try {
+                yield $activity->cancelWithDetails();
+            } catch (ActivityFailure $e) {
+                $this->result = describeCanceledFailure($e);
+            }
+        });
+        yield Workflow::timer(1);
+        $scope->cancel();
+
+        yield Workflow::await(fn(): bool => $this->result !== null);
+
+        return $this->result;
+    }
+}
+
+#[ActivityInterface]
+class CancelableActivity
+{
+    #[ActivityMethod('Extra_Workflow_CancelDetails_cancelWithDetails')]
+    public function cancelWithDetails(): void
+    {
+        try {
+            while (true) {
+                \usleep(100_000);
+                Activity::heartbeat('waiting');
+            }
+        } catch (ActivityCanceledException) {
+            throw new CanceledFailure('activity cleanup', EncodedValues::fromValues(['activity cleanup', 7]));
+        }
+    }
+}
+
+#[WorkflowInterface]
+class ChildParentWorkflow
+{
+    private ?array $result = null;
+
+    #[WorkflowMethod(name: 'Extra_Workflow_CancelDetailsChildParent')]
+    public function handle()
+    {
+        $child = Workflow::newUntypedChildWorkflowStub(
+            'Extra_Workflow_CancelDetails',
+            ChildWorkflowOptions::new()
+                ->withChildWorkflowCancellationType(ChildWorkflowCancellationType::WaitCancellationCompleted),
+        );
+
+        $scope = Workflow::async(function () use ($child) {
+            try {
+                yield $child->execute([true]);
+            } catch (ChildWorkflowFailure $e) {
+                $this->result = describeCanceledFailure($e);
+            }
+        });
+        yield Workflow::timer(1);
+        $scope->cancel();
+
+        yield Workflow::await(fn(): bool => $this->result !== null);
+
+        return $this->result;
+    }
+}
+
+function describeCanceledFailure(\Throwable $e): array
+{
+    $canceled = $e->getPrevious();
+
+    return [
+        $e::class,
+        $canceled::class,
+        $canceled->getDetails()->getValue(0, 'string'),
+        $canceled->getDetails()->getValue(1, 'int'),
+    ];
 }
