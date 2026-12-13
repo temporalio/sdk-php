@@ -1,4 +1,4 @@
-use crate::config::{ClientJson, parse};
+use crate::config::{ClientJson, parse, require_https_for_tls};
 use crate::ffi::{KIND_RPC_RESULT, bytes, construct, guard, object, release, required};
 use crate::queue::Queue;
 use crate::runtime::TpbRuntime;
@@ -75,8 +75,9 @@ impl TpbClient {
         self.queue
             .spawn(tag, KIND_RPC_RESULT, internal_error, async move {
                 let result = tokio::select! {
-                    result = task => result,
+                    biased;
                     _ = open.changed() => Err(Status::cancelled(CHANNEL_CLOSED)),
+                    result = task => result,
                 };
                 let (grpc_code, data) = grpc_result(result);
                 queue.push(tag, KIND_RPC_RESULT, grpc_code, data);
@@ -117,8 +118,8 @@ impl Decoder for RawCodec {
     type Error = Status;
 
     fn decode(&mut self, src: &mut DecodeBuf<'_>) -> Result<Option<Vec<u8>>, Status> {
-        let mut bytes = vec![0; src.remaining()];
-        src.copy_to_slice(&mut bytes);
+        let mut bytes = Vec::with_capacity(src.remaining());
+        bytes.put(src);
         Ok(Some(bytes))
     }
 }
@@ -193,6 +194,7 @@ fn target(config: ClientJson) -> Result<Target, String> {
         .keep_alive_while_idle(true)
         .http2_keep_alive_interval(keep_alive.interval)
         .keep_alive_timeout(keep_alive.timeout);
+    require_https_for_tls(config.tls.is_some(), endpoint.uri().scheme_str())?;
     let Some(tls) = config.tls else {
         return Ok(Target { endpoint, socket });
     };
@@ -249,19 +251,21 @@ fn request(body: Vec<u8>, metadata: &[u8], timeout: Duration) -> Result<Request<
         parse(metadata, "metadata").map_err(Status::invalid_argument)?;
     let invalid =
         |e: &dyn std::fmt::Display| Status::invalid_argument(format!("Invalid metadata: {e}"));
-    for (key, values) in metadata {
-        for value in values {
-            if key.ends_with("-bin") {
-                let name =
-                    BinaryMetadataKey::from_bytes(key.as_bytes()).map_err(|e| invalid(&e))?;
+    for (mut key, values) in metadata {
+        key.make_ascii_lowercase();
+        if key.ends_with("-bin") {
+            let name = BinaryMetadataKey::from_bytes(key.as_bytes()).map_err(|e| invalid(&e))?;
+            for value in values {
                 let value = BASE64_STANDARD.decode(value).map_err(|e| invalid(&e))?;
                 request
                     .metadata_mut()
-                    .append_bin(name, BinaryMetadataValue::from_bytes(&value));
-            } else {
-                let name = AsciiMetadataKey::from_bytes(key.as_bytes()).map_err(|e| invalid(&e))?;
+                    .append_bin(name.clone(), BinaryMetadataValue::from_bytes(&value));
+            }
+        } else {
+            let name = AsciiMetadataKey::from_bytes(key.as_bytes()).map_err(|e| invalid(&e))?;
+            for value in values {
                 let value = AsciiMetadataValue::try_from(value).map_err(|e| invalid(&e))?;
-                request.metadata_mut().append(name, value);
+                request.metadata_mut().append(name.clone(), value);
             }
         }
     }
@@ -289,9 +293,15 @@ async fn call(
     Ok(grpc.unary(request, path, RawCodec).await?.into_inner())
 }
 
-async fn connect(target: Target, timeout: Duration) -> Result<Channel, Status> {
-    match tokio::time::timeout(timeout, target.connect()).await {
-        Err(_) => Err(Status::deadline_exceeded("Connection timeout expired")),
+const CONNECTION_TIMEOUT: &str = "Connection timeout expired";
+
+async fn connect(target: Target, deadline: Instant) -> Result<Channel, Status> {
+    let expired = || Status::deadline_exceeded(CONNECTION_TIMEOUT);
+    if deadline <= Instant::now() {
+        return Err(expired());
+    }
+    match tokio::time::timeout_at(deadline, target.connect()).await {
+        Err(_) => Err(expired()),
         Ok(result) => result.map_err(|e| Status::from_error(e.into())),
     }
 }
@@ -420,10 +430,11 @@ pub unsafe extern "C" fn tpb_client_connect(c: *mut TpbClient, tag: u64, timeout
         return;
     };
     guard(c.push_panic(tag), || {
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms).min(MAX_GRPC_TIMEOUT);
         let target = c.target.clone();
         let channel = c.channel.clone();
         c.spawn(tag, async move {
-            let connected = connect(target, Duration::from_millis(timeout_ms)).await?;
+            let connected = connect(target, deadline).await?;
             *channel.lock().unwrap_or_else(PoisonError::into_inner) = connected;
             Ok(Vec::new())
         });
@@ -688,6 +699,7 @@ mod tests {
 
         assert!(endpoint_of("https://127.0.0.1:7233", &tls(r#""example.com""#)).is_ok());
         assert!(endpoint_of("https://127.0.0.1:7233", &tls("null")).is_ok());
+        assert!(endpoint_of("http://127.0.0.1:7233", &tls("null")).is_err());
         assert!(endpoint_of("not a url", "null").is_err());
     }
 
@@ -700,6 +712,15 @@ mod tests {
         let trace = prepared.metadata().get_bin("trace-bin");
         let trace = trace.and_then(|v| v.to_bytes().ok());
         assert_eq!(trace.as_deref(), Some(&[0, 1, 2][..]));
+        let mixed_case = br#"{"Trace-BIN":["AAEC","AwQ="]}"#;
+        let prepared = request(vec![], mixed_case, OTHER_CALL_TIMEOUT)?;
+        let traces: Vec<Vec<u8>> = prepared
+            .metadata()
+            .get_all_bin("trace-bin")
+            .iter()
+            .filter_map(|v| v.to_bytes().ok().map(|b| b.to_vec()))
+            .collect();
+        assert_eq!(traces, vec![vec![0, 1, 2], vec![3, 4]]);
         assert!(request(vec![], br#"{"bad key":["x"]}"#, OTHER_CALL_TIMEOUT).is_err());
         assert!(request(vec![], br#"{"key":"x"}"#, OTHER_CALL_TIMEOUT).is_err());
         assert!(request(vec![], br#"{"key":[1]}"#, OTHER_CALL_TIMEOUT).is_err());
@@ -873,12 +894,19 @@ mod tests {
             endpoint: Endpoint::from_static(uri),
             socket: None,
         };
-        let refused = rt.block_on(connect(tcp("http://127.0.0.1:1"), Duration::from_secs(5)));
+        let refused = rt.block_on(async {
+            connect(
+                tcp("http://127.0.0.1:1"),
+                Instant::now() + Duration::from_secs(5),
+            )
+            .await
+        });
         assert_eq!(refused.err().map(|s| s.code()), Some(Code::Unavailable));
-        let timeout = rt.block_on(connect(tcp("http://192.0.2.1:7233"), Duration::ZERO));
+        let expired =
+            rt.block_on(async { connect(tcp("http://127.0.0.1:1"), Instant::now()).await });
         assert_eq!(
-            timeout.err().map(|s| s.code()),
-            Some(Code::DeadlineExceeded)
+            expired.err().map(|s| (s.code(), s.message().to_owned())),
+            Some((Code::DeadlineExceeded, CONNECTION_TIMEOUT.to_owned()))
         );
         Ok(())
     }

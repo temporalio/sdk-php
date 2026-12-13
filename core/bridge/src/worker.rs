@@ -1,4 +1,4 @@
-use crate::config::WorkerJson;
+use crate::config::{WorkerJson, validate_api_key};
 use crate::ffi::{
     CALL_FAILED, CALL_OK, KIND_ACTIVITY_COMPLETED, KIND_ACTIVITY_TASK, KIND_SHUTDOWN_FINALIZED,
     KIND_WORKFLOW_ACTIVATION, KIND_WORKFLOW_COMPLETED, STATUS_ERROR, STATUS_OK, bytes, call,
@@ -28,14 +28,14 @@ use temporalio_common::protos::{
         workflow_activation::WorkflowActivation,
         workflow_completion::WorkflowActivationCompletion,
     },
-    temporal::api::failure::v1::Failure,
+    temporal::api::failure::v1::{ApplicationFailureInfo, Failure, failure::FailureInfo},
 };
 use temporalio_sdk_core::{CompleteActivityError, CompleteWfError, PollError, Worker};
 use tokio::sync::{OwnedRwLockReadGuard, RwLock};
-use tonic::metadata::AsciiMetadataValue;
 
 const FINALIZED: &str = "Worker is already finalized";
 const SHUTTING_DOWN: &str = "Worker is shutting down";
+const WORKER_SHUTDOWN: &str = "WorkerShutdown";
 
 type Core = OwnedRwLockReadGuard<Option<Worker>, Worker>;
 type Polled<'a, T> = BoxFuture<'a, Result<T, PollError>>;
@@ -113,28 +113,34 @@ impl TpbWorker {
         status
     }
 
-    fn claim_finalize(&self) -> Option<impl Future<Output = bool> + Send + 'static> {
-        if self.finalize_claimed.load(Ordering::Acquire) {
-            return None;
-        }
-        self.initiate_shutdown();
-        if self.finalize_claimed.swap(true, Ordering::AcqRel) {
+    fn claim_finalize(
+        &self,
+        detached: bool,
+    ) -> Option<impl Future<Output = bool> + Send + 'static> {
+        if self.finalize_claimed.load(Ordering::Acquire)
+            || self.initiate_shutdown() != CALL_OK
+            || self.finalize_claimed.swap(true, Ordering::AcqRel)
+        {
             return None;
         }
         let activities_polled = self.activities_polled.load(Ordering::Acquire);
         let worker = self.worker.clone();
         Some(async move {
-            let draining = worker.read().await;
-            if let Some(core) = draining.as_ref() {
-                if !activities_polled {
-                    drain_unpolled_activities(core).await;
+            if !detached {
+                let draining = worker.read().await;
+                if let Some(core) = draining.as_ref() {
+                    if !activities_polled {
+                        drain_unpolled_activities(core).await;
+                    }
+                    core.shutdown().await;
                 }
-                core.shutdown().await;
             }
-            drop(draining);
             let Some(core) = worker.write().await.take() else {
                 return false;
             };
+            if detached {
+                drain_unpolled_activities(&core).await;
+            }
             core.finalize_shutdown().await;
             true
         })
@@ -150,10 +156,12 @@ impl TpbWorker {
             return;
         };
         let queue = self.queue.clone();
-        self.queue.spawn(tag, kind, error_status, async move {
-            match AssertUnwindSafe(poll(&core)).catch_unwind().await {
-                Ok(result) => queue.push_poll(tag, kind, result),
-                Err(panic) => queue.push_error(tag, kind, Err(panic_message(panic))),
+        self.queue.handle.spawn(async move {
+            let polled = AssertUnwindSafe(async { queue.push_poll(tag, kind, poll(&core).await) })
+                .catch_unwind()
+                .await;
+            if let Err(panic) = polled {
+                queue.push_error(tag, kind, Err(panic_message(panic)));
             }
             drop(core);
         });
@@ -179,12 +187,13 @@ impl TpbWorker {
             return;
         };
         let queue = self.queue.clone();
-        self.queue.spawn(tag, kind, error_status, async move {
-            let result = AssertUnwindSafe(complete(&core, completion))
-                .catch_unwind()
-                .await
-                .map_err(panic_message)
-                .and_then(|result| result.map_err(|e| e.to_string()));
+        self.queue.handle.spawn(async move {
+            let result = AssertUnwindSafe(async {
+                complete(&core, completion).await.map_err(|e| e.to_string())
+            })
+            .catch_unwind()
+            .await
+            .unwrap_or_else(|panic| Err(panic_message(panic)));
             queue.push_error(tag, kind, result);
             drop(core);
         });
@@ -193,7 +202,7 @@ impl TpbWorker {
 
 impl Drop for TpbWorker {
     fn drop(&mut self) {
-        let Some(finalize) = self.claim_finalize() else {
+        let Some(finalize) = self.claim_finalize(true) else {
             return;
         };
         let queue = self.queue.clone();
@@ -210,16 +219,31 @@ async fn drain_unpolled_activities(core: &Worker) {
     if !core.get_config().task_types.enable_remote_activities {
         return;
     }
-    while let Ok(task) = core.poll_activity_task().await {
-        if matches!(task.variant, Some(activity_task::Variant::Start(_))) {
-            let failure = Failure::application_failure(SHUTTING_DOWN.into(), false);
-            let _ = core
-                .complete_activity_task(ActivityTaskCompletion {
-                    task_token: task.task_token,
-                    result: Some(ActivityExecutionResult::fail(failure)),
-                })
-                .await;
+    loop {
+        let task = match core.poll_activity_task().await {
+            Ok(task) => task,
+            Err(PollError::ShutDown) => return,
+            Err(_) => continue,
+        };
+        if !matches!(task.variant, Some(activity_task::Variant::Start(_))) {
+            continue;
         }
+        let failure = Failure {
+            message: SHUTTING_DOWN.into(),
+            failure_info: Some(FailureInfo::ApplicationFailureInfo(
+                ApplicationFailureInfo {
+                    r#type: WORKER_SHUTDOWN.into(),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        };
+        let _ = core
+            .complete_activity_task(ActivityTaskCompletion {
+                task_token: task.task_token,
+                result: Some(ActivityExecutionResult::fail(failure)),
+            })
+            .await;
     }
 }
 
@@ -250,7 +274,7 @@ fn parse_api_key(data: &[u8]) -> Option<Option<String>> {
         return Some(None);
     }
     let api_key = std::str::from_utf8(data).ok()?;
-    AsciiMetadataValue::try_from(format!("Bearer {api_key}")).ok()?;
+    validate_api_key(api_key).ok()?;
     Some(Some(api_key.to_owned()))
 }
 
@@ -418,7 +442,7 @@ pub unsafe extern "C" fn tpb_worker_initiate_shutdown(w: *mut TpbWorker) -> i32 
 pub unsafe extern "C" fn tpb_worker_finalize_shutdown(w: *mut TpbWorker, tag: u64) {
     unsafe {
         submit(w, tag, KIND_SHUTDOWN_FINALIZED, |w| {
-            let Some(finalize) = w.claim_finalize() else {
+            let Some(finalize) = w.claim_finalize(false) else {
                 return w.push_failure(tag, KIND_SHUTDOWN_FINALIZED, FINALIZED.into());
             };
             let queue = w.queue.clone();

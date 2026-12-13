@@ -152,26 +152,42 @@ pub struct ConnectionJson {
     grpc_compression: Compression,
 }
 
+pub(crate) fn validate_api_key(api_key: &str) -> Result<(), String> {
+    tonic::metadata::AsciiMetadataValue::try_from(format!("Bearer {api_key}"))
+        .map(|_| ())
+        .map_err(|_| "Invalid API key".to_owned())
+}
+
+pub(crate) fn require_https_for_tls(tls: bool, scheme: Option<&str>) -> Result<(), String> {
+    if tls && scheme != Some("https") {
+        return Err("TLS requires an HTTPS target".into());
+    }
+    Ok(())
+}
+
 impl ConnectionJson {
     pub fn options(
         self,
         metrics_meter: Option<TemporalMeter>,
     ) -> Result<ConnectionOptions, String> {
-        Ok(
-            ConnectionOptions::new(Url::parse(&self.target_url).map_err(|e| e.to_string())?)
-                .client_name(self.client_name)
-                .client_version(self.client_version)
-                .identity(self.identity)
-                .maybe_api_key(self.api_key)
-                .maybe_tls_options(self.tls.map(TlsJson::options).transpose()?)
-                .connect_timeout(Duration::from_millis(self.connect_timeout_ms))
-                .maybe_metrics_meter(metrics_meter)
-                .grpc_compression(match self.grpc_compression {
-                    Compression::Gzip => GrpcCompression::Gzip,
-                    Compression::None => GrpcCompression::None,
-                })
-                .build(),
-        )
+        let target = Url::parse(&self.target_url).map_err(|e| e.to_string())?;
+        require_https_for_tls(self.tls.is_some(), Some(target.scheme()))?;
+        if let Some(api_key) = self.api_key.as_deref() {
+            validate_api_key(api_key)?;
+        }
+        Ok(ConnectionOptions::new(target)
+            .client_name(self.client_name)
+            .client_version(self.client_version)
+            .identity(self.identity)
+            .maybe_api_key(self.api_key)
+            .maybe_tls_options(self.tls.map(TlsJson::options).transpose()?)
+            .connect_timeout(Duration::from_millis(self.connect_timeout_ms))
+            .maybe_metrics_meter(metrics_meter)
+            .grpc_compression(match self.grpc_compression {
+                Compression::Gzip => GrpcCompression::Gzip,
+                Compression::None => GrpcCompression::None,
+            })
+            .build())
     }
 }
 
@@ -289,7 +305,45 @@ impl WorkerJson {
         ))
     }
 
+    fn validate(&self) -> Result<(), String> {
+        if self.remote_activities
+            && let Some(rate) = self.max_worker_activities_per_second
+            && rate.is_normal()
+            && rate > 0.0
+            && Duration::try_from_secs_f64(rate.recip())
+                .ok()
+                .and_then(|interval| std::time::Instant::now().checked_add(interval))
+                .is_none()
+        {
+            return Err("Activity rate produces an unrepresentable interval".into());
+        }
+        let exceeds_limit = |slots: usize| slots > tokio::sync::Semaphore::MAX_PERMITS;
+        if exceeds_limit(self.max_outstanding_local_activities)
+            || (self.tuner.is_none()
+                && (exceeds_limit(self.max_outstanding_workflow_tasks)
+                    || exceeds_limit(self.max_outstanding_activities)))
+        {
+            return Err("Fixed slot count exceeds the semaphore limit".into());
+        }
+        let Some(tuner) = &self.tuner else {
+            return Ok(());
+        };
+        for (enabled, slots) in [
+            (self.workflows, &tuner.workflow_slots),
+            (self.remote_activities, &tuner.activity_slots),
+        ] {
+            if enabled && (slots.max_slots == 0 || slots.min_slots > slots.max_slots) {
+                return Err("Invalid resource-based slot bounds".into());
+            }
+        }
+        if self.local_activities && self.max_outstanding_local_activities == 0 {
+            return Err("Local activities require at least one slot".into());
+        }
+        Ok(())
+    }
+
     pub fn worker_config(&self) -> Result<WorkerConfig, String> {
+        self.validate()?;
         let fixed_slots = self.tuner.is_none();
         WorkerConfig::builder()
             .namespace(self.namespace.as_str())
@@ -674,7 +728,7 @@ mod tests {
 
     #[test]
     fn connection_options_read_tls_timeout_and_compression() -> Checked {
-        let mut json = worker();
+        let mut json = worker_json("https://127.0.0.1:7233");
         json["connection"]["tls"] = json!({
             "server_root_ca_cert": null,
             "domain": "example.com",
@@ -690,6 +744,70 @@ mod tests {
             Some("example.com")
         );
         Ok(())
+    }
+
+    #[test]
+    fn tls_needs_an_https_target_and_api_keys_must_be_valid_headers() -> Checked {
+        let mut json = worker();
+        json["connection"]["tls"] = json!({
+            "server_root_ca_cert": null,
+            "domain": null,
+            "client_cert": null,
+            "client_private_key": null,
+        });
+        let error = parse_worker(&json)?.0.options(None).err();
+        assert_eq!(error.as_deref(), Some("TLS requires an HTTPS target"));
+
+        for api_key in ["line\nbreak", "carriage\rreturn", "nul\0"] {
+            let mut json = worker();
+            json["connection"]["api_key"] = api_key.into();
+            let error = parse_worker(&json)?.0.options(None).err();
+            assert_eq!(error.as_deref(), Some("Invalid API key"));
+        }
+        let mut json = worker();
+        json["connection"]["api_key"] = "valid".into();
+        assert!(parse_worker(&json)?.0.options(None).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn worker_config_rejects_values_that_would_break_core() {
+        let mut json = worker();
+        json["remote_activities"] = true.into();
+        json["max_worker_activities_per_second"] = 1e-100.into();
+        assert_eq!(
+            worker_config(&json).map(|_| ()),
+            Err("Activity rate produces an unrepresentable interval".to_owned())
+        );
+        json["max_worker_activities_per_second"] = 0.5.into();
+        assert!(worker_config(&json).is_ok());
+
+        let tuned = |workflow_slots: Value, local_slots: usize| {
+            let mut json = worker();
+            json["workflows"] = true.into();
+            json["local_activities"] = true.into();
+            json["max_outstanding_local_activities"] = local_slots.into();
+            json["tuner"] = json!({
+                "target_memory_usage": 0.8,
+                "target_cpu_usage": 0.9,
+                "workflow_slots": workflow_slots,
+                "activity_slots": {"min_slots": 1, "max_slots": 4, "ramp_throttle_ms": 0},
+            });
+            worker_config(&json).map(|_| ())
+        };
+        let slots = |min: usize, max: usize| json!({"min_slots": min, "max_slots": max, "ramp_throttle_ms": 0});
+        let bounds = Err("Invalid resource-based slot bounds".to_owned());
+        assert_eq!(tuned(slots(5, 1), 1), bounds);
+        assert_eq!(tuned(slots(0, 0), 1), bounds);
+        assert_eq!(
+            tuned(slots(1, 5), 0),
+            Err("Local activities require at least one slot".to_owned())
+        );
+        assert_eq!(
+            tuned(slots(1, 5), tokio::sync::Semaphore::MAX_PERMITS + 1),
+            Err("Fixed slot count exceeds the semaphore limit".to_owned())
+        );
+        assert_eq!(tuned(slots(1, 5), 1), Ok(()));
     }
 
     #[test]
