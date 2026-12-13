@@ -98,14 +98,9 @@ final class DelayedCallbackScheduler
                 static fn(array $a, array $b): int => $a['delay'] <=> $b['delay'],
             );
 
-            $elapsed = 0;
+            $nextWholeSecond = $this->testService->getCurrentTime()->getTimestamp() + 1;
             foreach ($sorted as $entry) {
-                $delta = $entry['delay'] - $elapsed;
-                if ($delta > 0) {
-                    $this->testService->unlockTimeSkippingWithSleep($delta);
-                    $elapsed = $entry['delay'];
-                }
-
+                $this->testService->unlockTimeSkippingWithSleepUntil($nextWholeSecond + $entry['delay']);
                 $this->fire($entry['delay'], $entry['callback'], $stub, $execution);
             }
         } finally {

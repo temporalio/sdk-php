@@ -33,6 +33,23 @@ final class ClientSideDelayedCallbackMatrixTestCase extends WorkflowTestCase
         self::assertSame(['first', 'second'], \array_column($events, 'value'));
     }
 
+    public function testRealTimeSpentInCallbackDoesNotShiftLaterCallbacks(): void
+    {
+        $stub = $this->collector();
+        $scheduler = $this->delayedCallbacks;
+        $scheduler->registerDelayedCallback(300, static function (WorkflowStubInterface $s): void {
+            $s->signal('push', 'first');
+            \usleep(1_500_000);
+        });
+        $scheduler->registerDelayedCallback(600, static fn(WorkflowStubInterface $s) => $s->signal('push', 'second'));
+        $scheduler->registerDelayedCallback(900, static fn(WorkflowStubInterface $s) => $s->signal('finish'));
+
+        $scheduler->start($stub, 3600);
+        $events = $stub->getResult('array', 30);
+
+        self::assertSame(300, $events[1]['at'] - $events[0]['at']);
+    }
+
     public function testZeroDelayFiresImmediately(): void
     {
         $stub = $this->collector();
