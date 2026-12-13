@@ -35,9 +35,9 @@ class ActivityInfoTestCase extends AbstractDTOMarshalling
             ],
             'TaskQueue'         => 'default',
             'HeartbeatTimeout'  => 0,
-            'ScheduledTime'     => $dto->scheduledTime->format(\DATE_RFC3339),
-            'StartedTime'       => $dto->startedTime->format(\DATE_RFC3339),
-            'Deadline'          => $dto->deadline->format(\DATE_RFC3339),
+            'ScheduledTime'     => $dto->scheduledTime->format('Y-m-d\TH:i:s.uP'),
+            'StartedTime'       => $dto->startedTime->format('Y-m-d\TH:i:s.uP'),
+            'Deadline'          => $dto->deadline->format('Y-m-d\TH:i:s.uP'),
             'Attempt'           => 1,
             'Priority' => [
                 'priority_key' => 0,

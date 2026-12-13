@@ -15,6 +15,7 @@ use DateTimeInterface;
 use Google\Protobuf\Timestamp;
 use Spiral\Attributes\NamedArgumentConstructor;
 use Temporal\Internal\Marshaller\Type\DateTimeType;
+use Temporal\Internal\Support\DateTime;
 
 #[\Attribute(\Attribute::TARGET_PROPERTY), NamedArgumentConstructor]
 final class MarshalDateTime extends Marshal
@@ -28,7 +29,7 @@ final class MarshalDateTime extends Marshal
     public function __construct(
         ?string $name = null,
         ?string $of = null,
-        private string $to = \DateTimeInterface::RFC3339,
+        private string $to = DateTime::RFC3339_MICROSECONDS,
         bool $nullable = true,
     ) {
         parent::__construct($name, DateTimeType::class, $of, $nullable);

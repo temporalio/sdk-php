@@ -54,7 +54,7 @@ class SearchAttributesTest extends TestCase
             'testKeyword' => 'bar',
             'testKeywordList' => ['baz'],
             'testDatetime' => (new \DateTimeImmutable('2019-01-01T00:00:00Z'))
-                ->format(\DateTimeInterface::RFC3339),
+                ->format('Y-m-d\TH:i:s.uP'),
         ], (array)$result);
     }
 

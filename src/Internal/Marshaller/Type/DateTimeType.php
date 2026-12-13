@@ -37,7 +37,7 @@ class DateTimeType extends Type implements DetectableTypeInterface, RuleFactoryI
     public function __construct(
         MarshallerInterface $marshaller,
         ?string $class = null,
-        string $format = \DateTimeInterface::RFC3339,
+        string $format = DateTime::RFC3339_MICROSECONDS,
     ) {
         $class ??= \DateTimeInterface::class;
         $this->format = $format;
