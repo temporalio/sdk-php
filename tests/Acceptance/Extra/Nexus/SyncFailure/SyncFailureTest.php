@@ -11,7 +11,6 @@ use Temporal\Client\WorkflowOptions;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Exception\Failure\CanceledFailure;
-use Temporal\Exception\Failure\NexusHandlerFailure;
 use Temporal\Exception\Failure\NexusOperationFailure;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
@@ -51,18 +50,18 @@ class SyncFailureTest extends TestCase
     }
 
     #[Test]
-    public function handlerErrorsReachCallerAsNexusHandlerFailures(
+    public function handlerErrorsReachCallerAsHandlerExceptions(
         State $state,
         WorkflowClientInterface $client,
         NexusEndpoints $endpoints,
     ): void {
         self::assertSame(
             [
-                'badRequest' => [[NexusHandlerFailure::class, 'BAD_REQUEST']],
-                'internal' => [[NexusHandlerFailure::class, 'INTERNAL']],
-                'notFound' => [[NexusHandlerFailure::class, 'NOT_FOUND']],
-                'unauthorized' => [[NexusHandlerFailure::class, 'UNAUTHORIZED']],
-                'notRegistered' => [[NexusHandlerFailure::class, 'NOT_FOUND']],
+                'badRequest' => [[HandlerException::class, 'BAD_REQUEST', false]],
+                'internal' => [[HandlerException::class, 'INTERNAL', false]],
+                'notFound' => [[HandlerException::class, 'NOT_FOUND', false]],
+                'unauthorized' => [[HandlerException::class, 'UNAUTHORIZED', false]],
+                'notRegistered' => [[HandlerException::class, 'NOT_FOUND', false]],
             ],
             $this->callOperations(
                 $state,
@@ -201,8 +200,8 @@ class SyncFailureCallerWorkflow
             $cause = $cause->getPrevious();
         }
 
-        if ($cause instanceof NexusHandlerFailure) {
-            $chain[] = [$cause::class, $cause->getType()];
+        if ($cause instanceof HandlerException) {
+            $chain[] = [$cause::class, $cause->rawErrorType, $cause->isRetryable()];
         } elseif ($cause !== null) {
             $chain[] = [$cause::class];
         }

@@ -11,28 +11,32 @@ declare(strict_types=1);
 
 namespace Temporal\Nexus\Exception;
 
+use Temporal\Exception\Failure\TemporalFailure;
+
 /**
  * Thrown from a handler.
  */
-final class HandlerException extends NexusException
+final class HandlerException extends TemporalFailure
 {
     public readonly ErrorType $errorType;
+    public readonly string $rawErrorType;
     public readonly RetryBehavior $retryBehavior;
 
     private function __construct(
-        ErrorType $errorType,
+        ErrorType|string $errorType,
         string $message,
         ?\Throwable $cause,
         RetryBehavior $retryBehavior,
     ) {
-        $this->errorType = $errorType;
+        $this->rawErrorType = $errorType instanceof ErrorType ? $errorType->value : $errorType;
+        $this->errorType = ErrorType::tryFrom($this->rawErrorType) ?? ErrorType::Unknown;
         $this->retryBehavior = $retryBehavior;
 
-        parent::__construct($message, 0, $cause);
+        parent::__construct($message, $message, $cause);
     }
 
     public static function create(
-        ErrorType $errorType,
+        ErrorType|string $errorType,
         string $message,
         ?\Throwable $cause = null,
         RetryBehavior $retryBehavior = RetryBehavior::Unspecified,

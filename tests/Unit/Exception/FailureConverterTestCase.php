@@ -20,7 +20,6 @@ use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\Failure\ApplicationErrorCategory;
 use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Exception\Failure\FailureConverter;
-use Temporal\Exception\Failure\NexusHandlerFailure;
 use Temporal\Exception\Failure\NexusOperationFailure;
 use Temporal\Tests\Unit\AbstractUnit;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -240,34 +239,29 @@ final class FailureConverterTestCase extends AbstractUnit
         self::assertSame('wire round-trip', $failure->getMessage());
         self::assertSame($type->value, $failure->getNexusHandlerFailureInfo()->getType());
         self::assertSame($expectedProtoRetry, $failure->getNexusHandlerFailureInfo()->getRetryBehavior());
-        self::assertInstanceOf(NexusHandlerFailure::class, $restored);
+        self::assertInstanceOf(NexusHandlerException::class, $restored);
         self::assertSame("wire round-trip\nStackTrace:\n" . $failure->getStackTrace(), $restored->getMessage());
-        self::assertSame($type->value, $restored->getType());
-        self::assertSame($expectedProtoRetry, $restored->getRetryBehavior());
+        self::assertSame($type, $restored->errorType);
+        self::assertSame($type->value, $restored->rawErrorType);
+        self::assertSame($retry, $restored->retryBehavior);
+        self::assertSame($original->isRetryable(), $restored->isRetryable());
     }
 
-    public function testNexusHandlerFailureRoundTrip(): void
+    public function testNexusHandlerExceptionKeepsUnknownRawErrorType(): void
     {
         $converter = DataConverter::createDefault();
-        $original = new NexusHandlerFailure(
-            'handler exploded',
-            'INTERNAL',
-            NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_RETRYABLE,
-        );
+        $original = NexusHandlerException::create('CUSTOM_TYPE', 'handler exploded');
 
         $failure = FailureConverter::mapExceptionToFailure($original, $converter);
         $restored = FailureConverter::mapFailureToException($failure, $converter);
 
-        self::assertSame('INTERNAL', $failure->getNexusHandlerFailureInfo()->getType());
+        self::assertSame('CUSTOM_TYPE', $failure->getNexusHandlerFailureInfo()->getType());
+        self::assertInstanceOf(NexusHandlerException::class, $restored);
+        self::assertSame(NexusErrorType::Unknown, $restored->errorType);
+        self::assertSame('CUSTOM_TYPE', $restored->rawErrorType);
         self::assertSame(
-            NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_RETRYABLE,
-            $failure->getNexusHandlerFailureInfo()->getRetryBehavior(),
-        );
-        self::assertInstanceOf(NexusHandlerFailure::class, $restored);
-        self::assertSame('INTERNAL', $restored->getType());
-        self::assertSame(
-            NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_RETRYABLE,
-            $restored->getRetryBehavior(),
+            'CUSTOM_TYPE',
+            FailureConverter::mapExceptionToFailure($restored, $converter)->getNexusHandlerFailureInfo()->getType(),
         );
     }
 

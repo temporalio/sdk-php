@@ -13,9 +13,11 @@ namespace Temporal\Exception\Failure;
 
 use Temporal\Nexus\Exception\HandlerException as NexusHandlerException;
 use Temporal\Nexus\Exception\OperationException as NexusOperationException;
+use Temporal\Nexus\Exception\RetryBehavior as NexusRetryBehavior;
 use Temporal\Nexus\OperationState;
 use Temporal\Nexus\Internal\Failure\NexusFailureConverter;
 use Temporal\Api\Common\V1\ActivityType;
+use Temporal\Api\Enums\V1\NexusHandlerErrorRetryBehavior;
 use Temporal\Api\Common\V1\WorkflowExecution;
 use Temporal\Api\Common\V1\WorkflowType;
 use Temporal\Api\Failure\V1\ActivityFailureInfo;
@@ -173,16 +175,8 @@ final class FailureConverter
 
             case $e instanceof NexusHandlerException:
                 $info = new NexusHandlerFailureInfo();
-                $info->setType($e->errorType->value);
+                $info->setType($e->rawErrorType);
                 $info->setRetryBehavior(NexusFailureConverter::mapRetryBehavior($e->retryBehavior));
-
-                $failure->setNexusHandlerFailureInfo($info);
-                break;
-
-            case $e instanceof NexusHandlerFailure:
-                $info = new NexusHandlerFailureInfo();
-                $info->setType($e->getType());
-                $info->setRetryBehavior($e->getRetryBehavior());
 
                 $failure->setNexusHandlerFailureInfo($info);
                 break;
@@ -330,11 +324,15 @@ final class FailureConverter
                 $info = $failure->getNexusHandlerFailureInfo();
                 \assert($info instanceof NexusHandlerFailureInfo);
 
-                return new NexusHandlerFailure(
-                    $failure->getMessage(),
+                return NexusHandlerException::create(
                     $info->getType(),
-                    $info->getRetryBehavior(),
+                    $failure->getMessage(),
                     $previous,
+                    match ($info->getRetryBehavior()) {
+                        NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_RETRYABLE => NexusRetryBehavior::Retryable,
+                        NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_NON_RETRYABLE => NexusRetryBehavior::NonRetryable,
+                        default => NexusRetryBehavior::Unspecified,
+                    },
                 );
 
             case $failure->hasNexusOperationExecutionFailureInfo():

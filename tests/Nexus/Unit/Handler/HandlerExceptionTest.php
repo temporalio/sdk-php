@@ -11,9 +11,9 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Nexus\Unit\Handler;
 
+use Temporal\Exception\Failure\TemporalFailure;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
-use Temporal\Nexus\Exception\NexusException;
 use Temporal\Nexus\Exception\RetryBehavior;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -113,11 +113,20 @@ final class HandlerExceptionTest extends TestCase
         self::assertSame($retryable, $ex->isRetryable());
     }
 
-    public function testIsInstanceOfNexusException(): void
+    public function testIsInstanceOfTemporalFailure(): void
     {
         $ex = HandlerException::create(ErrorType::Internal, 'x');
 
-        self::assertInstanceOf(NexusException::class, $ex);
-        self::assertInstanceOf(\RuntimeException::class, $ex);
+        self::assertInstanceOf(TemporalFailure::class, $ex);
+        self::assertSame('INTERNAL', $ex->rawErrorType);
+    }
+
+    public function testCreateWithUnknownRawErrorType(): void
+    {
+        $ex = HandlerException::create('CUSTOM_TYPE', 'x');
+
+        self::assertSame(ErrorType::Unknown, $ex->errorType);
+        self::assertSame('CUSTOM_TYPE', $ex->rawErrorType);
+        self::assertTrue($ex->isRetryable());
     }
 }
