@@ -16,6 +16,7 @@ use React\Promise\PromiseInterface;
 use Temporal\Internal\Promise\CancellationQueue;
 use Temporal\Internal\Promise\Reasons;
 use Temporal\Internal\Promise\RejectedValue;
+use Temporal\Worker\FeatureFlags;
 
 use function React\Promise\race;
 use function React\Promise\reject;
@@ -81,7 +82,7 @@ final class Promise
 
         return new \React\Promise\Promise(
             static function (callable $resolve, callable $reject) use ($promises, $count, $cancellationQueue): void {
-                resolve($promises)->then(
+                resolve(self::collect($promises))->then(
                     static function (iterable $array) use ($count, $cancellationQueue, $resolve, $reject): void {
                         if (!\is_array($array) || $count < 1) {
                             $resolve([]);
@@ -164,7 +165,7 @@ final class Promise
 
         return new \React\Promise\Promise(
             static function (callable $resolve, callable $reject) use ($promises, $map, $cancellationQueue): void {
-                resolve($promises)
+                resolve(self::collect($promises))
                     ->then(static function (iterable $array) use ($map, $cancellationQueue, $resolve, $reject): void {
                         if (!\is_array($array) || !$array) {
                             $resolve([]);
@@ -215,7 +216,7 @@ final class Promise
 
         return new \React\Promise\Promise(
             static function (callable $resolve, callable $reject) use ($promises, $reduce, $initial, $cancellationQueue): void {
-                resolve($promises)
+                resolve(self::collect($promises))
                     ->then(
                         static function (iterable $array) use (
                             $reduce,
@@ -310,5 +311,14 @@ final class Promise
     public static function race(iterable $promisesOrValues): PromiseInterface
     {
         return race([...$promisesOrValues]);
+    }
+
+    private static function collect(iterable $promises): iterable
+    {
+        if (FeatureFlags::$aggregateNonArrayIterables && !\is_array($promises)) {
+            return \iterator_to_array($promises);
+        }
+
+        return $promises;
     }
 }
