@@ -42,7 +42,6 @@ use Temporal\Interceptor\WorkflowOutboundCalls\ContinueAsNewInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteActivityInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteChildWorkflowInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteLocalActivityInput;
-use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteNexusOperationInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\GetVersionInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\PanicInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\SideEffectInput;
@@ -565,7 +564,6 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             $prototype,
             $options,
             $this,
-            $this->callsInterceptor,
         );
     }
 
@@ -576,6 +574,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             $this->services->marshaller,
             $options,
             $this->getHeader(),
+            $this->callsInterceptor,
         );
     }
 
@@ -585,23 +584,9 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
         ?NexusOperationOptions $options = null,
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
     ): PromiseInterface {
-        $options ??= NexusOperationOptions::new();
-
-        return $this->callsInterceptor->with(
-            fn(ExecuteNexusOperationInput $input): PromiseInterface => $this
-                ->newUntypedNexusOperationStub($input->effectiveOptions())
-                ->execute($input->operation, $input->args, $input->returnType, $input->nexusHeaders),
-            /** @see WorkflowOutboundCallsInterceptor::executeNexusOperation() */
-            'executeNexusOperation',
-        )(new ExecuteNexusOperationInput(
-            $options->endpoint,
-            $options->service,
-            $operation,
-            $args,
-            $options,
-            $returnType,
-            [],
-        ));
+        return $this
+            ->newUntypedNexusOperationStub($options ?? NexusOperationOptions::new())
+            ->execute($operation, $args, $returnType);
     }
 
     public function timer($interval, ?TimerOptions $options = null): PromiseInterface

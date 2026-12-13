@@ -6,6 +6,7 @@ namespace Temporal\Tests\Acceptance\Extra\Nexus\Interceptor;
 
 use Carbon\CarbonInterval;
 use PHPUnit\Framework\Attributes\Test;
+use React\Promise\PromiseInterface;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
 use Temporal\Exception\Failure\CanceledFailure;
@@ -16,6 +17,9 @@ use Temporal\Interceptor\NexusOperationInboundCallsInterceptor;
 use Temporal\Interceptor\PipelineProvider;
 use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Interceptor\Trait\NexusOperationInboundCallsInterceptorTrait;
+use Temporal\Interceptor\Trait\WorkflowOutboundCallsInterceptorTrait;
+use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteNexusOperationInput;
+use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
 use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
@@ -103,6 +107,34 @@ class InterceptorTest extends TestCase
         self::assertSame('cancel-seen-by-interceptor:longRunning', WorkerLocalMarker::readCancel());
         WorkerLocalMarker::clearCancel();
     }
+
+    #[Test]
+    public function everyCallerPathInvokesOutboundInterceptor(
+        State $state,
+        WorkflowClientInterface $client,
+        NexusEndpoints $endpoints,
+    ): void {
+        $endpoint = $endpoints->register($state->namespace, __NAMESPACE__, 'test-nexus-interceptor-outbound');
+
+        $callerStub = $client->newUntypedWorkflowStub(
+            'Extra_Nexus_Interceptor_OutboundCaller',
+            WorkflowOptions::new()
+                ->withTaskQueue(__NAMESPACE__)
+                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(15)),
+        );
+
+        $client->start($callerStub, $endpoint->name);
+
+        self::assertSame(
+            [
+                'echo:intercepted:untyped-start',
+                'echo:intercepted:untyped-execute',
+                'echo:intercepted:typed',
+                'echo:intercepted:facade',
+            ],
+            $callerStub->getResult('array'),
+        );
+    }
 }
 
 final class WorkerLocalMarker
@@ -178,6 +210,19 @@ final class LoggingInterceptor implements NexusOperationInboundCallsInterceptor
     }
 }
 
+final class OutboundArgsInterceptor implements WorkflowOutboundCallsInterceptor
+{
+    use WorkflowOutboundCallsInterceptorTrait;
+
+    public function executeNexusOperation(ExecuteNexusOperationInput $input, callable $next): PromiseInterface
+    {
+        if ($input->service !== 'OutboundEchoService') {
+            return $next($input);
+        }
+        return $next($input->with(args: ['intercepted:' . $input->args[0]]));
+    }
+}
+
 class InterceptorTestServices
 {
     public static function interceptors(): PipelineProvider
@@ -185,6 +230,7 @@ class InterceptorTestServices
         return new SimplePipelineProvider([
             new AuthInterceptor(InterceptorTest::AUTH_TOKEN),
             new LoggingInterceptor(),
+            new OutboundArgsInterceptor(),
         ]);
     }
 }
@@ -197,6 +243,16 @@ class GreetingService
     {
         $marker = WorkerLocalMarker::$lastSeen ?? 'no-marker';
         return "Hello, {$name}! [{$marker}]";
+    }
+}
+
+#[Service(name: 'OutboundEchoService')]
+class OutboundEchoService
+{
+    #[Operation]
+    public function echo(string $value): string
+    {
+        return "echo:{$value}";
     }
 }
 
@@ -262,5 +318,28 @@ class CancelCallerWorkflow
         }
 
         return 'unexpected-completion';
+    }
+}
+
+#[WorkflowInterface]
+class OutboundCallerWorkflow
+{
+    #[WorkflowMethod(name: 'Extra_Nexus_Interceptor_OutboundCaller')]
+    public function run(string $endpoint)
+    {
+        $options = NexusOperationOptions::new()
+            ->withEndpoint($endpoint)
+            ->withService('OutboundEchoService')
+            ->withScheduleToCloseTimeout(CarbonInterval::seconds(10));
+
+        $untyped = Workflow::newUntypedNexusOperationStub($options);
+        $handle = yield $untyped->start('echo', ['untyped-start'], 'string');
+
+        return [
+            yield $handle->getResult(),
+            yield $untyped->execute('echo', ['untyped-execute'], 'string'),
+            yield Workflow::newNexusServiceStub(OutboundEchoService::class, $options)->echo('typed'),
+            yield Workflow::executeNexusOperation('echo', ['facade'], $options, 'string'),
+        ];
     }
 }

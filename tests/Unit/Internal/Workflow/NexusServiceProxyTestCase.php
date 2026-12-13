@@ -5,16 +5,11 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Internal\Workflow;
 
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use React\Promise\PromiseInterface;
 use Temporal\DataConverter\Type;
-use Temporal\Interceptor\Trait\WorkflowOutboundCallsInterceptorTrait;
-use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteNexusOperationInput;
-use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
 use Temporal\Internal\Declaration\Prototype\NexusOperationPrototype;
 use Temporal\Internal\Declaration\Prototype\NexusServicePrototype;
-use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Workflow\NexusOperationStub;
 use Temporal\Internal\Workflow\NexusServiceProxy;
 use Temporal\Internal\Workflow\WorkflowContext;
@@ -25,50 +20,26 @@ use function React\Promise\resolve;
 #[CoversClass(NexusServiceProxy::class)]
 final class NexusServiceProxyTestCase extends TestCase
 {
-    public static function rewrites(): iterable
+    public function testCallExecutesTheOperationOnTheStub(): void
     {
-        yield 'no interceptor' => [null, 'orig-ep', 'OrderService'];
-        yield 'endpoint rewrite' => [['endpoint' => 'rewritten-ep'], 'rewritten-ep', 'OrderService'];
-        yield 'service rewrite' => [['service' => 'RewrittenService'], 'orig-ep', 'RewrittenService'];
-    }
-
-    /**
-     * @param array<string, string>|null $rewrite
-     */
-    #[DataProvider('rewrites')]
-    public function testInterceptorRewritesOutgoingOptions(?array $rewrite, string $endpoint, string $service): void
-    {
-        $captured = null;
-        $interceptors = [];
-        if ($rewrite !== null) {
-            $interceptors[] = new class($rewrite) implements WorkflowOutboundCallsInterceptor {
-                use WorkflowOutboundCallsInterceptorTrait;
-
-                public function __construct(
-                    private readonly array $rewrite,
-                ) {}
-
-                public function executeNexusOperation(
-                    ExecuteNexusOperationInput $input,
-                    callable $next,
-                ): PromiseInterface {
-                    return $next($input->with(...$this->rewrite));
-                }
-            };
-        }
-        $proxy = $this->makeProxy($this->makeContext($captured), ...$interceptors);
+        $calls = [];
+        $proxy = $this->makeProxy($this->makeContext($calls));
 
         $proxy->placeOrder('order-1');
 
-        self::assertInstanceOf(NexusOperationOptions::class, $captured);
-        self::assertSame($endpoint, $captured->endpoint);
-        self::assertSame($service, $captured->service);
+        self::assertCount(1, $calls);
+        [$options, $operation, $args, $returnType] = $calls[0];
+        self::assertSame('orig-ep', $options->endpoint);
+        self::assertSame('OrderService', $options->service);
+        self::assertSame('place-order', $operation);
+        self::assertSame(['order-1'], $args);
+        self::assertEquals(Type::create(Type::TYPE_STRING), $returnType);
     }
 
     public function testUnknownMethodThrowsBadMethodCall(): void
     {
-        $captured = null;
-        $proxy = $this->makeProxy($this->makeContext($captured));
+        $calls = [];
+        $proxy = $this->makeProxy($this->makeContext($calls));
 
         $this->expectException(\BadMethodCallException::class);
         $this->expectExceptionMessage(
@@ -79,10 +50,8 @@ final class NexusServiceProxyTestCase extends TestCase
         $proxy->unknownMethod();
     }
 
-    private function makeProxy(
-        WorkflowContext $ctx,
-        WorkflowOutboundCallsInterceptor ...$interceptors,
-    ): NexusServiceProxy {
+    private function makeProxy(WorkflowContext $ctx): NexusServiceProxy
+    {
         $reflection = new \ReflectionClass(NexusProxyTestService::class);
         $operation = new NexusOperationPrototype(
             name: 'place-order',
@@ -98,26 +67,22 @@ final class NexusServiceProxyTestCase extends TestCase
             new NexusServicePrototype('OrderService', ['place-order' => $operation], $reflection),
             NexusOperationOptions::new()->withEndpoint('orig-ep')->withService('OrderService'),
             $ctx,
-            Pipeline::prepare($interceptors),
         );
     }
 
-    private function makeContext(?NexusOperationOptions &$captured): WorkflowContext
+    /**
+     * @param list<array{NexusOperationOptions, string, array, mixed}> $calls
+     */
+    private function makeContext(array &$calls): WorkflowContext
     {
         $ctx = $this->createMock(WorkflowContext::class);
         $ctx->method('newUntypedNexusOperationStub')
-            ->willReturnCallback(static function (NexusOperationOptions $options) use (&$captured) {
-                $captured = $options;
-
-                return new class($options) extends NexusOperationStub {
+            ->willReturnCallback(static function (NexusOperationOptions $options) use (&$calls) {
+                return new class($options, $calls) extends NexusOperationStub {
                     public function __construct(
                         private readonly NexusOperationOptions $capturedOptions,
+                        private array &$calls,
                     ) {}
-
-                    public function getOptions(): NexusOperationOptions
-                    {
-                        return $this->capturedOptions;
-                    }
 
                     public function execute(
                         string $operation,
@@ -125,15 +90,7 @@ final class NexusServiceProxyTestCase extends TestCase
                         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
                         array $nexusHeaders = [],
                     ): PromiseInterface {
-                        return resolve(null);
-                    }
-
-                    public function start(
-                        string $operation,
-                        array $args = [],
-                        Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
-                        array $nexusHeaders = [],
-                    ): PromiseInterface {
+                        $this->calls[] = [$this->capturedOptions, $operation, $args, $returnType];
                         return resolve(null);
                     }
                 };

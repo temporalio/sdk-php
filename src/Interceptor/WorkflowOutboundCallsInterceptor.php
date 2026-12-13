@@ -31,6 +31,7 @@ use Temporal\Interceptor\WorkflowOutboundCalls\UpsertMemoInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\UpsertSearchAttributesInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\UpsertTypedSearchAttributesInput;
 use Temporal\Internal\Interceptor\Interceptor;
+use Temporal\Workflow\NexusOperationHandle;
 
 /**
  * Interceptor for outbound workflow calls.
@@ -144,7 +145,7 @@ interface WorkflowOutboundCallsInterceptor extends Interceptor
     public function awaitWithTimeout(AwaitWithTimeoutInput $input, callable $next): PromiseInterface;
 
     /**
-     * @param callable(ExecuteNexusOperationInput): PromiseInterface $next
+     * @param callable(ExecuteNexusOperationInput): PromiseInterface<NexusOperationHandle> $next
      */
     public function executeNexusOperation(ExecuteNexusOperationInput $input, callable $next): PromiseInterface;
 }

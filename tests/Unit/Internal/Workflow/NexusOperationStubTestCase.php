@@ -13,10 +13,17 @@ use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\NexusOperationFailure;
 use Temporal\Interceptor\Header;
+use Temporal\Interceptor\Trait\WorkflowOutboundCallsInterceptorTrait;
+use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteNexusOperationInput;
+use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
+use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Marshaller\MarshallerInterface;
+use Temporal\Internal\Transport\Request\ExecuteNexusOperation;
 use Temporal\Internal\Workflow\NexusOperationStub;
+use Temporal\Worker\Transport\Command\RequestInterface;
 use Temporal\Workflow\NexusOperationOptions;
 
+use function React\Promise\resolve;
 use function React\Promise\set_rejection_handler;
 
 #[CoversClass(NexusOperationStub::class)]
@@ -99,6 +106,107 @@ final class NexusOperationStubTestCase extends TestCase
         $this->expectExceptionMessage($message);
 
         $stub->start($operation);
+    }
+
+    public static function startCalls(): iterable
+    {
+        yield 'start' => ['start'];
+        yield 'execute' => ['execute'];
+    }
+
+    #[DataProvider('startCalls')]
+    public function testCallPassesTheOperationToTheInterceptor(string $call): void
+    {
+        $inputs = [];
+        $interceptor = new class($inputs) implements WorkflowOutboundCallsInterceptor {
+            use WorkflowOutboundCallsInterceptorTrait;
+
+            public function __construct(
+                private array &$inputs,
+            ) {}
+
+            public function executeNexusOperation(ExecuteNexusOperationInput $input, callable $next): PromiseInterface
+            {
+                $this->inputs[] = $input;
+                return $next($input);
+            }
+        };
+        $options = NexusOperationOptions::new()->withEndpoint('ep')->withService('svc');
+        $requests = [];
+        $stub = $this->makeRecordingStub($options, $requests, $interceptor);
+
+        $stub->{$call}('place-order', ['order-1'], 'string', ['x-trace' => 'abc']);
+
+        self::assertCount(1, $inputs);
+        self::assertSame('ep', $inputs[0]->endpoint);
+        self::assertSame('svc', $inputs[0]->service);
+        self::assertSame('place-order', $inputs[0]->operation);
+        self::assertSame(['order-1'], $inputs[0]->args);
+        self::assertSame($options, $inputs[0]->options);
+        self::assertSame('string', $inputs[0]->returnType);
+        self::assertSame(['x-trace' => 'abc'], $inputs[0]->nexusHeaders);
+        self::assertCount(2, $requests);
+    }
+
+    public function testInterceptorRewriteReachesTheStartRequest(): void
+    {
+        $interceptor = new class implements WorkflowOutboundCallsInterceptor {
+            use WorkflowOutboundCallsInterceptorTrait;
+
+            public function executeNexusOperation(ExecuteNexusOperationInput $input, callable $next): PromiseInterface
+            {
+                return $next($input->with(
+                    endpoint: 'rewritten-ep',
+                    service: 'RewrittenService',
+                    operation: 'rewritten-op',
+                    args: ['rewritten-arg'],
+                    nexusHeaders: ['x-trace' => 'rewritten'],
+                ));
+            }
+        };
+        $requests = [];
+        $stub = $this->makeRecordingStub(
+            NexusOperationOptions::new()->withEndpoint('ep')->withService('svc'),
+            $requests,
+            $interceptor,
+        );
+
+        $stub->start('place-order', ['order-1']);
+
+        $startRequest = $requests[0];
+        self::assertInstanceOf(ExecuteNexusOperation::class, $startRequest);
+        $wireOptions = $startRequest->getOptions();
+        self::assertSame('rewritten-ep', $wireOptions['endpoint']);
+        self::assertSame('RewrittenService', $wireOptions['service']);
+        self::assertSame('rewritten-op', $wireOptions['operation']);
+        self::assertSame(['x-trace' => 'rewritten'], $wireOptions['nexusHeaders']);
+        self::assertSame('rewritten-arg', $startRequest->getPayloads()->getValue(0));
+    }
+
+    public function testInterceptorCanShortCircuitTheStart(): void
+    {
+        $interceptor = new class implements WorkflowOutboundCallsInterceptor {
+            use WorkflowOutboundCallsInterceptorTrait;
+
+            public function executeNexusOperation(ExecuteNexusOperationInput $input, callable $next): PromiseInterface
+            {
+                return resolve('from-interceptor');
+            }
+        };
+        $requests = [];
+        $stub = $this->makeRecordingStub(
+            NexusOperationOptions::new()->withEndpoint('ep')->withService('svc'),
+            $requests,
+            $interceptor,
+        );
+
+        $received = null;
+        $stub->start('place-order')->then(static function (mixed $value) use (&$received): void {
+            $received = $value;
+        });
+
+        self::assertSame('from-interceptor', $received);
+        self::assertSame([], $requests);
     }
 
     public function testNormalizeFailureWrapsCanceledFailureWithKnownToken(): void
@@ -224,7 +332,43 @@ final class NexusOperationStubTestCase extends TestCase
             $marshaller,
             $options,
             Header::empty(),
+            Pipeline::prepare([]),
         );
+    }
+
+    /**
+     * @param list<RequestInterface> $requests
+     */
+    private function makeRecordingStub(
+        NexusOperationOptions $options,
+        array &$requests,
+        WorkflowOutboundCallsInterceptor $interceptor,
+    ): NexusOperationStub {
+        /** @var MarshallerInterface<array> $marshaller */
+        $marshaller = $this->createStub(MarshallerInterface::class);
+        $marshaller->method('marshal')->willReturn([]);
+
+        return new class($marshaller, $options, Pipeline::prepare([$interceptor]), $requests) extends NexusOperationStub {
+            /**
+             * @param MarshallerInterface<array> $marshaller
+             * @param Pipeline<WorkflowOutboundCallsInterceptor, PromiseInterface> $pipeline
+             * @param list<RequestInterface> $requests
+             */
+            public function __construct(
+                MarshallerInterface $marshaller,
+                NexusOperationOptions $options,
+                Pipeline $pipeline,
+                private array &$requests,
+            ) {
+                parent::__construct($marshaller, $options, Header::empty(), $pipeline);
+            }
+
+            protected function request(RequestInterface $request, bool $cancellable = true): PromiseInterface
+            {
+                $this->requests[] = $request;
+                return (new Deferred())->promise();
+            }
+        };
     }
 
     private function invokeNormalizeFailure(PromiseInterface $promise, string &$operationToken = ''): PromiseInterface

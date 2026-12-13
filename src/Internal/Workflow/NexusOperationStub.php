@@ -18,6 +18,9 @@ use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\NexusOperationFailure;
 use Temporal\Interceptor\HeaderInterface;
+use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteNexusOperationInput;
+use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
+use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Transport\Request\ExecuteNexusOperation;
 use Temporal\Internal\Transport\Request\GetNexusOperationStarted;
@@ -33,11 +36,13 @@ class NexusOperationStub implements NexusOperationStubInterface
 {
     /**
      * @param MarshallerInterface<array> $marshaller
+     * @param Pipeline<WorkflowOutboundCallsInterceptor, PromiseInterface> $callsInterceptor
      */
     public function __construct(
         private readonly MarshallerInterface $marshaller,
         private readonly NexusOperationOptions $options,
         private readonly HeaderInterface $header,
+        private readonly Pipeline $callsInterceptor,
     ) {}
 
     public function getOptions(): NexusOperationOptions
@@ -62,23 +67,46 @@ class NexusOperationStub implements NexusOperationStubInterface
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
         array $nexusHeaders = [],
     ): PromiseInterface {
-        $endpoint = $this->options->endpoint;
-        $service = $this->options->service;
+        return $this->callsInterceptor->with(
+            fn(ExecuteNexusOperationInput $input): PromiseInterface => $this->startOperation($input),
+            'executeNexusOperation',
+        )(new ExecuteNexusOperationInput(
+            $this->options->endpoint,
+            $this->options->service,
+            $operation,
+            $args,
+            $this->options,
+            $returnType,
+            $nexusHeaders,
+        ));
+    }
+
+    protected function request(RequestInterface $request, bool $cancellable = true): PromiseInterface
+    {
+        return Workflow::getCurrentContext()->request($request, $cancellable);
+    }
+
+    private function startOperation(ExecuteNexusOperationInput $input): PromiseInterface
+    {
+        $options = $input->effectiveOptions();
+        $endpoint = $options->endpoint;
+        $service = $options->service;
+        $operation = $input->operation;
         $this->assertOperationParams($endpoint, $service, $operation);
 
         $startRequest = new ExecuteNexusOperation(
             endpoint: $endpoint,
             service: $service,
             operation: $operation,
-            args: EncodedValues::fromValues($args),
-            options: $this->marshaller->marshal($this->options),
+            args: EncodedValues::fromValues($input->args),
+            options: $this->marshaller->marshal($options),
             header: $this->header,
-            nexusHeaders: Headers::normalize($nexusHeaders),
+            nexusHeaders: Headers::normalize($input->nexusHeaders),
         );
 
         $startId = $startRequest->getID();
 
-        $cancellable = $this->options->cancellationType !== NexusOperationCancellationType::Abandon;
+        $cancellable = $options->cancellationType !== NexusOperationCancellationType::Abandon;
 
         $operationToken = '';
         $resultPromise = $this->normalizeFailure(
@@ -96,12 +124,7 @@ class NexusOperationStub implements NexusOperationStubInterface
             $operationToken,
         );
 
-        return $this->handleFromStarted($startedPromise, $resultPromise, $returnType, $operationToken);
-    }
-
-    protected function request(RequestInterface $request, bool $cancellable = true): PromiseInterface
-    {
-        return Workflow::getCurrentContext()->request($request, $cancellable);
+        return $this->handleFromStarted($startedPromise, $resultPromise, $input->returnType, $operationToken);
     }
 
     private function handleFromStarted(

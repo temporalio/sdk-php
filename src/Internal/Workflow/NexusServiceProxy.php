@@ -12,11 +12,8 @@ declare(strict_types=1);
 namespace Temporal\Internal\Workflow;
 
 use React\Promise\PromiseInterface;
-use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteNexusOperationInput;
-use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
 use Temporal\Internal\Declaration\Prototype\NexusOperationPrototype;
 use Temporal\Internal\Declaration\Prototype\NexusServicePrototype;
-use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Workflow\NexusOperationOptions;
 
 /**
@@ -31,14 +28,12 @@ final class NexusServiceProxy extends Proxy
 
     /**
      * @param class-string<T> $class
-     * @param Pipeline<WorkflowOutboundCallsInterceptor, PromiseInterface> $callsInterceptor
      */
     public function __construct(
         private readonly string $class,
         NexusServicePrototype $prototype,
         private readonly NexusOperationOptions $options,
         private readonly WorkflowContext $ctx,
-        private readonly Pipeline $callsInterceptor,
     ) {
         $byMethod = [];
         foreach ($prototype->getOperations() as $operation) {
@@ -60,21 +55,8 @@ final class NexusServiceProxy extends Proxy
             ));
         }
 
-        return $this->callsInterceptor->with(
-            fn(ExecuteNexusOperationInput $input): PromiseInterface => $this->ctx
-                ->newUntypedNexusOperationStub($input->effectiveOptions())
-                ->execute($input->operation, $input->args, $input->returnType, $input->nexusHeaders),
-            /** @see WorkflowOutboundCallsInterceptor::executeNexusOperation() */
-            'executeNexusOperation',
-        )(
-            new ExecuteNexusOperationInput(
-                $this->options->endpoint,
-                $this->options->service,
-                $operation->name,
-                $args,
-                $this->options,
-                $operation->outputType,
-            ),
-        );
+        return $this->ctx
+            ->newUntypedNexusOperationStub($this->options)
+            ->execute($operation->name, $args, $operation->outputType);
     }
 }

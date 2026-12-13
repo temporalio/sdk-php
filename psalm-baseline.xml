@@ -963,12 +963,8 @@
   <file src="src/Internal/Workflow/NexusOperationStub.php">
     <ArgumentTypeCoercion>
       <code><![CDATA[$endpoint]]></code>
+      <code><![CDATA[$operation]]></code>
       <code><![CDATA[$service]]></code>
-    </ArgumentTypeCoercion>
-  </file>
-  <file src="src/Internal/Workflow/NexusServiceProxy.php">
-    <ArgumentTypeCoercion>
-      <code><![CDATA[$input->operation]]></code>
     </ArgumentTypeCoercion>
   </file>
   <file src="src/Internal/Workflow/Process/DeferredGenerator.php">
@@ -1029,8 +1025,8 @@
     <ArgumentTypeCoercion>
       <code><![CDATA[$input->maxSupported]]></code>
       <code><![CDATA[$input->minSupported]]></code>
-      <code><![CDATA[$input->operation]]></code>
       <code><![CDATA[$input->type]]></code>
+      <code><![CDATA[$operation]]></code>
       <code><![CDATA[$type]]></code>
       <code><![CDATA[$type]]></code>
     </ArgumentTypeCoercion>
