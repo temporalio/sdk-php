@@ -337,7 +337,7 @@ mod tests {
 
         assert_eq!(
             new_runtime(config).err().as_deref(),
-            Some("Invalid OpenTelemetry URL not a url: relative URL without a base")
+            Some("Invalid OpenTelemetry URL: relative URL without a base")
         );
     }
 

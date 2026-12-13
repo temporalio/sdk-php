@@ -52,6 +52,7 @@ fn validated(history: &[u8]) -> Result<HistoryInfo, String> {
                     return Err("Invalid replay history: invalid workflow task start".into());
                 }
             }
+            _ if event.is_wft_closed_event() => scheduled = None,
             _ => {}
         }
     }
@@ -126,7 +127,7 @@ mod tests {
     };
     use prost::Message;
     use temporalio_common::protos::temporal::api::history::v1::{
-        History, history_event::Attributes,
+        History, WorkflowTaskTimedOutEventAttributes, history_event::Attributes,
     };
 
     #[test]
@@ -233,6 +234,31 @@ mod tests {
             error(&restarted.encode_to_vec()),
             "Invalid replay history: invalid workflow task start"
         );
+        let mut timed_out = History::decode(history(true).as_slice())?;
+        let mut timeout = timed_out.events[2].clone();
+        timeout.event_type = EventType::WorkflowTaskTimedOut as i32;
+        timeout.attributes = Some(Attributes::WorkflowTaskTimedOutEventAttributes(
+            WorkflowTaskTimedOutEventAttributes {
+                scheduled_event_id: 2,
+                ..Default::default()
+            },
+        ));
+        timed_out.events.insert(2, timeout);
+        timed_out.events[3].event_id = 4;
+        assert_eq!(
+            error(&timed_out.encode_to_vec()),
+            "Invalid replay history: invalid workflow task start"
+        );
+        let mut rescheduled_event = timed_out.events[1].clone();
+        rescheduled_event.event_id = 4;
+        timed_out.events.insert(3, rescheduled_event);
+        timed_out.events[4].event_id = 5;
+        if let Some(Attributes::WorkflowTaskStartedEventAttributes(start)) =
+            timed_out.events[4].attributes.as_mut()
+        {
+            start.scheduled_event_id = 4;
+        }
+        assert_eq!(error(&timed_out.encode_to_vec()), "");
         let mut mislabeled = History::decode(history(false).as_slice())?;
         mislabeled.events[0].event_type = EventType::WorkflowExecutionSignaled as i32;
         assert_eq!(

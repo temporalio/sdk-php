@@ -169,7 +169,8 @@ fn grpc_target(target_url: &str) -> (String, Option<Arc<str>>) {
     let Some((scheme, target)) = target_url.split_once("://") else {
         return (target_url.to_owned(), None);
     };
-    if let Some((_, port)) = target.split_once(':')
+    let authority = target.split(['/', '?', '#']).next().unwrap_or_default();
+    if let Some((_, port)) = authority.split_once(':')
         && !port.is_empty()
         && port.bytes().all(|b| b.is_ascii_digit())
     {
@@ -199,11 +200,29 @@ fn target(config: ClientJson) -> Result<Target, String> {
         .keep_alive_while_idle(true)
         .http2_keep_alive_interval(keep_alive.interval)
         .keep_alive_timeout(keep_alive.timeout);
+    let authority = endpoint
+        .uri()
+        .authority()
+        .ok_or("Missing gRPC target authority")?;
+    let host_port = authority.as_str().rsplit('@').next().unwrap_or_default();
+    if authority.host().is_empty() || (host_port != authority.host() && authority.port().is_none())
+    {
+        return Err("Invalid gRPC target authority".into());
+    }
     require_https_for_tls(config.tls.is_some(), endpoint.uri().scheme_str())?;
     let Some(tls) = config.tls else {
         return Ok(Target { endpoint, socket });
     };
-    let (tls, origin) = tls.client_config()?;
+    let (mut tls, origin) = tls.client_config()?;
+    if origin.is_none()
+        && let Some(ip) = endpoint
+            .uri()
+            .host()
+            .and_then(|host| host.strip_prefix('[')?.strip_suffix(']'))
+        && ip.parse::<std::net::Ipv6Addr>().is_ok()
+    {
+        tls = tls.domain_name(ip);
+    }
     let endpoint = match origin {
         Some(origin) => endpoint.origin(origin),
         None => endpoint,
@@ -736,6 +755,26 @@ mod tests {
         assert!(endpoint_of("https://127.0.0.1:7233", "null").is_err());
         assert!(endpoint_of("http://127.0.0.1:7233", "null").is_ok());
         assert!(endpoint_of("not a url", "null").is_err());
+        for url in [
+            "http://host:65536",
+            "http://host:abc",
+            "http://host:",
+            "http://[::1]:99999",
+            "http://:7233",
+        ] {
+            assert!(endpoint_of(url, "null").is_err(), "{url}");
+        }
+        for url in [
+            "http://host",
+            "http://host:7233",
+            "http://[::1]",
+            "http://[::1]:7233",
+        ] {
+            assert!(endpoint_of(url, "null").is_ok(), "{url}");
+        }
+        assert!(endpoint_of("https://[::1]:7233", &tls("null")).is_ok());
+        assert!(endpoint_of("https://ipv6:[::1]:7233", &tls("null")).is_ok());
+        assert!(endpoint_of("https://[::1]:7233", &tls(r#""example.com""#)).is_ok());
     }
 
     #[test]
@@ -956,8 +995,10 @@ mod tests {
     #[test]
     fn resolver_names_with_a_port_are_hostnames() {
         for host in ["dns", "ipv4", "ipv6", "unix"] {
-            let url = format!("http://{host}:7233");
-            assert_eq!(grpc_target(&url), (url.clone(), None));
+            for suffix in ["", "/", "/service", "?x=1"] {
+                let url = format!("http://{host}:7233{suffix}");
+                assert_eq!(grpc_target(&url), (url.clone(), None));
+            }
         }
     }
 
