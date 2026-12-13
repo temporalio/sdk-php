@@ -41,6 +41,6 @@ class ProbeWorkflow
     #[WorkflowMethod('Extra_Workflow_Dynamic_ScalarParameter_Probe')]
     public function handle()
     {
-        return yield Workflow::sideEffect(static fn(): int => \getmypid());
+        return Workflow::sideEffect(static fn(): int => \getmypid());
     }
 }

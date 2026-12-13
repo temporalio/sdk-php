@@ -85,7 +85,7 @@ class TargetWorkflow
     public function handle()
     {
         try {
-            yield Workflow::await(static fn(): bool => false);
+            Workflow::await(static fn(): bool => false);
         } catch (CanceledFailure $e) {
             return $e->getOriginalMessage();
         }
@@ -98,6 +98,6 @@ class CancellerWorkflow
     #[WorkflowMethod(name: 'Extra_Workflow_CancelReasonCanceller')]
     public function handle(string $workflowId, string $reason)
     {
-        yield Workflow::newUntypedExternalWorkflowStub(new WorkflowExecution($workflowId))->cancel($reason);
+        Workflow::newUntypedExternalWorkflowStub(new WorkflowExecution($workflowId))->cancel($reason);
     }
 }

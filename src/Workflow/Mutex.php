@@ -5,18 +5,17 @@ declare(strict_types=1);
 namespace Temporal\Workflow;
 
 use React\Promise\Deferred;
-use React\Promise\PromiseInterface;
-use Temporal\Promise;
+use Temporal\Internal\Workflow\Process\Awaiter;
 
 /**
- * If a mutex is yielded without calling `lock()`, the Workflow will continue
- * only when the lock is released.
+ * Use the mutex as an await condition when the Workflow should continue only
+ * after the current owner releases it.
  *
  * ```
  *  $this->mutex = new Mutex();
  *
  *  // Continue only when the lock is released
- *  yield $this->mutex;
+ *  Workflow::await($this->mutex);
  * ```
  */
 final class Mutex
@@ -31,22 +30,22 @@ final class Mutex
      *
      * ```
      *  // Continue only when the lock is acquired
-     *  yield $this->mutex->lock();
+     *  $this->mutex->lock();
      * ```
      *
-     * @return PromiseInterface<self> A promise that resolves when the lock is acquired.
+     * @return self The acquired mutex.
      */
-    public function lock(): PromiseInterface
+    public function lock(): self
     {
-        if (!$this->locked) {
-            $this->locked = true;
-            return Promise::resolve($this);
+        if ($this->tryLock()) {
+            return $this;
         }
 
-        $deferred = new Deferred();
-        $this->waiters[] = $deferred;
+        $waiter = new Deferred();
+        $this->waiters[] = $waiter;
+        Awaiter::await($waiter->promise(), interruptOnCancel: false);
 
-        return $deferred->promise();
+        return $this;
     }
 
     /**
@@ -56,7 +55,12 @@ final class Mutex
      */
     public function tryLock(): bool
     {
-        return !$this->locked and $this->locked = true;
+        if ($this->locked) {
+            return false;
+        }
+
+        $this->locked = true;
+        return true;
     }
 
     /**
