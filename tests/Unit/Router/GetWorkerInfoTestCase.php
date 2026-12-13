@@ -7,6 +7,7 @@ namespace Temporal\Tests\Unit\Router;
 use React\Promise\Deferred;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Api\Common\V1\Payload;
+use Temporal\Common\SdkVersion;
 use Temporal\DataConverter\BinaryConverter;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
@@ -72,6 +73,38 @@ final class GetWorkerInfoTestCase extends AbstractUnit
         );
         self::assertSame(true, $response->Workflows[0]->dynamic);
         self::assertSame(false, $response->Workflows[1]->dynamic);
+    }
+
+    public function testEveryWorkerReportsPhpSdkVersion(): void
+    {
+        $queues = new ArrayRepository();
+        foreach (['first-tq', 'second-tq'] as $taskQueue) {
+            $worker = $this->createMock(WorkerInterface::class);
+            $worker->method('getID')->willReturn($taskQueue);
+            $worker->method('getOptions')->willReturn(WorkerOptions::new());
+            $worker->method('getWorkflows')->willReturn([]);
+            $worker->method('getActivities')->willReturn([]);
+            $queues->add($worker);
+        }
+
+        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller->method('marshal')->willReturn([]);
+
+        $router = new GetWorkerInfo($queues, $marshaller, ServiceCredentials::create(), new PluginRegistry());
+        $resolver = new Deferred();
+        $values = null;
+        $resolver->promise()->then(static function (EncodedValues $result) use (&$values): void {
+            $values = $result;
+        });
+
+        $router->handle(new GetWorkerInfoRequest(), [], $resolver);
+
+        self::assertInstanceOf(EncodedValues::class, $values);
+        self::assertSame(2, $values->count());
+        for ($i = 0; $i < $values->count(); ++$i) {
+            $info = DataConverter::createDefault()->fromPayload($values->getValue($i)->getPayload(), Type::TYPE_ANY);
+            self::assertSame(SdkVersion::getSdkVersion(), $info->PhpSdkVersion);
+        }
     }
 
     public function testWorkerInfoStaysPlainUnderCustomConverter(): void
