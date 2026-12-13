@@ -169,6 +169,12 @@ fn grpc_target(target_url: &str) -> (String, Option<Arc<str>>) {
     let Some((scheme, target)) = target_url.split_once("://") else {
         return (target_url.to_owned(), None);
     };
+    if let Some((_, port)) = target.split_once(':')
+        && !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
+    {
+        return (target_url.to_owned(), None);
+    }
     if let Some(path) = target.strip_prefix("unix:") {
         let path = path.strip_prefix("//").unwrap_or(path);
         return (format!("{scheme}://localhost"), Some(path.into()));
@@ -323,7 +329,13 @@ async fn connect(target: Target, deadline: Instant) -> Result<Channel, Status> {
     before(deadline, target.connect())
         .await
         .ok_or_else(|| Status::deadline_exceeded(CONNECTION_TIMEOUT))?
-        .map_err(|e| Status::from_error(e.into()))
+        .map_err(|e| {
+            let status = Status::from_error(e.into());
+            if timed_out(&status, Instant::now() >= deadline) {
+                return Status::deadline_exceeded(CONNECTION_TIMEOUT);
+            }
+            status
+        })
 }
 
 const DEADLINE_EXCEEDED: &str = "Deadline Exceeded";
@@ -339,7 +351,7 @@ async fn with_deadline(
 }
 
 fn client_status(status: Status, expired: bool) -> Status {
-    if timed_out(&status) {
+    if timed_out(&status, expired) {
         return Status::deadline_exceeded(DEADLINE_EXCEEDED);
     }
     match (status.code(), std::error::Error::source(&status)) {
@@ -349,10 +361,13 @@ fn client_status(status: Status, expired: bool) -> Status {
     }
 }
 
-fn timed_out(status: &Status) -> bool {
+fn timed_out(status: &Status, expired: bool) -> bool {
     let mut source = std::error::Error::source(status);
     while let Some(error) = source {
-        if error.is::<TimeoutExpired>() {
+        let io_timeout = error
+            .downcast_ref::<io::Error>()
+            .is_some_and(|e| e.kind() == io::ErrorKind::TimedOut);
+        if error.is::<TimeoutExpired>() || (expired && io_timeout) {
             return true;
         }
         source = error.source();
@@ -936,6 +951,29 @@ mod tests {
             Some(Code::Unavailable)
         );
         Ok(())
+    }
+
+    #[test]
+    fn resolver_names_with_a_port_are_hostnames() {
+        for host in ["dns", "ipv4", "ipv6", "unix"] {
+            let url = format!("http://{host}:7233");
+            assert_eq!(grpc_target(&url), (url.clone(), None));
+        }
+    }
+
+    #[test]
+    fn an_io_timeout_is_a_timeout_only_after_the_deadline() {
+        let io_status = |kind: io::ErrorKind| Status::from_error(Box::new(io::Error::from(kind)));
+        assert!(timed_out(&io_status(io::ErrorKind::TimedOut), true));
+        assert!(!timed_out(&io_status(io::ErrorKind::TimedOut), false));
+        assert!(!timed_out(
+            &io_status(io::ErrorKind::ConnectionRefused),
+            true
+        ));
+        assert!(!timed_out(
+            &io_status(io::ErrorKind::ConnectionRefused),
+            false
+        ));
     }
 
     #[test]

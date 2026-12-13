@@ -14,31 +14,45 @@ use temporalio_sdk_core::replay::{HistoryForReplay, HistoryInfo, ReplayWorkerInp
 fn validated(history: &[u8]) -> Result<HistoryInfo, String> {
     let history = History::decode(history).map_err(|e| format!("Invalid history: {e}"))?;
     let has_task_queue = matches!(
-        history.events.first().and_then(|event| event.attributes.as_ref()),
+        history
+            .events
+            .first()
+            .filter(|event| event.event_type() == EventType::WorkflowExecutionStarted)
+            .and_then(|event| event.attributes.as_ref()),
         Some(Attributes::WorkflowExecutionStartedEventAttributes(started)) if started.task_queue.is_some()
     );
     if history.events.is_empty() {
         return Err("Invalid replay history: History is empty!".into());
     }
+    let mut scheduled = None;
     for (event, expected) in history.events.iter().zip(1_i64..) {
         if event.event_id != expected {
             return Err("Invalid replay history: non-contiguous event IDs".into());
         }
-        if event.event_type() != EventType::WorkflowTaskStarted {
-            continue;
-        }
-        let scheduled = matches!(
-            &event.attributes,
-            Some(Attributes::WorkflowTaskStartedEventAttributes(start))
-                if (1..expected).contains(&start.scheduled_event_id)
-                    && history.events[(start.scheduled_event_id - 1) as usize].event_type()
-                        == EventType::WorkflowTaskScheduled
-        );
-        let timed = event
-            .event_time
-            .is_some_and(|time| SystemTime::try_from(time).is_ok());
-        if !scheduled || !timed {
-            return Err("Invalid replay history: invalid workflow task start".into());
+        match event.event_type() {
+            EventType::WorkflowTaskScheduled => {
+                if !matches!(
+                    &event.attributes,
+                    Some(Attributes::WorkflowTaskScheduledEventAttributes(_))
+                ) {
+                    return Err("Invalid replay history: invalid workflow task schedule".into());
+                }
+                scheduled = Some(expected);
+            }
+            EventType::WorkflowTaskStarted => {
+                let started = matches!(
+                    &event.attributes,
+                    Some(Attributes::WorkflowTaskStartedEventAttributes(start))
+                        if scheduled.take() == Some(start.scheduled_event_id)
+                );
+                let timed = event
+                    .event_time
+                    .is_some_and(|time| SystemTime::try_from(time).is_ok());
+                if !started || !timed {
+                    return Err("Invalid replay history: invalid workflow task start".into());
+                }
+            }
+            _ => {}
         }
     }
     if !has_task_queue {
@@ -97,6 +111,7 @@ pub unsafe extern "C" fn tpb_replayer_new(
 
 #[cfg(test)]
 mod tests {
+    use super::EventType;
     use crate::ffi::{
         CALL_OK, KIND_SHUTDOWN_FINALIZED, KIND_WORKFLOW_ACTIVATION, STATUS_ERROR, STATUS_OK,
         STATUS_SHUTDOWN,
@@ -118,18 +133,19 @@ mod tests {
     fn finalize_shuts_down_a_replayer_with_a_poll_in_flight() -> Checked {
         let rt = runtime();
         let w = replayer(rt, false)?;
-        unsafe { tpb_poll_workflow_activation(w, 1) };
+        unsafe { tpb_poll_workflow_activation(w, 20) };
         assert_eq!(pending_events(rt), 0);
         unsafe {
-            tpb_worker_finalize_shutdown(w, 2);
+            tpb_worker_finalize_shutdown(w, 10);
             assert_eq!(tpb_worker_initiate_shutdown(w), CALL_OK);
         }
         assert_eq!(
-            events(rt, 2),
-            vec![
-                (1, KIND_WORKFLOW_ACTIVATION, STATUS_SHUTDOWN, vec![]),
-                (2, KIND_SHUTDOWN_FINALIZED, STATUS_OK, vec![]),
-            ]
+            events(rt, 1),
+            vec![(20, KIND_WORKFLOW_ACTIVATION, STATUS_SHUTDOWN, vec![])]
+        );
+        assert_eq!(
+            events(rt, 1),
+            vec![(10, KIND_SHUTDOWN_FINALIZED, STATUS_OK, vec![])]
         );
         unsafe { tpb_worker_finalize_shutdown(w, 3) };
         assert_eq!(
@@ -196,6 +212,33 @@ mod tests {
                 "Invalid replay history: invalid workflow task start"
             );
         }
+        for attributes in [
+            None,
+            Some(Attributes::WorkflowTaskStartedEventAttributes(
+                Default::default(),
+            )),
+        ] {
+            let mut broken = History::decode(history(true).as_slice())?;
+            broken.events[1].attributes = attributes;
+            assert_eq!(
+                error(&broken.encode_to_vec()),
+                "Invalid replay history: invalid workflow task schedule"
+            );
+        }
+        let mut restarted = History::decode(history(true).as_slice())?;
+        let mut second_start = restarted.events[2].clone();
+        second_start.event_id = 4;
+        restarted.events.push(second_start);
+        assert_eq!(
+            error(&restarted.encode_to_vec()),
+            "Invalid replay history: invalid workflow task start"
+        );
+        let mut mislabeled = History::decode(history(false).as_slice())?;
+        mislabeled.events[0].event_type = EventType::WorkflowExecutionSignaled as i32;
+        assert_eq!(
+            error(&mislabeled.encode_to_vec()),
+            "Invalid replay history: no task queue in execution started attributes"
+        );
         let mut untimed = History::decode(history(true).as_slice())?;
         untimed.events[2].event_time = None;
         assert_eq!(

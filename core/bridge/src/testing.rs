@@ -112,7 +112,7 @@ pub fn grpc_server_with(status: fn(&str) -> &'static str) -> std::io::Result<Str
     serve(status, Authorizations::default())
 }
 
-pub type Authorizations = Arc<Mutex<Vec<Option<String>>>>;
+pub type Authorizations = Arc<Mutex<Option<Option<String>>>>;
 
 pub fn grpc_server_seeing_authorizations() -> std::io::Result<(String, Authorizations)> {
     let authorizations = Authorizations::default();
@@ -156,10 +156,9 @@ async fn answer(
                 .headers()
                 .get(http::header::AUTHORIZATION)
                 .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
-            authorizations
+            *authorizations
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(authorization);
+                .unwrap_or_else(PoisonError::into_inner) = Some(authorization);
         }
         let mut response = http::Response::new(());
         response.headers_mut().insert(

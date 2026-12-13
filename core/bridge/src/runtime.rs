@@ -463,28 +463,27 @@ mod tests {
             .push(1, KIND_ACTIVITY_TASK, STATUS_OK, Vec::new());
 
         let flood = drain_events(rt);
-        assert_eq!(flood.len(), MAX_PENDING_LOGS + 1);
+        assert_eq!(flood.len(), MAX_PENDING_LOGS + 2);
         assert_eq!(
-            flood.last(),
-            Some(&(1, KIND_ACTIVITY_TASK, STATUS_OK, vec![]))
+            flood[MAX_PENDING_LOGS],
+            (1, KIND_ACTIVITY_TASK, STATUS_OK, vec![])
         );
         assert_eq!(
-            messages(&flood)?.last(),
+            messages(&flood[..MAX_PENDING_LOGS])?.last(),
             Some(&Value::from(format!("flood {}", MAX_PENDING_LOGS - 1)))
         );
-
-        consumer.on_log(log("after".into()));
-
-        let after = drain_events(rt);
-        assert_eq!(after.len(), 2);
-        let notice: Value = serde_json::from_slice(&after[0].3)?;
+        let notice: Value = serde_json::from_slice(&flood[MAX_PENDING_LOGS + 1].3)?;
         assert_eq!(notice["level"], "WARN");
         assert_eq!(notice["target"], "temporal_php_bridge");
         assert_eq!(
             notice["message"],
             "3 log records were dropped: the event queue was full"
         );
-        assert_eq!(messages(&after[1..])?, vec![Value::from("after")]);
+
+        consumer.on_log(log("after".into()));
+
+        let after = drain_events(rt);
+        assert_eq!(messages(&after)?, vec![Value::from("after")]);
         Ok(())
     }
 

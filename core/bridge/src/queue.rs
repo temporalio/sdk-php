@@ -122,13 +122,6 @@ impl Queue {
             events.dropped_logs += 1;
             return;
         }
-        let dropped = events.dropped_logs;
-        if dropped > 0 {
-            let notice = format!("{dropped} log records were dropped: the event queue was full");
-            let notice = log_entry("WARN", env!("CARGO_CRATE_NAME"), &notice, &HashMap::new());
-            events.add(0, KIND_LOG, STATUS_OK, notice);
-            events.dropped_logs = 0;
-        }
         events.add(0, KIND_LOG, STATUS_OK, entry);
         self.wake(events);
     }
@@ -138,17 +131,15 @@ impl Queue {
         self.ready.notify_one();
     }
 
-    pub fn push_error(&self, tag: u64, kind: i32, result: Result<(), String>) {
-        if let Err(message) = result {
-            self.push(tag, kind, STATUS_ERROR, message.into_bytes());
-        }
+    pub fn push_error(&self, tag: u64, kind: i32, message: String) {
+        self.push(tag, kind, STATUS_ERROR, message.into_bytes());
     }
 
     pub fn push_poll<T: Message>(&self, tag: u64, kind: i32, result: Result<T, PollError>) {
         match result {
             Ok(message) => self.push(tag, kind, STATUS_OK, message.encode_to_vec()),
             Err(PollError::ShutDown) => self.push(tag, kind, STATUS_SHUTDOWN, Vec::new()),
-            Err(err) => self.push(tag, kind, STATUS_ERROR, err.to_string().into_bytes()),
+            Err(err) => self.push_error(tag, kind, err.to_string()),
         }
     }
 
@@ -196,6 +187,12 @@ impl Queue {
                 data,
                 len,
             });
+        }
+        if events.dropped_logs > 0 && !events.logs_full() {
+            let dropped = std::mem::take(&mut events.dropped_logs);
+            let notice = format!("{dropped} log records were dropped: the event queue was full");
+            let notice = log_entry("WARN", env!("CARGO_CRATE_NAME"), &notice, &HashMap::new());
+            events.add(0, KIND_LOG, STATUS_OK, notice);
         }
         count
     }

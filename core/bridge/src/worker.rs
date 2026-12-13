@@ -2,8 +2,8 @@ use crate::client::before;
 use crate::config::{WorkerJson, validate_api_key};
 use crate::ffi::{
     CALL_FAILED, CALL_OK, KIND_ACTIVITY_COMPLETED, KIND_ACTIVITY_TASK, KIND_SHUTDOWN_FINALIZED,
-    KIND_WORKFLOW_ACTIVATION, KIND_WORKFLOW_COMPLETED, STATUS_ERROR, STATUS_OK, bytes, call,
-    construct, guard, object, panic_message, release, required,
+    KIND_WORKFLOW_ACTIVATION, KIND_WORKFLOW_COMPLETED, STATUS_OK, bytes, call, construct, guard,
+    object, panic_message, release, required,
 };
 use crate::queue::{Queue, error_status};
 use crate::runtime::TpbRuntime;
@@ -59,11 +59,6 @@ impl TpbWorker {
         }
     }
 
-    fn push_failure(&self, tag: u64, kind: i32, message: String) {
-        self.queue
-            .push(tag, kind, STATUS_ERROR, message.into_bytes());
-    }
-
     fn core(&self, tag: u64, kind: i32) -> Option<Core> {
         let core = self
             .worker
@@ -72,7 +67,7 @@ impl TpbWorker {
             .ok()
             .and_then(|worker| OwnedRwLockReadGuard::try_map(worker, Option::as_ref).ok());
         if core.is_none() {
-            self.push_failure(tag, kind, FINALIZED.into());
+            self.queue.push_error(tag, kind, FINALIZED.into());
         }
         core
     }
@@ -127,17 +122,22 @@ impl TpbWorker {
             });
             let finalized = AssertUnwindSafe(finalize_worker(&worker, detached, activities_polled))
                 .catch_unwind()
-                .await
-                .unwrap_or_else(|panic| Err(panic_message(panic)));
-            if finalized.is_err() {
-                let remaining = worker.write().await.take();
-                if let Some((workers, key)) = registration {
-                    let _ = workers.unregister_slot_provider(key);
-                    let _ = workers.finalize_unregister(key);
-                }
-                drop(remaining);
+                .await;
+            if matches!(finalized, Ok(Ok(()))) {
+                return Ok(());
             }
-            finalized
+            if let Some((workers, key)) = registration {
+                let _ = workers.unregister_slot_provider(key);
+                let _ = workers.finalize_unregister(key);
+            }
+            match finalized {
+                Ok(result) => result,
+                Err(panic) => {
+                    let message = panic_message(panic);
+                    drop(worker.write().await.take());
+                    Err(message)
+                }
+            }
         })
     }
 
@@ -156,7 +156,7 @@ impl TpbWorker {
                 .catch_unwind()
                 .await;
             if let Err(panic) = polled {
-                queue.push_error(tag, kind, Err(panic_message(panic)));
+                queue.push_error(tag, kind, panic_message(panic));
             }
             drop(core);
         });
@@ -176,7 +176,7 @@ impl TpbWorker {
             .and_then(|data| C::decode(data).map_err(|e| format!("Decode failure: {e}")))
         {
             Ok(completion) => completion,
-            Err(message) => return self.push_failure(tag, kind, message),
+            Err(message) => return self.queue.push_error(tag, kind, message),
         };
         let Some(core) = self.core(tag, kind) else {
             return;
@@ -189,7 +189,9 @@ impl TpbWorker {
             .catch_unwind()
             .await
             .unwrap_or_else(|panic| Err(panic_message(panic)));
-            queue.push_error(tag, kind, result);
+            if let Err(message) = result {
+                queue.push_error(tag, kind, message);
+            }
             drop(core);
         });
     }
@@ -343,7 +345,7 @@ unsafe fn submit(w: *mut TpbWorker, tag: u64, kind: i32, body: impl FnOnce(&TpbW
                 return;
             };
             guard(
-                |message| worker.push_failure(tag, kind, message),
+                |message| worker.queue.push_error(tag, kind, message),
                 || body(worker),
             )
         },
@@ -360,14 +362,15 @@ fn new_worker(rt: &TpbRuntime, config: &[u8]) -> Result<TpbWorker, String> {
             None => {
                 let options =
                     connection.options(rt.core.telemetry().get_temporal_metric_meter())?;
-                let limit = options.connect_timeout;
-                let connecting = Connection::connect(options);
-                let connected = match limit {
-                    Some(limit) => before(tokio::time::Instant::now() + limit, connecting)
-                        .await
-                        .ok_or_else(|| CONNECTION_TIMEOUT.to_owned())?,
-                    None => connecting.await,
-                }
+                let limit = options
+                    .connect_timeout
+                    .ok_or("Missing connection timeout")?;
+                let connected = before(
+                    tokio::time::Instant::now() + limit,
+                    Connection::connect(options),
+                )
+                .await
+                .ok_or(CONNECTION_TIMEOUT)?
                 .map_err(|e| format!("Connection failed: {e}"))?;
                 rt.connections
                     .lock()
@@ -533,7 +536,9 @@ pub unsafe extern "C" fn tpb_worker_finalize_shutdown(w: *mut TpbWorker, tag: u6
     unsafe {
         submit(w, tag, KIND_SHUTDOWN_FINALIZED, |w| {
             let Some(finalize) = w.claim_finalize(false) else {
-                return w.push_failure(tag, KIND_SHUTDOWN_FINALIZED, FINALIZED.into());
+                return w
+                    .queue
+                    .push_error(tag, KIND_SHUTDOWN_FINALIZED, FINALIZED.into());
             };
             w.queue
                 .spawn(tag, KIND_SHUTDOWN_FINALIZED, error_status, async move {
@@ -554,7 +559,7 @@ pub unsafe extern "C" fn tpb_worker_free(w: *mut TpbWorker) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ffi::STATUS_SHUTDOWN;
+    use crate::ffi::{STATUS_ERROR, STATUS_SHUTDOWN};
     use crate::testing::{
         Authorizations, Checked, GRPC_OK, events, grpc_server, grpc_server_seeing_authorizations,
         grpc_server_with, only, pending_events, release, replayer, runtime, start_worker,
@@ -580,12 +585,11 @@ mod tests {
         while Instant::now() < deadline {
             let last = authorizations
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .last()
-                .cloned();
-            if last == Some(expected.map(str::to_owned)) {
+                .unwrap_or_else(PoisonError::into_inner);
+            if last.as_ref().map(Option::as_deref) == Some(expected) {
                 return true;
             }
+            drop(last);
             std::thread::sleep(Duration::from_millis(10));
         }
         false
@@ -602,7 +606,7 @@ mod tests {
         let mut json = worker_json(&server);
         json["connection"]["api_key"] = "old".into();
         let w = start_worker(rt, &json)?;
-        unsafe { tpb_poll_workflow_activation(w, 1) };
+        unsafe { tpb_poll_workflow_activation(w, 20) };
         assert!(last_poll_sends(&authorizations, Some("Bearer old")));
 
         assert_eq!(set_api_key(w, "new"), CALL_OK);
@@ -611,13 +615,14 @@ mod tests {
         assert_eq!(set_api_key(w, ""), CALL_OK);
         assert!(last_poll_sends(&authorizations, None));
 
-        unsafe { tpb_worker_finalize_shutdown(w, 2) };
+        unsafe { tpb_worker_finalize_shutdown(w, 10) };
         assert_eq!(
-            events(rt, 2),
-            vec![
-                (1, KIND_WORKFLOW_ACTIVATION, STATUS_SHUTDOWN, vec![]),
-                (2, KIND_SHUTDOWN_FINALIZED, STATUS_OK, vec![]),
-            ]
+            events(rt, 1),
+            vec![(20, KIND_WORKFLOW_ACTIVATION, STATUS_SHUTDOWN, vec![])]
+        );
+        assert_eq!(
+            events(rt, 1),
+            vec![(10, KIND_SHUTDOWN_FINALIZED, STATUS_OK, vec![])]
         );
         unsafe {
             tpb_worker_free(w);
