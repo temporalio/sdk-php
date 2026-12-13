@@ -1,5 +1,5 @@
 use crate::config::{RuntimeJson, parse};
-use crate::ffi::{CALL_FAILED, CALL_OK, bytes, construct, guard, object};
+use crate::ffi::{CALL_FAILED, CALL_OK, bytes, construct, guard, object, release};
 use crate::queue::Queue;
 use std::collections::HashMap;
 use std::ffi::c_char;
@@ -141,19 +141,15 @@ pub unsafe extern "C" fn tpb_runtime_new(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tpb_runtime_try_free(rt: *mut TpbRuntime) -> i32 {
-    guard(
-        |_| CALL_FAILED,
-        || {
-            let Some(runtime) = (unsafe { object(rt) }) else {
-                return CALL_OK;
-            };
-            if Arc::strong_count(&runtime.queue) > 1 {
-                return CALL_FAILED;
-            }
-            drop(unsafe { Box::from_raw(rt) });
-            CALL_OK
-        },
-    )
+    let unshared = guard(
+        |_| false,
+        || unsafe { object(rt) }.is_none_or(|runtime| Arc::strong_count(&runtime.queue) == 1),
+    );
+    if !unshared {
+        return CALL_FAILED;
+    }
+    unsafe { release(rt) };
+    CALL_OK
 }
 
 #[cfg(test)]

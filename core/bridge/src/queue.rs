@@ -17,7 +17,7 @@ use std::{
 use temporalio_sdk_core::PollError;
 use tokio::runtime::Handle;
 
-pub(crate) const MAX_PENDING_LOGS: usize = 10_000;
+pub(crate) const MAX_PENDING_LOGS: usize = 2048;
 
 struct Event {
     tag: u64,
