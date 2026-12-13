@@ -7,6 +7,7 @@ namespace Temporal\Tests\Unit\WorkflowContext;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
 use Temporal\Tests\Unit\Framework\WorkerMock;
 use Temporal\Tests\Unit\AbstractUnit;
+use Temporal\Tests\Unit\Framework\RestoresFeatureFlags;
 use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\WorkerFactoryInterface;
 use Temporal\Worker\WorkerInterface;
@@ -18,25 +19,18 @@ use function React\Promise\resolve;
 
 final class AwaitPromiseSettlementTestCase extends AbstractUnit
 {
+    use RestoresFeatureFlags;
+
     private WorkerFactoryInterface $factory;
     /** @var WorkerMock|WorkerInterface */
     private $worker;
-    private bool $flagBackup;
 
     protected function setUp(): void
     {
-        $this->flagBackup = FeatureFlags::$settleAwaitOnFirstSettledCondition;
         $this->factory = WorkerFactoryMock::create();
         $this->worker = $this->factory->newWorker();
 
         parent::setUp();
-    }
-
-    protected function tearDown(): void
-    {
-        FeatureFlags::$settleAwaitOnFirstSettledCondition = $this->flagBackup;
-
-        parent::tearDown();
     }
 
     public function testClosureFalseTimesOut(): void

@@ -9,21 +9,12 @@ use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Workflow\Process\Scope;
 use Temporal\Internal\Workflow\ScopeContext;
 use Temporal\Internal\Workflow\WorkflowContext;
+use Temporal\Tests\Unit\Framework\RestoresFeatureFlags;
 use Temporal\Worker\FeatureFlags;
 
 final class ScopeCancellationFlagTestCase extends TestCase
 {
-    private bool $flagBackup;
-
-    protected function setUp(): void
-    {
-        $this->flagBackup = FeatureFlags::$propagateCancellationToNewScopes;
-    }
-
-    protected function tearDown(): void
-    {
-        FeatureFlags::$propagateCancellationToNewScopes = $this->flagBackup;
-    }
+    use RestoresFeatureFlags;
 
     #[Test]
     public function onCancelHandlerRegisteredAfterCancelIsMissedWhenFlagDisabled(): void
