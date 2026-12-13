@@ -4,6 +4,7 @@ use crate::queue::Queue;
 use crate::runtime::TpbRuntime;
 use base64::{Engine, prelude::BASE64_STANDARD};
 use hyper_util::rt::TokioIo;
+use prost::Message;
 use prost::bytes::{Buf, BufMut};
 use std::ffi::c_char;
 use std::{
@@ -14,6 +15,7 @@ use std::{
     time::Duration,
 };
 use temporalio_client::ClientKeepAliveOptions;
+use temporalio_common::protos::temporal::api::workflowservice::v1::GetWorkflowExecutionHistoryRequest;
 use tokio::{net::UnixStream, sync::watch, time::Instant};
 use tonic::{
     Code, Request, Status, TimeoutExpired,
@@ -26,6 +28,10 @@ use tonic::{
 use tower::{Service, service_fn};
 
 const MAX_GRPC_TIMEOUT: Duration = Duration::from_secs(99_999_999 * 60 * 60);
+const OTHER_CALL_TIMEOUT: Duration = Duration::from_secs(30);
+const LONG_POLL_TIMEOUT: Duration = Duration::from_secs(70);
+const WORKFLOW_SERVICE: &str = "/temporal.api.workflowservice.v1.WorkflowService/";
+const ALWAYS_LONG_POLL_METHODS: [&str; 2] = ["UpdateWorkflowExecution", "ExecuteMultiOperation"];
 const CHANNEL_CLOSED: &str = "Channel is closed";
 const DEFAULT_MAX_INCOMING_GRPC_BYTES: usize = 128 * 1024 * 1024;
 
@@ -209,19 +215,29 @@ fn new_client(rt: &TpbRuntime, config: &[u8]) -> Result<TpbClient, String> {
     })
 }
 
-fn timeout(timeout_ms: u64) -> Option<Duration> {
-    (timeout_ms > 0).then(|| Duration::from_millis(timeout_ms).min(MAX_GRPC_TIMEOUT))
+fn is_long_poll(path: &PathAndQuery, body: &[u8]) -> bool {
+    let Some(method) = path.path().strip_prefix(WORKFLOW_SERVICE) else {
+        return false;
+    };
+    if method == "GetWorkflowExecutionHistory" {
+        return GetWorkflowExecutionHistoryRequest::decode(body).is_ok_and(|r| r.wait_new_event);
+    }
+    ALWAYS_LONG_POLL_METHODS.contains(&method)
 }
 
-fn request(
-    body: Vec<u8>,
-    metadata: &[u8],
-    timeout: Option<Duration>,
-) -> Result<Request<Vec<u8>>, Status> {
-    let mut request = Request::new(body);
-    if let Some(timeout) = timeout {
-        request.set_timeout(timeout);
+fn timeout(timeout_ms: u64, path: &PathAndQuery, body: &[u8]) -> Duration {
+    if timeout_ms > 0 {
+        return Duration::from_millis(timeout_ms).min(MAX_GRPC_TIMEOUT);
     }
+    if is_long_poll(path, body) {
+        return LONG_POLL_TIMEOUT;
+    }
+    OTHER_CALL_TIMEOUT
+}
+
+fn request(body: Vec<u8>, metadata: &[u8], timeout: Duration) -> Result<Request<Vec<u8>>, Status> {
+    let mut request = Request::new(body);
+    request.set_timeout(timeout);
     if metadata.is_empty() {
         return Ok(request);
     }
@@ -271,16 +287,12 @@ const DEADLINE_EXCEEDED: &str = "Deadline Exceeded";
 
 async fn with_deadline(
     call: impl Future<Output = Result<Vec<u8>, Status>>,
-    timeout: Option<Duration>,
+    deadline: Instant,
 ) -> Result<Vec<u8>, Status> {
-    let deadline = timeout.map(|timeout| Instant::now() + timeout);
-    let result = match deadline {
-        None => call.await,
-        Some(deadline) => tokio::time::timeout_at(deadline, call)
-            .await
-            .unwrap_or_else(|_| Err(Status::deadline_exceeded(DEADLINE_EXCEEDED))),
-    };
-    let expired = deadline.is_some_and(|deadline| Instant::now() >= deadline);
+    let result = tokio::time::timeout_at(deadline, call)
+        .await
+        .unwrap_or_else(|_| Err(Status::deadline_exceeded(DEADLINE_EXCEEDED)));
+    let expired = Instant::now() >= deadline;
     result.map_err(|status| client_status(status, expired))
 }
 
@@ -357,7 +369,7 @@ pub unsafe extern "C" fn tpb_client_call(
         return;
     };
     guard(c.push_panic(tag), || {
-        let timeout = timeout(timeout_ms);
+        let submitted = Instant::now();
         let invalid = |e: String| Status::invalid_argument(e);
         let prepared = unsafe { bytes(path, path_len) }
             .map_err(invalid)
@@ -368,9 +380,11 @@ pub unsafe extern "C" fn tpb_client_call(
             .and_then(|path| {
                 let body = unsafe { bytes(body, body_len) }.map_err(invalid)?;
                 let metadata = unsafe { bytes(metadata, metadata_len) }.map_err(invalid)?;
-                Ok((path, request(body.to_vec(), metadata, timeout)?))
+                let timeout = timeout(timeout_ms, &path, body);
+                let request = request(body.to_vec(), metadata, timeout)?;
+                Ok((path, request, submitted + timeout))
             });
-        let (path, request) = match prepared {
+        let (path, request, deadline) = match prepared {
             Ok(prepared) => prepared,
             Err(status) => return c.push(tag, grpc_result(Err(status))),
         };
@@ -379,7 +393,7 @@ pub unsafe extern "C" fn tpb_client_call(
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        c.spawn(tag, with_deadline(call(channel, path, request), timeout));
+        c.spawn(tag, with_deadline(call(channel, path, request), deadline));
     })
 }
 
@@ -663,24 +677,26 @@ mod tests {
     #[test]
     fn request_reads_ascii_and_base64_binary_metadata() -> Checked {
         let metadata = br#"{"Client-Name":["php"],"trace-bin":["AAEC"]}"#;
-        let prepared = request(vec![1], metadata, timeout(1500))?;
+        let prepared = request(vec![1], metadata, Duration::from_millis(1500))?;
         let client_name = prepared.metadata().get("client-name");
         assert_eq!(client_name.and_then(|v| v.to_str().ok()), Some("php"));
         let trace = prepared.metadata().get_bin("trace-bin");
         let trace = trace.and_then(|v| v.to_bytes().ok());
         assert_eq!(trace.as_deref(), Some(&[0, 1, 2][..]));
-        assert!(request(vec![], br#"{"bad key":["x"]}"#, None).is_err());
-        assert!(request(vec![], br#"{"key":"x"}"#, None).is_err());
-        assert!(request(vec![], br#"{"key":[1]}"#, None).is_err());
+        assert!(request(vec![], br#"{"bad key":["x"]}"#, OTHER_CALL_TIMEOUT).is_err());
+        assert!(request(vec![], br#"{"key":"x"}"#, OTHER_CALL_TIMEOUT).is_err());
+        assert!(request(vec![], br#"{"key":[1]}"#, OTHER_CALL_TIMEOUT).is_err());
         Ok(())
     }
 
     #[test]
     fn timeout_is_capped_to_the_longest_grpc_timeout() -> Checked {
-        assert_eq!(timeout(0), None);
-        assert_eq!(timeout(1500), Some(Duration::from_millis(1500)));
-        assert_eq!(timeout(u64::MAX), Some(MAX_GRPC_TIMEOUT));
-        let capped = request(vec![], b"", timeout(u64::MAX))?;
+        let path = PathAndQuery::from_static(
+            "/temporal.api.workflowservice.v1.WorkflowService/GetSystemInfo",
+        );
+        assert_eq!(timeout(1500, &path, b""), Duration::from_millis(1500));
+        assert_eq!(timeout(u64::MAX, &path, b""), MAX_GRPC_TIMEOUT);
+        let capped = request(vec![], b"", timeout(u64::MAX, &path, b""))?;
         let grpc_timeout = capped.metadata().get("grpc-timeout");
         assert_eq!(
             grpc_timeout.and_then(|v| v.to_str().ok()),
@@ -690,12 +706,51 @@ mod tests {
     }
 
     #[test]
+    fn a_call_without_a_timeout_gets_the_core_default() -> Checked {
+        let path = |method: &str| PathAndQuery::try_from(format!("{WORKFLOW_SERVICE}{method}"));
+        let waiting = GetWorkflowExecutionHistoryRequest {
+            wait_new_event: true,
+            ..Default::default()
+        }
+        .encode_to_vec();
+
+        assert_eq!(timeout(0, &path("GetSystemInfo")?, b""), OTHER_CALL_TIMEOUT);
+        assert_eq!(
+            timeout(0, &path("GetWorkflowExecutionHistory")?, b""),
+            OTHER_CALL_TIMEOUT
+        );
+        assert_eq!(
+            timeout(0, &path("GetWorkflowExecutionHistory")?, &waiting),
+            LONG_POLL_TIMEOUT
+        );
+        assert_eq!(
+            timeout(0, &path("UpdateWorkflowExecution")?, b""),
+            LONG_POLL_TIMEOUT
+        );
+        assert_eq!(
+            timeout(0, &path("ExecuteMultiOperation")?, b""),
+            LONG_POLL_TIMEOUT
+        );
+        assert_eq!(
+            timeout(1500, &path("GetWorkflowExecutionHistory")?, &waiting),
+            Duration::from_millis(1500)
+        );
+        let defaulted = request(vec![], b"", OTHER_CALL_TIMEOUT)?;
+        let grpc_timeout = defaulted.metadata().get("grpc-timeout");
+        assert_eq!(
+            grpc_timeout.and_then(|v| v.to_str().ok()),
+            Some("30000000u")
+        );
+        Ok(())
+    }
+
+    #[test]
     fn expired_deadline_is_deadline_exceeded() -> Checked {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .build()?;
-        let timeout = Some(Duration::from_millis(10));
-        let pending = rt.block_on(with_deadline(std::future::pending(), timeout));
+        let deadline = || Instant::now() + Duration::from_millis(10);
+        let pending = rt.block_on(with_deadline(std::future::pending(), deadline()));
         assert_eq!(
             pending.err().map(|s| s.code()),
             Some(Code::DeadlineExceeded)
@@ -704,7 +759,7 @@ mod tests {
         let transport_error = std::io::Error::other(expired_status);
         let expired = rt.block_on(with_deadline(
             async { Err(Status::from_error(Box::new(transport_error))) },
-            timeout,
+            deadline(),
         ));
         let expired = expired.err().map(|s| (s.code(), s.message().to_owned()));
         assert_eq!(
@@ -713,7 +768,7 @@ mod tests {
         );
         let cancelled = rt.block_on(with_deadline(
             async { Err(Status::cancelled("cancelled by the server")) },
-            timeout,
+            deadline(),
         ));
         assert_eq!(cancelled.err().map(|s| s.code()), Some(Code::Cancelled));
         Ok(())
@@ -731,7 +786,7 @@ mod tests {
                 std::thread::sleep(timeout);
                 Err(reset())
             },
-            Some(timeout),
+            Instant::now() + timeout,
         ));
         assert_eq!(
             after_deadline
@@ -739,7 +794,10 @@ mod tests {
                 .map(|s| (s.code(), s.message().to_owned())),
             Some((Code::DeadlineExceeded, DEADLINE_EXCEEDED.to_owned()))
         );
-        let before_deadline = rt.block_on(with_deadline(async { Err(reset()) }, Some(timeout)));
+        let before_deadline = rt.block_on(with_deadline(
+            async { Err(reset()) },
+            Instant::now() + timeout,
+        ));
         assert_eq!(
             before_deadline.err().map(|s| s.code()),
             Some(Code::Unavailable)
