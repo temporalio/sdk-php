@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Testing;
 
-use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -12,11 +11,12 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 use Temporal\Testing\Downloader;
 use Temporal\Testing\SystemInfo;
 
-final class DownloaderTestCase extends TestCase
+final class DownloaderTestCase
 {
     /**
      * @psalm-suppress DeprecatedClass
      */
+    #[\Testo\Test]
     public function testSkipsNonArchiveReleaseAssets(): void
     {
         $systemInfo = SystemInfo::detect();
@@ -33,16 +33,16 @@ final class DownloaderTestCase extends TestCase
         $httpClient = new MockHttpClient([
             $release,
             static function (string $method, string $url) use ($archiveUrl, $error): never {
-                self::assertSame('GET', $method);
-                self::assertSame($archiveUrl, $url);
+                \Testo\Assert::same($method, 'GET');
+                \Testo\Assert::same($url, $archiveUrl);
 
                 throw $error;
             },
         ]);
 
-        $this->expectExceptionObject($error);
+        \Testo\Expect::exception($error);
         \set_error_handler(static function (int $severity, string $message): never {
-            self::fail($message);
+            \Testo\Assert::fail($message);
         }, \E_WARNING);
 
         try {

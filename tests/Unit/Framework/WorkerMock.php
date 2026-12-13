@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Framework;
 
-use PHPUnit\Framework\Exception;
 use React\Promise\PromiseInterface;
 use Temporal\Common\Uuid;
 use Temporal\Interceptor\PipelineProvider;
@@ -99,7 +98,7 @@ final class WorkerMock implements WorkerInterface, DispatcherInterface
      */
     public function error(\Throwable $error): void
     {
-        if ($error instanceof Exception) {
+        if ($error instanceof \Testo\Assert\State\Assertion) {
             throw $error;
         }
     }

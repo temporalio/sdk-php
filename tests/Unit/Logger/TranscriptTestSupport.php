@@ -21,7 +21,7 @@ trait TranscriptTestSupport
 
     private Filesystem $filesystem;
 
-    #[\Override]
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->filesystem = new Filesystem();
@@ -29,7 +29,7 @@ trait TranscriptTestSupport
         $this->filesystem->mkdir($this->directory);
     }
 
-    #[\Override]
+    #[\Testo\Lifecycle\AfterTest]
     protected function tearDown(): void
     {
         try {

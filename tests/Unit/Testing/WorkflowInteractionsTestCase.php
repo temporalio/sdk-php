@@ -25,12 +25,13 @@ final class WorkflowInteractionsTestCase extends TestCase
 {
     private DataConverterInterface $converter;
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->converter = DataConverter::createDefault();
-        parent::setUp();
     }
 
+    #[\Testo\Test]
     public function testActivityCallCount(): void
     {
         $interactions = WorkflowInteractions::fromEvents([
@@ -44,6 +45,7 @@ final class WorkflowInteractionsTestCase extends TestCase
         $interactions->activity('Unknown')->assertNeverCalled();
     }
 
+    #[\Testo\Test]
     public function testActivityCalledOnceFailsWhenCalledTwice(): void
     {
         $interactions = WorkflowInteractions::fromEvents([
@@ -51,10 +53,11 @@ final class WorkflowInteractionsTestCase extends TestCase
             $this->activityEvent('Pay', [2]),
         ], $this->converter);
 
-        $this->expectException(AssertionFailedError::class);
+        \Testo\Expect::exception(AssertionFailedError::class);
         $interactions->activity('Pay')->assertCalledOnce();
     }
 
+    #[\Testo\Test]
     public function testWithInputMatchesRealInput(): void
     {
         $interactions = WorkflowInteractions::fromEvents([
@@ -65,16 +68,18 @@ final class WorkflowInteractionsTestCase extends TestCase
         $interactions->activity('Pay')->withInput(999)->assertNeverCalled();
     }
 
+    #[\Testo\Test]
     public function testWithInputWrongValueFailsAssertCalledOnce(): void
     {
         $interactions = WorkflowInteractions::fromEvents([
             $this->activityEvent('Pay', [100]),
         ], $this->converter);
 
-        $this->expectException(AssertionFailedError::class);
+        \Testo\Expect::exception(AssertionFailedError::class);
         $interactions->activity('Pay')->withInput(101)->assertCalledOnce();
     }
 
+    #[\Testo\Test]
     public function testChildWorkflowStart(): void
     {
         $interactions = WorkflowInteractions::fromEvents([
@@ -85,6 +90,7 @@ final class WorkflowInteractionsTestCase extends TestCase
         $interactions->childWorkflow('Other')->assertNeverStarted();
     }
 
+    #[\Testo\Test]
     public function testTimerDurationDecodedToMs(): void
     {
         $interactions = WorkflowInteractions::fromEvents([
@@ -96,6 +102,7 @@ final class WorkflowInteractionsTestCase extends TestCase
         $interactions->timer()->assertStartedTimes(1);
     }
 
+    #[\Testo\Test]
     public function testExternalSignalSent(): void
     {
         $interactions = WorkflowInteractions::fromEvents([
@@ -106,6 +113,7 @@ final class WorkflowInteractionsTestCase extends TestCase
         $interactions->signal('other')->assertNeverSent();
     }
 
+    #[\Testo\Test]
     public function testAssertNoOtherActivitiesFailsForUnqueriedActivity(): void
     {
         $interactions = WorkflowInteractions::fromEvents([
@@ -115,7 +123,7 @@ final class WorkflowInteractionsTestCase extends TestCase
 
         $interactions->activity('Pay')->assertCalledOnce();
 
-        $this->expectException(AssertionFailedError::class);
+        \Testo\Expect::exception(AssertionFailedError::class);
         $interactions->assertNoOtherActivities();
     }
 

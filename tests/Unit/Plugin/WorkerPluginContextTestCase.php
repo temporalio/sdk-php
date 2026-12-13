@@ -4,51 +4,51 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Plugin\WorkerFactoryPluginContext;
 use Temporal\Plugin\WorkerPluginContext;
 use Temporal\Worker\WorkerOptions;
 
-/**
- * @group unit
- * @group plugin
- */
-class WorkerPluginContextTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'plugin')]
+class WorkerPluginContextTestCase
 {
     // --- WorkerFactoryPluginContext ---
 
+    #[\Testo\Test]
     public function testFactoryContextBuilderPattern(): void
     {
         $context = new WorkerFactoryPluginContext();
 
-        self::assertNull($context->getDataConverter());
+        \Testo\Assert::null($context->getDataConverter());
     }
 
+    #[\Testo\Test]
     public function testFactoryContextSetters(): void
     {
         $context = new WorkerFactoryPluginContext();
-        $converter = $this->createMock(DataConverterInterface::class);
+        $converter = \JMac\Testing\Double::for(DataConverterInterface::class);
 
         $result = $context->setDataConverter($converter);
 
-        self::assertSame($context, $result);
-        self::assertSame($converter, $context->getDataConverter());
+        \Testo\Assert::same($result, $context);
+        \Testo\Assert::same($context->getDataConverter(), $converter);
     }
 
     // --- WorkerPluginContext ---
 
+    #[\Testo\Test]
     public function testWorkerContextBuilderPattern(): void
     {
         $options = WorkerOptions::new();
         $context = new WorkerPluginContext('test-queue', $options);
 
-        self::assertSame('test-queue', $context->getTaskQueue());
-        self::assertSame($options, $context->getWorkerOptions());
-        self::assertNull($context->getExceptionInterceptor());
-        self::assertSame([], $context->getInterceptors());
+        \Testo\Assert::same($context->getTaskQueue(), 'test-queue');
+        \Testo\Assert::same($context->getWorkerOptions(), $options);
+        \Testo\Assert::null($context->getExceptionInterceptor());
+        \Testo\Assert::same($context->getInterceptors(), []);
     }
 
+    #[\Testo\Test]
     public function testWorkerContextSetWorkerOptions(): void
     {
         $context = new WorkerPluginContext('test-queue', WorkerOptions::new());
@@ -56,7 +56,7 @@ class WorkerPluginContextTestCase extends TestCase
 
         $result = $context->setWorkerOptions($newOptions);
 
-        self::assertSame($context, $result);
-        self::assertSame($newOptions, $context->getWorkerOptions());
+        \Testo\Assert::same($result, $context);
+        \Testo\Assert::same($context->getWorkerOptions(), $newOptions);
     }
 }

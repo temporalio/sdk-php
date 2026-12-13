@@ -18,35 +18,27 @@ use Temporal\Tests\Unit\Promise\BaseFunction;
  */
 final class FunctionSomeTestCase extends BaseFunction
 {
+    #[\Testo\Test]
     public function testRejectWithLengthExceptionWithEmptyInputArray(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with(
-                $this->callback(static function ($exception): bool {
-                    return $exception instanceof LengthException &&
-                        'Input array must contain at least 1 item but contains only 0 items.' === $exception->getMessage();
-                })
-            );
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::satisfies(static function ($exception): bool {
+            return $exception instanceof LengthException &&
+                'Input array must contain at least 1 item but contains only 0 items.' === $exception->getMessage();
+        }), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::some([], 1)
             ->then($this->expectCallableNever(), $mock);
     }
 
+    #[\Testo\Test]
     public function testRejectWithLengthExceptionWithInputArrayContainingNotEnoughItems(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with(
-                $this->callback(function ($exception) {
-                    return $exception instanceof LengthException &&
-                        'Input array must contain at least 4 items but contains only 3 items.' === $exception->getMessage();
-                })
-            );
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::satisfies(function ($exception) {
+            return $exception instanceof LengthException &&
+                'Input array must contain at least 4 items but contains only 3 items.' === $exception->getMessage();
+        }), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::some(
             [1, 2, 3],
@@ -54,13 +46,11 @@ final class FunctionSomeTestCase extends BaseFunction
         )->then($this->expectCallableNever(), $mock);
     }
 
+    #[\Testo\Test]
     public function testResolveValuesArray(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo([1, 2]));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same([1, 2]), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::some(
             [1, 2, 3],
@@ -68,13 +58,11 @@ final class FunctionSomeTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testResolvePromisesArray(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo([1, 2]));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same([1, 2]), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::some(
             [Promise::resolve(1), Promise::resolve(2), Promise::resolve(3)],
@@ -82,13 +70,11 @@ final class FunctionSomeTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testResolveSparseArrayInput(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo([null, 1]));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same([null, 1]), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::some(
             [null, 1, null, 2, 3],
@@ -96,17 +82,15 @@ final class FunctionSomeTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testRejectIfAnyInputPromiseRejectsBeforeDesiredNumberOfInputsAreResolved(): void
     {
         $e = new Exception();
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->callback(function (mixed $exception) use ($e) {
-                return $exception instanceof Reasons &&
-                    \in_array($e, \iterator_to_array($exception));
-            }));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::satisfies(function (mixed $exception) use ($e) {
+            return $exception instanceof Reasons &&
+                \in_array($e, \iterator_to_array($exception));
+        }), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::some(
             [Promise::resolve(1), Promise::reject($e), Promise::reject($e)],
@@ -114,13 +98,11 @@ final class FunctionSomeTestCase extends BaseFunction
         )->then($this->expectCallableNever(), $mock);
     }
 
+    #[\Testo\Test]
     public function testResolveWithEmptyArrayIfHowManyIsLessThanOne(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo([]));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same([]), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::some(
             [1],
@@ -128,58 +110,49 @@ final class FunctionSomeTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testCancelInputArrayPromises(): void
     {
         $mock1 = $this
             ->creteCancellableMock();
-        $mock1
-            ->expects($this->once())
-            ->method('cancel');
+        $mock1->expects('cancel')->times(1);
 
         $mock2 = $this
             ->creteCancellableMock();
-        $mock2
-            ->expects($this->once())
-            ->method('cancel');
+        $mock2->expects('cancel')->times(1);
 
         Promise::some([$mock1, $mock2], 1)->cancel();
     }
 
+    #[\Testo\Test]
     public function testNotCancelOtherPendingInputArrayPromisesIfEnoughPromisesFulfill(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->never())
-            ->method('__invoke');
+        $mock->expects('__invoke')->never();
 
         $deferred = new Deferred($mock);
         $deferred->resolve(null);
 
         $mock2 = $this
             ->creteCancellableMock();
-        $mock2
-            ->expects($this->never())
-            ->method('cancel');
+        $mock2->expects('cancel')->never();
 
         Promise::some([$deferred->promise(), $mock2], 1);
     }
 
+    #[\Testo\Test]
     public function testNotCancelOtherPendingInputArrayPromisesIfEnoughPromisesReject(): void
     {
         $e = new Exception();
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->never())
-            ->method('__invoke');
+        $mock->expects('__invoke')->never();
 
         $deferred = new Deferred($mock);
         $deferred->reject($e);
 
         $mock2 = $this
             ->creteCancellableMock();
-        $mock2
-            ->expects($this->never())
-            ->method('cancel');
+        $mock2->expects('cancel')->never();
 
         Promise::some([$deferred->promise(), $mock2], 2);
     }

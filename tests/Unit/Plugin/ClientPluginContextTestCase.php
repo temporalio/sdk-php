@@ -4,44 +4,43 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\ClientOptions;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Interceptor\WorkflowClientCallsInterceptor;
 use Temporal\Interceptor\Trait\WorkflowClientCallsInterceptorTrait;
 use Temporal\Plugin\ClientPluginContext;
 
-/**
- * @group unit
- * @group plugin
- */
-class ClientPluginContextTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'plugin')]
+class ClientPluginContextTestCase
 {
+    #[\Testo\Test]
     public function testBuilderPattern(): void
     {
         $options = new ClientOptions();
         $context = new ClientPluginContext($options);
 
-        self::assertSame($options, $context->getClientOptions());
-        self::assertNull($context->getDataConverter());
-        self::assertSame([], $context->getInterceptors());
+        \Testo\Assert::same($context->getClientOptions(), $options);
+        \Testo\Assert::null($context->getDataConverter());
+        \Testo\Assert::same($context->getInterceptors(), []);
     }
 
+    #[\Testo\Test]
     public function testSetters(): void
     {
         $context = new ClientPluginContext(new ClientOptions());
         $newOptions = new ClientOptions();
-        $converter = $this->createMock(DataConverterInterface::class);
+        $converter = \JMac\Testing\Double::for(DataConverterInterface::class);
 
         $result = $context
             ->setClientOptions($newOptions)
             ->setDataConverter($converter);
 
-        self::assertSame($context, $result);
-        self::assertSame($newOptions, $context->getClientOptions());
-        self::assertSame($converter, $context->getDataConverter());
+        \Testo\Assert::same($result, $context);
+        \Testo\Assert::same($context->getClientOptions(), $newOptions);
+        \Testo\Assert::same($context->getDataConverter(), $converter);
     }
 
+    #[\Testo\Test]
     public function testAddInterceptor(): void
     {
         $context = new ClientPluginContext(new ClientOptions());
@@ -51,11 +50,12 @@ class ClientPluginContextTestCase extends TestCase
         };
         $result = $context->addInterceptor($interceptor);
 
-        self::assertSame($context, $result);
-        self::assertCount(1, $context->getInterceptors());
-        self::assertSame($interceptor, $context->getInterceptors()[0]);
+        \Testo\Assert::same($result, $context);
+        \Testo\Assert::count($context->getInterceptors(), 1);
+        \Testo\Assert::same($context->getInterceptors()[0], $interceptor);
     }
 
+    #[\Testo\Test]
     public function testSetInterceptors(): void
     {
         $context = new ClientPluginContext(new ClientOptions());
@@ -65,6 +65,6 @@ class ClientPluginContextTestCase extends TestCase
         };
         $context->setInterceptors([$interceptor]);
 
-        self::assertCount(1, $context->getInterceptors());
+        \Testo\Assert::count($context->getInterceptors(), 1);
     }
 }

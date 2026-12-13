@@ -39,22 +39,21 @@ final class InvokeActivityHeartbeatContextTestCase extends AbstractUnit
     private const ACTIVITY = 'HeartbeatDetailsActivity.ReadSignature';
     private const FAILING_ACTIVITY = 'WrappedFailureActivity.Throw';
 
+    #[\Testo\Test]
     public function testHeartbeatDetailsAreDecodedWithTheActivityContext(): void
     {
         $signature = $this->runActivity();
 
-        $this->assertSame(
-            \sprintf('act|%s|%s|%s', self::NAMESPACE, self::ACTIVITY, self::TASK_QUEUE),
-            $signature,
-        );
+        \Testo\Assert::same($signature, \sprintf('act|%s|%s|%s', self::NAMESPACE, self::ACTIVITY, self::TASK_QUEUE));
     }
 
+    #[\Testo\Test]
     public function testFailureBehindPlainExceptionIsBoundToTheActivityContext(): void
     {
         $converter = new DataConverter(new ContextSignatureConverter());
         $router = new InvokeActivity(
             $this->createServices($converter),
-            $this->createMock(RPCConnectionInterface::class),
+            \JMac\Testing\Double::for(RPCConnectionInterface::class),
             new SimplePipelineProvider(),
         );
 
@@ -66,24 +65,21 @@ final class InvokeActivityHeartbeatContextTestCase extends AbstractUnit
             $error = $e;
         });
 
-        $this->assertInstanceOf(\RuntimeException::class, $error);
+        \Testo\Assert::instanceOf($error, \RuntimeException::class);
         $failure = $error->getPrevious();
-        $this->assertInstanceOf(ApplicationFailure::class, $failure);
-        $this->assertEquals(
-            new ActivitySerializationContext(
-                namespace: self::NAMESPACE,
-                activityType: self::FAILING_ACTIVITY,
-                taskQueue: self::TASK_QUEUE,
-            ),
-            $failure->getDetails()->getSerializationContext(),
-        );
+        \Testo\Assert::instanceOf($failure, ApplicationFailure::class);
+        \Testo\Assert::equals($failure->getDetails()->getSerializationContext(), new ActivitySerializationContext(
+            namespace: self::NAMESPACE,
+            activityType: self::FAILING_ACTIVITY,
+            taskQueue: self::TASK_QUEUE,
+        ));
     }
 
     private function runActivity(): string
     {
         $converter = new DataConverter(new ContextSignatureConverter());
         $services = $this->createServices($converter);
-        $router = new InvokeActivity($services, $this->createMock(RPCConnectionInterface::class), new SimplePipelineProvider());
+        $router = new InvokeActivity($services, \JMac\Testing\Double::for(RPCConnectionInterface::class), new SimplePipelineProvider());
 
         $resolver = new Deferred();
         $router->handle($this->createRequest($converter, self::ACTIVITY), [], $resolver);
@@ -122,14 +118,14 @@ final class InvokeActivityHeartbeatContextTestCase extends AbstractUnit
     private function createServices(DataConverter $converter): ServiceContainer
     {
         $services = new ServiceContainer(
-            $this->createMock(LoopInterface::class),
-            $this->createMock(EnvironmentInterface::class),
-            $this->createMock(ClientInterface::class),
-            $this->createMock(ReaderInterface::class),
-            $this->createMock(QueueInterface::class),
+            \JMac\Testing\Double::for(LoopInterface::class),
+            \JMac\Testing\Double::for(EnvironmentInterface::class),
+            \JMac\Testing\Double::for(ClientInterface::class),
+            \JMac\Testing\Double::for(ReaderInterface::class),
+            \JMac\Testing\Double::for(QueueInterface::class),
             new Marshaller(new AttributeMapperFactory(new AttributeReader())),
             $converter,
-            $this->createMock(ExceptionInterceptorInterface::class),
+            \JMac\Testing\Double::for(ExceptionInterceptorInterface::class),
             new SimplePipelineProvider(),
             new NullLogger(),
         );

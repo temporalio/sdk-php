@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Schedule\Mapper;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Api\Enums\V1\ScheduleOverlapPolicy;
 use Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo;
@@ -20,11 +18,12 @@ use Temporal\Internal\Mapper\ScheduleMapper;
 use Temporal\Internal\Marshaller\Mapper\AttributeMapperFactory;
 use Temporal\Internal\Marshaller\Marshaller;
 
-#[CoversClass(\Temporal\Internal\Mapper\ScheduleMapper::class)]
-final class WorkflowExecutionInfoMapperTestCase extends TestCase
+#[\Testo\Codecov\Covers(\Temporal\Internal\Mapper\ScheduleMapper::class)]
+final class WorkflowExecutionInfoMapperTestCase
 {
     private DataConverterInterface $dataConverter;
 
+    #[\Testo\Test]
     public function testToMessage(): void
     {
         $mapper = $this->createMapper();
@@ -79,95 +78,84 @@ final class WorkflowExecutionInfoMapperTestCase extends TestCase
             ),
         );
 
-        $this->assertInstanceOf(V1\Schedule::class, $schedule);
+        \Testo\Assert::instanceOf($schedule, V1\Schedule::class);
         $spec = $schedule->getSpec();
         $state = $schedule->getState();
         $policies = $schedule->getPolicies();
-        $this->assertInstanceOf(V1\ScheduleSpec::class, $spec);
-        $this->assertInstanceOf(V1\ScheduleState::class, $state);
-        $this->assertInstanceOf(V1\SchedulePolicies::class, $policies);
+        \Testo\Assert::instanceOf($spec, V1\ScheduleSpec::class);
+        \Testo\Assert::instanceOf($state, V1\ScheduleState::class);
+        \Testo\Assert::instanceOf($policies, V1\SchedulePolicies::class);
 
         // Test Action
-        $this->assertInstanceOf(V1\ScheduleAction::class, $schedule->getAction());
-        $this->assertSame('start_workflow', $schedule->getAction()->getAction());
+        \Testo\Assert::instanceOf($schedule->getAction(), V1\ScheduleAction::class);
+        \Testo\Assert::same($schedule->getAction()->getAction(), 'start_workflow');
         $startWorkflow = $schedule->getAction()->getStartWorkflow();
-        $this->assertInstanceOf(NewWorkflowExecutionInfo::class, $startWorkflow);
-        $this->assertSame('PingSite', $startWorkflow->getWorkflowType()->getName());
-        $this->assertSame('default', $startWorkflow->getTaskQueue()->getName());
+        \Testo\Assert::instanceOf($startWorkflow, NewWorkflowExecutionInfo::class);
+        \Testo\Assert::same($startWorkflow->getWorkflowType()->getName(), 'PingSite');
+        \Testo\Assert::same($startWorkflow->getTaskQueue()->getName(), 'default');
         // Retry Policy
-        $this->assertSame(3, $startWorkflow->getRetryPolicy()->getMaximumAttempts());
-        $this->assertSame(10, $startWorkflow->getRetryPolicy()->getInitialInterval()->getSeconds());
-        $this->assertSame(20, $startWorkflow->getRetryPolicy()->getMaximumInterval()->getSeconds());
+        \Testo\Assert::same($startWorkflow->getRetryPolicy()->getMaximumAttempts(), 3);
+        \Testo\Assert::same($startWorkflow->getRetryPolicy()->getInitialInterval()->getSeconds(), 10);
+        \Testo\Assert::same($startWorkflow->getRetryPolicy()->getMaximumInterval()->getSeconds(), 20);
         // Header
-        $this->assertSame(
-            ['foo' => 'bar'],
-            EncodedCollection::fromPayloadCollection(
-                $startWorkflow->getHeader()->getFields(),
-                $this->dataConverter,
-            )->getValues(),
-        );
-        $this->assertEquals(
-            ['memo1' => 'memo-value1', 'memo2' => 'memo-value2'],
-            EncodedCollection::fromPayloadCollection(
-                $startWorkflow->getMemo()->getFields(),
-                $this->dataConverter,
-            )->getValues(),
-        );
-        $this->assertEquals(
-            ['sAttr1' => 's-value1', 'sAttr2' => 's-value2'],
-            EncodedCollection::fromPayloadCollection(
-                $startWorkflow->getSearchAttributes()->getIndexedFields(),
-                $this->dataConverter,
-            )->getValues(),
-        );
-        $this->assertSame('test-workflow-id', $startWorkflow->getWorkflowId());
-        $this->assertSame(
-            IdReusePolicy::AllowDuplicateFailedOnly->value,
-            $startWorkflow->getWorkflowIdReusePolicy(),
-        );
+        \Testo\Assert::same(EncodedCollection::fromPayloadCollection(
+            $startWorkflow->getHeader()->getFields(),
+            $this->dataConverter,
+        )->getValues(), ['foo' => 'bar']);
+        \Testo\Assert::equals(EncodedCollection::fromPayloadCollection(
+            $startWorkflow->getMemo()->getFields(),
+            $this->dataConverter,
+        )->getValues(), ['memo1' => 'memo-value1', 'memo2' => 'memo-value2']);
+        \Testo\Assert::equals(EncodedCollection::fromPayloadCollection(
+            $startWorkflow->getSearchAttributes()->getIndexedFields(),
+            $this->dataConverter,
+        )->getValues(), ['sAttr1' => 's-value1', 'sAttr2' => 's-value2']);
+        \Testo\Assert::same($startWorkflow->getWorkflowId(), 'test-workflow-id');
+        \Testo\Assert::same($startWorkflow->getWorkflowIdReusePolicy(), IdReusePolicy::AllowDuplicateFailedOnly->value);
 
         // Test Spec
         // Calendar
         $dto = $spec->getCalendar()[0];
-        $this->assertInstanceOf(V1\CalendarSpec::class, $dto);
-        $this->assertEquals('test comment', $dto->getComment());
-        $this->assertEquals(6, $dto->getSecond());
-        $this->assertEquals('*/6', $dto->getMinute());
-        $this->assertEquals('*/5', $dto->getHour());
-        $this->assertEquals('*/2', $dto->getDayOfWeek());
-        $this->assertEquals('*/4', $dto->getDayOfMonth());
-        $this->assertEquals('*/3', $dto->getMonth());
+        \Testo\Assert::instanceOf($dto, V1\CalendarSpec::class);
+        \Testo\Assert::equals($dto->getComment(), 'test comment');
+        \Testo\Assert::equals($dto->getSecond(), 6);
+        \Testo\Assert::equals($dto->getMinute(), '*/6');
+        \Testo\Assert::equals($dto->getHour(), '*/5');
+        \Testo\Assert::equals($dto->getDayOfWeek(), '*/2');
+        \Testo\Assert::equals($dto->getDayOfMonth(), '*/4');
+        \Testo\Assert::equals($dto->getMonth(), '*/3');
         // Cron
-        $this->assertEquals('0 12 * * 5', $spec->getCronString()[0]);
-        $this->assertEquals('0 12 * * 1', $spec->getCronString()[1]);
+        \Testo\Assert::equals($spec->getCronString()[0], '0 12 * * 5');
+        \Testo\Assert::equals($spec->getCronString()[1], '0 12 * * 1');
         // Interval
         $dto = $spec->getInterval()[0];
-        $this->assertInstanceOf(V1\IntervalSpec::class, $dto);
-        $this->assertEquals(120, $dto->getInterval()->getSeconds());
+        \Testo\Assert::instanceOf($dto, V1\IntervalSpec::class);
+        \Testo\Assert::equals($dto->getInterval()->getSeconds(), 120);
         $dto = $spec->getInterval()[1];
-        $this->assertInstanceOf(V1\IntervalSpec::class, $dto);
-        $this->assertEquals(180, $dto->getInterval()->getSeconds());
+        \Testo\Assert::instanceOf($dto, V1\IntervalSpec::class);
+        \Testo\Assert::equals($dto->getInterval()->getSeconds(), 180);
         // StartTime and StopTime
-        $this->assertEquals(172800, $spec->getStartTime()->getSeconds());
-        $this->assertEquals(2678400, $spec->getEndTime()->getSeconds());
+        \Testo\Assert::equals($spec->getStartTime()->getSeconds(), 172800);
+        \Testo\Assert::equals($spec->getEndTime()->getSeconds(), 2678400);
         // Jitter
-        $this->assertEquals(600, $spec->getJitter()->getSeconds());
+        \Testo\Assert::equals($spec->getJitter()->getSeconds(), 600);
         // Timezone
-        $this->assertEquals('America/New_York', $spec->getTimezoneData());
-        $this->assertEquals('Europe/London', $spec->getTimezoneName());
+        \Testo\Assert::equals($spec->getTimezoneData(), 'America/New_York');
+        \Testo\Assert::equals($spec->getTimezoneName(), 'Europe/London');
 
         // Test Policies
-        $this->assertEquals(600, $policies->getCatchupWindow()->getSeconds());
-        $this->assertTrue($policies->getPauseOnFailure());
-        $this->assertEquals(ScheduleOverlapPolicy::SCHEDULE_OVERLAP_POLICY_CANCEL_OTHER, $policies->getOverlapPolicy());
+        \Testo\Assert::equals($policies->getCatchupWindow()->getSeconds(), 600);
+        \Testo\Assert::true($policies->getPauseOnFailure());
+        \Testo\Assert::equals($policies->getOverlapPolicy(), ScheduleOverlapPolicy::SCHEDULE_OVERLAP_POLICY_CANCEL_OTHER);
 
         // Test State
-        $this->assertTrue($state->getLimitedActions());
-        $this->assertEquals(10, $state->getRemainingActions());
-        $this->assertTrue($state->getPaused());
-        $this->assertEquals('test notes', $state->getNotes());
+        \Testo\Assert::true($state->getLimitedActions());
+        \Testo\Assert::equals($state->getRemainingActions(), 10);
+        \Testo\Assert::true($state->getPaused());
+        \Testo\Assert::equals($state->getNotes(), 'test notes');
     }
 
+    #[\Testo\Test]
     public function testToMessageEmptyValues(): void
     {
         $mapper = $this->createMapper();
@@ -178,64 +166,64 @@ final class WorkflowExecutionInfoMapperTestCase extends TestCase
             ),
         );
 
-        $this->assertInstanceOf(V1\Schedule::class, $schedule);
+        \Testo\Assert::instanceOf($schedule, V1\Schedule::class);
         $spec = $schedule->getSpec();
         $state = $schedule->getState();
         $policies = $schedule->getPolicies();
-        $this->assertInstanceOf(V1\ScheduleSpec::class, $spec);
-        $this->assertInstanceOf(V1\ScheduleState::class, $state);
-        $this->assertInstanceOf(V1\SchedulePolicies::class, $policies);
+        \Testo\Assert::instanceOf($spec, V1\ScheduleSpec::class);
+        \Testo\Assert::instanceOf($state, V1\ScheduleState::class);
+        \Testo\Assert::instanceOf($policies, V1\SchedulePolicies::class);
 
         // Test Action
-        $this->assertInstanceOf(V1\ScheduleAction::class, $schedule->getAction());
-        $this->assertSame('start_workflow', $schedule->getAction()->getAction());
+        \Testo\Assert::instanceOf($schedule->getAction(), V1\ScheduleAction::class);
+        \Testo\Assert::same($schedule->getAction()->getAction(), 'start_workflow');
         $startWorkflow = $schedule->getAction()->getStartWorkflow();
-        $this->assertInstanceOf(NewWorkflowExecutionInfo::class, $startWorkflow);
-        $this->assertSame('PingSite', $startWorkflow->getWorkflowType()->getName());
-        $this->assertSame('default', $startWorkflow->getTaskQueue()->getName());
+        \Testo\Assert::instanceOf($startWorkflow, NewWorkflowExecutionInfo::class);
+        \Testo\Assert::same($startWorkflow->getWorkflowType()->getName(), 'PingSite');
+        \Testo\Assert::same($startWorkflow->getTaskQueue()->getName(), 'default');
         // Retry Policy
-        $this->assertSame(0, $startWorkflow->getRetryPolicy()->getMaximumAttempts());
-        $this->assertNull($startWorkflow->getRetryPolicy()->getInitialInterval());
-        $this->assertNull($startWorkflow->getRetryPolicy()->getMaximumInterval());
+        \Testo\Assert::same($startWorkflow->getRetryPolicy()->getMaximumAttempts(), 0);
+        \Testo\Assert::null($startWorkflow->getRetryPolicy()->getInitialInterval());
+        \Testo\Assert::null($startWorkflow->getRetryPolicy()->getMaximumInterval());
         // Header
-        $this->assertSame(0, $startWorkflow->getHeader()->getFields()->count());
-        $this->assertSame(0, $startWorkflow->getMemo()->getFields()->count());
-        $this->assertSame(0, $startWorkflow->getSearchAttributes()->getIndexedFields()->count());
-        $this->assertNotEmpty($startWorkflow->getWorkflowId());
-        $this->assertSame(IdReusePolicy::Unspecified->value, $startWorkflow->getWorkflowIdReusePolicy());
+        \Testo\Assert::same($startWorkflow->getHeader()->getFields()->count(), 0);
+        \Testo\Assert::same($startWorkflow->getMemo()->getFields()->count(), 0);
+        \Testo\Assert::same($startWorkflow->getSearchAttributes()->getIndexedFields()->count(), 0);
+        \Testo\Assert::false(empty($startWorkflow->getWorkflowId()));
+        \Testo\Assert::same($startWorkflow->getWorkflowIdReusePolicy(), IdReusePolicy::Unspecified->value);
 
         // Test Spec
         // Calendar
-        $this->assertEmpty($spec->getCalendar());
+        \Testo\Assert::count($spec->getCalendar(), 0);
         // Cron
-        $this->assertEmpty($spec->getCronString());
+        \Testo\Assert::count($spec->getCronString(), 0);
         // Interval
-        $this->assertEmpty($spec->getInterval());
+        \Testo\Assert::count($spec->getInterval(), 0);
         // StartTime and StopTime
-        $this->assertNull($spec->getStartTime());
-        $this->assertNull($spec->getEndTime());
+        \Testo\Assert::null($spec->getStartTime());
+        \Testo\Assert::null($spec->getEndTime());
         // Jitter
-        $this->assertEquals(0, $spec->getJitter()->getSeconds());
+        \Testo\Assert::equals($spec->getJitter()->getSeconds(), 0);
         // Timezone
-        $this->assertEmpty($spec->getTimezoneData());
-        $this->assertEmpty($spec->getTimezoneName());
+        \Testo\Assert::true(empty($spec->getTimezoneData()));
+        \Testo\Assert::true(empty($spec->getTimezoneName()));
 
         // Test Policies
-        $this->assertEquals(60, $policies->getCatchupWindow()->getSeconds());
-        $this->assertFalse($policies->getPauseOnFailure());
-        $this->assertEquals(ScheduleOverlapPolicy::SCHEDULE_OVERLAP_POLICY_UNSPECIFIED, $policies->getOverlapPolicy());
+        \Testo\Assert::equals($policies->getCatchupWindow()->getSeconds(), 60);
+        \Testo\Assert::false($policies->getPauseOnFailure());
+        \Testo\Assert::equals($policies->getOverlapPolicy(), ScheduleOverlapPolicy::SCHEDULE_OVERLAP_POLICY_UNSPECIFIED);
 
         // Test State
-        $this->assertFalse($state->getLimitedActions());
-        $this->assertSame(0, $state->getRemainingActions());
-        $this->assertFalse($state->getPaused());
-        $this->assertEmpty($state->getNotes());
+        \Testo\Assert::false($state->getLimitedActions());
+        \Testo\Assert::same($state->getRemainingActions(), 0);
+        \Testo\Assert::false($state->getPaused());
+        \Testo\Assert::true(empty($state->getNotes()));
     }
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->dataConverter = DataConverter::createDefault();
-        parent::setUp();
     }
 
     private function createMapper(): ScheduleMapper

@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\DataConverter;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodingKeys;
@@ -22,10 +21,7 @@ use Temporal\Exception\DataConverterException;
 use Temporal\Tests\Proto\Test;
 use Temporal\Tests\Unit\AbstractUnit;
 
-/**
- * @group unit
- * @group data-converter
- */
+#[\Testo\Filter\Group('unit', 'data-converter')]
 class DataConverterTestCase extends AbstractUnit
 {
     /**
@@ -145,24 +141,26 @@ class DataConverterTestCase extends AbstractUnit
      * @param string $type
      * @param mixed $value
      */
-    #[DataProvider('typesDataProvider')]
+    #[\Testo\Data\DataProvider('typesDataProvider')]
+    #[\Testo\Test]
     public function testPositiveConvert(string $type, $value): void
     {
         $converter = $this->create();
 
         $payload = $converter->toPayload($value);
 
-        $this->assertEquals($value, $converter->fromPayload($payload, $type));
+        \Testo\Assert::equals($converter->fromPayload($payload, $type), $value);
     }
 
     /**
      * @param string $type
      * @param mixed $value
      */
-    #[DataProvider('negativeTypesDataProvider')]
+    #[\Testo\Data\DataProvider('negativeTypesDataProvider')]
+    #[\Testo\Test]
     public function testConvertErrors(string $type, $value): void
     {
-        $this->expectException(DataConverterException::class);
+        \Testo\Expect::exception(DataConverterException::class);
 
         $converter = $this->create();
         $converter->fromPayload($converter->toPayload($value), $type);
@@ -172,19 +170,21 @@ class DataConverterTestCase extends AbstractUnit
      * @param string $type
      * @param mixed $value
      */
-    #[DataProvider('nullableTypesDataProvider')]
+    #[\Testo\Data\DataProvider('nullableTypesDataProvider')]
+    #[\Testo\Test]
     public function testNullableTypeCoercion(string $type, $value): void
     {
         $converter = $this->create();
 
         $payload = $converter->toPayload($value);
 
-        $this->assertNull($converter->fromPayload($payload, $type));
+        \Testo\Assert::null($converter->fromPayload($payload, $type));
     }
 
     /**
      * DataConverter may decode protobuf binary messages
      */
+    #[\Testo\Test]
     public function testProtobufBinaryDecoding(): void
     {
         $message = (new Test())->setValue('foo');
@@ -192,17 +192,18 @@ class DataConverterTestCase extends AbstractUnit
 
         $decoded = DataConverter::createDefault()->fromPayload($payload, Test::class);
 
-        self::assertEquals($message, $decoded);
+        \Testo\Assert::equals($decoded, $message);
     }
 
     /**
      * DataConverter decodes Protobuf messages using ProtoJson converter
      */
+    #[\Testo\Test]
     public function testProtobufEncodingToJson(): void
     {
         $message = (new Test())->setValue('foo');
         $payload = DataConverter::createDefault()->toPayload($message);
 
-        self::assertSame(EncodingKeys::METADATA_ENCODING_PROTOBUF_JSON, $payload->getMetadata()['encoding']);
+        \Testo\Assert::same($payload->getMetadata()['encoding'], EncodingKeys::METADATA_ENCODING_PROTOBUF_JSON);
     }
 }

@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\UsesClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Plugin\AbstractPlugin;
 use Temporal\Plugin\PluginRegistry;
 use Temporal\Plugin\WorkerPluginContext;
@@ -18,24 +15,20 @@ use Temporal\Testing\Transcript\TranscriptPlugin;
 use Temporal\Tests\Unit\Logger\TranscriptTestSupport;
 use Temporal\Worker\WorkerOptions;
 
-#[CoversClass(TranscriptPlugin::class)]
-#[UsesClass(AbstractPlugin::class)]
-#[UsesClass(PluginRegistry::class)]
-#[UsesClass(WorkerPluginContext::class)]
-#[UsesClass(WorkerOptions::class)]
-#[UsesClass(TranscriptActivityInterceptor::class)]
-#[UsesClass(TranscriptWorkflowInterceptor::class)]
-final class TranscriptPluginTestCase extends TestCase
+#[\Testo\Codecov\Covers(TranscriptPlugin::class)]
+final class TranscriptPluginTestCase
 {
     use TranscriptTestSupport;
 
+    #[\Testo\Test]
     public function testGetNameReturnsCanonicalIdentifier(): void
     {
         $plugin = new TranscriptPlugin($this->newWriter());
 
-        self::assertSame('temporal-php.transcript', $plugin->getName());
+        \Testo\Assert::same($plugin->getName(), 'temporal-php.transcript');
     }
 
+    #[\Testo\Test]
     public function testConfigureWorkerAddsActivityAndWorkflowInterceptors(): void
     {
         $writer = $this->newWriter();
@@ -45,16 +38,17 @@ final class TranscriptPluginTestCase extends TestCase
 
         $plugin->configureWorker($context, static function (WorkerPluginContext $received) use (&$nextCalled, $context): void {
             $nextCalled = true;
-            self::assertSame($context, $received);
+            \Testo\Assert::same($received, $context);
         });
 
-        self::assertTrue($nextCalled, 'next callback must be invoked');
+        \Testo\Assert::true($nextCalled, 'next callback must be invoked');
         $interceptors = $context->getInterceptors();
-        self::assertCount(2, $interceptors);
-        self::assertInstanceOf(TranscriptActivityInterceptor::class, $interceptors[0]);
-        self::assertInstanceOf(TranscriptWorkflowInterceptor::class, $interceptors[1]);
+        \Testo\Assert::count($interceptors, 2);
+        \Testo\Assert::instanceOf($interceptors[0], TranscriptActivityInterceptor::class);
+        \Testo\Assert::instanceOf($interceptors[1], TranscriptWorkflowInterceptor::class);
     }
 
+    #[\Testo\Test]
     public function testConfigureWorkerAppendsInterceptorsWithoutClobberingExistingOnes(): void
     {
         $writer = $this->newWriter();
@@ -66,12 +60,13 @@ final class TranscriptPluginTestCase extends TestCase
         $plugin->configureWorker($context, static fn() => null);
 
         $interceptors = $context->getInterceptors();
-        self::assertCount(3, $interceptors);
-        self::assertSame($existing, $interceptors[0]);
-        self::assertInstanceOf(TranscriptActivityInterceptor::class, $interceptors[1]);
-        self::assertInstanceOf(TranscriptWorkflowInterceptor::class, $interceptors[2]);
+        \Testo\Assert::count($interceptors, 3);
+        \Testo\Assert::same($interceptors[0], $existing);
+        \Testo\Assert::instanceOf($interceptors[1], TranscriptActivityInterceptor::class);
+        \Testo\Assert::instanceOf($interceptors[2], TranscriptWorkflowInterceptor::class);
     }
 
+    #[\Testo\Test]
     public function testRegistryExposesPluginUnderWorkerPluginInterface(): void
     {
         $registry = new PluginRegistry();
@@ -79,8 +74,8 @@ final class TranscriptPluginTestCase extends TestCase
         $registry->add($plugin);
 
         $workerPlugins = $registry->getPlugins(WorkerPluginInterface::class);
-        self::assertCount(1, $workerPlugins);
-        self::assertSame($plugin, $workerPlugins[0]);
+        \Testo\Assert::count($workerPlugins, 1);
+        \Testo\Assert::same($workerPlugins[0], $plugin);
     }
 
     private function newWriter(): TranscriptWriter

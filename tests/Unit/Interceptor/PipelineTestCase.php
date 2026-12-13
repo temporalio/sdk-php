@@ -3,19 +3,16 @@
 namespace Temporal\Tests\Unit\Interceptor;
 
 use DateTimeInterface;
-use PHPUnit\Framework\TestCase;
 use stdClass;
 use Temporal\Internal\Interceptor\Pipeline;
 
-/**
- * @group unit
- * @group interceptor
- */
-class PipelineTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'interceptor')]
+class PipelineTestCase
 {
     /**
      * Check that all middleware are executed in correct order.
      */
+    #[\Testo\Test]
     public function testSimplePipelineOrder(): void
     {
         $pipeline = Pipeline::prepare([
@@ -25,9 +22,10 @@ class PipelineTestCase extends TestCase
             fn (string $s, callable $next) => $next($s . 'd') . 'z',
         ]);
 
-        self::assertSame('-abcdzyxw', $pipeline->with(fn(string $i) => $i, '__invoke')('-'));
+        \Testo\Assert::same($pipeline->with(fn(string $i) => $i, '__invoke')('-'), '-abcdzyxw');
     }
 
+    #[\Testo\Test]
     public function testPipelineMultipleArgs(): void
     {
         $middleware = static function (int $i, stdClass $dto, DateTimeInterface $date, callable $next): mixed {
@@ -51,6 +49,6 @@ class PipelineTestCase extends TestCase
             new \DateTimeImmutable(),
         );
 
-        self::assertSame(5, $int);
+        \Testo\Assert::same($int, 5);
     }
 }

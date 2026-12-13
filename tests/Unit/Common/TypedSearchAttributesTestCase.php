@@ -7,21 +7,22 @@ namespace Temporal\Tests\Unit\Common;
 use Temporal\Common\SearchAttributes\SearchAttributeKey;
 use Temporal\Common\SearchAttributes\ValueType;
 use Temporal\Common\TypedSearchAttributes;
-use PHPUnit\Framework\TestCase;
 
-class TypedSearchAttributesTestCase extends TestCase
+class TypedSearchAttributesTestCase
 {
+    #[\Testo\Test]
     public function testCount(): void
     {
         $collection1 = TypedSearchAttributes::empty();
         $collection2 = $collection1->withValue(SearchAttributeKey::forBool('name1'), true);
         $collection3 = $collection2->withValue(SearchAttributeKey::forBool('name2'), false);
 
-        self::assertCount(0, $collection1);
-        self::assertCount(1, $collection2);
-        self::assertCount(2, $collection3);
+        \Testo\Assert::count($collection1, 0);
+        \Testo\Assert::count($collection2, 1);
+        \Testo\Assert::count($collection3, 2);
     }
 
+    #[\Testo\Test]
     public function testWithoutValueImmutability(): void
     {
         $collection1 = TypedSearchAttributes::empty();
@@ -29,61 +30,65 @@ class TypedSearchAttributesTestCase extends TestCase
         $collection3 = $collection2->withoutValue(SearchAttributeKey::forBool('name1'));
         $collection4 = $collection3->withoutValue(SearchAttributeKey::forBool('name1'));
 
-        self::assertNotSame($collection1, $collection2);
-        self::assertNotSame($collection2, $collection3);
-        self::assertNotSame($collection1, $collection3);
-        self::assertNotSame($collection3, $collection4);
+        \Testo\Assert::notSame($collection2, $collection1);
+        \Testo\Assert::notSame($collection3, $collection2);
+        \Testo\Assert::notSame($collection3, $collection1);
+        \Testo\Assert::notSame($collection4, $collection3);
 
-        self::assertFalse($collection1->hasKey(SearchAttributeKey::forBool('name1')));
-        self::assertTrue($collection2->hasKey(SearchAttributeKey::forBool('name1')));
-        self::assertFalse($collection2->hasKey(SearchAttributeKey::forBool('name2')));
-        self::assertFalse($collection3->hasKey(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::false($collection1->hasKey(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::true($collection2->hasKey(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::false($collection2->hasKey(SearchAttributeKey::forBool('name2')));
+        \Testo\Assert::false($collection3->hasKey(SearchAttributeKey::forBool('name1')));
     }
 
+    #[\Testo\Test]
     public function testWithValueImmutability(): void
     {
         $collection1 = TypedSearchAttributes::empty();
         $collection2 = $collection1->withValue(SearchAttributeKey::forBool('name1'), true);
         $collection3 = $collection2->withValue(SearchAttributeKey::forBool('name2'), false);
 
-        self::assertNotSame($collection1, $collection2);
-        self::assertNotSame($collection2, $collection3);
-        self::assertNotSame($collection1, $collection3);
+        \Testo\Assert::notSame($collection2, $collection1);
+        \Testo\Assert::notSame($collection3, $collection2);
+        \Testo\Assert::notSame($collection3, $collection1);
 
-        self::assertFalse($collection1->hasKey(SearchAttributeKey::forBool('name1')));
-        self::assertTrue($collection2->hasKey(SearchAttributeKey::forBool('name1')));
-        self::assertFalse($collection2->hasKey(SearchAttributeKey::forBool('name2')));
-        self::assertTrue($collection3->hasKey(SearchAttributeKey::forBool('name1')));
-        self::assertTrue($collection3->hasKey(SearchAttributeKey::forBool('name2')));
+        \Testo\Assert::false($collection1->hasKey(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::true($collection2->hasKey(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::false($collection2->hasKey(SearchAttributeKey::forBool('name2')));
+        \Testo\Assert::true($collection3->hasKey(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::true($collection3->hasKey(SearchAttributeKey::forBool('name2')));
     }
 
+    #[\Testo\Test]
     public function testWithValueOverride(): void
     {
         $collection = TypedSearchAttributes::empty()
             ->withValue(SearchAttributeKey::forBool('name2'), false)
             ->withValue(SearchAttributeKey::forBool('name2'), true);
 
-        self::assertCount(1, $collection);
-        self::assertTrue($collection->offsetGet('name2'));
+        \Testo\Assert::count($collection, 1);
+        \Testo\Assert::true($collection->offsetGet('name2'));
     }
 
+    #[\Testo\Test]
     public function testWithUntypedValueImmutability(): void
     {
         $collection1 = TypedSearchAttributes::empty();
         $collection2 = $collection1->withUntypedValue('name1', true);
         $collection3 = $collection2->withUntypedValue('name2', false);
 
-        self::assertNotSame($collection1, $collection2);
-        self::assertNotSame($collection2, $collection3);
-        self::assertNotSame($collection1, $collection3);
+        \Testo\Assert::notSame($collection2, $collection1);
+        \Testo\Assert::notSame($collection3, $collection2);
+        \Testo\Assert::notSame($collection3, $collection1);
 
-        self::assertFalse($collection1->hasKey(SearchAttributeKey::forBool('name1')));
-        self::assertTrue($collection2->hasKey(SearchAttributeKey::forBool('name1')));
-        self::assertFalse($collection2->hasKey(SearchAttributeKey::forBool('name2')));
-        self::assertTrue($collection3->hasKey(SearchAttributeKey::forBool('name1')));
-        self::assertTrue($collection3->hasKey(SearchAttributeKey::forBool('name2')));
+        \Testo\Assert::false($collection1->hasKey(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::true($collection2->hasKey(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::false($collection2->hasKey(SearchAttributeKey::forBool('name2')));
+        \Testo\Assert::true($collection3->hasKey(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::true($collection3->hasKey(SearchAttributeKey::forBool('name2')));
     }
 
+    #[\Testo\Test]
     public function testIteratorAggregate(): void
     {
         $collection = TypedSearchAttributes::empty()
@@ -92,26 +97,28 @@ class TypedSearchAttributesTestCase extends TestCase
             ->withValue(SearchAttributeKey::forInteger('name3'), 42);
 
         foreach ($collection as $key => $value) {
-            $this->assertInstanceOf(SearchAttributeKey::class, $key);
-            $this->assertIsScalar($value);
+            \Testo\Assert::instanceOf($key, SearchAttributeKey::class);
+            \Testo\Assert::true(\is_scalar($value));
         }
 
-        self::assertSame([true, false, 42], \iterator_to_array($collection, false));
+        \Testo\Assert::same(\iterator_to_array($collection, false), [true, false, 42]);
     }
 
+    #[\Testo\Test]
     public function testOffsetGet(): void
     {
         $collection1 = TypedSearchAttributes::empty();
         $collection2 = $collection1->withValue(SearchAttributeKey::forBool('name1'), true);
         $collection3 = $collection2->withValue(SearchAttributeKey::forBool('name2'), false);
 
-        self::assertNull($collection1->offsetGet('name1'));
-        self::assertTrue($collection2->offsetGet('name1'));
-        self::assertNull($collection2->offsetGet('name2'));
-        self::assertTrue($collection3->offsetGet('name1'));
-        self::assertFalse($collection3->offsetGet('name2'));
+        \Testo\Assert::null($collection1->offsetGet('name1'));
+        \Testo\Assert::true($collection2->offsetGet('name1'));
+        \Testo\Assert::null($collection2->offsetGet('name2'));
+        \Testo\Assert::true($collection3->offsetGet('name1'));
+        \Testo\Assert::false($collection3->offsetGet('name2'));
     }
 
+    #[\Testo\Test]
     public function testGet(): void
     {
         $collection = TypedSearchAttributes::empty()
@@ -119,11 +126,12 @@ class TypedSearchAttributesTestCase extends TestCase
             ->withValue($v2 = SearchAttributeKey::forBool('name2'), false);
         $v3 = SearchAttributeKey::forInteger('name3');
 
-        self::assertTrue($collection->get($v1));
-        self::assertFalse($collection->get($v2));
-        self::assertNull($collection->get($v3));
+        \Testo\Assert::true($collection->get($v1));
+        \Testo\Assert::false($collection->get($v2));
+        \Testo\Assert::null($collection->get($v3));
     }
 
+    #[\Testo\Test]
     public function testHasKey(): void
     {
         $collection = TypedSearchAttributes::empty()
@@ -131,20 +139,22 @@ class TypedSearchAttributesTestCase extends TestCase
             ->withValue($v2 = SearchAttributeKey::forBool('name2'), false);
         $v3 = SearchAttributeKey::forInteger('name3');
 
-        self::assertTrue($collection->hasKey($v1));
-        self::assertTrue($collection->hasKey($v2));
-        self::assertFalse($collection->hasKey($v3));
+        \Testo\Assert::true($collection->hasKey($v1));
+        \Testo\Assert::true($collection->hasKey($v2));
+        \Testo\Assert::false($collection->hasKey($v3));
     }
 
+    #[\Testo\Test]
     public function testEmpty(): void
     {
         $collection = TypedSearchAttributes::empty();
 
-        self::assertCount(0, $collection);
-        self::assertNull($collection->offsetGet('name'));
-        self::assertSame([], \iterator_to_array($collection, false));
+        \Testo\Assert::count($collection, 0);
+        \Testo\Assert::null($collection->offsetGet('name'));
+        \Testo\Assert::same(\iterator_to_array($collection, false), []);
     }
 
+    #[\Testo\Test]
     public function testFromJsonArray(): void
     {
         $collection = TypedSearchAttributes::fromJsonArray([
@@ -182,21 +192,19 @@ class TypedSearchAttributesTestCase extends TestCase
             ],
         ]);
 
-        self::assertCount(8, $collection);
-        self::assertTrue($collection->get(SearchAttributeKey::forBool('name1')));
-        self::assertFalse($collection->get(SearchAttributeKey::forBool('name2')));
-        self::assertSame(42, $collection->get(SearchAttributeKey::forInteger('name3')));
-        self::assertSame('bar', $collection->get(SearchAttributeKey::forKeyword('name4')));
-        self::assertSame(3.14, $collection->get(SearchAttributeKey::forFloat('name5')));
-        self::assertSame('foo', $collection->get(SearchAttributeKey::forText('name6')));
-        self::assertInstanceOf(\DateTimeImmutable::class, $collection->get(SearchAttributeKey::forDatetime('name7')));
-        self::assertSame(
-            '2021-01-01T00:00:00+00:00',
-            $collection->get(SearchAttributeKey::forDatetime('name7'))->format(DATE_RFC3339),
-        );
-        self::assertSame(['foo', 'bar'], $collection->get(SearchAttributeKey::forKeywordList('name8')));
+        \Testo\Assert::count($collection, 8);
+        \Testo\Assert::true($collection->get(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::false($collection->get(SearchAttributeKey::forBool('name2')));
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forInteger('name3')), 42);
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forKeyword('name4')), 'bar');
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forFloat('name5')), 3.14);
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forText('name6')), 'foo');
+        \Testo\Assert::instanceOf($collection->get(SearchAttributeKey::forDatetime('name7')), \DateTimeImmutable::class);
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forDatetime('name7'))->format(DATE_RFC3339), '2021-01-01T00:00:00+00:00');
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forKeywordList('name8')), ['foo', 'bar']);
     }
 
+    #[\Testo\Test]
     public function testFromJsonArrayWithPascalCaseType(): void
     {
         $collection = TypedSearchAttributes::fromJsonArray([
@@ -230,16 +238,17 @@ class TypedSearchAttributesTestCase extends TestCase
             ],
         ]);
 
-        self::assertCount(7, $collection);
-        self::assertTrue($collection->get(SearchAttributeKey::forBool('name1')));
-        self::assertSame(42, $collection->get(SearchAttributeKey::forInteger('name2')));
-        self::assertSame(3.14, $collection->get(SearchAttributeKey::forFloat('name3')));
-        self::assertSame('bar', $collection->get(SearchAttributeKey::forKeyword('name4')));
-        self::assertSame('foo', $collection->get(SearchAttributeKey::forText('name5')));
-        self::assertInstanceOf(\DateTimeImmutable::class, $collection->get(SearchAttributeKey::forDatetime('name6')));
-        self::assertSame(['foo', 'bar'], $collection->get(SearchAttributeKey::forKeywordList('name7')));
+        \Testo\Assert::count($collection, 7);
+        \Testo\Assert::true($collection->get(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forInteger('name2')), 42);
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forFloat('name3')), 3.14);
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forKeyword('name4')), 'bar');
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forText('name5')), 'foo');
+        \Testo\Assert::instanceOf($collection->get(SearchAttributeKey::forDatetime('name6')), \DateTimeImmutable::class);
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forKeywordList('name7')), ['foo', 'bar']);
     }
 
+    #[\Testo\Test]
     public function testFromJsonArrayWithScreamingSnakeCaseType(): void
     {
         $collection = TypedSearchAttributes::fromJsonArray([
@@ -273,16 +282,17 @@ class TypedSearchAttributesTestCase extends TestCase
             ],
         ]);
 
-        self::assertCount(7, $collection);
-        self::assertTrue($collection->get(SearchAttributeKey::forBool('name1')));
-        self::assertSame(42, $collection->get(SearchAttributeKey::forInteger('name2')));
-        self::assertSame(3.14, $collection->get(SearchAttributeKey::forFloat('name3')));
-        self::assertSame('bar', $collection->get(SearchAttributeKey::forKeyword('name4')));
-        self::assertSame('foo', $collection->get(SearchAttributeKey::forText('name5')));
-        self::assertInstanceOf(\DateTimeImmutable::class, $collection->get(SearchAttributeKey::forDatetime('name6')));
-        self::assertSame(['foo', 'bar'], $collection->get(SearchAttributeKey::forKeywordList('name7')));
+        \Testo\Assert::count($collection, 7);
+        \Testo\Assert::true($collection->get(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forInteger('name2')), 42);
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forFloat('name3')), 3.14);
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forKeyword('name4')), 'bar');
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forText('name5')), 'foo');
+        \Testo\Assert::instanceOf($collection->get(SearchAttributeKey::forDatetime('name6')), \DateTimeImmutable::class);
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forKeywordList('name7')), ['foo', 'bar']);
     }
 
+    #[\Testo\Test]
     public function testFromUntypedCollection(): void
     {
         $collection = TypedSearchAttributes::fromCollection([
@@ -295,57 +305,62 @@ class TypedSearchAttributesTestCase extends TestCase
             'name8' => ['foo', 'bar'],
         ]);
 
-        self::assertCount(7, $collection);
-        self::assertTrue($collection->get(SearchAttributeKey::forBool('name1')));
-        self::assertFalse($collection->get(SearchAttributeKey::forBool('name2')));
-        self::assertSame(42, $collection->get(SearchAttributeKey::forInteger('name3')));
-        self::assertSame('bar', $collection->get(SearchAttributeKey::forText('name4')));
-        self::assertSame(3.14, $collection->get(SearchAttributeKey::forFloat('name5')));
-        self::assertInstanceOf(\DateTimeImmutable::class, $collection->get(SearchAttributeKey::forDatetime('name7')));
-        self::assertSame('2021-01-01T00:00:00+00:00', $collection->get(SearchAttributeKey::forDatetime('name7'))->format(DATE_RFC3339));
-        self::assertSame(['foo', 'bar'], $collection->get(SearchAttributeKey::forKeywordList('name8')));
+        \Testo\Assert::count($collection, 7);
+        \Testo\Assert::true($collection->get(SearchAttributeKey::forBool('name1')));
+        \Testo\Assert::false($collection->get(SearchAttributeKey::forBool('name2')));
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forInteger('name3')), 42);
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forText('name4')), 'bar');
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forFloat('name5')), 3.14);
+        \Testo\Assert::instanceOf($collection->get(SearchAttributeKey::forDatetime('name7')), \DateTimeImmutable::class);
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forDatetime('name7'))->format(DATE_RFC3339), '2021-01-01T00:00:00+00:00');
+        \Testo\Assert::same($collection->get(SearchAttributeKey::forKeywordList('name8')), ['foo', 'bar']);
     }
 
+    #[\Testo\Test]
     public function testValueTypeFromMetadataCanonical(): void
     {
-        self::assertSame(ValueType::Bool, ValueType::fromMetadata('bool'));
-        self::assertSame(ValueType::Float, ValueType::fromMetadata('float64'));
-        self::assertSame(ValueType::Int, ValueType::fromMetadata('int64'));
-        self::assertSame(ValueType::Keyword, ValueType::fromMetadata('keyword'));
-        self::assertSame(ValueType::KeywordList, ValueType::fromMetadata('keyword_list'));
-        self::assertSame(ValueType::Text, ValueType::fromMetadata('string'));
-        self::assertSame(ValueType::Datetime, ValueType::fromMetadata('datetime'));
+        \Testo\Assert::same(ValueType::fromMetadata('bool'), ValueType::Bool);
+        \Testo\Assert::same(ValueType::fromMetadata('float64'), ValueType::Float);
+        \Testo\Assert::same(ValueType::fromMetadata('int64'), ValueType::Int);
+        \Testo\Assert::same(ValueType::fromMetadata('keyword'), ValueType::Keyword);
+        \Testo\Assert::same(ValueType::fromMetadata('keyword_list'), ValueType::KeywordList);
+        \Testo\Assert::same(ValueType::fromMetadata('string'), ValueType::Text);
+        \Testo\Assert::same(ValueType::fromMetadata('datetime'), ValueType::Datetime);
     }
 
+    #[\Testo\Test]
     public function testValueTypeFromMetadataPascalCase(): void
     {
-        self::assertSame(ValueType::Bool, ValueType::fromMetadata('Bool'));
-        self::assertSame(ValueType::Float, ValueType::fromMetadata('Double'));
-        self::assertSame(ValueType::Int, ValueType::fromMetadata('Int'));
-        self::assertSame(ValueType::Keyword, ValueType::fromMetadata('Keyword'));
-        self::assertSame(ValueType::KeywordList, ValueType::fromMetadata('KeywordList'));
-        self::assertSame(ValueType::Text, ValueType::fromMetadata('Text'));
-        self::assertSame(ValueType::Datetime, ValueType::fromMetadata('Datetime'));
+        \Testo\Assert::same(ValueType::fromMetadata('Bool'), ValueType::Bool);
+        \Testo\Assert::same(ValueType::fromMetadata('Double'), ValueType::Float);
+        \Testo\Assert::same(ValueType::fromMetadata('Int'), ValueType::Int);
+        \Testo\Assert::same(ValueType::fromMetadata('Keyword'), ValueType::Keyword);
+        \Testo\Assert::same(ValueType::fromMetadata('KeywordList'), ValueType::KeywordList);
+        \Testo\Assert::same(ValueType::fromMetadata('Text'), ValueType::Text);
+        \Testo\Assert::same(ValueType::fromMetadata('Datetime'), ValueType::Datetime);
     }
 
+    #[\Testo\Test]
     public function testValueTypeFromMetadataScreamingSnakeCase(): void
     {
-        self::assertSame(ValueType::Bool, ValueType::fromMetadata('INDEXED_VALUE_TYPE_BOOL'));
-        self::assertSame(ValueType::Float, ValueType::fromMetadata('INDEXED_VALUE_TYPE_DOUBLE'));
-        self::assertSame(ValueType::Int, ValueType::fromMetadata('INDEXED_VALUE_TYPE_INT'));
-        self::assertSame(ValueType::Keyword, ValueType::fromMetadata('INDEXED_VALUE_TYPE_KEYWORD'));
-        self::assertSame(ValueType::KeywordList, ValueType::fromMetadata('INDEXED_VALUE_TYPE_KEYWORD_LIST'));
-        self::assertSame(ValueType::Text, ValueType::fromMetadata('INDEXED_VALUE_TYPE_TEXT'));
-        self::assertSame(ValueType::Datetime, ValueType::fromMetadata('INDEXED_VALUE_TYPE_DATETIME'));
+        \Testo\Assert::same(ValueType::fromMetadata('INDEXED_VALUE_TYPE_BOOL'), ValueType::Bool);
+        \Testo\Assert::same(ValueType::fromMetadata('INDEXED_VALUE_TYPE_DOUBLE'), ValueType::Float);
+        \Testo\Assert::same(ValueType::fromMetadata('INDEXED_VALUE_TYPE_INT'), ValueType::Int);
+        \Testo\Assert::same(ValueType::fromMetadata('INDEXED_VALUE_TYPE_KEYWORD'), ValueType::Keyword);
+        \Testo\Assert::same(ValueType::fromMetadata('INDEXED_VALUE_TYPE_KEYWORD_LIST'), ValueType::KeywordList);
+        \Testo\Assert::same(ValueType::fromMetadata('INDEXED_VALUE_TYPE_TEXT'), ValueType::Text);
+        \Testo\Assert::same(ValueType::fromMetadata('INDEXED_VALUE_TYPE_DATETIME'), ValueType::Datetime);
     }
 
+    #[\Testo\Test]
     public function testValueTypeFromMetadataUnknown(): void
     {
-        self::assertNull(ValueType::fromMetadata('unknown'));
-        self::assertNull(ValueType::fromMetadata(''));
-        self::assertNull(ValueType::fromMetadata('INDEXED_VALUE_TYPE_UNKNOWN'));
+        \Testo\Assert::null(ValueType::fromMetadata('unknown'));
+        \Testo\Assert::null(ValueType::fromMetadata(''));
+        \Testo\Assert::null(ValueType::fromMetadata('INDEXED_VALUE_TYPE_UNKNOWN'));
     }
 
+    #[\Testo\Test]
     public function testValues()
     {
         $collection = TypedSearchAttributes::empty()
@@ -360,7 +375,7 @@ class TypedSearchAttributesTestCase extends TestCase
                 new \DateTimeImmutable('2019-01-01T00:00:00Z'),
             );
 
-        self::assertSame(1.1, $collection->offsetGet('testFloat'));
+        \Testo\Assert::same($collection->offsetGet('testFloat'), 1.1);
 
     }
 }

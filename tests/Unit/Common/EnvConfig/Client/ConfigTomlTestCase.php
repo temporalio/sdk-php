@@ -4,16 +4,13 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Common\EnvConfig\Client;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Common\EnvConfig\Client\ConfigProfile;
 use Temporal\Common\EnvConfig\Client\ConfigTls;
 use Temporal\Common\EnvConfig\Client\ConfigToml;
 use Temporal\Common\EnvConfig\Exception\CodecNotSupportedException;
 
-#[CoversClass(ConfigToml::class)]
-final class ConfigTomlTestCase extends TestCase
+#[\Testo\Codecov\Covers(ConfigToml::class)]
+final class ConfigTomlTestCase
 {
     public static function provideInvalidProfileStructures(): \Generator
     {
@@ -170,6 +167,7 @@ final class ConfigTomlTestCase extends TestCase
         ];
     }
 
+    #[\Testo\Test]
     public function testConstructorParsesDefaultProfileWithTlsPaths(): void
     {
         // Arrange
@@ -185,23 +183,24 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount(1, $config->profiles);
-        self::assertArrayHasKey('default', $config->profiles);
+        \Testo\Assert::count($config->profiles, 1);
+        \Testo\Assert::array($config->profiles)->hasKeys('default');
 
         $defaultProfile = $config->profiles['default'];
-        self::assertInstanceOf(ConfigProfile::class, $defaultProfile);
-        self::assertSame('my-ns.a1b2c.tmprl.cloud:7233', $defaultProfile->address);
-        self::assertSame('my-ns.a1b2c', $defaultProfile->namespace);
-        self::assertNull($defaultProfile->apiKey);
-        self::assertSame([], $defaultProfile->grpcMeta);
+        \Testo\Assert::instanceOf($defaultProfile, ConfigProfile::class);
+        \Testo\Assert::same($defaultProfile->address, 'my-ns.a1b2c.tmprl.cloud:7233');
+        \Testo\Assert::same($defaultProfile->namespace, 'my-ns.a1b2c');
+        \Testo\Assert::null($defaultProfile->apiKey);
+        \Testo\Assert::same($defaultProfile->grpcMeta, []);
 
-        self::assertInstanceOf(ConfigTls::class, $defaultProfile->tlsConfig);
-        self::assertSame('path/to/my/client.pem', $defaultProfile->tlsConfig->privateKey);
-        self::assertSame('path/to/my/client.pem', $defaultProfile->tlsConfig->certChain);
-        self::assertNull($defaultProfile->tlsConfig->rootCerts);
-        self::assertNull($defaultProfile->tlsConfig->serverName);
+        \Testo\Assert::instanceOf($defaultProfile->tlsConfig, ConfigTls::class);
+        \Testo\Assert::same($defaultProfile->tlsConfig->privateKey, 'path/to/my/client.pem');
+        \Testo\Assert::same($defaultProfile->tlsConfig->certChain, 'path/to/my/client.pem');
+        \Testo\Assert::null($defaultProfile->tlsConfig->rootCerts);
+        \Testo\Assert::null($defaultProfile->tlsConfig->serverName);
     }
 
+    #[\Testo\Test]
     public function testConstructorParsesMultipleProfiles(): void
     {
         // Arrange
@@ -223,19 +222,20 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount(2, $config->profiles);
-        self::assertArrayHasKey('dev', $config->profiles);
-        self::assertArrayHasKey('prod', $config->profiles);
+        \Testo\Assert::count($config->profiles, 2);
+        \Testo\Assert::array($config->profiles)->hasKeys('dev');
+        \Testo\Assert::array($config->profiles)->hasKeys('prod');
 
         $devProfile = $config->profiles['dev'];
-        self::assertSame('my-dev-ns.a1b2c.tmprl.cloud:7233', $devProfile->address);
-        self::assertSame('my-dev-ns.a1b2c', $devProfile->namespace);
+        \Testo\Assert::same($devProfile->address, 'my-dev-ns.a1b2c.tmprl.cloud:7233');
+        \Testo\Assert::same($devProfile->namespace, 'my-dev-ns.a1b2c');
 
         $prodProfile = $config->profiles['prod'];
-        self::assertSame('my-prod-ns.a1b2c.tmprl.cloud:7233', $prodProfile->address);
-        self::assertSame('my-prod-ns.a1b2c', $prodProfile->namespace);
+        \Testo\Assert::same($prodProfile->address, 'my-prod-ns.a1b2c.tmprl.cloud:7233');
+        \Testo\Assert::same($prodProfile->namespace, 'my-prod-ns.a1b2c');
     }
 
+    #[\Testo\Test]
     public function testConstructorParsesProfileWithApiKeyAndGrpcMeta(): void
     {
         // Arrange
@@ -260,29 +260,30 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount(2, $config->profiles);
+        \Testo\Assert::count($config->profiles, 2);
 
         $defaultProfile = $config->profiles['default'];
-        self::assertSame('default-address', $defaultProfile->address);
-        self::assertSame('default-namespace', $defaultProfile->namespace);
-        self::assertNull($defaultProfile->apiKey);
-        self::assertInstanceOf(ConfigTls::class, $defaultProfile->tlsConfig);
-        self::assertTrue($defaultProfile->tlsConfig->disabled);
-        self::assertSame([], $defaultProfile->grpcMeta);
+        \Testo\Assert::same($defaultProfile->address, 'default-address');
+        \Testo\Assert::same($defaultProfile->namespace, 'default-namespace');
+        \Testo\Assert::null($defaultProfile->apiKey);
+        \Testo\Assert::instanceOf($defaultProfile->tlsConfig, ConfigTls::class);
+        \Testo\Assert::true($defaultProfile->tlsConfig->disabled);
+        \Testo\Assert::same($defaultProfile->grpcMeta, []);
 
         $customProfile = $config->profiles['custom'];
-        self::assertSame('custom-address', $customProfile->address);
-        self::assertSame('custom-namespace', $customProfile->namespace);
-        self::assertSame('custom-api-key', $customProfile->apiKey);
-        self::assertSame(['custom-header' => ['custom-value']], $customProfile->grpcMeta);
+        \Testo\Assert::same($customProfile->address, 'custom-address');
+        \Testo\Assert::same($customProfile->namespace, 'custom-namespace');
+        \Testo\Assert::same($customProfile->apiKey, 'custom-api-key');
+        \Testo\Assert::same($customProfile->grpcMeta, ['custom-header' => ['custom-value']]);
 
-        self::assertInstanceOf(ConfigTls::class, $customProfile->tlsConfig);
-        self::assertSame('custom-server-name', $customProfile->tlsConfig->serverName);
-        self::assertNull($customProfile->tlsConfig->rootCerts);
-        self::assertNull($customProfile->tlsConfig->privateKey);
-        self::assertNull($customProfile->tlsConfig->certChain);
+        \Testo\Assert::instanceOf($customProfile->tlsConfig, ConfigTls::class);
+        \Testo\Assert::same($customProfile->tlsConfig->serverName, 'custom-server-name');
+        \Testo\Assert::null($customProfile->tlsConfig->rootCerts);
+        \Testo\Assert::null($customProfile->tlsConfig->privateKey);
+        \Testo\Assert::null($customProfile->tlsConfig->certChain);
     }
 
+    #[\Testo\Test]
     public function testConstructorParsesProfileWithTlsDisabled(): void
     {
         // Arrange
@@ -298,17 +299,18 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount(1, $config->profiles);
-        self::assertArrayHasKey('tls_disabled', $config->profiles);
+        \Testo\Assert::count($config->profiles, 1);
+        \Testo\Assert::array($config->profiles)->hasKeys('tls_disabled');
 
         $profile = $config->profiles['tls_disabled'];
-        self::assertSame('localhost:1234', $profile->address);
+        \Testo\Assert::same($profile->address, 'localhost:1234');
 
-        self::assertInstanceOf(ConfigTls::class, $profile->tlsConfig);
-        self::assertTrue($profile->tlsConfig->disabled, 'TLS should be disabled');
-        self::assertSame('should-be-ignored', $profile->tlsConfig->serverName);
+        \Testo\Assert::instanceOf($profile->tlsConfig, ConfigTls::class);
+        \Testo\Assert::true($profile->tlsConfig->disabled, 'TLS should be disabled');
+        \Testo\Assert::same($profile->tlsConfig->serverName, 'should-be-ignored');
     }
 
+    #[\Testo\Test]
     public function testConstructorParsesProfileWithTlsCertData(): void
     {
         // Arrange
@@ -326,19 +328,20 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount(1, $config->profiles);
-        self::assertArrayHasKey('tls_with_certs', $config->profiles);
+        \Testo\Assert::count($config->profiles, 1);
+        \Testo\Assert::array($config->profiles)->hasKeys('tls_with_certs');
 
         $profile = $config->profiles['tls_with_certs'];
-        self::assertSame('localhost:5678', $profile->address);
+        \Testo\Assert::same($profile->address, 'localhost:5678');
 
-        self::assertInstanceOf(ConfigTls::class, $profile->tlsConfig);
-        self::assertSame('custom-server', $profile->tlsConfig->serverName);
-        self::assertSame('ca-pem-data', $profile->tlsConfig->rootCerts);
-        self::assertSame('client-crt-data', $profile->tlsConfig->certChain);
-        self::assertSame('client-key-data', $profile->tlsConfig->privateKey);
+        \Testo\Assert::instanceOf($profile->tlsConfig, ConfigTls::class);
+        \Testo\Assert::same($profile->tlsConfig->serverName, 'custom-server');
+        \Testo\Assert::same($profile->tlsConfig->rootCerts, 'ca-pem-data');
+        \Testo\Assert::same($profile->tlsConfig->certChain, 'client-crt-data');
+        \Testo\Assert::same($profile->tlsConfig->privateKey, 'client-key-data');
     }
 
+    #[\Testo\Test]
     public function testConstructorHandlesEmptyToml(): void
     {
         // Arrange
@@ -348,9 +351,10 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertEmpty($config->profiles);
+        \Testo\Assert::blank($config->profiles);
     }
 
+    #[\Testo\Test]
     public function testConstructorHandlesTomlWithoutProfiles(): void
     {
         // Arrange
@@ -363,9 +367,10 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertEmpty($config->profiles);
+        \Testo\Assert::blank($config->profiles);
     }
 
+    #[\Testo\Test]
     public function testConstructorInStrictModeThrowsExceptionForDuplicateCertPath(): void
     {
         // Arrange
@@ -378,13 +383,13 @@ final class ConfigTomlTestCase extends TestCase
             TOML;
 
         // Assert
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Cannot specify both `server_ca_cert_path` and `server_ca_cert_data`.');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Cannot specify both `server_ca_cert_path` and `server_ca_cert_data`.');
 
         // Act
         ConfigToml::fromString($toml);
     }
 
+    #[\Testo\Test]
     public function testConstructorInStrictModeThrowsExceptionForDuplicateClientKeyPath(): void
     {
         // Arrange
@@ -397,13 +402,13 @@ final class ConfigTomlTestCase extends TestCase
             TOML;
 
         // Assert
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Cannot specify both `client_key_path` and `client_key_data`.');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Cannot specify both `client_key_path` and `client_key_data`.');
 
         // Act
         ConfigToml::fromString($toml);
     }
 
+    #[\Testo\Test]
     public function testConstructorInStrictModeThrowsExceptionForDuplicateClientCertPath(): void
     {
         // Arrange
@@ -416,13 +421,13 @@ final class ConfigTomlTestCase extends TestCase
             TOML;
 
         // Assert
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Cannot specify both `client_cert_path` and `client_cert_data`.');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Cannot specify both `client_cert_path` and `client_cert_data`.');
 
         // Act
         ConfigToml::fromString($toml);
     }
 
+    #[\Testo\Test]
     public function testConstructorInStrictModeThrowsExceptionForMissingClientKey(): void
     {
         // Arrange
@@ -434,13 +439,13 @@ final class ConfigTomlTestCase extends TestCase
             TOML;
 
         // Assert
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Both `client_key_*` and `client_cert_*` must be specified for mTLS.');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Both `client_key_*` and `client_cert_*` must be specified for mTLS.');
 
         // Act
         ConfigToml::fromString($toml);
     }
 
+    #[\Testo\Test]
     public function testConstructorInStrictModeThrowsExceptionForMissingClientCert(): void
     {
         // Arrange
@@ -452,27 +457,27 @@ final class ConfigTomlTestCase extends TestCase
             TOML;
 
         // Assert
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Both `client_key_*` and `client_cert_*` must be specified for mTLS.');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Both `client_key_*` and `client_cert_*` must be specified for mTLS.');
 
         // Act
         ConfigToml::fromString($toml);
     }
 
-    #[DataProvider('provideInvalidProfileStructures')]
+    #[\Testo\Data\DataProvider('provideInvalidProfileStructures')]
+    #[\Testo\Test]
     public function testConstructorInStrictModeThrowsExceptionForInvalidStructure(
         string $toml,
         string $expectedMessage,
     ): void {
         // Assert
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage($expectedMessage);
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining($expectedMessage);
 
         // Act
         ConfigToml::fromString($toml);
     }
 
-    #[DataProvider('provideComplexConfigurations')]
+    #[\Testo\Data\DataProvider('provideComplexConfigurations')]
+    #[\Testo\Test]
     public function testConstructorHandlesComplexConfigurations(
         string $toml,
         int $expectedProfileCount,
@@ -482,29 +487,30 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount($expectedProfileCount, $config->profiles);
+        \Testo\Assert::count($config->profiles, $expectedProfileCount);
 
         foreach ($profileChecks as $profileName => $checks) {
-            self::assertArrayHasKey($profileName, $config->profiles);
+            \Testo\Assert::array($config->profiles)->hasKeys($profileName);
             $profile = $config->profiles[$profileName];
 
             foreach ($checks as $property => $expectedValue) {
                 if ($property === 'tlsConfig') {
                     if ($expectedValue === null) {
-                        self::assertNull($profile->tlsConfig);
+                        \Testo\Assert::null($profile->tlsConfig);
                     } else {
-                        self::assertInstanceOf(ConfigTls::class, $profile->tlsConfig);
+                        \Testo\Assert::instanceOf($profile->tlsConfig, ConfigTls::class);
                         foreach ($expectedValue as $tlsProperty => $tlsValue) {
-                            self::assertSame($tlsValue, $profile->tlsConfig->$tlsProperty);
+                            \Testo\Assert::same($profile->tlsConfig->$tlsProperty, $tlsValue);
                         }
                     }
                 } else {
-                    self::assertSame($expectedValue, $profile->$property);
+                    \Testo\Assert::same($profile->$property, $expectedValue);
                 }
             }
         }
     }
 
+    #[\Testo\Test]
     public function testConstructorParsesProfilesWithOnlyTlsServerName(): void
     {
         // Arrange
@@ -519,16 +525,17 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount(1, $config->profiles);
+        \Testo\Assert::count($config->profiles, 1);
         $profile = $config->profiles['server_name_only'];
 
-        self::assertInstanceOf(ConfigTls::class, $profile->tlsConfig);
-        self::assertSame('custom-server-name', $profile->tlsConfig->serverName);
-        self::assertNull($profile->tlsConfig->rootCerts);
-        self::assertNull($profile->tlsConfig->privateKey);
-        self::assertNull($profile->tlsConfig->certChain);
+        \Testo\Assert::instanceOf($profile->tlsConfig, ConfigTls::class);
+        \Testo\Assert::same($profile->tlsConfig->serverName, 'custom-server-name');
+        \Testo\Assert::null($profile->tlsConfig->rootCerts);
+        \Testo\Assert::null($profile->tlsConfig->privateKey);
+        \Testo\Assert::null($profile->tlsConfig->certChain);
     }
 
+    #[\Testo\Test]
     public function testConstructorHandlesEmptyGrpcMeta(): void
     {
         // Arrange
@@ -542,11 +549,12 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount(1, $config->profiles);
+        \Testo\Assert::count($config->profiles, 1);
         $profile = $config->profiles['empty_meta'];
-        self::assertSame([], $profile->grpcMeta);
+        \Testo\Assert::same($profile->grpcMeta, []);
     }
 
+    #[\Testo\Test]
     public function testConstructorParsesProfileWithTlsEnabledByApiKey(): void
     {
         // Arrange
@@ -561,21 +569,22 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount(1, $config->profiles);
+        \Testo\Assert::count($config->profiles, 1);
         $profile = $config->profiles['with_api_key'];
 
-        self::assertSame('api.example.com:7233', $profile->address);
-        self::assertSame('api-namespace', $profile->namespace);
-        self::assertSame('my-api-key', $profile->apiKey);
+        \Testo\Assert::same($profile->address, 'api.example.com:7233');
+        \Testo\Assert::same($profile->namespace, 'api-namespace');
+        \Testo\Assert::same($profile->apiKey, 'my-api-key');
 
-        self::assertInstanceOf(ConfigTls::class, $profile->tlsConfig);
-        self::assertFalse($profile->tlsConfig->disabled);
-        self::assertNull($profile->tlsConfig->serverName);
-        self::assertNull($profile->tlsConfig->rootCerts);
-        self::assertNull($profile->tlsConfig->privateKey);
-        self::assertNull($profile->tlsConfig->certChain);
+        \Testo\Assert::instanceOf($profile->tlsConfig, ConfigTls::class);
+        \Testo\Assert::false($profile->tlsConfig->disabled);
+        \Testo\Assert::null($profile->tlsConfig->serverName);
+        \Testo\Assert::null($profile->tlsConfig->rootCerts);
+        \Testo\Assert::null($profile->tlsConfig->privateKey);
+        \Testo\Assert::null($profile->tlsConfig->certChain);
     }
 
+    #[\Testo\Test]
     public function testConstructorParsesProfileWithTlsDisabledByDefault(): void
     {
         // Arrange
@@ -589,17 +598,18 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount(1, $config->profiles);
+        \Testo\Assert::count($config->profiles, 1);
         $profile = $config->profiles['minimal'];
 
-        self::assertSame('minimal.example.com:7233', $profile->address);
-        self::assertSame('minimal-namespace', $profile->namespace);
-        self::assertNull($profile->apiKey);
+        \Testo\Assert::same($profile->address, 'minimal.example.com:7233');
+        \Testo\Assert::same($profile->namespace, 'minimal-namespace');
+        \Testo\Assert::null($profile->apiKey);
 
-        self::assertInstanceOf(ConfigTls::class, $profile->tlsConfig);
-        self::assertTrue($profile->tlsConfig->disabled);
+        \Testo\Assert::instanceOf($profile->tlsConfig, ConfigTls::class);
+        \Testo\Assert::true($profile->tlsConfig->disabled);
     }
 
+    #[\Testo\Test]
     public function testConstructorParsesProfileWithTlsEnabledExplicitly(): void
     {
         // Arrange
@@ -613,14 +623,15 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount(1, $config->profiles);
+        \Testo\Assert::count($config->profiles, 1);
         $profile = $config->profiles['explicit_tls'];
 
-        self::assertSame('tls.example.com:7233', $profile->address);
-        self::assertInstanceOf(ConfigTls::class, $profile->tlsConfig);
-        self::assertFalse($profile->tlsConfig->disabled);
+        \Testo\Assert::same($profile->address, 'tls.example.com:7233');
+        \Testo\Assert::instanceOf($profile->tlsConfig, ConfigTls::class);
+        \Testo\Assert::false($profile->tlsConfig->disabled);
     }
 
+    #[\Testo\Test]
     public function testConstructorParsesProfileWithDisabledFalse(): void
     {
         // Arrange
@@ -636,14 +647,15 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount(1, $config->profiles);
+        \Testo\Assert::count($config->profiles, 1);
         $profile = $config->profiles['tls_enabled'];
 
-        self::assertInstanceOf(ConfigTls::class, $profile->tlsConfig);
-        self::assertFalse($profile->tlsConfig->disabled);
-        self::assertSame('enabled-server', $profile->tlsConfig->serverName);
+        \Testo\Assert::instanceOf($profile->tlsConfig, ConfigTls::class);
+        \Testo\Assert::false($profile->tlsConfig->disabled);
+        \Testo\Assert::same($profile->tlsConfig->serverName, 'enabled-server');
     }
 
+    #[\Testo\Test]
     public function testConstructorThrowsExceptionWhenCodecEndpointIsConfigured(): void
     {
         // Arrange
@@ -655,13 +667,13 @@ final class ConfigTomlTestCase extends TestCase
             TOML;
 
         // Assert
-        $this->expectException(CodecNotSupportedException::class);
-        $this->expectExceptionMessage('Remote codec configuration is not supported in the PHP SDK');
+        \Testo\Expect::exception(CodecNotSupportedException::class)->withMessageContaining('Remote codec configuration is not supported in the PHP SDK');
 
         // Act
         ConfigToml::fromString($toml);
     }
 
+    #[\Testo\Test]
     public function testConstructorThrowsExceptionWhenCodecAuthIsConfigured(): void
     {
         // Arrange
@@ -673,13 +685,13 @@ final class ConfigTomlTestCase extends TestCase
             TOML;
 
         // Assert
-        $this->expectException(CodecNotSupportedException::class);
-        $this->expectExceptionMessage('Remote codec configuration is not supported in the PHP SDK');
+        \Testo\Expect::exception(CodecNotSupportedException::class)->withMessageContaining('Remote codec configuration is not supported in the PHP SDK');
 
         // Act
         ConfigToml::fromString($toml);
     }
 
+    #[\Testo\Test]
     public function testConstructorThrowsExceptionWhenBothCodecFieldsAreConfigured(): void
     {
         // Arrange
@@ -692,13 +704,13 @@ final class ConfigTomlTestCase extends TestCase
             TOML;
 
         // Assert
-        $this->expectException(CodecNotSupportedException::class);
-        $this->expectExceptionMessage('Remote codec configuration is not supported in the PHP SDK');
+        \Testo\Expect::exception(CodecNotSupportedException::class)->withMessageContaining('Remote codec configuration is not supported in the PHP SDK');
 
         // Act
         ConfigToml::fromString($toml);
     }
 
+    #[\Testo\Test]
     public function testConstructorDoesNotThrowExceptionForEmptyCodecSection(): void
     {
         // Arrange
@@ -712,11 +724,12 @@ final class ConfigTomlTestCase extends TestCase
         $config = ConfigToml::fromString($toml);
 
         // Assert
-        self::assertCount(1, $config->profiles);
+        \Testo\Assert::count($config->profiles, 1);
         $profile = $config->profiles['empty_codec'];
-        self::assertNull($profile->codecConfig);
+        \Testo\Assert::null($profile->codecConfig);
     }
 
+    #[\Testo\Test]
     public function testToTomlRoundTripWithMinimalProfile(): void
     {
         // Arrange: Create a minimal profile
@@ -735,17 +748,18 @@ final class ConfigTomlTestCase extends TestCase
         $roundTrip = ConfigToml::fromString($tomlString);
 
         // Assert: Verify profiles match
-        self::assertCount(1, $roundTrip->profiles);
-        self::assertArrayHasKey('minimal', $roundTrip->profiles);
+        \Testo\Assert::count($roundTrip->profiles, 1);
+        \Testo\Assert::array($roundTrip->profiles)->hasKeys('minimal');
 
         $profile = $roundTrip->profiles['minimal'];
-        self::assertSame('localhost:7233', $profile->address);
-        self::assertNull($profile->namespace);
-        self::assertNull($profile->apiKey);
-        self::assertTrue($profile->tlsConfig->disabled);
-        self::assertSame([], $profile->grpcMeta);
+        \Testo\Assert::same($profile->address, 'localhost:7233');
+        \Testo\Assert::null($profile->namespace);
+        \Testo\Assert::null($profile->apiKey);
+        \Testo\Assert::true($profile->tlsConfig->disabled);
+        \Testo\Assert::same($profile->grpcMeta, []);
     }
 
+    #[\Testo\Test]
     public function testToTomlRoundTripWithFullProfile(): void
     {
         // Arrange: Create a profile with all fields
@@ -773,21 +787,22 @@ final class ConfigTomlTestCase extends TestCase
         $roundTrip = ConfigToml::fromString($tomlString);
 
         // Assert: Verify all fields match
-        self::assertCount(1, $roundTrip->profiles);
+        \Testo\Assert::count($roundTrip->profiles, 1);
         $profile = $roundTrip->profiles['full'];
 
-        self::assertSame('full.example.com:7233', $profile->address);
-        self::assertSame('full-namespace', $profile->namespace);
-        self::assertSame('full-api-key', $profile->apiKey);
-        self::assertSame(['header1' => ['value1'], 'header2' => ['value2']], $profile->grpcMeta);
+        \Testo\Assert::same($profile->address, 'full.example.com:7233');
+        \Testo\Assert::same($profile->namespace, 'full-namespace');
+        \Testo\Assert::same($profile->apiKey, 'full-api-key');
+        \Testo\Assert::same($profile->grpcMeta, ['header1' => ['value1'], 'header2' => ['value2']]);
 
-        self::assertFalse($profile->tlsConfig->disabled);
-        self::assertSame('ca-cert-data', $profile->tlsConfig->rootCerts);
-        self::assertSame('private-key-data', $profile->tlsConfig->privateKey);
-        self::assertSame('cert-chain-data', $profile->tlsConfig->certChain);
-        self::assertSame('custom-server', $profile->tlsConfig->serverName);
+        \Testo\Assert::false($profile->tlsConfig->disabled);
+        \Testo\Assert::same($profile->tlsConfig->rootCerts, 'ca-cert-data');
+        \Testo\Assert::same($profile->tlsConfig->privateKey, 'private-key-data');
+        \Testo\Assert::same($profile->tlsConfig->certChain, 'cert-chain-data');
+        \Testo\Assert::same($profile->tlsConfig->serverName, 'custom-server');
     }
 
+    #[\Testo\Test]
     public function testToTomlRoundTripWithMultipleProfiles(): void
     {
         // Arrange: Create multiple profiles with different configurations
@@ -824,35 +839,36 @@ final class ConfigTomlTestCase extends TestCase
         $roundTrip = ConfigToml::fromString($tomlString);
 
         // Assert: Verify all profiles match
-        self::assertCount(3, $roundTrip->profiles);
+        \Testo\Assert::count($roundTrip->profiles, 3);
 
         // Dev profile
         $dev = $roundTrip->profiles['dev'];
-        self::assertSame('dev.example.com:7233', $dev->address);
-        self::assertSame('dev-ns', $dev->namespace);
-        self::assertNull($dev->apiKey);
-        self::assertTrue($dev->tlsConfig->disabled);
+        \Testo\Assert::same($dev->address, 'dev.example.com:7233');
+        \Testo\Assert::same($dev->namespace, 'dev-ns');
+        \Testo\Assert::null($dev->apiKey);
+        \Testo\Assert::true($dev->tlsConfig->disabled);
 
         // Staging profile
         $staging = $roundTrip->profiles['staging'];
-        self::assertSame('staging.example.com:7233', $staging->address);
-        self::assertSame('staging-ns', $staging->namespace);
-        self::assertSame('staging-key', $staging->apiKey);
-        self::assertFalse($staging->tlsConfig->disabled);
+        \Testo\Assert::same($staging->address, 'staging.example.com:7233');
+        \Testo\Assert::same($staging->namespace, 'staging-ns');
+        \Testo\Assert::same($staging->apiKey, 'staging-key');
+        \Testo\Assert::false($staging->tlsConfig->disabled);
 
         // Prod profile
         $prod = $roundTrip->profiles['prod'];
-        self::assertSame('prod.example.com:7233', $prod->address);
-        self::assertSame('prod-ns', $prod->namespace);
-        self::assertSame('prod-key', $prod->apiKey);
-        self::assertFalse($prod->tlsConfig->disabled);
-        self::assertSame('prod-ca', $prod->tlsConfig->rootCerts);
-        self::assertSame('prod-key', $prod->tlsConfig->privateKey);
-        self::assertSame('prod-cert', $prod->tlsConfig->certChain);
-        self::assertSame('prod-server', $prod->tlsConfig->serverName);
-        self::assertSame(['authorization' => ['Bearer token']], $prod->grpcMeta);
+        \Testo\Assert::same($prod->address, 'prod.example.com:7233');
+        \Testo\Assert::same($prod->namespace, 'prod-ns');
+        \Testo\Assert::same($prod->apiKey, 'prod-key');
+        \Testo\Assert::false($prod->tlsConfig->disabled);
+        \Testo\Assert::same($prod->tlsConfig->rootCerts, 'prod-ca');
+        \Testo\Assert::same($prod->tlsConfig->privateKey, 'prod-key');
+        \Testo\Assert::same($prod->tlsConfig->certChain, 'prod-cert');
+        \Testo\Assert::same($prod->tlsConfig->serverName, 'prod-server');
+        \Testo\Assert::same($prod->grpcMeta, ['authorization' => ['Bearer token']]);
     }
 
+    #[\Testo\Test]
     public function testToTomlRoundTripWithTlsEnabledByApiKey(): void
     {
         // Arrange: Profile with API key (should auto-enable TLS)
@@ -870,12 +886,13 @@ final class ConfigTomlTestCase extends TestCase
         $roundTrip = ConfigToml::fromString($tomlString);
 
         // Assert: TLS should remain enabled
-        self::assertCount(1, $roundTrip->profiles);
+        \Testo\Assert::count($roundTrip->profiles, 1);
         $profile = $roundTrip->profiles['cloud'];
-        self::assertSame('cloud-api-key', $profile->apiKey);
-        self::assertFalse($profile->tlsConfig->disabled);
+        \Testo\Assert::same($profile->apiKey, 'cloud-api-key');
+        \Testo\Assert::false($profile->tlsConfig->disabled);
     }
 
+    #[\Testo\Test]
     public function testToTomlRoundTripWithMixedTlsConfigurations(): void
     {
         // Arrange: Different TLS configurations
@@ -919,23 +936,24 @@ final class ConfigTomlTestCase extends TestCase
         $roundTrip = ConfigToml::fromString($tomlString);
 
         // Assert: Verify all TLS configurations match
-        self::assertCount(4, $roundTrip->profiles);
+        \Testo\Assert::count($roundTrip->profiles, 4);
 
-        self::assertTrue($roundTrip->profiles['tls_disabled']->tlsConfig->disabled);
+        \Testo\Assert::true($roundTrip->profiles['tls_disabled']->tlsConfig->disabled);
 
-        self::assertFalse($roundTrip->profiles['tls_enabled']->tlsConfig->disabled);
+        \Testo\Assert::false($roundTrip->profiles['tls_enabled']->tlsConfig->disabled);
 
         $withServerName = $roundTrip->profiles['tls_with_server_name'];
-        self::assertFalse($withServerName->tlsConfig->disabled);
-        self::assertSame('custom-server', $withServerName->tlsConfig->serverName);
+        \Testo\Assert::false($withServerName->tlsConfig->disabled);
+        \Testo\Assert::same($withServerName->tlsConfig->serverName, 'custom-server');
 
         $withCerts = $roundTrip->profiles['tls_with_certs'];
-        self::assertFalse($withCerts->tlsConfig->disabled);
-        self::assertSame('ca-data', $withCerts->tlsConfig->rootCerts);
-        self::assertSame('key-data', $withCerts->tlsConfig->privateKey);
-        self::assertSame('cert-data', $withCerts->tlsConfig->certChain);
+        \Testo\Assert::false($withCerts->tlsConfig->disabled);
+        \Testo\Assert::same($withCerts->tlsConfig->rootCerts, 'ca-data');
+        \Testo\Assert::same($withCerts->tlsConfig->privateKey, 'key-data');
+        \Testo\Assert::same($withCerts->tlsConfig->certChain, 'cert-data');
     }
 
+    #[\Testo\Test]
     public function testToTomlRoundTripWithGrpcMetadata(): void
     {
         // Arrange: Profile with various gRPC metadata
@@ -958,17 +976,18 @@ final class ConfigTomlTestCase extends TestCase
         $roundTrip = ConfigToml::fromString($tomlString);
 
         // Assert: Verify gRPC metadata is preserved
-        self::assertCount(1, $roundTrip->profiles);
+        \Testo\Assert::count($roundTrip->profiles, 1);
         $profile = $roundTrip->profiles['with_meta'];
 
-        self::assertArrayHasKey('authorization', $profile->grpcMeta);
-        self::assertSame(['Bearer token123'], $profile->grpcMeta['authorization']);
-        self::assertArrayHasKey('x-custom-header', $profile->grpcMeta);
-        self::assertSame(['custom-value'], $profile->grpcMeta['x-custom-header']);
-        self::assertArrayHasKey('x-multi-header', $profile->grpcMeta);
-        self::assertSame(['value1', 'value2'], $profile->grpcMeta['x-multi-header']);
+        \Testo\Assert::array($profile->grpcMeta)->hasKeys('authorization');
+        \Testo\Assert::same($profile->grpcMeta['authorization'], ['Bearer token123']);
+        \Testo\Assert::array($profile->grpcMeta)->hasKeys('x-custom-header');
+        \Testo\Assert::same($profile->grpcMeta['x-custom-header'], ['custom-value']);
+        \Testo\Assert::array($profile->grpcMeta)->hasKeys('x-multi-header');
+        \Testo\Assert::same($profile->grpcMeta['x-multi-header'], ['value1', 'value2']);
     }
 
+    #[\Testo\Test]
     public function testToTomlRoundTripWithEmptyProfiles(): void
     {
         // Arrange: Empty configuration
@@ -979,9 +998,10 @@ final class ConfigTomlTestCase extends TestCase
         $roundTrip = ConfigToml::fromString($tomlString);
 
         // Assert: Should remain empty
-        self::assertEmpty($roundTrip->profiles);
+        \Testo\Assert::blank($roundTrip->profiles);
     }
 
+    #[\Testo\Test]
     public function testToTomlRoundTripPreservesProfileOrder(): void
     {
         // Arrange: Multiple profiles in specific order
@@ -996,9 +1016,9 @@ final class ConfigTomlTestCase extends TestCase
         $roundTrip = ConfigToml::fromString($tomlString);
 
         // Assert: All profiles should be present (order may vary due to TOML encoding)
-        self::assertCount(3, $roundTrip->profiles);
-        self::assertArrayHasKey('zebra', $roundTrip->profiles);
-        self::assertArrayHasKey('alpha', $roundTrip->profiles);
-        self::assertArrayHasKey('beta', $roundTrip->profiles);
+        \Testo\Assert::count($roundTrip->profiles, 3);
+        \Testo\Assert::array($roundTrip->profiles)->hasKeys('zebra');
+        \Testo\Assert::array($roundTrip->profiles)->hasKeys('alpha');
+        \Testo\Assert::array($roundTrip->profiles)->hasKeys('beta');
     }
 }

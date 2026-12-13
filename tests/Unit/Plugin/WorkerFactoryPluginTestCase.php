@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Plugin\AbstractPlugin;
@@ -23,12 +22,11 @@ use Temporal\WorkerFactory;
 
 /**
  * Acceptance tests for plugin integration with WorkerFactory.
- *
- * @group unit
- * @group plugin
  */
-class WorkerFactoryPluginTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'plugin')]
+class WorkerFactoryPluginTestCase
 {
+    #[\Testo\Test]
     public function testConfigureWorkerFactoryIsCalled(): void
     {
         $called = false;
@@ -55,12 +53,13 @@ class WorkerFactoryPluginTestCase extends TestCase
             pluginRegistry: new PluginRegistry([$plugin]),
         );
 
-        self::assertTrue($called);
+        \Testo\Assert::true($called);
     }
 
+    #[\Testo\Test]
     public function testConfigureWorkerFactoryModifiesDataConverter(): void
     {
-        $customConverter = $this->createMock(DataConverterInterface::class);
+        $customConverter = \JMac\Testing\Double::for(DataConverterInterface::class);
 
         $plugin = new class($customConverter) implements WorkerPluginInterface {
             use WorkerPluginTrait;
@@ -85,9 +84,10 @@ class WorkerFactoryPluginTestCase extends TestCase
             pluginRegistry: new PluginRegistry([$plugin]),
         );
 
-        self::assertSame($customConverter, $factory->getDataConverter());
+        \Testo\Assert::same($factory->getDataConverter(), $customConverter);
     }
 
+    #[\Testo\Test]
     public function testConfigureWorkerIsCalled(): void
     {
         $called = false;
@@ -121,10 +121,11 @@ class WorkerFactoryPluginTestCase extends TestCase
         );
         $factory->newWorker('my-queue');
 
-        self::assertTrue($called);
-        self::assertSame('my-queue', $receivedTaskQueue);
+        \Testo\Assert::true($called);
+        \Testo\Assert::same($receivedTaskQueue, 'my-queue');
     }
 
+    #[\Testo\Test]
     public function testConfigureWorkerModifiesWorkerOptions(): void
     {
         $customOptions = WorkerOptions::new()->withMaxConcurrentActivityExecutionSize(42);
@@ -153,9 +154,10 @@ class WorkerFactoryPluginTestCase extends TestCase
         );
         $worker = $factory->newWorker('test-queue');
 
-        self::assertSame(42, $worker->getOptions()->maxConcurrentActivityExecutionSize);
+        \Testo\Assert::same($worker->getOptions()->maxConcurrentActivityExecutionSize, 42);
     }
 
+    #[\Testo\Test]
     public function testInitializeWorkerIsCalled(): void
     {
         $receivedWorker = null;
@@ -184,9 +186,10 @@ class WorkerFactoryPluginTestCase extends TestCase
         );
         $worker = $factory->newWorker('test-queue');
 
-        self::assertSame($worker, $receivedWorker);
+        \Testo\Assert::same($receivedWorker, $worker);
     }
 
+    #[\Testo\Test]
     public function testInitializeWorkerReceivesCorrectTaskQueue(): void
     {
         $receivedTaskQueue = null;
@@ -215,9 +218,10 @@ class WorkerFactoryPluginTestCase extends TestCase
         );
         $factory->newWorker('my-task-queue');
 
-        self::assertSame('my-task-queue', $receivedTaskQueue);
+        \Testo\Assert::same($receivedTaskQueue, 'my-task-queue');
     }
 
+    #[\Testo\Test]
     public function testPluginHookOrder(): void
     {
         $order = [];
@@ -257,17 +261,18 @@ class WorkerFactoryPluginTestCase extends TestCase
             pluginRegistry: new PluginRegistry([$plugin]),
         );
 
-        self::assertSame(['configureWorkerFactory'], $order);
+        \Testo\Assert::same($order, ['configureWorkerFactory']);
 
         $factory->newWorker();
 
-        self::assertSame([
+        \Testo\Assert::same($order, [
             'configureWorkerFactory',
             'configureWorker',
             'initializeWorker',
-        ], $order);
+        ]);
     }
 
+    #[\Testo\Test]
     public function testMultiplePluginsCalledInOrder(): void
     {
         $order = [];
@@ -313,9 +318,10 @@ class WorkerFactoryPluginTestCase extends TestCase
         );
         $factory->newWorker();
 
-        self::assertSame(['first', 'second'], $order);
+        \Testo\Assert::same($order, ['first', 'second']);
     }
 
+    #[\Testo\Test]
     public function testConfigureWorkerCalledPerWorker(): void
     {
         $taskQueues = [];
@@ -345,9 +351,10 @@ class WorkerFactoryPluginTestCase extends TestCase
         $factory->newWorker('queue-a');
         $factory->newWorker('queue-b');
 
-        self::assertSame(['queue-a', 'queue-b'], $taskQueues);
+        \Testo\Assert::same($taskQueues, ['queue-a', 'queue-b']);
     }
 
+    #[\Testo\Test]
     public function testGetWorkerPluginsReturnsRegistered(): void
     {
         $plugin1 = new class('p1') extends AbstractPlugin {};
@@ -360,18 +367,18 @@ class WorkerFactoryPluginTestCase extends TestCase
         );
 
         $plugins = $factory->getPluginRegistry()->getPlugins(PluginInterface::class);
-        self::assertCount(2, $plugins);
-        self::assertSame($plugin1, $plugins[0]);
-        self::assertSame($plugin2, $plugins[1]);
+        \Testo\Assert::count($plugins, 2);
+        \Testo\Assert::same($plugins[0], $plugin1);
+        \Testo\Assert::same($plugins[1], $plugin2);
     }
 
+    #[\Testo\Test]
     public function testDuplicatePluginThrowsException(): void
     {
         $plugin1 = new class('dup') extends AbstractPlugin {};
         $plugin2 = new class('dup') extends AbstractPlugin {};
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Duplicate plugin "dup"');
+        \Testo\Expect::exception(\RuntimeException::class)->withMessageContaining('Duplicate plugin "dup"');
 
         new WorkerFactory(
             DataConverter::createDefault(),
@@ -380,6 +387,7 @@ class WorkerFactoryPluginTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testRunHookIsCalled(): void
     {
         $called = false;
@@ -408,9 +416,10 @@ class WorkerFactoryPluginTestCase extends TestCase
 
         $factory->run($this->mockHost());
 
-        self::assertTrue($called);
+        \Testo\Assert::true($called);
     }
 
+    #[\Testo\Test]
     public function testRunHookReceivesFactoryInstance(): void
     {
         $receivedFactory = null;
@@ -440,9 +449,10 @@ class WorkerFactoryPluginTestCase extends TestCase
 
         $factory->run($this->mockHost());
 
-        self::assertSame($factory, $receivedFactory);
+        \Testo\Assert::same($receivedFactory, $factory);
     }
 
+    #[\Testo\Test]
     public function testRunHookChainOrder(): void
     {
         $order = [];
@@ -498,14 +508,15 @@ class WorkerFactoryPluginTestCase extends TestCase
         $factory->run($this->mockHost());
 
         // First plugin is outermost: before in forward order, after in reverse (LIFO)
-        self::assertSame([
+        \Testo\Assert::same($order, [
             'first:before',
             'second:before',
             'second:after',
             'first:after',
-        ], $order);
+        ]);
     }
 
+    #[\Testo\Test]
     public function testRunHookCanWrapWithTryFinally(): void
     {
         $cleanupCalled = false;
@@ -538,9 +549,10 @@ class WorkerFactoryPluginTestCase extends TestCase
 
         $factory->run($this->mockHost());
 
-        self::assertTrue($cleanupCalled);
+        \Testo\Assert::true($cleanupCalled);
     }
 
+    #[\Testo\Test]
     public function testRunHookCanSkipNext(): void
     {
         $innerCalled = false;
@@ -585,10 +597,11 @@ class WorkerFactoryPluginTestCase extends TestCase
 
         $result = $factory->run($this->mockHost());
 
-        self::assertSame(42, $result);
-        self::assertFalse($innerCalled);
+        \Testo\Assert::same($result, 42);
+        \Testo\Assert::false($innerCalled);
     }
 
+    #[\Testo\Test]
     public function testRunHookFullLifecycleOrder(): void
     {
         $order = [];
@@ -640,15 +653,16 @@ class WorkerFactoryPluginTestCase extends TestCase
         $factory->newWorker();
         $factory->run($this->mockHost());
 
-        self::assertSame([
+        \Testo\Assert::same($order, [
             'configureWorkerFactory',
             'configureWorker',
             'initializeWorker',
             'run:before',
             'run:after',
-        ], $order);
+        ]);
     }
 
+    #[\Testo\Test]
     public function testRunHookReturnsValueFromRunLoop(): void
     {
         $factory = new WorkerFactory(
@@ -658,9 +672,10 @@ class WorkerFactoryPluginTestCase extends TestCase
 
         $result = $factory->run($this->mockHost());
 
-        self::assertSame(0, $result);
+        \Testo\Assert::same($result, 0);
     }
 
+    #[\Testo\Test]
     public function testDefaultTraitRunPassesThrough(): void
     {
         $plugin = new class('test.noop') extends AbstractPlugin {};
@@ -673,12 +688,12 @@ class WorkerFactoryPluginTestCase extends TestCase
 
         $result = $factory->run($this->mockHost());
 
-        self::assertSame(0, $result);
+        \Testo\Assert::same($result, 0);
     }
 
     private function mockRpc(): RPCConnectionInterface
     {
-        return $this->createMock(RPCConnectionInterface::class);
+        return \JMac\Testing\Double::for(RPCConnectionInterface::class);
     }
 
     /**
@@ -686,8 +701,8 @@ class WorkerFactoryPluginTestCase extends TestCase
      */
     private function mockHost(): HostConnectionInterface
     {
-        $host = $this->createMock(HostConnectionInterface::class);
-        $host->method('waitBatch')->willReturn(null);
+        $host = \JMac\Testing\Double::for(HostConnectionInterface::class);
+        $host->allows('waitBatch')->returns(null);
 
         return $host;
     }

@@ -5,40 +5,42 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Client\Common;
 
 use Generator;
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\Common\Paginator;
 
-final class PaginatorTestCase extends TestCase
+final class PaginatorTestCase
 {
+    #[\Testo\Test]
     public function testNextPage(): void
     {
         $paginator = Paginator::createFromGenerator($this->createGenerator(), null);
 
-        self::assertCount(3, $paginator->getPageItems());
-        self::assertCount(3, $paginator->getNextPage()->getPageItems());
-        self::assertNotNull($paginator->getNextPage());
+        \Testo\Assert::count($paginator->getPageItems(), 3);
+        \Testo\Assert::count($paginator->getNextPage()->getPageItems(), 3);
+        \Testo\Assert::notNull($paginator->getNextPage());
         // Next page is cached
-        self::assertSame($paginator->getNextPage(), $paginator->getNextPage());
-        self::assertNotNull($paginator->getNextPage()->getNextPage());
-        self::assertCount(1, $paginator->getNextPage()->getNextPage()->getPageItems());
-        self::assertNull($paginator->getNextPage()->getNextPage()->getNextPage());
+        \Testo\Assert::same($paginator->getNextPage(), $paginator->getNextPage());
+        \Testo\Assert::notNull($paginator->getNextPage()->getNextPage());
+        \Testo\Assert::count($paginator->getNextPage()->getNextPage()->getPageItems(), 1);
+        \Testo\Assert::null($paginator->getNextPage()->getNextPage()->getNextPage());
     }
 
+    #[\Testo\Test]
     public function testPageNumber(): void
     {
         $paginator = Paginator::createFromGenerator($this->createGenerator(), null);
 
-        self::assertSame(1, $paginator->getPageNumber());
-        self::assertSame(2, $paginator->getNextPage()->getPageNumber());
-        self::assertSame(3, $paginator->getNextPage()->getNextPage()->getPageNumber());
+        \Testo\Assert::same($paginator->getPageNumber(), 1);
+        \Testo\Assert::same($paginator->getNextPage()->getPageNumber(), 2);
+        \Testo\Assert::same($paginator->getNextPage()->getNextPage()->getPageNumber(), 3);
     }
 
+    #[\Testo\Test]
     public function testIterator(): void
     {
         $paginator = Paginator::createFromGenerator($this->createGenerator(), null);
 
         $array = \iterator_to_array($paginator);
-        self::assertCount(7, $array);
+        \Testo\Assert::count($array, 7);
     }
 
     /**

@@ -17,6 +17,7 @@ use Temporal\Tests\Unit\AbstractUnit;
 
 final class FailureConverterTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testApplicationFailureCanTransferData(): void
     {
         $exception = new ApplicationFailure(
@@ -32,10 +33,11 @@ final class FailureConverterTestCase extends AbstractUnit
             DataConverter::createDefault(),
         );
 
-        $this->assertSame('abc', $restoredDetails->getValue(0));
-        $this->assertSame(123, $restoredDetails->getValue(1));
+        \Testo\Assert::same($restoredDetails->getValue(0), 'abc');
+        \Testo\Assert::same($restoredDetails->getValue(1), 123);
     }
 
+    #[\Testo\Test]
     public function testStackTraceStringForAdditionalContext(): void
     {
         $trace = FailureConverter::mapExceptionToFailure(
@@ -43,17 +45,10 @@ final class FailureConverterTestCase extends AbstractUnit
             DataConverter::createDefault(),
         )->getStackTrace();
 
-        self::assertStringContainsString(
-            'Temporal\Tests\Unit\Exception\FailureConverterTestCase->testStackTraceStringForAdditionalContext()',
-            $trace,
-        );
-
-        self::assertStringContainsString(
-            'PHPUnit\Framework\TestCase->runTest()',
-            $trace,
-        );
+        \Testo\Assert::string($trace)->contains('Temporal\Tests\Unit\Exception\FailureConverterTestCase->testStackTraceStringForAdditionalContext()')->contains('Testo\Core\Internal\DefaultTestHandler->__invoke(Testo\Core\Context\TestInfo)');
     }
 
+    #[\Testo\Test]
     public function testStackTraceStringForAdditionalContextEvenWhenClassIsNotPresented(): void
     {
         $previous = \ini_get('zend.exception_ignore_args');
@@ -68,34 +63,18 @@ final class FailureConverterTestCase extends AbstractUnit
             \ini_set('zend.exception_ignore_args', $previous);
         }
 
-        self::assertStringContainsString(
-            '[internal function]',
-            $trace,
-        );
+        \Testo\Assert::string($trace)->contains('[internal function]');
 
         if (\PHP_VERSION_ID < 80400) {
-            self::assertStringContainsString(
-                'Temporal\Tests\Unit\Exception\FailureConverterTestCase->Temporal\Tests\Unit\Exception\{closure}()',
-                $trace,
-            );
+            \Testo\Assert::string($trace)->contains('Temporal\Tests\Unit\Exception\FailureConverterTestCase->Temporal\Tests\Unit\Exception\{closure}()');
         } else {
-            self::assertStringContainsString(
-                'Temporal\Tests\Unit\Exception\FailureConverterTestCase->{closure:Temporal\Tests\Unit\Exception\FailureConverterTestCase::testStackTraceStringForAdditionalContextEvenWhenClassIsNotPresented()',
-                $trace,
-            );
+            \Testo\Assert::string($trace)->contains('Temporal\Tests\Unit\Exception\FailureConverterTestCase->{closure:Temporal\Tests\Unit\Exception\FailureConverterTestCase::testStackTraceStringForAdditionalContextEvenWhenClassIsNotPresented()');
         }
 
-        self::assertStringContainsString(
-            'call_user_func(Closure)',
-            $trace,
-        );
-
-        self::assertStringContainsString(
-            'PHPUnit\Framework\TestCase->runTest()',
-            $trace,
-        );
+        \Testo\Assert::string($trace)->contains('call_user_func(Closure)')->contains('Testo\Core\Internal\DefaultTestHandler->__invoke(Testo\Core\Context\TestInfo)');
     }
 
+    #[\Testo\Test]
     public function testStackTraceStringWithoutExceptionArgs(): void
     {
         $previous = \ini_get('zend.exception_ignore_args');
@@ -110,12 +89,10 @@ final class FailureConverterTestCase extends AbstractUnit
             \ini_set('zend.exception_ignore_args', $previous);
         }
 
-        self::assertStringContainsString(
-            'call_user_func()',
-            $trace,
-        );
+        \Testo\Assert::string($trace)->contains('call_user_func()');
     }
 
+    #[\Testo\Test]
     public function testMapFailureToException(): void
     {
         $converter = DataConverter::createDefault();
@@ -130,17 +107,18 @@ final class FailureConverterTestCase extends AbstractUnit
 
         $exception = FailureConverter::mapFailureToException($failure, $converter);
 
-        $this->assertInstanceOf(ApplicationFailure::class, $exception);
-        $this->assertSame('testType', $exception->getType());
-        $this->assertTrue($exception->isNonRetryable());
-        $this->assertSame(['foo', 'bar'], $exception->getDetails()->getValues());
+        \Testo\Assert::instanceOf($exception, ApplicationFailure::class);
+        \Testo\Assert::same($exception->getType(), 'testType');
+        \Testo\Assert::true($exception->isNonRetryable());
+        \Testo\Assert::same($exception->getDetails()->getValues(), ['foo', 'bar']);
         // Next retry delay
-        $this->assertSame(13, $exception->getNextRetryDelay()->seconds);
-        $this->assertSame(15, $exception->getNextRetryDelay()->microseconds);
-        $this->assertTrue($exception->hasOriginalStackTrace());
-        $this->assertSame("test stack trace:\n#1\n#2\n#3", $exception->getOriginalStackTrace());
+        \Testo\Assert::same($exception->getNextRetryDelay()->seconds, 13);
+        \Testo\Assert::same($exception->getNextRetryDelay()->microseconds, 15);
+        \Testo\Assert::true($exception->hasOriginalStackTrace());
+        \Testo\Assert::same($exception->getOriginalStackTrace(), "test stack trace:\n#1\n#2\n#3");
     }
 
+    #[\Testo\Test]
     public function testMapExceptionToFailureWithNextRetryDelay(): void
     {
         $converter = DataConverter::createDefault();
@@ -154,16 +132,17 @@ final class FailureConverterTestCase extends AbstractUnit
 
         $failure = FailureConverter::mapExceptionToFailure($exception, $converter);
 
-        $this->assertSame('type', $failure->getApplicationFailureInfo()->getType());
-        $this->assertTrue($failure->getApplicationFailureInfo()->getNonRetryable());
-        $this->assertSame(['foo', 'bar'], EncodedValues::fromPayloads(
+        \Testo\Assert::same($failure->getApplicationFailureInfo()->getType(), 'type');
+        \Testo\Assert::true($failure->getApplicationFailureInfo()->getNonRetryable());
+        \Testo\Assert::same(EncodedValues::fromPayloads(
             $failure->getApplicationFailureInfo()->getDetails(),
             $converter,
-        )->getValues());
-        $this->assertSame(5 * 60 + 13, $failure->getApplicationFailureInfo()->getNextRetryDelay()->getSeconds());
-        $this->assertSame(15_000, $failure->getApplicationFailureInfo()->getNextRetryDelay()->getNanos());
+        )->getValues(), ['foo', 'bar']);
+        \Testo\Assert::same($failure->getApplicationFailureInfo()->getNextRetryDelay()->getSeconds(), 5 * 60 + 13);
+        \Testo\Assert::same($failure->getApplicationFailureInfo()->getNextRetryDelay()->getNanos(), 15_000);
     }
 
+    #[\Testo\Test]
     public function testMapExceptionToFailure(): void
     {
         $converter = DataConverter::createDefault();
@@ -175,13 +154,14 @@ final class FailureConverterTestCase extends AbstractUnit
 
         $failure = FailureConverter::mapExceptionToFailure($exception, $converter);
 
-        $this->assertSame('type', $failure->getApplicationFailureInfo()->getType());
-        $this->assertTrue($failure->getApplicationFailureInfo()->getNonRetryable());
-        $this->assertEmpty($failure->getApplicationFailureInfo()->getDetails());
-        $this->assertNull($failure->getApplicationFailureInfo()->getNextRetryDelay());
-        $this->assertSame(0, $failure->getApplicationFailureInfo()->getCategory());
+        \Testo\Assert::same($failure->getApplicationFailureInfo()->getType(), 'type');
+        \Testo\Assert::true($failure->getApplicationFailureInfo()->getNonRetryable());
+        \Testo\Assert::null($failure->getApplicationFailureInfo()->getDetails());
+        \Testo\Assert::null($failure->getApplicationFailureInfo()->getNextRetryDelay());
+        \Testo\Assert::same($failure->getApplicationFailureInfo()->getCategory(), 0);
     }
 
+    #[\Testo\Test]
     public function testMapAppFailureWithCategory(): void
     {
         $converter = DataConverter::createDefault();
@@ -195,7 +175,7 @@ final class FailureConverterTestCase extends AbstractUnit
         $failure = FailureConverter::mapExceptionToFailure($exception, $converter);
         $newException = FailureConverter::mapFailureToException($failure, $converter);
 
-        self::assertInstanceOf(ApplicationFailure::class, $newException);
-        $this->assertSame(ApplicationErrorCategory::Benign, $newException->getApplicationErrorCategory());
+        \Testo\Assert::instanceOf($newException, ApplicationFailure::class);
+        \Testo\Assert::same($newException->getApplicationErrorCategory(), ApplicationErrorCategory::Benign);
     }
 }

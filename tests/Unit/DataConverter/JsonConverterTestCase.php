@@ -17,10 +17,7 @@ use Temporal\DataConverter\PayloadConverterInterface;
 use Temporal\DataConverter\Type;
 use Temporal\Tests\Unit\AbstractUnit;
 
-/**
- * @group unit
- * @group data-converter
- */
+#[\Testo\Filter\Group('unit', 'data-converter')]
 class JsonConverterTestCase extends AbstractUnit
 {
     protected function create(): PayloadConverterInterface
@@ -28,6 +25,7 @@ class JsonConverterTestCase extends AbstractUnit
         return new JsonConverter();
     }
 
+    #[\Testo\Test]
     public function testUuidToPayload(): void
     {
         $converter = $this->create();
@@ -36,22 +34,20 @@ class JsonConverterTestCase extends AbstractUnit
 
         $payload = $converter->toPayload($dto);
 
-        $this->assertNotNull($payload);
-        $this->assertSame(
-            \json_encode((string)$dto),
-            $payload->getData(),
-        );
+        \Testo\Assert::notNull($payload);
+        \Testo\Assert::same($payload->getData(), \json_encode((string)$dto));
     }
 
+    #[\Testo\Test]
     public function testNullFromPayload(): void
     {
         $converter = $this->create();
         $payload   = $converter->toPayload(null);
 
-        $this->assertNotNull($payload);
+        \Testo\Assert::notNull($payload);
 
         $value = $converter->fromPayload($payload, new Type(Type::TYPE_STRING, allowsNull: true));
 
-        $this->assertNull($value);
+        \Testo\Assert::null($value);
     }
 }

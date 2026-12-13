@@ -18,14 +18,14 @@ final class MockSearchAttributeInterceptorTestCase extends TestCase
     private InMemorySearchAttributeInvocationCache $cache;
     private MockSearchAttributeInterceptor $interceptor;
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->cache = new InMemorySearchAttributeInvocationCache();
         $this->interceptor = new MockSearchAttributeInterceptor($this->cache);
-
-        parent::setUp();
     }
 
+    #[\Testo\Test]
     public function testTypedUpsertIsSwallowedAndRecorded(): void
     {
         $request = new UpsertTypedSearchAttributes([
@@ -42,20 +42,21 @@ final class MockSearchAttributeInterceptorTestCase extends TestCase
             },
         );
 
-        self::assertFalse($nextCalled);
+        \Testo\Assert::false($nextCalled);
 
         $resolved = 'unresolved';
         $result->then(static function ($value) use (&$resolved): void {
             $resolved = $value;
         });
-        self::assertNull($resolved);
+        \Testo\Assert::null($resolved);
 
-        self::assertTrue($this->cache->wasUpserted('CustomKeyword'));
-        self::assertSame('set', $this->cache->getUpsert('CustomKeyword')['operation']);
-        self::assertSame('CustomValue', $this->cache->getUpsert('CustomKeyword')['value']);
-        self::assertSame(42, $this->cache->getUpsert('CustomInt')['value']);
+        \Testo\Assert::true($this->cache->wasUpserted('CustomKeyword'));
+        \Testo\Assert::same($this->cache->getUpsert('CustomKeyword')['operation'], 'set');
+        \Testo\Assert::same($this->cache->getUpsert('CustomKeyword')['value'], 'CustomValue');
+        \Testo\Assert::same($this->cache->getUpsert('CustomInt')['value'], 42);
     }
 
+    #[\Testo\Test]
     public function testTypedUnsetIsRecordedAsUnset(): void
     {
         $request = new UpsertTypedSearchAttributes([
@@ -65,10 +66,11 @@ final class MockSearchAttributeInterceptorTestCase extends TestCase
         $this->interceptor->handleOutboundRequest($request, static fn() => resolve(null));
 
         $entry = $this->cache->getUpsert('Removed');
-        self::assertSame('unset', $entry['operation']);
-        self::assertArrayNotHasKey('value', $entry);
+        \Testo\Assert::same($entry['operation'], 'unset');
+        \Testo\Assert::array($entry)->doesNotHaveKeys('value');
     }
 
+    #[\Testo\Test]
     public function testDatetimeValueIsStoredRawNotStringified(): void
     {
         $when = new \DateTimeImmutable('2026-07-28T12:00:00.500000+00:00');
@@ -78,9 +80,10 @@ final class MockSearchAttributeInterceptorTestCase extends TestCase
 
         $this->interceptor->handleOutboundRequest($request, static fn() => resolve(null));
 
-        self::assertSame($when, $this->cache->getUpsert('When')['value']);
+        \Testo\Assert::same($this->cache->getUpsert('When')['value'], $when);
     }
 
+    #[\Testo\Test]
     public function testCollisionAndNumericNamesRecordCleanly(): void
     {
         $request = new UpsertTypedSearchAttributes([
@@ -91,12 +94,13 @@ final class MockSearchAttributeInterceptorTestCase extends TestCase
 
         $this->interceptor->handleOutboundRequest($request, static fn() => resolve(null));
 
-        self::assertSame('idx', $this->cache->getUpsert('index')['value']);
-        self::assertSame('year', $this->cache->getUpsert('2024')['value']);
-        self::assertTrue($this->cache->wasUpserted('index'));
-        self::assertCount(3, $this->cache->all());
+        \Testo\Assert::same($this->cache->getUpsert('index')['value'], 'idx');
+        \Testo\Assert::same($this->cache->getUpsert('2024')['value'], 'year');
+        \Testo\Assert::true($this->cache->wasUpserted('index'));
+        \Testo\Assert::count($this->cache->all(), 3);
     }
 
+    #[\Testo\Test]
     public function testUntypedUpsertPassesThroughAndForwardsResult(): void
     {
         $request = new UpsertSearchAttributes(['attr1' => 'value']);
@@ -110,13 +114,13 @@ final class MockSearchAttributeInterceptorTestCase extends TestCase
             },
         );
 
-        self::assertTrue($nextCalled);
-        self::assertFalse($this->cache->wasUpserted('attr1'));
+        \Testo\Assert::true($nextCalled);
+        \Testo\Assert::false($this->cache->wasUpserted('attr1'));
 
         $forwarded = null;
         $result->then(static function ($value) use (&$forwarded): void {
             $forwarded = $value;
         });
-        self::assertSame($request, $forwarded);
+        \Testo\Assert::same($forwarded, $request);
     }
 }

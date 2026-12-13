@@ -19,10 +19,11 @@ final class GetVersionTestCase extends AbstractUnit
     /** @var WorkerMock|WorkerInterface */
     private $worker;
 
+    #[\Testo\Assert\ExpectNoAssertions]
+    #[\Testo\Test]
     public function testVersionIsRetrieved(): void
     {
         // We don't have native PHPUnit assertions in this scenario
-        $this->expectNotToPerformAssertions();
 
         $this->worker->registerWorkflowObject(
             new
@@ -51,11 +52,10 @@ final class GetVersionTestCase extends AbstractUnit
         $this->factory->run($this->worker);
     }
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->factory = WorkerFactoryMock::create();
         $this->worker = $this->factory->newWorker();
-
-        parent::setUp();
     }
 }

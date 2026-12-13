@@ -4,20 +4,14 @@ declare(strict_types=1);
 
 namespace DataConverter;
 
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Common\V1\Payloads;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\Type;
 use Temporal\Workflow\ReturnType;
 
-/**
- * @group unit
- * @group protocol
- */
-final class EncodedValuesTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'protocol')]
+final class EncodedValuesTestCase
 {
     public static function getNotNullableTypes(): iterable
     {
@@ -66,70 +60,72 @@ final class EncodedValuesTestCase extends TestCase
         yield 'union' => [self::getReturnType(static fn(): int|string|null => null)];
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function nullValuesAreReturned(): void
     {
         $encodedValues = EncodedValues::fromValues([null, 'something'], new DataConverter());
-        $this->assertNull($encodedValues->getValue(0));
+        \Testo\Assert::null($encodedValues->getValue(0));
     }
 
-    #[Test]
-    #[DataProvider('getNullableTypes')]
+    #[\Testo\Test]
+    #[\Testo\Data\DataProvider('getNullableTypes')]
     public function payloadWithoutValueDecoding(mixed $type): void
     {
         $encodedValues = EncodedValues::fromPayloadCollection(new \ArrayIterator([]));
 
-        self::assertNull($encodedValues->getValue(0, $type));
+        \Testo\Assert::null($encodedValues->getValue(0, $type));
     }
 
-    #[Test]
-    #[DataProvider('getNotNullableTypes')]
+    #[\Testo\Test]
+    #[\Testo\Data\DataProvider('getNotNullableTypes')]
     public function payloadWithoutValueDecodingNotNullable(mixed $type): void
     {
         $encodedValues = EncodedValues::fromPayloadCollection(new \ArrayIterator([
             new Payloads(),
         ]));
 
-        self::expectException(\LogicException::class);
-        self::expectExceptionMessage('DataConverter is not set');
+        \Testo\Expect::exception(\LogicException::class)->withMessageContaining('DataConverter is not set');
 
         $encodedValues->getValue(0, $type);
     }
 
+    #[\Testo\Test]
     public function testEmpty(): void
     {
         $ev = EncodedValues::empty();
 
-        $this->assertInstanceOf(EncodedValues::class, $ev);
-        $this->assertEmpty($ev->getValues());
-        $this->assertNull($ev->getValue(0));
+        \Testo\Assert::instanceOf($ev, EncodedValues::class);
+        \Testo\Assert::blank($ev->getValues());
+        \Testo\Assert::null($ev->getValue(0));
     }
 
+    #[\Testo\Test]
     public function testGetValuesFromEmptyPayloads(): void
     {
         $dataConverter = new DataConverter();
         $ev = EncodedValues::fromPayloads(new Payloads(), $dataConverter);
 
-        $this->assertInstanceOf(EncodedValues::class, $ev);
-        $this->assertEmpty($ev->getValues());
-        $this->assertNull($ev->getValue(0));
+        \Testo\Assert::instanceOf($ev, EncodedValues::class);
+        \Testo\Assert::blank($ev->getValues());
+        \Testo\Assert::null($ev->getValue(0));
     }
 
+    #[\Testo\Test]
     public function testGetValueFromEmptyValues(): void
     {
         $ev = EncodedValues::fromValues([]);
 
-        $this->assertInstanceOf(EncodedValues::class, $ev);
-        $this->assertEmpty($ev->getValues());
-        $this->assertNull($ev->getValue(0));
+        \Testo\Assert::instanceOf($ev, EncodedValues::class);
+        \Testo\Assert::blank($ev->getValues());
+        \Testo\Assert::null($ev->getValue(0));
     }
 
+    #[\Testo\Test]
     public function testOutOfBounds(): void
     {
         $ev = EncodedValues::fromValues([]);
 
-        $this->expectException(\OutOfBoundsException::class);
-        $this->expectExceptionMessage('Index 1 is out of bounds.');
+        \Testo\Expect::exception(\OutOfBoundsException::class)->withMessageContaining('Index 1 is out of bounds.');
 
         $ev->getValue(1);
     }

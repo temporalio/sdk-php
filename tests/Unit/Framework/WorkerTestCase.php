@@ -11,7 +11,6 @@ use Temporal\Worker\WorkerInterface;
 use Temporal\Workflow;
 use Temporal\Workflow\WorkflowMethod;
 
-use function PHPUnit\Framework\assertFalse;
 
 /**
  * @internal
@@ -23,6 +22,7 @@ final class WorkerTestCase extends AbstractUnit
     /** @var WorkerMock|WorkerInterface */
     private $worker;
 
+    #[\Testo\Test]
     public function testRunWorker(): void
     {
         $this->worker->registerWorkflowObject(
@@ -33,7 +33,7 @@ final class WorkerTestCase extends AbstractUnit
                 public function handler(): iterable
                 {
                     $result = yield Workflow::awaitWithTimeout(5, static fn() => false);
-                    assertFalse($result);
+                    \Testo\Assert::false($result);
                     return $result;
                 }
             },
@@ -44,6 +44,7 @@ final class WorkerTestCase extends AbstractUnit
         $this->factory->run($this->worker);
     }
 
+    #[\Testo\Test]
     public function testDynamicWorkflowReceivesActualTypeAndRawArguments(): void
     {
         $this->worker->registerWorkflowObject(
@@ -65,9 +66,10 @@ final class WorkerTestCase extends AbstractUnit
         $this->worker->assertWorkflowReturns(['RuntimeDefinedWorkflow', ['alpha', 42]]);
 
         $this->factory->run($this->worker);
-        self::assertCount(1, $this->worker->getWorkflows());
+        \Testo\Assert::count($this->worker->getWorkflows(), 1);
     }
 
+    #[\Testo\Test]
     public function testNamedWorkflowTakesPrecedenceOverDynamicWorkflow(): void
     {
         $this->worker->registerWorkflowObject(
@@ -97,9 +99,10 @@ final class WorkerTestCase extends AbstractUnit
         $this->worker->assertWorkflowReturns('named');
 
         $this->factory->run($this->worker);
-        self::assertCount(2, $this->worker->getWorkflows());
+        \Testo\Assert::count($this->worker->getWorkflows(), 2);
     }
 
+    #[\Testo\Test]
     public function testEachWorkerCanRegisterOneDynamicWorkflow(): void
     {
         $secondWorker = $this->factory->newWorker('other-task-queue');
@@ -114,16 +117,15 @@ final class WorkerTestCase extends AbstractUnit
         );
         $secondWorker->registerWorkflowTypes(PerWorkerDynamicWorkflow::class);
 
-        self::assertCount(1, $this->worker->getWorkflows());
-        self::assertCount(1, $secondWorker->getWorkflows());
+        \Testo\Assert::count($this->worker->getWorkflows(), 1);
+        \Testo\Assert::count($secondWorker->getWorkflows(), 1);
     }
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->factory = WorkerFactoryMock::create();
         $this->worker = $this->factory->newWorker();
-
-        parent::setUp();
     }
 }
 

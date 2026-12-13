@@ -31,25 +31,23 @@ use Temporal\Worker\WorkerOptions;
 
 final class GetWorkerInfoTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testDynamicWorkflowFlagIsAdvertised(): void
     {
         $reader = new WorkflowReader(new AttributeReader());
-        $worker = $this->createMock(WorkerInterface::class);
+        $worker = \JMac\Testing\Double::for(WorkerInterface::class);
         $options = WorkerOptions::new();
 
-        $worker->method('getID')->willReturn('test-queue');
-        $worker->method('getOptions')->willReturn($options);
-        $worker->method('getWorkflows')->willReturn([
+        $worker->allows('getID')->returns('test-queue');
+        $worker->allows('getOptions')->returns($options);
+        $worker->allows('getWorkflows')->returns([
             $reader->fromClass(WorkflowWithDynamic::class),
             $reader->fromClass(SimpleWorkflow::class),
         ]);
-        $worker->method('getActivities')->willReturn([]);
+        $worker->allows('getActivities')->returns([]);
 
-        $marshaller = $this->createMock(MarshallerInterface::class);
-        $marshaller->expects($this->once())
-            ->method('marshal')
-            ->with($options)
-            ->willReturn([]);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
+        $marshaller->expects('marshal')->times(1)->with($options, \JMac\Testing\Matching\Argument::remaining())->returns([]);
 
         $router = new GetWorkerInfo(
             new ArrayRepository([$worker]),
@@ -65,28 +63,29 @@ final class GetWorkerInfoTestCase extends AbstractUnit
 
         $router->handle(new GetWorkerInfoRequest(), [], $resolver);
 
-        self::assertInstanceOf(RawValue::class, $response);
+        \Testo\Assert::instanceOf($response, RawValue::class);
         $response = DataConverter::createDefault()->fromPayload(
             $response->getPayload(),
             Type::TYPE_ANY,
         );
-        self::assertSame(true, $response->Workflows[0]->dynamic);
-        self::assertSame(false, $response->Workflows[1]->dynamic);
+        \Testo\Assert::same($response->Workflows[0]->dynamic, true);
+        \Testo\Assert::same($response->Workflows[1]->dynamic, false);
     }
 
+    #[\Testo\Test]
     public function testWorkerInfoStaysPlainUnderCustomConverter(): void
     {
-        $worker = $this->createMock(WorkerInterface::class);
-        $worker->method('getID')->willReturn('my-tq');
-        $worker->method('getOptions')->willReturn(WorkerOptions::new());
-        $worker->method('getWorkflows')->willReturn([]);
-        $worker->method('getActivities')->willReturn([]);
+        $worker = \JMac\Testing\Double::for(WorkerInterface::class);
+        $worker->allows('getID')->returns('my-tq');
+        $worker->allows('getOptions')->returns(WorkerOptions::new());
+        $worker->allows('getWorkflows')->returns([]);
+        $worker->allows('getActivities')->returns([]);
 
         $queues = new ArrayRepository();
         $queues->add($worker);
 
-        $marshaller = $this->createMock(MarshallerInterface::class);
-        $marshaller->method('marshal')->willReturn([]);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
+        $marshaller->allows('marshal')->returns([]);
 
         $router = new GetWorkerInfo($queues, $marshaller, ServiceCredentials::create(), new PluginRegistry([]));
 
@@ -97,7 +96,7 @@ final class GetWorkerInfoTestCase extends AbstractUnit
         });
         $router->handle(new GetWorkerInfoRequest(), [], $resolver);
 
-        self::assertInstanceOf(EncodedValues::class, $captured);
+        \Testo\Assert::instanceOf($captured, EncodedValues::class);
 
         $captured->setDataConverter(new DataConverter(
             new NullConverter(),
@@ -109,7 +108,7 @@ final class GetWorkerInfoTestCase extends AbstractUnit
 
         $payload = $captured->toPayloads()->getPayloads()[0];
 
-        self::assertSame('json/plain', $payload->getMetadata()['encoding']);
+        \Testo\Assert::same($payload->getMetadata()['encoding'], 'json/plain');
     }
 }
 

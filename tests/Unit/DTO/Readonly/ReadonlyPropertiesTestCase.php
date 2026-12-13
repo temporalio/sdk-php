@@ -16,6 +16,7 @@ use Temporal\Tests\Unit\DTO\AbstractDTOMarshalling;
 
 class ReadonlyPropertiesTestCase extends AbstractDTOMarshalling
 {
+    #[\Testo\Test]
     public function testMarshalling(): void
     {
         $dto = new ReadonlyPropertiesDTO(
@@ -31,7 +32,7 @@ class ReadonlyPropertiesTestCase extends AbstractDTOMarshalling
         $payload = $converter->toPayload($dto);
         $fromPayload = $converter->fromPayload($payload, ReadonlyPropertiesDTO::class);
 
-        self::assertEquals($dto, $fromPayload);
+        \Testo\Assert::equals($fromPayload, $dto);
 
         $marshaled = $this->marshal($dto);
         $unmarshaled = $this->unmarshal(
@@ -39,6 +40,6 @@ class ReadonlyPropertiesTestCase extends AbstractDTOMarshalling
             $reflection->newInstanceWithoutConstructor()
         );
 
-        self::assertEquals($dto, $unmarshaled);
+        \Testo\Assert::equals($unmarshaled, $dto);
     }
 }

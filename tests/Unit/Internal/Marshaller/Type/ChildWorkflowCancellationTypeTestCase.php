@@ -4,47 +4,50 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Marshaller\Type;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Marshaller\Type\ChildWorkflowCancellationType;
 use Temporal\Workflow\ChildWorkflowCancellationType as Policy;
 
-#[CoversClass(ChildWorkflowCancellationType::class)]
-final class ChildWorkflowCancellationTypeTestCase extends TestCase
+#[\Testo\Codecov\Covers(ChildWorkflowCancellationType::class)]
+final class ChildWorkflowCancellationTypeTestCase
 {
     private ChildWorkflowCancellationType $type;
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $this->type = new ChildWorkflowCancellationType($marshaller);
     }
 
+    #[\Testo\Test]
     public function testParseTrue(): void
     {
-        $this->assertSame(Policy::WAIT_CANCELLATION_COMPLETED, $this->type->parse(true, null));
+        \Testo\Assert::same($this->type->parse(true, null), Policy::WAIT_CANCELLATION_COMPLETED);
     }
 
+    #[\Testo\Test]
     public function testParseFalse(): void
     {
-        $this->assertSame(Policy::TRY_CANCEL, $this->type->parse(false, null));
+        \Testo\Assert::same($this->type->parse(false, null), Policy::TRY_CANCEL);
     }
 
+    #[\Testo\Test]
     public function testSerializeWaitCancellationCompleted(): void
     {
-        $this->assertTrue($this->type->serialize(Policy::WAIT_CANCELLATION_COMPLETED));
+        \Testo\Assert::true($this->type->serialize(Policy::WAIT_CANCELLATION_COMPLETED));
     }
 
+    #[\Testo\Test]
     public function testSerializeTryCancel(): void
     {
-        $this->assertFalse($this->type->serialize(Policy::TRY_CANCEL));
+        \Testo\Assert::false($this->type->serialize(Policy::TRY_CANCEL));
     }
 
+    #[\Testo\Test]
     public function testSerializeUnsupportedOption(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('is currently not supported');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('is currently not supported');
 
         $this->type->serialize(Policy::ABANDON);
     }

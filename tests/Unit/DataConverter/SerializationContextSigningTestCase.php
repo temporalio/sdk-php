@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\DataConverter;
 
-use PHPUnit\Framework\Attributes\CoversClass;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\DataConverter\ActivitySerializationContext;
 use Temporal\DataConverter\DataConverter;
@@ -25,10 +24,11 @@ use Temporal\DataConverter\Type;
 use Temporal\DataConverter\WorkflowSerializationContext;
 use Temporal\Tests\Unit\AbstractUnit;
 
-#[CoversClass(EncodedValues::class)]
-#[CoversClass(DataConverter::class)]
+#[\Testo\Codecov\Covers(EncodedValues::class)]
+#[\Testo\Codecov\Covers(DataConverter::class)]
 final class SerializationContextSigningTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testWorkflowContextRoundTripWithMatchingContext(): void
     {
         $context = new WorkflowSerializationContext('default', 'wf-1');
@@ -37,9 +37,10 @@ final class SerializationContextSigningTestCase extends AbstractUnit
 
         $decoded = EncodedValues::fromPayloads($payloads, self::signingConverter($context));
 
-        self::assertSame('payload', $decoded->getValue(0, Type::TYPE_STRING));
+        \Testo\Assert::same($decoded->getValue(0, Type::TYPE_STRING), 'payload');
     }
 
+    #[\Testo\Test]
     public function testWorkflowContextSignatureMismatchFailsDecode(): void
     {
         $encodeContext = new WorkflowSerializationContext('default', 'wf-A');
@@ -49,11 +50,11 @@ final class SerializationContextSigningTestCase extends AbstractUnit
 
         $decoded = EncodedValues::fromPayloads($payloads, self::signingConverter($decodeContext));
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Signature mismatch: expected "wf-B", got "wf-A"');
+        \Testo\Expect::exception(\RuntimeException::class)->withMessageContaining('Signature mismatch: expected "wf-B", got "wf-A"');
         $decoded->getValue(0, Type::TYPE_STRING);
     }
 
+    #[\Testo\Test]
     public function testActivityContextSignatureMismatchFailsDecode(): void
     {
         $encodeContext = new ActivitySerializationContext(
@@ -73,17 +74,17 @@ final class SerializationContextSigningTestCase extends AbstractUnit
 
         $decoded = EncodedValues::fromPayloads($payloads, self::signingConverter($decodeContext));
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Signature mismatch: expected "wf-1:Refund", got "wf-1:Charge"');
+        \Testo\Expect::exception(\RuntimeException::class)->withMessageContaining('Signature mismatch: expected "wf-1:Refund", got "wf-1:Charge"');
         $decoded->getValue(0, Type::TYPE_STRING);
     }
 
+    #[\Testo\Test]
     public function testStandaloneActivityContextAllowsNullWorkflowFields(): void
     {
         $context = new ActivitySerializationContext(namespace: 'default', activityType: 'Charge', taskQueue: 'tq');
 
-        self::assertNull($context->getWorkflowId());
-        self::assertNull($context->workflowType);
+        \Testo\Assert::null($context->getWorkflowId());
+        \Testo\Assert::null($context->workflowType);
 
         $payloads = EncodedValues::fromValues(['payload'], self::signingConverter($context))->toPayloads();
 
@@ -94,7 +95,7 @@ final class SerializationContextSigningTestCase extends AbstractUnit
             ),
         );
 
-        self::assertSame('payload', $decoded->getValue(0, Type::TYPE_STRING));
+        \Testo\Assert::same($decoded->getValue(0, Type::TYPE_STRING), 'payload');
     }
 
     private static function signingConverter(SerializationContext $context): DataConverterInterface

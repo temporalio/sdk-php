@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\DataConverter;
 
-use PHPUnit\Framework\Attributes\CoversClass;
 use Temporal\DataConverter\EncodedCollection;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\Type;
@@ -12,10 +11,11 @@ use Temporal\DataConverter\WorkflowSerializationContext;
 use Temporal\Tests\Unit\AbstractUnit;
 use Temporal\Tests\Unit\DataConverter\Stub\ContextStampingConverter;
 
-#[CoversClass(EncodedValues::class)]
-#[CoversClass(EncodedCollection::class)]
+#[\Testo\Codecov\Covers(EncodedValues::class)]
+#[\Testo\Codecov\Covers(EncodedCollection::class)]
 final class SerializationContextValuesTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testContextIsAppliedOnEncode(): void
     {
         $context = new WorkflowSerializationContext('default', 'wf-1');
@@ -25,9 +25,10 @@ final class SerializationContextValuesTestCase extends AbstractUnit
 
         $payload = $values->toPayloads()->getPayloads()[0];
 
-        self::assertSame('wf-1', $payload->getMetadata()['ctx']);
+        \Testo\Assert::same($payload->getMetadata()['ctx'], 'wf-1');
     }
 
+    #[\Testo\Test]
     public function testContextIsAppliedOnDecode(): void
     {
         $context = new WorkflowSerializationContext('default', 'wf-7');
@@ -41,9 +42,10 @@ final class SerializationContextValuesTestCase extends AbstractUnit
             ->withSerializationContext($context);
         $decoded->getValue(0, Type::TYPE_STRING);
 
-        self::assertContains('from:wf-7', $log->getArrayCopy());
+        \Testo\Assert::contains($log->getArrayCopy(), 'from:wf-7');
     }
 
+    #[\Testo\Test]
     public function testWithSerializationContextIsImmutable(): void
     {
         $converter = new ContextStampingConverter();
@@ -52,11 +54,12 @@ final class SerializationContextValuesTestCase extends AbstractUnit
 
         $derived = $original->withSerializationContext($context);
 
-        self::assertNotSame($original, $derived);
-        self::assertNull($original->getSerializationContext());
-        self::assertSame($context, $derived->getSerializationContext());
+        \Testo\Assert::notSame($derived, $original);
+        \Testo\Assert::null($original->getSerializationContext());
+        \Testo\Assert::same($derived->getSerializationContext(), $context);
     }
 
+    #[\Testo\Test]
     public function testSetSerializationContextMutatesInPlace(): void
     {
         $context = new WorkflowSerializationContext('default', 'wf-1');
@@ -64,10 +67,11 @@ final class SerializationContextValuesTestCase extends AbstractUnit
 
         $values->setSerializationContext($context);
 
-        self::assertSame($context, $values->getSerializationContext());
-        self::assertSame('wf-1', $values->toPayloads()->getPayloads()[0]->getMetadata()['ctx']);
+        \Testo\Assert::same($values->getSerializationContext(), $context);
+        \Testo\Assert::same($values->toPayloads()->getPayloads()[0]->getMetadata()['ctx'], 'wf-1');
     }
 
+    #[\Testo\Test]
     public function testNullContextDoesNotWrapConverter(): void
     {
         $log = new \ArrayObject();
@@ -75,24 +79,26 @@ final class SerializationContextValuesTestCase extends AbstractUnit
 
         $values->toPayloads();
 
-        self::assertNotContains('wrap:', $log->getArrayCopy());
-        self::assertSame([], \array_filter(
+        \Testo\Assert::iterable($log->getArrayCopy())->notContains('wrap:');
+        \Testo\Assert::same(\array_filter(
             $log->getArrayCopy(),
             static fn(string $entry): bool => \str_starts_with($entry, 'wrap:'),
-        ));
+        ), []);
     }
 
+    #[\Testo\Test]
     public function testSetSerializationContextInvalidatesEffectiveConverter(): void
     {
         $values = EncodedValues::fromValues(['payload'], new ContextStampingConverter());
 
-        self::assertSame('', $values->toPayloads()->getPayloads()[0]->getMetadata()['ctx']);
+        \Testo\Assert::same($values->toPayloads()->getPayloads()[0]->getMetadata()['ctx'], '');
 
         $values->setSerializationContext(new WorkflowSerializationContext('default', 'wf-2'));
 
-        self::assertSame('wf-2', $values->toPayloads()->getPayloads()[0]->getMetadata()['ctx']);
+        \Testo\Assert::same($values->toPayloads()->getPayloads()[0]->getMetadata()['ctx'], 'wf-2');
     }
 
+    #[\Testo\Test]
     public function testEncodedCollectionCarriesContext(): void
     {
         $context = new WorkflowSerializationContext('default', 'wf-9');
@@ -102,6 +108,6 @@ final class SerializationContextValuesTestCase extends AbstractUnit
 
         $payloads = $collection->toPayloadArray();
 
-        self::assertSame('wf-9', $payloads['k']->getMetadata()['ctx']);
+        \Testo\Assert::same($payloads['k']->getMetadata()['ctx'], 'wf-9');
     }
 }

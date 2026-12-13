@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\ClientOptions;
 use Temporal\Plugin\AbstractPlugin;
 use Temporal\Plugin\ClientPluginContext;
@@ -14,19 +13,18 @@ use Temporal\Plugin\WorkerPluginContext;
 use Temporal\Worker\WorkerInterface;
 use Temporal\Worker\WorkerOptions;
 
-/**
- * @group unit
- * @group plugin
- */
-class AbstractPluginTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'plugin')]
+class AbstractPluginTestCase
 {
+    #[\Testo\Test]
     public function testGetName(): void
     {
         $plugin = new class('test.my-plugin') extends AbstractPlugin {};
 
-        self::assertSame('test.my-plugin', $plugin->getName());
+        \Testo\Assert::same($plugin->getName(), 'test.my-plugin');
     }
 
+    #[\Testo\Test]
     public function testConfigureClientPassthrough(): void
     {
         $plugin = new class('noop') extends AbstractPlugin {};
@@ -35,10 +33,11 @@ class AbstractPluginTestCase extends TestCase
         $clone = clone $context;
         $plugin->configureClient($context, static fn() => null);
 
-        self::assertSame($clone->getClientOptions(), $context->getClientOptions());
-        self::assertSame($clone->getDataConverter(), $context->getDataConverter());
+        \Testo\Assert::same($context->getClientOptions(), $clone->getClientOptions());
+        \Testo\Assert::same($context->getDataConverter(), $clone->getDataConverter());
     }
 
+    #[\Testo\Test]
     public function testConfigureScheduleClientPassthrough(): void
     {
         $plugin = new class('noop') extends AbstractPlugin {};
@@ -47,10 +46,11 @@ class AbstractPluginTestCase extends TestCase
         $clone = clone $context;
         $plugin->configureScheduleClient($context, static fn() => null);
 
-        self::assertSame($clone->getClientOptions(), $context->getClientOptions());
-        self::assertSame($clone->getDataConverter(), $context->getDataConverter());
+        \Testo\Assert::same($context->getClientOptions(), $clone->getClientOptions());
+        \Testo\Assert::same($context->getDataConverter(), $clone->getDataConverter());
     }
 
+    #[\Testo\Test]
     public function testConfigureWorkerFactoryPassthrough(): void
     {
         $plugin = new class('noop') extends AbstractPlugin {};
@@ -59,9 +59,10 @@ class AbstractPluginTestCase extends TestCase
         $clone = clone $context;
         $plugin->configureWorkerFactory($context, static fn() => null);
 
-        self::assertSame($clone->getDataConverter(), $context->getDataConverter());
+        \Testo\Assert::same($context->getDataConverter(), $clone->getDataConverter());
     }
 
+    #[\Testo\Test]
     public function testConfigureWorkerPassthrough(): void
     {
         $plugin = new class('noop') extends AbstractPlugin {};
@@ -70,17 +71,18 @@ class AbstractPluginTestCase extends TestCase
         $clone = clone $context;
         $plugin->configureWorker($context, static fn() => null);
 
-        self::assertSame($clone->getWorkerOptions(), $context->getWorkerOptions());
-        self::assertSame($clone->getExceptionInterceptor(), $context->getExceptionInterceptor());
+        \Testo\Assert::same($context->getWorkerOptions(), $clone->getWorkerOptions());
+        \Testo\Assert::same($context->getExceptionInterceptor(), $clone->getExceptionInterceptor());
     }
 
+    #[\Testo\Test]
     public function testInitializeWorkerNoop(): void
     {
         $plugin = new class('noop') extends AbstractPlugin {};
-        $worker = $this->createMock(WorkerInterface::class);
+        $worker = \JMac\Testing\Double::for(WorkerInterface::class);
 
         // Should not throw
         $plugin->initializeWorker($worker, static fn() => null);
-        self::assertTrue(true);
+        \Testo\Assert::true(true);
     }
 }

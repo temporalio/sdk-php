@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Client;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\MockObject\MockObject;
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\Payloads;
 use Temporal\Api\Enums\V1\EventType;
@@ -34,57 +31,55 @@ use Temporal\Workflow\WorkflowExecution;
 /**
  * @internal
  */
-#[CoversClass(\Temporal\Internal\Client\WorkflowStub::class)]
-final class WorkflowStubTestCase extends TestCase
+#[\Testo\Codecov\Covers(\Temporal\Internal\Client\WorkflowStub::class)]
+final class WorkflowStubTestCase
 {
     private WorkflowStub $workflowStub;
     /** @var MockObject|ServiceClientInterface */
     private $serviceClient;
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
-        $this->serviceClient = $this->createMock(ServiceClientInterface::class);
+        $this->serviceClient = \JMac\Testing\Double::for(ServiceClientInterface::class);
         $this->workflowStub = new WorkflowStub(
             $this->serviceClient,
             new ClientOptions(),
-            $this->createMock(DataConverterInterface::class),
+            \JMac\Testing\Double::for(DataConverterInterface::class),
             (new PipelineProvider([]))->getPipeline(WorkflowClientCallsInterceptor::class),
         );
         $this->workflowStub->setExecution(new WorkflowExecution());
     }
 
+    #[\Testo\Test]
     public function testSignalThrowsWorkflowNotFoundException(): void
     {
         $status = new \stdClass();
         $status->details = 'status details';
         $status->code = StatusCode::NOT_FOUND;
         $serviceClientException = new ServiceClientException($status);
-        $this->serviceClient
-            ->expects(static::once())
-            ->method('SignalWorkflowExecution')
-            ->willThrowException($serviceClientException);
+        $this->serviceClient->expects('SignalWorkflowExecution')->times(1)->throws($serviceClientException);
 
-        static::expectException(WorkflowNotFoundException::class);
+        \Testo\Expect::exception(WorkflowNotFoundException::class);
 
         $this->workflowStub->signal('signalName');
     }
 
+    #[\Testo\Test]
     public function testSignalThrowsWorkflowServiceException(): void
     {
         $status = new \stdClass();
         $status->details = 'status details';
         $status->code = StatusCode::INTERNAL;
         $serviceClientException = new ServiceClientException($status);
-        $this->serviceClient
-            ->expects(static::once())
-            ->method('SignalWorkflowExecution')
-            ->willThrowException($serviceClientException);
+        $this->serviceClient->expects('SignalWorkflowExecution')->times(1)->throws($serviceClientException);
 
-        static::expectException(WorkflowServiceException::class);
+        \Testo\Expect::exception(WorkflowServiceException::class);
 
         $this->workflowStub->signal('signalName');
     }
 
+    #[\Testo\Test]
     public function testEmptyHistoryContinuesWaitingForHistoryEvents(): void
     {
         $responseWithHistory = (new GetWorkflowExecutionHistoryResponse())
@@ -102,62 +97,49 @@ final class WorkflowStubTestCase extends TestCase
                 )
             );
 
-        $this->serviceClient
-            ->expects(static::exactly(2))
-            ->method('GetWorkflowExecutionHistory')
-            ->willReturnOnConsecutiveCalls(
-                new GetWorkflowExecutionHistoryResponse(),
-                $responseWithHistory
-            );
+        $this->serviceClient->expects('GetWorkflowExecutionHistory')->times(2)->returns(new GetWorkflowExecutionHistoryResponse(), $responseWithHistory);
 
         $result = $this->workflowStub->getResult();
-        $this->assertNull($result);
+        \Testo\Assert::null($result);
     }
 
+    #[\Testo\Test]
     public function testCloseEventReceivedAtDeadlineIsReturned(): void
     {
-        $this->serviceClient
-            ->expects(static::once())
-            ->method('GetWorkflowExecutionHistory')
-            ->willReturn(self::completedResponse());
+        $this->serviceClient->expects('GetWorkflowExecutionHistory')->times(1)->returns(self::completedResponse());
 
-        $this->assertNull($this->workflowStub->getResult(timeout: 0));
+        \Testo\Assert::null($this->workflowStub->getResult(timeout: 0));
     }
 
+    #[\Testo\Test]
     public function testEmptyHistoryAtDeadlineThrowsTimeoutException(): void
     {
-        $this->serviceClient
-            ->expects(static::once())
-            ->method('GetWorkflowExecutionHistory')
-            ->willReturn(new GetWorkflowExecutionHistoryResponse());
+        $this->serviceClient->expects('GetWorkflowExecutionHistory')->times(1)->returns(new GetWorkflowExecutionHistoryResponse());
 
-        static::expectException(TimeoutException::class);
+        \Testo\Expect::exception(TimeoutException::class);
 
         $this->workflowStub->getResult(timeout: 0);
     }
 
+    #[\Testo\Test]
     public function testEmptyHistoryAfterThePositiveTimeoutThrowsTimeoutException(): void
     {
-        $this->serviceClient->method('getContext')->willReturn(Context::default());
+        $this->serviceClient->allows('getContext')->returns(Context::default());
 
-        $this->serviceClient
-            ->expects(static::once())
-            ->method('GetWorkflowExecutionHistory')
-            ->willReturnCallback(
-                static function (mixed $request, ContextInterface $context): GetWorkflowExecutionHistoryResponse {
-                    \time_sleep_until((float) $context->getDeadline()->format('U.u') + 0.001);
-                    return new GetWorkflowExecutionHistoryResponse();
-                },
-            );
+        $this->serviceClient->expects('GetWorkflowExecutionHistory')->times(1)->resolves(static function (mixed $request, ContextInterface $context): GetWorkflowExecutionHistoryResponse {
+            \time_sleep_until((float) $context->getDeadline()->format('U.u') + 0.001);
+            return new GetWorkflowExecutionHistoryResponse();
+        });
 
-        static::expectException(TimeoutException::class);
+        \Testo\Expect::exception(TimeoutException::class);
 
         $this->workflowStub->getResult(timeout: 1);
     }
 
+    #[\Testo\Test]
     public function testContinueAsNewKeepsTheDeadlineOfTheFirstPoll(): void
     {
-        $this->serviceClient->method('getContext')->willReturn(Context::default());
+        $this->serviceClient->allows('getContext')->returns(Context::default());
 
         $continuedAsNew = (new GetWorkflowExecutionHistoryResponse())
             ->setHistory(
@@ -170,43 +152,26 @@ final class WorkflowStubTestCase extends TestCase
                 ]),
             );
         $deadlines = [];
-        $this->serviceClient
-            ->expects(static::exactly(2))
-            ->method('GetWorkflowExecutionHistory')
-            ->with(
-                static::anything(),
-                static::callback(static function (ContextInterface $context) use (&$deadlines): bool {
-                    $deadlines[] = $context->getDeadline()->format('U.u');
-                    return true;
-                }),
-            )
-            ->willReturnOnConsecutiveCalls($continuedAsNew, self::completedResponse());
+        $this->serviceClient->expects('GetWorkflowExecutionHistory')->times(2)->with(\JMac\Testing\Matching\Argument::any(), \JMac\Testing\Matching\Argument::satisfies(static function (ContextInterface $context) use (&$deadlines): bool {
+            $deadlines[] = $context->getDeadline()->format('U.u');
+            return true;
+        }), \JMac\Testing\Matching\Argument::remaining())->returns($continuedAsNew, self::completedResponse());
 
         $this->workflowStub->getResult(timeout: 60);
 
-        $this->assertCount(2, $deadlines);
-        $this->assertSame($deadlines[0], $deadlines[1]);
-        $this->assertEqualsWithDelta(\microtime(true) + 60, (float) $deadlines[0], 5.0);
+        \Testo\Assert::count($deadlines, 2);
+        \Testo\Assert::same($deadlines[1], $deadlines[0]);
+        \Testo\Assert::numeric((float) $deadlines[0])->greaterThanOrEqual(\microtime(true) + 55)->lessThanOrEqual(\microtime(true) + 65);
     }
 
+    #[\Testo\Test]
     public function testTimeoutKeepsTheContextOfTheClient(): void
     {
         $retryOptions = RpcRetryOptions::new();
-        $this->serviceClient
-            ->method('getContext')
-            ->willReturn(Context::default()->withMetadata(['x-client' => ['value']])->withRetryOptions($retryOptions));
+        $this->serviceClient->allows('getContext')->returns(Context::default()->withMetadata(['x-client' => ['value']])->withRetryOptions($retryOptions));
 
-        $this->serviceClient
-            ->expects(static::once())
-            ->method('GetWorkflowExecutionHistory')
-            ->with(
-                static::anything(),
-                static::callback(
-                    static fn(ContextInterface $context): bool => $context->getMetadata() === ['x-client' => ['value']]
-                        && $context->getRetryOptions() === $retryOptions,
-                ),
-            )
-            ->willReturn(self::completedResponse());
+        $this->serviceClient->expects('GetWorkflowExecutionHistory')->times(1)->with(\JMac\Testing\Matching\Argument::any(), \JMac\Testing\Matching\Argument::satisfies(static fn(ContextInterface $context): bool => $context->getMetadata() === ['x-client' => ['value']]
+            && $context->getRetryOptions() === $retryOptions), \JMac\Testing\Matching\Argument::remaining())->returns(self::completedResponse());
 
         $this->workflowStub->getResult(timeout: 60);
     }

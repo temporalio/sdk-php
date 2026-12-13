@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Client;
 
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LogLevel;
 use Temporal\Api\Batch\V1\BatchOperationSignal;
@@ -52,7 +50,7 @@ use Temporal\Common\PayloadLimitOptions;
 use Temporal\Internal\Client\PayloadSizeChecker;
 use Temporal\Tests\Unit\Client\Stub\LoggerSpy;
 
-final class PayloadSizeCheckerTestCase extends TestCase
+final class PayloadSizeCheckerTestCase
 {
     private LoggerSpy $logger;
 
@@ -274,20 +272,22 @@ final class PayloadSizeCheckerTestCase extends TestCase
      * @param non-empty-string $method
      * @param list<string> $expected Kind of every expected warning, in order.
      */
-    #[DataProvider('oversizedRequests')]
+    #[\Testo\Data\DataProvider('oversizedRequests')]
+    #[\Testo\Test]
     public function testWarnsForEveryOversizedField(\Closure $request, string $method, array $expected): void
     {
         $this->check($request(), $method);
 
-        self::assertSame($expected, \array_column($this->logger->records, 'kind'));
+        \Testo\Assert::same(\array_column($this->logger->records, 'kind'), $expected);
         foreach ($this->logger->records as $record) {
-            self::assertSame(LogLevel::WARNING, $record['level']);
-            self::assertStringContainsString('[TMPRL1103]', $record['message']);
-            self::assertSame($method, $record['context']['method']);
-            self::assertSame(1024, $record['context']['limit']);
+            \Testo\Assert::same($record['level'], LogLevel::WARNING);
+            \Testo\Assert::string($record['message'])->contains('[TMPRL1103]');
+            \Testo\Assert::same($record['context']['method'], $method);
+            \Testo\Assert::same($record['context']['limit'], 1024);
         }
     }
 
+    #[\Testo\Test]
     public function testExactlyTheLimitIsNotReported(): void
     {
         $payloads = self::payloads(100);
@@ -299,16 +299,18 @@ final class PayloadSizeCheckerTestCase extends TestCase
             new PayloadLimitOptions($size, $size),
         );
 
-        self::assertSame([], $this->logger->records);
+        \Testo\Assert::same($this->logger->records, []);
     }
 
+    #[\Testo\Test]
     public function testKeepsSilentBelowTheLimit(): void
     {
         $this->check((new StartWorkflowExecutionRequest())->setInput(self::payloads(100)), 'StartWorkflowExecution');
 
-        self::assertSame([], $this->logger->records);
+        \Testo\Assert::same($this->logger->records, []);
     }
 
+    #[\Testo\Test]
     public function testMemoUsesItsOwnLimit(): void
     {
         $this->check(
@@ -317,9 +319,10 @@ final class PayloadSizeCheckerTestCase extends TestCase
             new PayloadLimitOptions(1024 * 1024, 1024),
         );
 
-        self::assertSame(['memo'], \array_column($this->logger->records, 'kind'));
+        \Testo\Assert::same(\array_column($this->logger->records, 'kind'), ['memo']);
     }
 
+    #[\Testo\Test]
     public function testCreateScheduleDoesNotMeasureTheActionMemoOnItsOwn(): void
     {
         $this->check(
@@ -328,9 +331,10 @@ final class PayloadSizeCheckerTestCase extends TestCase
             new PayloadLimitOptions(1024, 512),
         );
 
-        self::assertSame([], \array_column($this->logger->records, 'kind'));
+        \Testo\Assert::same(\array_column($this->logger->records, 'kind'), []);
     }
 
+    #[\Testo\Test]
     public function testMeasuresEveryFailureOfTheChain(): void
     {
         $request = (new RespondActivityTaskFailedRequest())->setFailure(
@@ -339,9 +343,10 @@ final class PayloadSizeCheckerTestCase extends TestCase
 
         $this->check($request, 'RespondActivityTaskFailed');
 
-        self::assertCount(2, $this->logger->records);
+        \Testo\Assert::count($this->logger->records, 2);
     }
 
+    #[\Testo\Test]
     public function testFailureChainIsBounded(): void
     {
         $failure = self::failure(2000);
@@ -351,18 +356,20 @@ final class PayloadSizeCheckerTestCase extends TestCase
 
         $this->check((new RespondActivityTaskFailedRequest())->setFailure($failure), 'RespondActivityTaskFailed');
 
-        self::assertCount(20, $this->logger->records);
+        \Testo\Assert::count($this->logger->records, 20);
     }
 
+    #[\Testo\Test]
     public function testTheReportedSizeIsTheWireSize(): void
     {
         $payloads = self::payloads(2000);
 
         $this->check((new StartWorkflowExecutionRequest())->setInput($payloads), 'StartWorkflowExecution');
 
-        self::assertSame(\strlen($payloads->serializeToString()), $this->logger->records[0]['context']['size']);
+        \Testo\Assert::same($this->logger->records[0]['context']['size'], \strlen($payloads->serializeToString()));
     }
 
+    #[\Testo\Test]
     public function testSearchAttributesAreNotMeasured(): void
     {
         $request = (new StartWorkflowExecutionRequest())
@@ -372,18 +379,20 @@ final class PayloadSizeCheckerTestCase extends TestCase
 
         $this->check($request, 'StartWorkflowExecution');
 
-        self::assertSame([], $this->logger->records);
+        \Testo\Assert::same($this->logger->records, []);
     }
 
+    #[\Testo\Test]
     public function testDisabledLimitsProduceNoWarning(): void
     {
         $request = (new StartWorkflowExecutionRequest())->setInput(self::payloads(1024 * 1024));
 
         $this->check($request, 'StartWorkflowExecution', PayloadLimitOptions::disabled());
 
-        self::assertSame([], $this->logger->records);
+        \Testo\Assert::same($this->logger->records, []);
     }
 
+    #[\Testo\Test]
     public function testOnlyTheMemoWarningCanBeDisabled(): void
     {
         $request = (new StartWorkflowExecutionRequest())
@@ -392,9 +401,10 @@ final class PayloadSizeCheckerTestCase extends TestCase
 
         $this->check($request, 'StartWorkflowExecution', new PayloadLimitOptions(1024, null));
 
-        self::assertSame(['payloads'], \array_column($this->logger->records, 'kind'));
+        \Testo\Assert::same(\array_column($this->logger->records, 'kind'), ['payloads']);
     }
 
+    #[\Testo\Test]
     public function testFailureOfTheCheckDoesNotBreakTheCall(): void
     {
         $logger = new class extends AbstractLogger {
@@ -411,20 +421,21 @@ final class PayloadSizeCheckerTestCase extends TestCase
             (new StartWorkflowExecutionRequest())->setInput(self::payloads(2000)),
         );
 
-        self::assertTrue(true);
+        \Testo\Assert::true(true);
     }
 
+    #[\Testo\Test]
     public function testNonProtobufRequestIsIgnored(): void
     {
         $this->check(new \stdClass(), 'SomeCall');
 
-        self::assertSame([], $this->logger->records);
+        \Testo\Assert::same($this->logger->records, []);
     }
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->logger = new LoggerSpy();
-        parent::setUp();
     }
 
     private static function payload(int $size): Payload

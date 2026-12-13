@@ -10,7 +10,6 @@ use Temporal\Worker\Transport\Command\CommandInterface;
 use Temporal\Worker\Transport\Command\Server\SuccessResponse;
 use Temporal\Worker\Transport\Command\Server\TickInfo;
 
-use function PHPUnit\Framework\assertSame;
 
 /**
  * @internal
@@ -42,6 +41,6 @@ final class WorkflowResult implements ExpectationInterface
 
     public function fail(): void
     {
-        assertSame($this->expectedResult, $this->actualResult, 'Wrong workflow result.');
+        \Testo\Assert::same($this->actualResult, $this->expectedResult, 'Wrong workflow result.');
     }
 }

@@ -11,69 +11,76 @@ use Temporal\Tests\Unit\AbstractUnit;
 
 class UpdateTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testCreateWithDefaults(): void
     {
         $options = UpdateOptions::new('test-update');
 
-        self::assertSame('test-update', $options->updateName);
-        self::assertSame(LifecycleStage::StageAccepted, $options->waitPolicy->lifecycleStage);
+        \Testo\Assert::same($options->updateName, 'test-update');
+        \Testo\Assert::same($options->waitPolicy->lifecycleStage, LifecycleStage::StageAccepted);
     }
 
+    #[\Testo\Test]
     public function testCreateWithCustomWaitPolicy(): void
     {
         $options = UpdateOptions::new('test-update', LifecycleStage::StageCompleted);
 
-        self::assertSame('test-update', $options->updateName);
-        self::assertSame(LifecycleStage::StageCompleted, $options->waitPolicy->lifecycleStage);
+        \Testo\Assert::same($options->updateName, 'test-update');
+        \Testo\Assert::same($options->waitPolicy->lifecycleStage, LifecycleStage::StageCompleted);
     }
 
+    #[\Testo\Test]
     public function testWithUpdateName(): void
     {
         $options = UpdateOptions::new('test-update');
         $new = $options->withUpdateName('test-update-2');
 
-        self::assertNotSame($options, $new);
-        self::assertSame('test-update', $options->updateName);
-        self::assertSame('test-update-2', $new->updateName);
+        \Testo\Assert::notSame($new, $options);
+        \Testo\Assert::same($options->updateName, 'test-update');
+        \Testo\Assert::same($new->updateName, 'test-update-2');
     }
 
+    #[\Testo\Test]
     public function testWithWaitPolicy(): void
     {
         $options = UpdateOptions::new('test-update');
         $new = $options->withWaitPolicy(WaitPolicy::new()->withLifecycleStage(LifecycleStage::StageCompleted));
 
-        self::assertNotSame($options, $new);
-        self::assertSame(LifecycleStage::StageAccepted, $options->waitPolicy->lifecycleStage);
-        self::assertSame(LifecycleStage::StageCompleted, $new->waitPolicy->lifecycleStage);
+        \Testo\Assert::notSame($new, $options);
+        \Testo\Assert::same($options->waitPolicy->lifecycleStage, LifecycleStage::StageAccepted);
+        \Testo\Assert::same($new->waitPolicy->lifecycleStage, LifecycleStage::StageCompleted);
     }
 
+    #[\Testo\Test]
     public function testWithUpdateId(): void
     {
         $options = UpdateOptions::new('test-update');
         $new = $options->withUpdateId('test-update-id');
 
-        self::assertNotSame($options, $new);
-        self::assertNull($options->updateId);
-        self::assertSame('test-update-id', $new->updateId);
+        \Testo\Assert::notSame($new, $options);
+        \Testo\Assert::null($options->updateId);
+        \Testo\Assert::same($new->updateId, 'test-update-id');
     }
 
+    #[\Testo\Test]
     public function testWithResultType(): void
     {
         $options = UpdateOptions::new('test-update');
         $new = $options->withResultType('array');
 
-        self::assertNotSame($options, $new);
-        self::assertNull($options->resultType);
-        self::assertSame('array', $new->resultType);
+        \Testo\Assert::notSame($new, $options);
+        \Testo\Assert::null($options->resultType);
+        \Testo\Assert::same($new->resultType, 'array');
     }
 
+    #[\Testo\Test]
     public function testWithFirstExecutionRunId(): void
     {
         $options = UpdateOptions::new('test-update');
         $new = $options->withFirstExecutionRunId('test-run-id');
 
-        self::assertNotSame($options, $new);
-        self::assertNull($options->firstExecutionRunId);
-        self::assertSame('test-run-id', $new->firstExecutionRunId);
+        \Testo\Assert::notSame($new, $options);
+        \Testo\Assert::null($options->firstExecutionRunId);
+        \Testo\Assert::same($new->firstExecutionRunId, 'test-run-id');
     }
 }

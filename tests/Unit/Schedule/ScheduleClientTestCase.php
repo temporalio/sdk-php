@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Schedule;
 
-use PHPUnit\Framework\Attributes\CoversClass;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Api\Workflowservice\V1\CreateScheduleRequest;
 use Temporal\Api\Workflowservice\V1\CreateScheduleResponse;
@@ -33,21 +32,19 @@ use Temporal\Internal\Marshaller\Marshaller;
 use Temporal\Internal\Marshaller\ProtoToArrayConverter;
 use Temporal\Tests\TestCase;
 
-#[CoversClass(\Temporal\Client\ScheduleClient::class)]
+#[\Testo\Codecov\Covers(\Temporal\Client\ScheduleClient::class)]
 class ScheduleClientTestCase extends TestCase
 {
+    #[\Testo\Test]
     public function testCreateSchedule(): void
     {
         $testContext = new class {
             public CreateScheduleRequest $request;
         };
         // Prepare mocks
-        $clientMock = $this->createMock(ServiceClientInterface::class);
-        $clientMock->expects($this->once())->method('withContext')->willReturnSelf();
-        $clientMock->expects($this->once())
-            ->method('CreateSchedule')
-            ->with($this->callback(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true))
-            ->willReturn((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
+        $clientMock = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $clientMock->expects('withContext')->times(1)->returns($clientMock);
+        $clientMock->expects('CreateSchedule')->times(1)->with(\JMac\Testing\Matching\Argument::satisfies(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true), \JMac\Testing\Matching\Argument::remaining())->returns((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,
         );
@@ -55,27 +52,22 @@ class ScheduleClientTestCase extends TestCase
 
         $result = $scheduleClient->createSchedule($scheduleDto, scheduleId: 'test-id');
 
-        $this->assertTrue(isset($testContext->request));
-        $this->assertSame('default', $testContext->request->getNamespace());
-        $this->assertSame('test-id', $testContext->request->getScheduleId());
-        $this->assertSame('test-id', $result->getID());
-        $this->assertSame(
-            'workflow-id',
-            $testContext->request->getSchedule()->getAction()->getStartWorkflow()->getWorkflowId(),
-        );
+        \Testo\Assert::true(isset($testContext->request));
+        \Testo\Assert::same($testContext->request->getNamespace(), 'default');
+        \Testo\Assert::same($testContext->request->getScheduleId(), 'test-id');
+        \Testo\Assert::same($result->getID(), 'test-id');
+        \Testo\Assert::same($testContext->request->getSchedule()->getAction()->getStartWorkflow()->getWorkflowId(), 'workflow-id');
     }
 
+    #[\Testo\Test]
     public function testCreateScheduleBackfillKeepsSubSecondTime(): void
     {
         $testContext = new class {
             public CreateScheduleRequest $request;
         };
-        $clientMock = $this->createMock(ServiceClientInterface::class);
-        $clientMock->method('withContext')->willReturnSelf();
-        $clientMock->expects($this->once())
-            ->method('CreateSchedule')
-            ->with($this->callback(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true))
-            ->willReturn(new CreateScheduleResponse());
+        $clientMock = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $clientMock->allows('withContext')->returns($clientMock);
+        $clientMock->expects('CreateSchedule')->times(1)->with(\JMac\Testing\Matching\Argument::satisfies(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true), \JMac\Testing\Matching\Argument::remaining())->returns(new CreateScheduleResponse());
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,
         );
@@ -87,22 +79,20 @@ class ScheduleClientTestCase extends TestCase
         );
 
         $backfill = $testContext->request->getInitialPatch()->getBackfillRequest()[0];
-        $this->assertSame([1700000000, 5_000_000], [$backfill->getStartTime()->getSeconds(), $backfill->getStartTime()->getNanos()]);
-        $this->assertSame([1700000060, 500_000_000], [$backfill->getEndTime()->getSeconds(), $backfill->getEndTime()->getNanos()]);
+        \Testo\Assert::same([$backfill->getStartTime()->getSeconds(), $backfill->getStartTime()->getNanos()], [1700000000, 5_000_000]);
+        \Testo\Assert::same([$backfill->getEndTime()->getSeconds(), $backfill->getEndTime()->getNanos()], [1700000060, 500_000_000]);
     }
 
+    #[\Testo\Test]
     public function testCreateScheduleNamespaceFromOptions(): void
     {
         $testContext = new class {
             public CreateScheduleRequest $request;
         };
         // Prepare mocks
-        $clientMock = $this->createMock(ServiceClientInterface::class);
-        $clientMock->expects($this->once())->method('withContext')->willReturnSelf();
-        $clientMock->expects($this->once())
-            ->method('CreateSchedule')
-            ->with($this->callback(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true))
-            ->willReturn((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
+        $clientMock = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $clientMock->expects('withContext')->times(1)->returns($clientMock);
+        $clientMock->expects('CreateSchedule')->times(1)->with(\JMac\Testing\Matching\Argument::satisfies(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true), \JMac\Testing\Matching\Argument::remaining())->returns((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,
         );
@@ -114,22 +104,20 @@ class ScheduleClientTestCase extends TestCase
             scheduleId: 'test-id',
         );
 
-        $this->assertTrue(isset($testContext->request));
-        $this->assertSame('test-namespace', $testContext->request->getNamespace());
+        \Testo\Assert::true(isset($testContext->request));
+        \Testo\Assert::same($testContext->request->getNamespace(), 'test-namespace');
     }
 
+    #[\Testo\Test]
     public function testCreateScheduleNamespaceFromServiceClient(): void
     {
         $testContext = new class {
             public CreateScheduleRequest $request;
         };
         // Prepare mocks
-        $clientMock = $this->createMock(ServiceClientInterface::class);
-        $clientMock->expects($this->once())->method('withContext')->willReturnSelf();
-        $clientMock->expects($this->once())
-            ->method('CreateSchedule')
-            ->with($this->callback(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true))
-            ->willReturn((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
+        $clientMock = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $clientMock->expects('withContext')->times(1)->returns($clientMock);
+        $clientMock->expects('CreateSchedule')->times(1)->with(\JMac\Testing\Matching\Argument::satisfies(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true), \JMac\Testing\Matching\Argument::remaining())->returns((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,
             clientOptions: (new ClientOptions())->withNamespace('test-namespace'),
@@ -142,22 +130,20 @@ class ScheduleClientTestCase extends TestCase
             scheduleId: 'test-id',
         );
 
-        $this->assertTrue(isset($testContext->request));
-        $this->assertSame('test-namespace', $testContext->request->getNamespace());
+        \Testo\Assert::true(isset($testContext->request));
+        \Testo\Assert::same($testContext->request->getNamespace(), 'test-namespace');
     }
 
+    #[\Testo\Test]
     public function testCreateScheduleWithoutWorkflowId(): void
     {
         $testContext = new class {
             public CreateScheduleRequest $request;
         };
         // Prepare mocks
-        $clientMock = $this->createMock(ServiceClientInterface::class);
-        $clientMock->expects($this->once())->method('withContext')->willReturnSelf();
-        $clientMock->expects($this->once())
-            ->method('CreateSchedule')
-            ->with($this->callback(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true))
-            ->willReturn((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
+        $clientMock = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $clientMock->expects('withContext')->times(1)->returns($clientMock);
+        $clientMock->expects('CreateSchedule')->times(1)->with(\JMac\Testing\Matching\Argument::satisfies(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true), \JMac\Testing\Matching\Argument::remaining())->returns((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,
         );
@@ -168,33 +154,32 @@ class ScheduleClientTestCase extends TestCase
             scheduleId: 'test-id',
         );
 
-        $this->assertTrue(isset($testContext->request));
-        $this->assertNotEmpty($testContext->request->getSchedule()->getAction()->getStartWorkflow()->getWorkflowId());
+        \Testo\Assert::true(isset($testContext->request));
+        \Testo\Assert::false(empty($testContext->request->getSchedule()->getAction()->getStartWorkflow()->getWorkflowId()));
     }
 
+    #[\Testo\Test]
     public function testListSchedules(): void
     {
         $testContext = new class {
             public ListSchedulesRequest $request;
         };
         // Prepare mocks
-        $clientMock = $this->createMock(ServiceClientInterface::class);
-        $clientMock->expects($this->once())->method('withContext')->willReturnSelf();
-        $clientMock->expects($this->once())
-            ->method('ListSchedules')
-            ->with($this->callback(static fn(ListSchedulesRequest $request) => $testContext->request = $request or true))
-            ->willReturn((new ListSchedulesResponse()));
+        $clientMock = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $clientMock->expects('withContext')->times(1)->returns($clientMock);
+        $clientMock->expects('ListSchedules')->times(1)->with(\JMac\Testing\Matching\Argument::satisfies(static fn(ListSchedulesRequest $request) => $testContext->request = $request or true), \JMac\Testing\Matching\Argument::remaining())->returns((new ListSchedulesResponse()));
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,
         );
 
         $scheduleClient->listSchedules('default-namespace', 150);
 
-        $this->assertTrue(isset($testContext->request));
-        $this->assertSame('default-namespace', $testContext->request->getNamespace());
-        $this->assertSame(150, $testContext->request->getMaximumPageSize());
+        \Testo\Assert::true(isset($testContext->request));
+        \Testo\Assert::same($testContext->request->getNamespace(), 'default-namespace');
+        \Testo\Assert::same($testContext->request->getMaximumPageSize(), 150);
     }
 
+    #[\Testo\Test]
     public function testScheduleMarshalling(): void
     {
         $converter = DataConverter::createDefault();
@@ -206,12 +191,9 @@ class ScheduleClientTestCase extends TestCase
             public CreateScheduleRequest $request;
         };
         // Prepare mocks
-        $clientMock = $this->createMock(ServiceClientInterface::class);
-        $clientMock->expects($this->once())->method('withContext')->willReturnSelf();
-        $clientMock->expects($this->once())
-            ->method('CreateSchedule')
-            ->with($this->callback(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true))
-            ->willReturn((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
+        $clientMock = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $clientMock->expects('withContext')->times(1)->returns($clientMock);
+        $clientMock->expects('CreateSchedule')->times(1)->with(\JMac\Testing\Matching\Argument::satisfies(static fn(CreateScheduleRequest $request) => $testContext->request = $request or true), \JMac\Testing\Matching\Argument::remaining())->returns((new CreateScheduleResponse())->setConflictToken('test-conflict-token'));
         $scheduleClient = $this->createScheduleClient(
             client: $clientMock,
             converter: $converter,
@@ -219,7 +201,7 @@ class ScheduleClientTestCase extends TestCase
         $initScheduleDto = $this->getScheduleDto();
 
         $scheduleClient->createSchedule($initScheduleDto);
-        $this->assertTrue(isset($testContext->request));
+        \Testo\Assert::true(isset($testContext->request));
         $protoSchedule = $testContext->request->getSchedule();
 
         $rehydrated = (new \ReflectionClass(Schedule::class))->newInstanceWithoutConstructor();
@@ -228,51 +210,52 @@ class ScheduleClientTestCase extends TestCase
         $rehydrated = $marshaller->unmarshal($values, $rehydrated);
 
         // Compare Specs
-        $this->assertEquals($initScheduleDto->spec->timezoneName, $rehydrated->spec->timezoneName);
-        $this->assertEquals($initScheduleDto->spec->startTime, $rehydrated->spec->startTime);
-        $this->assertEquals($initScheduleDto->spec->endTime, $rehydrated->spec->endTime);
+        \Testo\Assert::equals($rehydrated->spec->timezoneName, $initScheduleDto->spec->timezoneName);
+        \Testo\Assert::equals($rehydrated->spec->startTime, $initScheduleDto->spec->startTime);
+        \Testo\Assert::equals($rehydrated->spec->endTime, $initScheduleDto->spec->endTime);
         $this->assertEqualIntervals($initScheduleDto->spec->jitter, $rehydrated->spec->jitter);
-        $this->assertEquals($initScheduleDto->spec->calendarList, $rehydrated->spec->calendarList);
-        $this->assertEquals($initScheduleDto->spec->cronStringList, $rehydrated->spec->cronStringList);
-        $this->assertEquals($initScheduleDto->spec->structuredCalendarList, $rehydrated->spec->structuredCalendarList);
-        $this->assertEquals($initScheduleDto->spec->excludeCalendarList, $rehydrated->spec->excludeCalendarList);
-        $this->assertEquals($initScheduleDto->spec->intervalList, $rehydrated->spec->intervalList);
-        $this->assertEquals($initScheduleDto->spec->timezoneData, $rehydrated->spec->timezoneData);
-        $this->assertEquals($initScheduleDto->spec->excludeStructuredCalendarList, $rehydrated->spec->excludeStructuredCalendarList);
+        \Testo\Assert::equals($rehydrated->spec->calendarList, $initScheduleDto->spec->calendarList);
+        \Testo\Assert::equals($rehydrated->spec->cronStringList, $initScheduleDto->spec->cronStringList);
+        \Testo\Assert::equals($rehydrated->spec->structuredCalendarList, $initScheduleDto->spec->structuredCalendarList);
+        \Testo\Assert::equals($rehydrated->spec->excludeCalendarList, $initScheduleDto->spec->excludeCalendarList);
+        \Testo\Assert::equals($rehydrated->spec->intervalList, $initScheduleDto->spec->intervalList);
+        \Testo\Assert::equals($rehydrated->spec->timezoneData, $initScheduleDto->spec->timezoneData);
+        \Testo\Assert::equals($rehydrated->spec->excludeStructuredCalendarList, $initScheduleDto->spec->excludeStructuredCalendarList);
 
 
-        $this->assertEquals($initScheduleDto->state, $rehydrated->state);
-        $this->assertEquals($initScheduleDto->policies->overlapPolicy, $rehydrated->policies->overlapPolicy);
+        \Testo\Assert::equals($rehydrated->state, $initScheduleDto->state);
+        \Testo\Assert::equals($rehydrated->policies->overlapPolicy, $initScheduleDto->policies->overlapPolicy);
         $this->assertEqualIntervals($initScheduleDto->policies->catchupWindow, $rehydrated->policies->catchupWindow);
-        $this->assertEquals($initScheduleDto->policies->pauseOnFailure, $rehydrated->policies->pauseOnFailure);
+        \Testo\Assert::equals($rehydrated->policies->pauseOnFailure, $initScheduleDto->policies->pauseOnFailure);
         // Compare each Action property individually
         $action0 = $initScheduleDto->action;
         $action1 = $rehydrated->action;
-        $this->assertSame($action0->workflowId, $action1->workflowId);
-        $this->assertEquals($action0->workflowType, $action1->workflowType);
-        $this->assertEquals($action0->taskQueue, $action1->taskQueue);
-        $this->assertSame($action0->input->getValues(), $action1->input->getValues());
+        \Testo\Assert::same($action1->workflowId, $action0->workflowId);
+        \Testo\Assert::equals($action1->workflowType, $action0->workflowType);
+        \Testo\Assert::equals($action1->taskQueue, $action0->taskQueue);
+        \Testo\Assert::same($action1->input->getValues(), $action0->input->getValues());
         $this->assertEqualIntervals($action0->workflowExecutionTimeout, $action1->workflowExecutionTimeout);
         $this->assertEqualIntervals($action0->workflowRunTimeout, $action1->workflowRunTimeout);
         $this->assertEqualIntervals($action0->workflowTaskTimeout, $action1->workflowTaskTimeout);
-        $this->assertSame($action0->workflowIdReusePolicy, $action1->workflowIdReusePolicy);
-        $this->assertSame($action0->retryPolicy->initialInterval, $action1->retryPolicy->initialInterval);
-        $this->assertSame($action0->retryPolicy->backoffCoefficient, $action1->retryPolicy->backoffCoefficient);
-        $this->assertSame($action0->retryPolicy->maximumInterval, $action1->retryPolicy->maximumInterval);
-        $this->assertSame($action0->retryPolicy->maximumAttempts, $action1->retryPolicy->maximumAttempts);
-        $this->assertSame($action0->retryPolicy->nonRetryableExceptions, $action1->retryPolicy->nonRetryableExceptions);
-        $this->assertSame($action0->memo->getValues(), $action1->memo->getValues());
-        $this->assertSame($action0->searchAttributes->getValues(), $action1->searchAttributes->getValues());
-        $this->assertSame($action0->header->getValues(), $action1->header->getValues());
+        \Testo\Assert::same($action1->workflowIdReusePolicy, $action0->workflowIdReusePolicy);
+        \Testo\Assert::same($action1->retryPolicy->initialInterval, $action0->retryPolicy->initialInterval);
+        \Testo\Assert::same($action1->retryPolicy->backoffCoefficient, $action0->retryPolicy->backoffCoefficient);
+        \Testo\Assert::same($action1->retryPolicy->maximumInterval, $action0->retryPolicy->maximumInterval);
+        \Testo\Assert::same($action1->retryPolicy->maximumAttempts, $action0->retryPolicy->maximumAttempts);
+        \Testo\Assert::same($action1->retryPolicy->nonRetryableExceptions, $action0->retryPolicy->nonRetryableExceptions);
+        \Testo\Assert::same($action1->memo->getValues(), $action0->memo->getValues());
+        \Testo\Assert::same($action1->searchAttributes->getValues(), $action0->searchAttributes->getValues());
+        \Testo\Assert::same($action1->header->getValues(), $action0->header->getValues());
     }
 
+    #[\Testo\Test]
     public function testGetHandle(): void
     {
         $scheduleClient = $this->createScheduleClient();
 
         $result = $scheduleClient->getHandle('test-id', 'test-namespace');
 
-        $this->assertSame('test-id', $result->getID());
+        \Testo\Assert::same($result->getID(), 'test-id');
     }
 
     /**
@@ -284,11 +267,11 @@ class ScheduleClientTestCase extends TestCase
         ?DataConverterInterface $converter = null,
     ): ScheduleClient {
         if ($clientOptions === null) {
-            $clientOptions = $this->createMock(ClientOptions::class);
+            $clientOptions = \JMac\Testing\Double::for(ClientOptions::class);
             $clientOptions->identity = 'test-identity';
         }
         return ScheduleClient::create(
-            $client ?? $this->createMock(ServiceClientInterface::class),
+            $client ?? \JMac\Testing\Double::for(ServiceClientInterface::class),
             $clientOptions,
             $converter ?? DataConverter::createDefault(),
         );

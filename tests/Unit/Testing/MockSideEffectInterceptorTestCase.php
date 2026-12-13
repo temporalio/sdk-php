@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Testing;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Interceptor\WorkflowOutboundCalls\SideEffectInput;
 use Temporal\Testing\MockSideEffectInterceptor;
 use Temporal\Worker\ChildWorkflowInvocationCache\InMemoryChildWorkflowInvocationCache;
 
-final class MockSideEffectInterceptorTestCase extends TestCase
+final class MockSideEffectInterceptorTestCase
 {
+    #[\Testo\Test]
     public function testRunsRealClosureWhenNoExpectation(): void
     {
         $cache = new InMemoryChildWorkflowInvocationCache();
@@ -21,9 +21,10 @@ final class MockSideEffectInterceptorTestCase extends TestCase
             $this->realClosure(),
         );
 
-        self::assertSame(7, $result);
+        \Testo\Assert::same($result, 7);
     }
 
+    #[\Testo\Test]
     public function testConsumesExpectationsInOrderThenFallsBackToRealClosure(): void
     {
         $cache = new InMemoryChildWorkflowInvocationCache();
@@ -33,9 +34,9 @@ final class MockSideEffectInterceptorTestCase extends TestCase
         $interceptor = new MockSideEffectInterceptor($cache);
         $input = new SideEffectInput(static fn(): int => 7);
 
-        self::assertSame(100, $interceptor->sideEffect($input, $this->realClosure()));
-        self::assertSame(200, $interceptor->sideEffect($input, $this->realClosure()));
-        self::assertSame(7, $interceptor->sideEffect($input, $this->realClosure()));
+        \Testo\Assert::same($interceptor->sideEffect($input, $this->realClosure()), 100);
+        \Testo\Assert::same($interceptor->sideEffect($input, $this->realClosure()), 200);
+        \Testo\Assert::same($interceptor->sideEffect($input, $this->realClosure()), 7);
     }
 
     private function realClosure(): callable

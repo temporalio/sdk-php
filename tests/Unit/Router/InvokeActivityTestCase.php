@@ -35,6 +35,7 @@ final class InvokeActivityTestCase extends AbstractUnit
     private InvokeActivity $router;
     private ActivityContext $activityContext;
 
+    #[\Testo\Test]
     public function testFinalizerIsCalledOnSuccessActivityInvocation(): void
     {
         $finalizerWasCalled = false;
@@ -47,51 +48,51 @@ final class InvokeActivityTestCase extends AbstractUnit
         $this->activityContext->getInfo()->type->name = 'DummyActivityDoNothing';
         $request = new Request('DummyActivityDoNothing', EncodedValues::fromValues([]));
         $this->router->handle($request, [], new Deferred());
-        $this->assertTrue($finalizerWasCalled);
+        \Testo\Assert::true($finalizerWasCalled);
     }
 
+    #[\Testo\Test]
     public function testFinalizerIsCalledOnFailedActivityInvocation(): void
     {
         $finalizerWasCalled = false;
         $this->services->activities->addFinalizer(
             function (\Throwable $error) use (&$finalizerWasCalled): void {
                 $finalizerWasCalled = true;
-                $this->assertInstanceOf(\RuntimeException::class, $error);
-                $this->assertSame('Failed', $error->getMessage());
+                \Testo\Assert::instanceOf($error, \RuntimeException::class);
+                \Testo\Assert::same($error->getMessage(), 'Failed');
             },
         );
 
         $this->activityContext->getInfo()->type->name = 'DummyActivityDoFail';
         $request = new Request('DummyActivityDoFail', EncodedValues::fromValues([]));
         $this->router->handle($request, [], new Deferred());
-        $this->assertTrue($finalizerWasCalled);
+        \Testo\Assert::true($finalizerWasCalled);
     }
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
-        $rpc = $this->createMock(RPCConnectionInterface::class);
+        $rpc = \JMac\Testing\Double::for(RPCConnectionInterface::class);
 
-        $dataConverter = $this->createMock(DataConverterInterface::class);
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $dataConverter = \JMac\Testing\Double::for(DataConverterInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $this->activityContext = new ActivityContext(
             $rpc,
             $dataConverter,
             EncodedValues::empty(),
             Header::empty(),
         );
-        $marshaller->expects($this->once())
-            ->method('unmarshal')
-            ->willReturn($this->activityContext);
+        $marshaller->expects('unmarshal')->times(1)->returns($this->activityContext);
 
         $this->services = new ServiceContainer(
-            $this->createMock(LoopInterface::class),
-            $this->createMock(EnvironmentInterface::class),
-            $this->createMock(ClientInterface::class),
-            $this->createMock(ReaderInterface::class),
-            $this->createMock(QueueInterface::class),
+            \JMac\Testing\Double::for(LoopInterface::class),
+            \JMac\Testing\Double::for(EnvironmentInterface::class),
+            \JMac\Testing\Double::for(ClientInterface::class),
+            \JMac\Testing\Double::for(ReaderInterface::class),
+            \JMac\Testing\Double::for(QueueInterface::class),
             $marshaller,
             $dataConverter,
-            $this->createMock(ExceptionInterceptorInterface::class),
+            \JMac\Testing\Double::for(ExceptionInterceptorInterface::class),
             new SimplePipelineProvider(),
             new NullLogger(),
         );
@@ -101,7 +102,5 @@ final class InvokeActivityTestCase extends AbstractUnit
         }
 
         $this->router = new InvokeActivity($this->services, $rpc, new SimplePipelineProvider());
-
-        parent::setUp();
     }
 }

@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Marshaller\Type;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Marshaller\Type\EnumValueType;
 use Temporal\Internal\Marshaller\Type\NullableType;
@@ -13,151 +11,158 @@ use Temporal\Tests\Unit\Internal\Marshaller\Type\Stub\IntBackedEnum;
 use Temporal\Tests\Unit\Internal\Marshaller\Type\Stub\SimpleEnum;
 use Temporal\Tests\Unit\Internal\Marshaller\Type\Stub\StringBackedEnum;
 
-#[CoversClass(EnumValueType::class)]
-final class EnumValueTypeTestCase extends TestCase
+#[\Testo\Codecov\Covers(EnumValueType::class)]
+final class EnumValueTypeTestCase
 {
+    #[\Testo\Test]
     public function testConstructorThrowsWithoutClass(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Enum is required');
+        \Testo\Expect::exception(\RuntimeException::class)->withMessageContaining('Enum is required');
 
         new EnumValueType($marshaller, null);
     }
 
+    #[\Testo\Test]
     public function testConstructorThrowsForNonBackedEnum(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('must be an instance of BackedEnum');
+        \Testo\Expect::exception(\RuntimeException::class)->withMessageContaining('must be an instance of BackedEnum');
 
         new EnumValueType($marshaller, SimpleEnum::class);
     }
 
+    #[\Testo\Test]
     public function testParseBackedEnumInstance(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EnumValueType($marshaller, StringBackedEnum::class);
 
         $result = $type->parse(StringBackedEnum::Foo, null);
 
-        $this->assertSame(StringBackedEnum::Foo, $result);
+        \Testo\Assert::same($result, StringBackedEnum::Foo);
     }
 
+    #[\Testo\Test]
     public function testParseStringValue(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EnumValueType($marshaller, StringBackedEnum::class);
 
         $result = $type->parse('bar', null);
 
-        $this->assertSame(StringBackedEnum::Bar, $result);
+        \Testo\Assert::same($result, StringBackedEnum::Bar);
     }
 
+    #[\Testo\Test]
     public function testParseIntValue(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EnumValueType($marshaller, IntBackedEnum::class);
 
         $result = $type->parse(2, null);
 
-        $this->assertSame(IntBackedEnum::Two, $result);
+        \Testo\Assert::same($result, IntBackedEnum::Two);
     }
 
+    #[\Testo\Test]
     public function testParseInvalidTypeThrows(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EnumValueType($marshaller, StringBackedEnum::class);
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Invalid Enum value');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Invalid Enum value');
 
         $type->parse(12.5, null);
     }
 
+    #[\Testo\Test]
     public function testParseArrayThrows(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EnumValueType($marshaller, StringBackedEnum::class);
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Invalid Enum value');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Invalid Enum value');
 
         $type->parse(['value' => 'foo'], null);
     }
 
+    #[\Testo\Test]
     public function testSerializeStringBacked(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EnumValueType($marshaller, StringBackedEnum::class);
 
         $result = $type->serialize(StringBackedEnum::Foo);
 
-        $this->assertSame('foo', $result);
+        \Testo\Assert::same($result, 'foo');
     }
 
+    #[\Testo\Test]
     public function testSerializeIntBacked(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EnumValueType($marshaller, IntBackedEnum::class);
 
         $result = $type->serialize(IntBackedEnum::One);
 
-        $this->assertSame(1, $result);
+        \Testo\Assert::same($result, 1);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForNonEnumType(): void
     {
         $property = $this->createPropertyWithType(\stdClass::class, false, false);
-        $this->assertNull(EnumValueType::makeRule($property));
+        \Testo\Assert::null(EnumValueType::makeRule($property));
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForBuiltinType(): void
     {
         $property = $this->createPropertyWithType('string', true, false);
-        $this->assertNull(EnumValueType::makeRule($property));
+        \Testo\Assert::null(EnumValueType::makeRule($property));
     }
 
+    #[\Testo\Test]
     public function testMakeRuleForNonNullableEnum(): void
     {
         $property = $this->createPropertyWithType(StringBackedEnum::class, false, false);
 
         $rule = EnumValueType::makeRule($property);
 
-        $this->assertNotNull($rule);
-        $this->assertSame(EnumValueType::class, $rule->type);
+        \Testo\Assert::notNull($rule);
+        \Testo\Assert::same($rule->type, EnumValueType::class);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleForNullableEnum(): void
     {
         $property = $this->createPropertyWithType(StringBackedEnum::class, false, true);
 
         $rule = EnumValueType::makeRule($property);
 
-        $this->assertNotNull($rule);
-        $this->assertSame(NullableType::class, $rule->type);
+        \Testo\Assert::notNull($rule);
+        \Testo\Assert::same($rule->type, NullableType::class);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForNonReflectionNamedType(): void
     {
-        $property = $this->createMock(\ReflectionProperty::class);
-        $property->method('getType')->willReturn(null);
+        $property = new ReflectionPropertyFake(null);
 
-        $this->assertNull(EnumValueType::makeRule($property));
+        \Testo\Assert::null(EnumValueType::makeRule($property));
     }
 
     private function createPropertyWithType(string $typeName, bool $isBuiltin, bool $allowsNull): \ReflectionProperty
     {
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('getName')->willReturn($typeName);
-        $type->method('isBuiltin')->willReturn($isBuiltin);
-        $type->method('allowsNull')->willReturn($allowsNull);
+        $type = \JMac\Testing\Double::for(\ReflectionNamedType::class);
+        $type->allows('getName')->returns($typeName);
+        $type->allows('isBuiltin')->returns($isBuiltin);
+        $type->allows('allowsNull')->returns($allowsNull);
 
-        $property = $this->createMock(\ReflectionProperty::class);
-        $property->method('getType')->willReturn($type);
-        $property->method('getName')->willReturn('test');
+        $property = new ReflectionPropertyFake($type);
 
         return $property;
     }

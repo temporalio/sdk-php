@@ -4,14 +4,11 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Support;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Exception\InvalidArgumentException;
 use Temporal\Internal\Support\Reflection;
 
-#[CoversClass(\Temporal\Internal\Support\Reflection::class)]
-final class ReflectionTestCase extends TestCase
+#[\Testo\Codecov\Covers(\Temporal\Internal\Support\Reflection::class)]
+final class ReflectionTestCase
 {
 
     public static function provideOrderArguments(): iterable
@@ -70,7 +67,8 @@ final class ReflectionTestCase extends TestCase
      * @param array<int|string, int|null> $arguments
      * @param list<int|null> $expectedResult
      */
-    #[DataProvider('provideOrderArguments')]
+    #[\Testo\Data\DataProvider('provideOrderArguments')]
+    #[\Testo\Test]
     public function testOrderArguments(array $arguments, array $expectedResult): void
     {
         /**
@@ -85,13 +83,11 @@ final class ReflectionTestCase extends TestCase
 
         $sortedArguments = Reflection::orderArguments($reflection, $arguments);
 
-        $this->assertIsList($sortedArguments);
-        $this->assertSame(
-            $expectedResult,
-            $fn(...$sortedArguments)
-        );
+        \Testo\Assert::array($sortedArguments)->isList();
+        \Testo\Assert::same($fn(...$sortedArguments), $expectedResult);
     }
 
+    #[\Testo\Test]
     public function testOrderArgumentsSpreadFunction(): void
     {
         $fn = static fn (int $foo, int ...$rest): array => \func_get_args();
@@ -102,21 +98,16 @@ final class ReflectionTestCase extends TestCase
             [1, 2, 3, 4]
         );
 
-        $this->assertSame(
-            [1, 2, 3, 4],
-            $fn(...$sortedArguments)
-        );
+        \Testo\Assert::same($fn(...$sortedArguments), [1, 2, 3, 4]);
     }
 
+    #[\Testo\Test]
     public function testOrderArgumentsConflictOrder(): void
     {
         $fn = static fn (int $foo, int $bar, int $baz = 42): array => \func_get_args();
         $reflection = new \ReflectionFunction($fn);
 
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessageMatches(
-            regularExpression: '/Parameter .* \$foo .* received two conflicting arguments - named and positional/'
-        );
+        \Testo\Expect::exception(InvalidArgumentException::class)->withMessageMatchingRegex('/Parameter .* \$foo .* received two conflicting arguments - named and positional/');
 
 
         Reflection::orderArguments(
@@ -125,12 +116,12 @@ final class ReflectionTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testOrderArgumentsConflictOrderOnMethod(): void
     {
         $reflection = new \ReflectionMethod($this, 'publicTestFunction');
 
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage(sprintf(
+        \Testo\Expect::exception(InvalidArgumentException::class)->withMessageContaining(sprintf(
             'Parameter #%d $%s of %s received two conflicting arguments - named and positional.',
             0,
             'foo',
@@ -143,12 +134,12 @@ final class ReflectionTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testOrderArgumentsExtraNamedArgumentsOnMethod(): void
     {
         $reflection = new \ReflectionMethod($this, __FUNCTION__);
 
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage(sprintf(
+        \Testo\Expect::exception(InvalidArgumentException::class)->withMessageContaining(sprintf(
             'Too many arguments passed to %s: defined %d, got %d.',
             __CLASS__ . '::' . __FUNCTION__ . '()',
             $reflection->getNumberOfParameters(),

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Framework\Expectation;
 
 use DateTimeImmutable;
-use PHPUnit\Framework\ExpectationFailedException;
 use ReflectionClass;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Internal\Transport\Request\ExecuteActivity;
@@ -39,8 +38,6 @@ final class ActivityCall implements ExpectationInterface
 
     public function fail(): void
     {
-        throw new ExpectationFailedException(
-            "Expected call of $this->name with " . implode(", ", $this->values) . "."
-        );
+        \Testo\Assert::fail("Expected call of $this->name with " . implode(", ", $this->values) . ".");
     }
 }

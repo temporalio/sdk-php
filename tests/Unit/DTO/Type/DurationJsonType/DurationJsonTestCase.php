@@ -18,6 +18,7 @@ use Temporal\Tests\Unit\DTO\Type\DurationJsonType\Stub\DurationJsonDto;
 
 class DurationJsonTestCase extends AbstractDTOMarshalling
 {
+    #[\Testo\Test]
     public function testMarshalAndUnmarshalDuration(): void
     {
         $dto = new DurationJsonDto();
@@ -27,19 +28,20 @@ class DurationJsonTestCase extends AbstractDTOMarshalling
         $result = $this->marshal($dto);
         $unmarshal = $this->unmarshal($result, new DurationJsonDto());
 
-        self::assertInstanceOf(\DateInterval::class, $unmarshal->duration);
-        self::assertInstanceOf(\DateInterval::class, $unmarshal->durationProto);
-        self::assertSame('0 100000', $unmarshal->duration->format('%s %f'));
-        self::assertSame('12 0', $unmarshal->durationProto->format('%s %f'));
+        \Testo\Assert::instanceOf($unmarshal->duration, \DateInterval::class);
+        \Testo\Assert::instanceOf($unmarshal->durationProto, \DateInterval::class);
+        \Testo\Assert::same($unmarshal->duration->format('%s %f'), '0 100000');
+        \Testo\Assert::same($unmarshal->durationProto->format('%s %f'), '12 0');
     }
 
+    #[\Testo\Test]
     public function testUnmarshallEmptyDuration(): void
     {
         $result = ['duration' => null, 'duration_proto' => null];
         $unmarshal = $this->unmarshal($result, new DurationJsonDto());
 
-        self::assertSame('0.0', $unmarshal->duration->format('%s.%f'));
-        self::assertSame('0.0', $unmarshal->durationProto->format('%s.%f'));
+        \Testo\Assert::same($unmarshal->duration->format('%s.%f'), '0.0');
+        \Testo\Assert::same($unmarshal->durationProto->format('%s.%f'), '0.0');
     }
 
     protected function getTypeMatchers(): array

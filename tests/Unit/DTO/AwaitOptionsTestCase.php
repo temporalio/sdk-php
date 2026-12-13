@@ -12,27 +12,29 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\DTO;
 
 use Carbon\CarbonInterval;
-use PHPUnit\Framework\TestCase;
 use Temporal\Workflow\AwaitOptions;
 use Temporal\Workflow\TimerOptions;
 
-final class AwaitOptionsTestCase extends TestCase
+final class AwaitOptionsTestCase
 {
+    #[\Testo\Test]
     public function testIntervalIsParsedFromSeconds(): void
     {
         $options = AwaitOptions::new(42);
 
-        self::assertSame(42.0, CarbonInterval::make($options->interval)?->totalSeconds);
-        self::assertNull($options->options);
+        \Testo\Assert::same(CarbonInterval::make($options->interval)?->totalSeconds, 42.0);
+        \Testo\Assert::null($options->options);
     }
 
+    #[\Testo\Test]
     public function testIntervalAcceptsDateInterval(): void
     {
         $options = AwaitOptions::new(CarbonInterval::minutes(3));
 
-        self::assertSame(180.0, CarbonInterval::make($options->interval)?->totalSeconds);
+        \Testo\Assert::same(CarbonInterval::make($options->interval)?->totalSeconds, 180.0);
     }
 
+    #[\Testo\Test]
     public function testWithTimerOptionsIsImmutable(): void
     {
         $options = AwaitOptions::new(5);
@@ -40,12 +42,13 @@ final class AwaitOptionsTestCase extends TestCase
 
         $result = $options->withTimerOptions($timerOptions);
 
-        self::assertNotSame($options, $result);
-        self::assertNull($options->options);
-        self::assertSame($timerOptions, $result->options);
-        self::assertSame($options->interval, $result->interval);
+        \Testo\Assert::notSame($result, $options);
+        \Testo\Assert::null($options->options);
+        \Testo\Assert::same($result->options, $timerOptions);
+        \Testo\Assert::same($result->interval, $options->interval);
     }
 
+    #[\Testo\Test]
     public function testWithIntervalIsImmutable(): void
     {
         $timerOptions = TimerOptions::new()->withSummary('test summary');
@@ -53,9 +56,9 @@ final class AwaitOptionsTestCase extends TestCase
 
         $result = $options->withInterval(10);
 
-        self::assertNotSame($options, $result);
-        self::assertSame(5.0, CarbonInterval::make($options->interval)?->totalSeconds);
-        self::assertSame(10.0, CarbonInterval::make($result->interval)?->totalSeconds);
-        self::assertSame($timerOptions, $result->options);
+        \Testo\Assert::notSame($result, $options);
+        \Testo\Assert::same(CarbonInterval::make($options->interval)?->totalSeconds, 5.0);
+        \Testo\Assert::same(CarbonInterval::make($result->interval)?->totalSeconds, 10.0);
+        \Testo\Assert::same($result->options, $timerOptions);
     }
 }

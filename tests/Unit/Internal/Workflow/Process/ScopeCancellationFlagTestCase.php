@@ -4,35 +4,35 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Workflow\Process;
 
-use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Workflow\Process\Scope;
 use Temporal\Internal\Workflow\ScopeContext;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Worker\FeatureFlags;
 
-final class ScopeCancellationFlagTestCase extends TestCase
+final class ScopeCancellationFlagTestCase
 {
     private bool $flagBackup;
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->flagBackup = FeatureFlags::$propagateCancellationToNewScopes;
     }
 
+    #[\Testo\Lifecycle\AfterTest]
     protected function tearDown(): void
     {
         FeatureFlags::$propagateCancellationToNewScopes = $this->flagBackup;
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function onCancelHandlerRegisteredAfterCancelIsMissedWhenFlagDisabled(): void
     {
         FeatureFlags::$propagateCancellationToNewScopes = false;
 
         $scope = new CancelProbeScope(
-            $this->createMock(WorkflowContext::class),
-            $this->createMock(ScopeContext::class),
+            \JMac\Testing\Double::for(WorkflowContext::class),
+            \JMac\Testing\Double::for(ScopeContext::class),
         );
         $scope->cancel();
 
@@ -41,18 +41,18 @@ final class ScopeCancellationFlagTestCase extends TestCase
             $fired = true;
         });
 
-        self::assertFalse($fired, 'With the flag disabled the late onCancel handler must not fire');
+        \Testo\Assert::false($fired, 'With the flag disabled the late onCancel handler must not fire');
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function onCancelHandlerRegisteredAfterCancelFiresImmediatelyWhenFlagEnabled(): void
     {
         FeatureFlags::$propagateCancellationToNewScopes = true;
 
         $reason = new \RuntimeException('stop');
         $scope = new CancelProbeScope(
-            $this->createMock(WorkflowContext::class),
-            $this->createMock(ScopeContext::class),
+            \JMac\Testing\Double::for(WorkflowContext::class),
+            \JMac\Testing\Double::for(ScopeContext::class),
         );
         $scope->cancel($reason);
 
@@ -61,7 +61,7 @@ final class ScopeCancellationFlagTestCase extends TestCase
             $received = $e;
         });
 
-        self::assertSame($reason, $received, 'With the flag enabled the late onCancel handler must fire with the cancel reason');
+        \Testo\Assert::same($received, $reason, 'With the flag enabled the late onCancel handler must fire with the cancel reason');
     }
 }
 

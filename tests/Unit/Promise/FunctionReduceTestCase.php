@@ -15,13 +15,11 @@ use Temporal\Promise;
  */
 final class FunctionReduceTestCase extends BaseFunction
 {
+    #[\Testo\Test]
     public function testReduceValuesWithoutInitialValue(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo(6));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same(6), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [1, 2, 3],
@@ -29,13 +27,11 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testReduceValuesWithInitialValue(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo(7));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same(7), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [1, 2, 3],
@@ -44,13 +40,11 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testReduceValuesWithInitialPromise(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo(7));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same(7), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [1, 2, 3],
@@ -59,13 +53,11 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testReducePromisedValuesWithoutInitialValue(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo(6));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same(6), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [Promise::resolve(1), Promise::resolve(2), Promise::resolve(3)],
@@ -73,13 +65,11 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testReducePromisedValuesWithInitialValue(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo(7));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same(7), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [Promise::resolve(1), Promise::resolve(2), Promise::resolve(3)],
@@ -88,13 +78,11 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testReducePromisedValuesWithInitialPromise(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo(7));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same(7), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [Promise::resolve(1), Promise::resolve(2), Promise::resolve(3)],
@@ -103,13 +91,11 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testReduceEmptyInputWithInitialValue(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo(1));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same(1), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [],
@@ -118,13 +104,11 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testReduceEmptyInputWithInitialPromise(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo(1));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same(1), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [],
@@ -133,14 +117,12 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testRejectWhenInputContainsRejection(): void
     {
         $e = new Exception();
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo($e));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same($e), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [Promise::resolve(1), Promise::reject($e), Promise::resolve(3)],
@@ -149,6 +131,7 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($this->expectCallableNever(), $mock);
     }
 
+    #[\Testo\Test]
     public function testResolveWithNullWhenInputIsEmptyAndNoInitialValueOrPromiseProvided(): void
     {
         // Note: this is different from when.js's behavior!
@@ -156,10 +139,7 @@ final class FunctionReduceTestCase extends BaseFunction
         // JavaScript's [].reduce behavior.
         // We're following PHP's array_reduce behavior and resolve with NULL.
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo(null));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same(null), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [],
@@ -167,13 +147,11 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testAllowSparseArrayInputWithoutInitialValue(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo(3));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same(3), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [null, null, 1, null, 1, 1],
@@ -181,13 +159,11 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testAllowSparseArrayInputWithInitialValue(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo(4));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same(4), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [null, null, 1, null, 1, 1],
@@ -196,13 +172,11 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testReduceInInputOrder(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo('123'));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same('123'), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [1, 2, 3],
@@ -211,6 +185,7 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testProvideCorrectBasisValue(): void
     {
         $insertIntoArray = function ($arr, $val, $i) {
@@ -224,10 +199,7 @@ final class FunctionReduceTestCase extends BaseFunction
         $d3 = new Deferred();
 
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo([1, 2, 3]));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same([1, 2, 3]), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [$d1->promise(), $d2->promise(), $d3->promise()],
@@ -240,14 +212,12 @@ final class FunctionReduceTestCase extends BaseFunction
         $d2->resolve(2);
     }
 
+    #[\Testo\Test]
     public function testRejectWhenInputPromiseRejects(): void
     {
         $e = new Exception();
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo($e));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same($e), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::reduce(
             [Promise::reject($e)],
@@ -256,12 +226,11 @@ final class FunctionReduceTestCase extends BaseFunction
         )->then($this->expectCallableNever(), $mock);
     }
 
+    #[\Testo\Test]
     public function testCancelInputPromise(): void
     {
         $mock = $this->creteCancellableMock();
-        $mock
-            ->expects($this->once())
-            ->method('cancel');
+        $mock->expects('cancel')->times(1);
 
         Promise::reduce(
             [$mock],
@@ -270,17 +239,14 @@ final class FunctionReduceTestCase extends BaseFunction
         )->cancel();
     }
 
+    #[\Testo\Test]
     public function testCancelInputArrayPromises(): void
     {
         $mock1 = $this->creteCancellableMock();
-        $mock1
-            ->expects($this->once())
-            ->method('cancel');
+        $mock1->expects('cancel')->times(1);
 
         $mock2 = $this->creteCancellableMock();
-        $mock2
-            ->expects($this->once())
-            ->method('cancel');
+        $mock2->expects('cancel')->times(1);
 
         Promise::reduce(
             [$mock1, $mock2],

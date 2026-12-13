@@ -17,12 +17,13 @@ use Temporal\Tests\Unit\Declaration\Fixture\UnannotatedClass;
 
 class CustomReaderTestCase extends AbstractWorkerFactory
 {
+    #[\Testo\Test]
     public function testCustomReader()
     {
         $workerFactory = CustomReaderWorkerFactory::create();
         $worker = $workerFactory->newWorker()->registerActivityImplementations(new UnannotatedClass());
 
         // With default reader we would get no activities.
-        $this->assertCount(1, $worker->getActivities());
+        \Testo\Assert::count($worker->getActivities(), 1);
     }
 }

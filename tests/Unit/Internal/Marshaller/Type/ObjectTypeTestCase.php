@@ -4,66 +4,71 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Marshaller\Type;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Marshaller\Type\NullableType;
 use Temporal\Internal\Marshaller\Type\ObjectType;
 
-#[CoversClass(ObjectType::class)]
-final class ObjectTypeTestCase extends TestCase
+#[\Testo\Codecov\Covers(ObjectType::class)]
+final class ObjectTypeTestCase
 {
+    #[\Testo\Test]
     public function testMatchBuiltinObject(): void
     {
         $type = $this->createReflectionNamedType('object', true);
-        $this->assertTrue(ObjectType::match($type));
+        \Testo\Assert::true(ObjectType::match($type));
     }
 
+    #[\Testo\Test]
     public function testMatchNonBuiltinClass(): void
     {
         $type = $this->createReflectionNamedType(\stdClass::class, false);
-        $this->assertTrue(ObjectType::match($type));
+        \Testo\Assert::true(ObjectType::match($type));
     }
 
+    #[\Testo\Test]
     public function testMatchReturnsFalseForBuiltinNonObject(): void
     {
         $type = $this->createReflectionNamedType('string', true);
-        $this->assertFalse(ObjectType::match($type));
+        \Testo\Assert::false(ObjectType::match($type));
     }
 
+    #[\Testo\Test]
     public function testParseObjectInstanceOf(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new ObjectType($marshaller, \stdClass::class);
 
         $obj = (object) ['foo' => 'bar'];
         $result = $type->parse($obj, null);
 
-        $this->assertSame($obj, $result);
+        \Testo\Assert::same($result, $obj);
     }
 
+    #[\Testo\Test]
     public function testParseArrayIntoStdClass(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new ObjectType($marshaller, \stdClass::class);
 
         $result = $type->parse(['foo' => 'bar'], null);
 
-        $this->assertInstanceOf(\stdClass::class, $result);
-        $this->assertSame('bar', $result->foo);
+        \Testo\Assert::instanceOf($result, \stdClass::class);
+        \Testo\Assert::same($result->foo, 'bar');
     }
 
+    #[\Testo\Test]
     public function testParseArrayIntoStdClassWithCurrent(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new ObjectType($marshaller, \stdClass::class);
 
         $current = (object) ['existing' => 'value'];
         $result = $type->parse(['foo' => 'bar'], $current);
 
-        $this->assertSame('bar', $result->foo);
+        \Testo\Assert::same($result->foo, 'bar');
     }
 
+    #[\Testo\Test]
     public function testParseArrayIntoTypedObjectUsesMarshaller(): void
     {
         $target = new class {
@@ -71,21 +76,19 @@ final class ObjectTypeTestCase extends TestCase
         };
         $targetClass = $target::class;
 
-        $marshaller = $this->createMock(MarshallerInterface::class);
-        $marshaller->expects($this->once())
-            ->method('unmarshal')
-            ->with(['foo' => 'bar'], $this->isInstanceOf($targetClass))
-            ->willReturnCallback(function (array $data, object $obj) {
-                $obj->foo = $data['foo'];
-                return $obj;
-            });
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
+        $marshaller->expects('unmarshal')->times(1)->with(['foo' => 'bar'], \JMac\Testing\Matching\Argument::type($targetClass), \JMac\Testing\Matching\Argument::remaining())->resolves(function (array $data, object $obj) {
+            $obj->foo = $data['foo'];
+            return $obj;
+        });
 
         $type = new ObjectType($marshaller, $targetClass);
         $result = $type->parse(['foo' => 'bar'], null);
 
-        $this->assertSame('bar', $result->foo);
+        \Testo\Assert::same($result->foo, 'bar');
     }
 
+    #[\Testo\Test]
     public function testParseNullIntoTypedObject(): void
     {
         $target = new class {
@@ -93,33 +96,31 @@ final class ObjectTypeTestCase extends TestCase
         };
         $targetClass = $target::class;
 
-        $marshaller = $this->createMock(MarshallerInterface::class);
-        $marshaller->expects($this->once())
-            ->method('unmarshal')
-            ->willReturnArgument(1);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
+        $marshaller->expects('unmarshal')->times(1)->resolves(fn(...$args) => $args[1]);
 
         $type = new ObjectType($marshaller, $targetClass);
         $result = $type->parse(null, null);
 
-        $this->assertInstanceOf($targetClass, $result);
+        \Testo\Assert::instanceOf($result, $targetClass);
     }
 
+    #[\Testo\Test]
     public function testSerializeStdClass(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new ObjectType($marshaller, \stdClass::class);
 
         $result = $type->serialize((object) ['a' => 1, 'b' => 2]);
 
-        $this->assertSame(['a' => 1, 'b' => 2], $result);
+        \Testo\Assert::same($result, ['a' => 1, 'b' => 2]);
     }
 
+    #[\Testo\Test]
     public function testSerializeTypedObjectUsesMarshaller(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
-        $marshaller->expects($this->once())
-            ->method('marshal')
-            ->willReturn(['foo' => 'bar']);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
+        $marshaller->expects('marshal')->times(1)->returns(['foo' => 'bar']);
 
         $target = new class {
             public string $foo = 'bar';
@@ -128,88 +129,93 @@ final class ObjectTypeTestCase extends TestCase
 
         $result = $type->serialize($target);
 
-        $this->assertSame(['foo' => 'bar'], $result);
+        \Testo\Assert::same($result, ['foo' => 'bar']);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForBuiltinType(): void
     {
         $property = $this->createPropertyWithType('string', true, false);
-        $this->assertNull(ObjectType::makeRule($property));
+        \Testo\Assert::null(ObjectType::makeRule($property));
     }
 
+    #[\Testo\Test]
     public function testMakeRuleForNonNullableObject(): void
     {
         $property = $this->createPropertyWithType(\stdClass::class, false, false);
 
         $rule = ObjectType::makeRule($property);
 
-        $this->assertNotNull($rule);
-        $this->assertSame(ObjectType::class, $rule->type);
+        \Testo\Assert::notNull($rule);
+        \Testo\Assert::same($rule->type, ObjectType::class);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleForNullableObject(): void
     {
         $property = $this->createPropertyWithType(\stdClass::class, false, true);
 
         $rule = ObjectType::makeRule($property);
 
-        $this->assertNotNull($rule);
-        $this->assertSame(NullableType::class, $rule->type);
+        \Testo\Assert::notNull($rule);
+        \Testo\Assert::same($rule->type, NullableType::class);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForNonReflectionNamedType(): void
     {
-        $property = $this->createMock(\ReflectionProperty::class);
-        $property->method('getType')->willReturn(null);
+        $property = new ReflectionPropertyFake(null);
 
-        $this->assertNull(ObjectType::makeRule($property));
+        \Testo\Assert::null(ObjectType::makeRule($property));
     }
 
+    #[\Testo\Test]
     public function testDefaultClassIsStdClass(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new ObjectType($marshaller);
 
         $result = $type->parse(['x' => 1], null);
 
-        $this->assertInstanceOf(\stdClass::class, $result);
-        $this->assertSame(1, $result->x);
+        \Testo\Assert::instanceOf($result, \stdClass::class);
+        \Testo\Assert::same($result->x, 1);
     }
 
+    #[\Testo\Test]
     public function testParseWithExistingTypedObject(): void
     {
         $target = new class {
             public string $foo = '';
         };
 
-        $marshaller = $this->createMock(MarshallerInterface::class);
-        $marshaller->expects($this->once())
-            ->method('unmarshal')
-            ->willReturnCallback(function (array $data, object $obj) {
-                $obj->foo = $data['foo'];
-                return $obj;
-            });
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
+        $marshaller->expects('unmarshal')->times(1)->resolves(function (array $data, object $obj) {
+            $obj->foo = $data['foo'];
+            return $obj;
+        });
 
         $type = new ObjectType($marshaller, $target::class);
         $existing = clone $target;
         $result = $type->parse(['foo' => 'updated'], $existing);
 
-        $this->assertSame('updated', $result->foo);
+        \Testo\Assert::same($result->foo, 'updated');
     }
 
+    #[\Testo\Test]
     public function testDeprecatedInstanceMethodWithStdClass(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new ObjectType($marshaller, \stdClass::class);
 
         $method = new \ReflectionMethod($type, 'instance');
         $result = $method->invoke($type, ['a' => 1, 'b' => 2]);
 
-        $this->assertInstanceOf(\stdClass::class, $result);
-        $this->assertSame(1, $result->a);
-        $this->assertSame(2, $result->b);
+        \Testo\Assert::instanceOf($result, \stdClass::class);
+        \Testo\Assert::same($result->a, 1);
+        \Testo\Assert::same($result->b, 2);
     }
 
+    #[\Testo\Test]
     public function testDeprecatedInstanceMethodWithTypedClass(): void
     {
         $target = new class {
@@ -217,41 +223,37 @@ final class ObjectTypeTestCase extends TestCase
         };
         $targetClass = $target::class;
 
-        $marshaller = $this->createMock(MarshallerInterface::class);
-        $marshaller->expects($this->once())
-            ->method('unmarshal')
-            ->willReturnCallback(function (array $data, object $obj) {
-                $obj->foo = $data['foo'];
-                return $obj;
-            });
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
+        $marshaller->expects('unmarshal')->times(1)->resolves(function (array $data, object $obj) {
+            $obj->foo = $data['foo'];
+            return $obj;
+        });
 
         $type = new ObjectType($marshaller, $targetClass);
 
         $method = new \ReflectionMethod($type, 'instance');
         $result = $method->invoke($type, ['foo' => 'bar']);
 
-        $this->assertInstanceOf($targetClass, $result);
-        $this->assertSame('bar', $result->foo);
+        \Testo\Assert::instanceOf($result, $targetClass);
+        \Testo\Assert::same($result->foo, 'bar');
     }
 
     private function createReflectionNamedType(string $name, bool $isBuiltin): \ReflectionNamedType
     {
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('getName')->willReturn($name);
-        $type->method('isBuiltin')->willReturn($isBuiltin);
+        $type = \JMac\Testing\Double::for(\ReflectionNamedType::class);
+        $type->allows('getName')->returns($name);
+        $type->allows('isBuiltin')->returns($isBuiltin);
         return $type;
     }
 
     private function createPropertyWithType(string $typeName, bool $isBuiltin, bool $allowsNull): \ReflectionProperty
     {
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('getName')->willReturn($typeName);
-        $type->method('isBuiltin')->willReturn($isBuiltin);
-        $type->method('allowsNull')->willReturn($allowsNull);
+        $type = \JMac\Testing\Double::for(\ReflectionNamedType::class);
+        $type->allows('getName')->returns($typeName);
+        $type->allows('isBuiltin')->returns($isBuiltin);
+        $type->allows('allowsNull')->returns($allowsNull);
 
-        $property = $this->createMock(\ReflectionProperty::class);
-        $property->method('getType')->willReturn($type);
-        $property->method('getName')->willReturn('test');
+        $property = new ReflectionPropertyFake($type);
 
         return $property;
     }

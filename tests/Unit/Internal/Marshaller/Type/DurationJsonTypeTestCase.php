@@ -6,87 +6,91 @@ namespace Temporal\Tests\Unit\Internal\Marshaller\Type;
 
 use Carbon\CarbonInterval;
 use Google\Protobuf\Duration;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Marshaller\Type\DurationJsonType;
 use Temporal\Internal\Marshaller\Type\NullableType;
 use Temporal\Internal\Support\DateInterval;
 
-#[CoversClass(DurationJsonType::class)]
-final class DurationJsonTypeTestCase extends TestCase
+#[\Testo\Codecov\Covers(DurationJsonType::class)]
+final class DurationJsonTypeTestCase
 {
+    #[\Testo\Test]
     public function testMatchDateInterval(): void
     {
         $type = $this->createReflectionNamedType(\DateInterval::class, false);
-        $this->assertTrue(DurationJsonType::match($type));
+        \Testo\Assert::true(DurationJsonType::match($type));
     }
 
+    #[\Testo\Test]
     public function testMatchCarbonInterval(): void
     {
         $type = $this->createReflectionNamedType(CarbonInterval::class, false);
-        $this->assertTrue(DurationJsonType::match($type));
+        \Testo\Assert::true(DurationJsonType::match($type));
     }
 
+    #[\Testo\Test]
     public function testMatchReturnsFalseForBuiltin(): void
     {
         $type = $this->createReflectionNamedType('int', true);
-        $this->assertFalse(DurationJsonType::match($type));
+        \Testo\Assert::false(DurationJsonType::match($type));
     }
 
+    #[\Testo\Test]
     public function testMatchReturnsFalseForNonDateInterval(): void
     {
         $type = $this->createReflectionNamedType(\stdClass::class, false);
-        $this->assertFalse(DurationJsonType::match($type));
+        \Testo\Assert::false(DurationJsonType::match($type));
     }
 
+    #[\Testo\Test]
     public function testSerializeDateInterval(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DurationJsonType($marshaller);
 
         $interval = CarbonInterval::seconds(5)->microseconds(500000);
         $result = $type->serialize($interval);
 
-        $this->assertIsArray($result);
-        $this->assertArrayHasKey('seconds', $result);
-        $this->assertArrayHasKey('nanos', $result);
+        \Testo\Assert::array($result);
+        \Testo\Assert::array($result)->hasKeys('seconds')->hasKeys('nanos');
     }
 
+    #[\Testo\Test]
     public function testSerializeInt(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DurationJsonType($marshaller);
 
         $result = $type->serialize(30);
 
-        $this->assertIsArray($result);
-        $this->assertSame(30, $result['seconds']);
-        $this->assertSame(0, $result['nanos']);
+        \Testo\Assert::array($result);
+        \Testo\Assert::same($result['seconds'], 30);
+        \Testo\Assert::same($result['nanos'], 0);
     }
 
+    #[\Testo\Test]
     public function testSerializeString(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DurationJsonType($marshaller);
 
         $result = $type->serialize('60');
 
-        $this->assertIsArray($result);
-        $this->assertSame(60, $result['seconds']);
+        \Testo\Assert::array($result);
+        \Testo\Assert::same($result['seconds'], 60);
     }
 
+    #[\Testo\Test]
     public function testSerializeFloat(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DurationJsonType($marshaller);
 
         $result = $type->serialize(10.5);
 
-        $this->assertIsArray($result);
-        $this->assertSame(10, $result['seconds']);
-        $this->assertSame(500000000, $result['nanos']);
+        \Testo\Assert::array($result);
+        \Testo\Assert::same($result['seconds'], 10);
+        \Testo\Assert::same($result['nanos'], 500000000);
     }
 
     public static function provideFloatSeconds(): iterable
@@ -98,113 +102,119 @@ final class DurationJsonTypeTestCase extends TestCase
         yield 'more seconds than nanoseconds fit in an integer' => [10_000_000_000.5, 10_000_000_000, 500_000_000];
     }
 
-    #[DataProvider('provideFloatSeconds')]
+    #[\Testo\Data\DataProvider('provideFloatSeconds')]
+    #[\Testo\Test]
     public function testSerializeFloatKeepsNanoseconds(float $value, int $seconds, int $nanos): void
     {
-        $type = new DurationJsonType($this->createMock(MarshallerInterface::class));
+        $type = new DurationJsonType(\JMac\Testing\Double::for(MarshallerInterface::class));
 
-        $this->assertSame(['seconds' => $seconds, 'nanos' => $nanos], $type->serialize($value));
+        \Testo\Assert::same($type->serialize($value), ['seconds' => $seconds, 'nanos' => $nanos]);
     }
 
+    #[\Testo\Test]
     public function testSerializeInvalidTypeThrows(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DurationJsonType($marshaller);
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Invalid value type');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Invalid value type');
 
         $type->serialize(null);
     }
 
+    #[\Testo\Test]
     public function testParseArrayWithSecondsAndNanos(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DurationJsonType($marshaller);
 
         $result = $type->parse(['seconds' => 5, 'nanos' => 500000000], null);
 
-        $this->assertInstanceOf(CarbonInterval::class, $result);
+        \Testo\Assert::instanceOf($result, CarbonInterval::class);
     }
 
+    #[\Testo\Test]
     public function testParseNull(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DurationJsonType($marshaller);
 
         $result = $type->parse(null, null);
 
-        $this->assertInstanceOf(CarbonInterval::class, $result);
+        \Testo\Assert::instanceOf($result, CarbonInterval::class);
     }
 
+    #[\Testo\Test]
     public function testParseFallbackFormat(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DurationJsonType($marshaller, DateInterval::FORMAT_SECONDS);
 
         $result = $type->parse(60, null);
 
-        $this->assertInstanceOf(CarbonInterval::class, $result);
+        \Testo\Assert::instanceOf($result, CarbonInterval::class);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForBuiltinType(): void
     {
         $property = $this->createPropertyWithType('int', true, false);
-        $this->assertNull(DurationJsonType::makeRule($property));
+        \Testo\Assert::null(DurationJsonType::makeRule($property));
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForNonDateInterval(): void
     {
         $property = $this->createPropertyWithType(\stdClass::class, false, false);
-        $this->assertNull(DurationJsonType::makeRule($property));
+        \Testo\Assert::null(DurationJsonType::makeRule($property));
     }
 
+    #[\Testo\Test]
     public function testMakeRuleForNonNullable(): void
     {
         $property = $this->createPropertyWithType(\DateInterval::class, false, false);
 
         $rule = DurationJsonType::makeRule($property);
 
-        $this->assertNotNull($rule);
-        $this->assertSame(DurationJsonType::class, $rule->type);
+        \Testo\Assert::notNull($rule);
+        \Testo\Assert::same($rule->type, DurationJsonType::class);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleForNullable(): void
     {
         $property = $this->createPropertyWithType(\DateInterval::class, false, true);
 
         $rule = DurationJsonType::makeRule($property);
 
-        $this->assertNotNull($rule);
-        $this->assertSame(NullableType::class, $rule->type);
+        \Testo\Assert::notNull($rule);
+        \Testo\Assert::same($rule->type, NullableType::class);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForNonReflectionNamedType(): void
     {
-        $property = $this->createMock(\ReflectionProperty::class);
-        $property->method('getType')->willReturn(null);
+        $property = new ReflectionPropertyFake(null);
 
-        $this->assertNull(DurationJsonType::makeRule($property));
+        \Testo\Assert::null(DurationJsonType::makeRule($property));
     }
 
     private function createReflectionNamedType(string $name, bool $isBuiltin): \ReflectionNamedType
     {
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('getName')->willReturn($name);
-        $type->method('isBuiltin')->willReturn($isBuiltin);
+        $type = \JMac\Testing\Double::for(\ReflectionNamedType::class);
+        $type->allows('getName')->returns($name);
+        $type->allows('isBuiltin')->returns($isBuiltin);
         return $type;
     }
 
     private function createPropertyWithType(string $typeName, bool $isBuiltin, bool $allowsNull): \ReflectionProperty
     {
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('getName')->willReturn($typeName);
-        $type->method('isBuiltin')->willReturn($isBuiltin);
-        $type->method('allowsNull')->willReturn($allowsNull);
+        $type = \JMac\Testing\Double::for(\ReflectionNamedType::class);
+        $type->allows('getName')->returns($typeName);
+        $type->allows('isBuiltin')->returns($isBuiltin);
+        $type->allows('allowsNull')->returns($allowsNull);
 
-        $property = $this->createMock(\ReflectionProperty::class);
-        $property->method('getType')->willReturn($type);
-        $property->method('getName')->willReturn('test');
+        $property = new ReflectionPropertyFake($type);
 
         return $property;
     }

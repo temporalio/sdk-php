@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Schedule\Action;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\Schedule\Action\StartWorkflowAction;
 use Temporal\Common\IdReusePolicy as WorkflowIdReusePolicy;
 use Temporal\Common\RetryOptions;
@@ -14,19 +11,21 @@ use Temporal\DataConverter\EncodedCollection;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Workflow\WorkflowType;
 
-#[CoversClass(\Temporal\Client\Schedule\Action\StartWorkflowAction::class)]
-class StartWorkflowActionTestCase extends TestCase
+#[\Testo\Codecov\Covers(\Temporal\Client\Schedule\Action\StartWorkflowAction::class)]
+class StartWorkflowActionTestCase
 {
+    #[\Testo\Test]
     public function testWithWorkflowTypeString(): void
     {
         $init = StartWorkflowAction::new('TestWorkflow');
         $new = $init->withWorkflowType('NewWorkflow');
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame('TestWorkflow', $init->workflowType->name, 'init value was not changed');
-        $this->assertSame('NewWorkflow', $new->workflowType->name);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->workflowType->name, 'TestWorkflow', 'init value was not changed');
+        \Testo\Assert::same($new->workflowType->name, 'NewWorkflow');
     }
 
+    #[\Testo\Test]
     public function testWithWorkflowTypeObject(): void
     {
         $init = StartWorkflowAction::new('TestWorkflow');
@@ -34,43 +33,47 @@ class StartWorkflowActionTestCase extends TestCase
         $wf->name = 'NewWorkflow';
         $new = $init->withWorkflowType($wf);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame('TestWorkflow', $init->workflowType->name, 'init value was not changed');
-        $this->assertSame('NewWorkflow', $new->workflowType->name);
-        $this->assertSame($wf, $new->workflowType);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->workflowType->name, 'TestWorkflow', 'init value was not changed');
+        \Testo\Assert::same($new->workflowType->name, 'NewWorkflow');
+        \Testo\Assert::same($new->workflowType, $wf);
     }
 
+    #[\Testo\Test]
     public function testWithWorkflowId(): void
     {
         $init = StartWorkflowAction::new('TestWorkflow');
         $initId = $init->workflowId;
         $new = $init->withWorkflowId('workflow-id');
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($initId, $init->workflowId, 'init value was not changed');
-        $this->assertSame('workflow-id', $new->workflowId);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->workflowId, $initId, 'init value was not changed');
+        \Testo\Assert::same($new->workflowId, 'workflow-id');
     }
 
+    #[\Testo\Test]
     public function testWithEmptyWorkflowId(): void
     {
         $init = StartWorkflowAction::new('TestWorkflow')->withWorkflowId('test-id');
 
-        $this->expectException(\InvalidArgumentException::class);
+        \Testo\Expect::exception(\InvalidArgumentException::class);
 
         $init->withWorkflowId('');
     }
 
+    #[\Testo\Test]
     public function testWithTaskQueue(): void
     {
         $init = StartWorkflowAction::new('TestWorkflow');
         $new = $init->withTaskQueue('task-queue');
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame('default', $init->taskQueue->name, 'init value was not changed');
-        $this->assertSame('task-queue', $new->taskQueue->name);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->taskQueue->name, 'default', 'init value was not changed');
+        \Testo\Assert::same($new->taskQueue->name, 'task-queue');
     }
 
-    #[DataProvider('provideInput')]
+    #[\Testo\Data\DataProvider('provideInput')]
+    #[\Testo\Test]
     public function testWithInput(mixed $input, array $expect, mixed $initInput = null, array $initExpect = []): void
     {
         $init = StartWorkflowAction::new('TestWorkflow');
@@ -78,11 +81,11 @@ class StartWorkflowActionTestCase extends TestCase
 
         $new = $init->withInput($input);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(\count($initExpect), $init->input, 'init value was not changed');
-        $this->assertSame($initExpect, $init->input->getValues(), 'init value was not changed');
-        $this->assertCount(\count($expect), $new->input);
-        $this->assertSame($expect, $new->input->getValues());
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->input, \count($initExpect), 'init value was not changed');
+        \Testo\Assert::same($init->input->getValues(), $initExpect, 'init value was not changed');
+        \Testo\Assert::count($new->input, \count($expect));
+        \Testo\Assert::same($new->input->getValues(), $expect);
     }
 
     public static function provideInput(): iterable
@@ -113,7 +116,8 @@ class StartWorkflowActionTestCase extends TestCase
         ];
     }
 
-    #[DataProvider('provideTimeouts')]
+    #[\Testo\Data\DataProvider('provideTimeouts')]
+    #[\Testo\Test]
     public function testWithWorkflowExecutionTimeout(
         mixed $timeout,
         string $expect,
@@ -125,12 +129,13 @@ class StartWorkflowActionTestCase extends TestCase
 
         $new = $init->withWorkflowExecutionTimeout($timeout);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($initExpect, $init->workflowExecutionTimeout->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame($expect, $new->workflowExecutionTimeout->format('%y/%m/%d/%h/%i/%s'));
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->workflowExecutionTimeout->format('%y/%m/%d/%h/%i/%s'), $initExpect);
+        \Testo\Assert::same($new->workflowExecutionTimeout->format('%y/%m/%d/%h/%i/%s'), $expect);
     }
 
-    #[DataProvider('provideTimeouts')]
+    #[\Testo\Data\DataProvider('provideTimeouts')]
+    #[\Testo\Test]
     public function testWithWorkflowRunTimeout(
         mixed $timeout,
         string $expect,
@@ -142,12 +147,13 @@ class StartWorkflowActionTestCase extends TestCase
 
         $new = $init->withWorkflowRunTimeout($timeout);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($initExpect, $init->workflowRunTimeout->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame($expect, $new->workflowRunTimeout->format('%y/%m/%d/%h/%i/%s'));
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->workflowRunTimeout->format('%y/%m/%d/%h/%i/%s'), $initExpect);
+        \Testo\Assert::same($new->workflowRunTimeout->format('%y/%m/%d/%h/%i/%s'), $expect);
     }
 
-    #[DataProvider('provideTimeouts')]
+    #[\Testo\Data\DataProvider('provideTimeouts')]
+    #[\Testo\Test]
     public function testWithWorkflowTaskTimeout(
         mixed $timeout,
         string $expect,
@@ -159,30 +165,32 @@ class StartWorkflowActionTestCase extends TestCase
 
         $new = $init->withWorkflowTaskTimeout($timeout);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($initExpect, $init->workflowTaskTimeout->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame($expect, $new->workflowTaskTimeout->format('%y/%m/%d/%h/%i/%s'));
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->workflowTaskTimeout->format('%y/%m/%d/%h/%i/%s'), $initExpect);
+        \Testo\Assert::same($new->workflowTaskTimeout->format('%y/%m/%d/%h/%i/%s'), $expect);
     }
 
+    #[\Testo\Test]
     public function testWithWorkflowIdReusePolicy(): void
     {
         $init = StartWorkflowAction::new('TestWorkflow');
         $new = $init->withWorkflowIdReusePolicy(WorkflowIdReusePolicy::AllowDuplicate);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame(WorkflowIdReusePolicy::Unspecified, $init->workflowIdReusePolicy);
-        $this->assertSame(WorkflowIdReusePolicy::AllowDuplicate, $new->workflowIdReusePolicy);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->workflowIdReusePolicy, WorkflowIdReusePolicy::Unspecified);
+        \Testo\Assert::same($new->workflowIdReusePolicy, WorkflowIdReusePolicy::AllowDuplicate);
     }
 
+    #[\Testo\Test]
     public function testWithRetryPolicy(): void
     {
         $init = StartWorkflowAction::new('TestWorkflow');
         $new = $init->withRetryPolicy(RetryOptions::new()->withMaximumAttempts(10));
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertNotSame($init->retryPolicy, $new->retryPolicy);
-        $this->assertSame(0, $init->retryPolicy->maximumAttempts);
-        $this->assertSame(10, $new->retryPolicy->maximumAttempts);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::notSame($new->retryPolicy, $init->retryPolicy);
+        \Testo\Assert::same($init->retryPolicy->maximumAttempts, 0);
+        \Testo\Assert::same($new->retryPolicy->maximumAttempts, 10);
     }
 
     public static function provideEncodedValues(): iterable
@@ -206,7 +214,8 @@ class StartWorkflowActionTestCase extends TestCase
         yield 'clear' => [[], [], ['foo' => 'bar'], ['foo' => 'bar']];
     }
 
-    #[DataProvider('provideEncodedValues')]
+    #[\Testo\Data\DataProvider('provideEncodedValues')]
+    #[\Testo\Test]
     public function testWithMemo(mixed $values, array $expect, mixed $initValues = null, array $initExpect = []): void
     {
         $init = StartWorkflowAction::new('TestWorkflow');
@@ -214,14 +223,15 @@ class StartWorkflowActionTestCase extends TestCase
 
         $new = $init->withMemo($values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(\count($initExpect), $init->memo, 'init value was not changed');
-        $this->assertSame($initExpect, $init->memo->getValues(), 'init value was not changed');
-        $this->assertCount(\count($expect), $new->memo);
-        $this->assertSame($expect, $new->memo->getValues());
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->memo, \count($initExpect), 'init value was not changed');
+        \Testo\Assert::same($init->memo->getValues(), $initExpect, 'init value was not changed');
+        \Testo\Assert::count($new->memo, \count($expect));
+        \Testo\Assert::same($new->memo->getValues(), $expect);
     }
 
-    #[DataProvider('provideEncodedValues')]
+    #[\Testo\Data\DataProvider('provideEncodedValues')]
+    #[\Testo\Test]
     public function testWithSearchAttributes(mixed $values, array $expect, mixed $initValues = null, array $initExpect = []): void
     {
         $init = StartWorkflowAction::new('TestWorkflow');
@@ -229,10 +239,10 @@ class StartWorkflowActionTestCase extends TestCase
 
         $new = $init->withSearchAttributes($values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(\count($initExpect), $init->searchAttributes, 'init value was not changed');
-        $this->assertSame($initExpect, $init->searchAttributes->getValues(), 'init value was not changed');
-        $this->assertCount(\count($expect), $new->searchAttributes);
-        $this->assertSame($expect, $new->searchAttributes->getValues());
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->searchAttributes, \count($initExpect), 'init value was not changed');
+        \Testo\Assert::same($init->searchAttributes->getValues(), $initExpect, 'init value was not changed');
+        \Testo\Assert::count($new->searchAttributes, \count($expect));
+        \Testo\Assert::same($new->searchAttributes->getValues(), $expect);
     }
 }

@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Client\GRPC\Connection;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Workflowservice\V1\WorkflowServiceClient;
 use Temporal\Client\GRPC\Connection\Connection;
 use Temporal\Client\GRPC\Connection\ConnectionState;
 
-final class ConnectionTestCase extends TestCase
+final class ConnectionTestCase
 {
+    #[\Testo\Test]
     public function testConnectReturnsWhenChannelIsReadyAtDeadline(): void
     {
         $stub = self::stub(readyAfterWaits: 1);
@@ -18,9 +18,10 @@ final class ConnectionTestCase extends TestCase
 
         $connection->connect(0.0);
 
-        self::assertTrue($connection->isConnected());
+        \Testo\Assert::true($connection->isConnected());
     }
 
+    #[\Testo\Test]
     public function testConnectWaitsUntilChannelIsReady(): void
     {
         $stub = self::stub(readyAfterWaits: 3);
@@ -28,9 +29,10 @@ final class ConnectionTestCase extends TestCase
 
         $connection->connect(60.0);
 
-        self::assertSame(3, $stub->waits);
+        \Testo\Assert::same($stub->waits, 3);
     }
 
+    #[\Testo\Test]
     public function testConnectInFiberReturnsWhenChannelIsReadyAtDeadline(): void
     {
         $stub = self::stub();
@@ -41,15 +43,16 @@ final class ConnectionTestCase extends TestCase
         $stub->state = ConnectionState::Ready;
         $fiber->resume();
 
-        self::assertTrue($fiber->isTerminated());
+        \Testo\Assert::true($fiber->isTerminated());
     }
 
+    #[\Testo\Test]
     public function testConnectThrowsWhenChannelIsNotReadyAtDeadline(): void
     {
         $stub = self::stub();
         $connection = new Connection(static fn() => $stub);
 
-        $this->expectExceptionMessage('Timeout exceeded');
+        \Testo\Expect::exception(\Throwable::class)->withMessageContaining('Timeout exceeded');
 
         $connection->connect(0.0);
     }

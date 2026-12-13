@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\GRPC\ContextInterface;
 use Temporal\Client\GRPC\ServiceClientInterface;
 use Temporal\Client\WorkflowClient;
@@ -30,12 +29,11 @@ use Temporal\WorkerFactory;
  * Tests plugin propagation across SDK components:
  * WorkflowClient → WorkerFactory (via getWorkerPlugins)
  * WorkflowClient → ScheduleClient (via getScheduleClientPlugins)
- *
- * @group unit
- * @group plugin
  */
-class PluginPropagationTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'plugin')]
+class PluginPropagationTestCase
 {
+    #[\Testo\Test]
     public function testPluginPropagatesFromClientToWorkerFactory(): void
     {
         $order = [];
@@ -73,7 +71,7 @@ class PluginPropagationTestCase extends TestCase
 
         $client = new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertSame(['configureClient'], $order);
+        \Testo\Assert::same($order, ['configureClient']);
 
         $factory = new WorkerFactory(
             DataConverter::createDefault(),
@@ -81,18 +79,19 @@ class PluginPropagationTestCase extends TestCase
             client: $client,
         );
 
-        self::assertSame(['configureClient', 'configureWorkerFactory'], $order);
+        \Testo\Assert::same($order, ['configureClient', 'configureWorkerFactory']);
 
         $factory->newWorker('test-queue');
 
-        self::assertSame([
+        \Testo\Assert::same($order, [
             'configureClient',
             'configureWorkerFactory',
             'configureWorker',
             'initializeWorker',
-        ], $order);
+        ]);
     }
 
+    #[\Testo\Test]
     public function testPluginFromClientMergesWithFactoryPlugins(): void
     {
         $order = [];
@@ -137,9 +136,10 @@ class PluginPropagationTestCase extends TestCase
         );
         $factory->newWorker();
 
-        self::assertSame(['from-client', 'from-factory'], $order);
+        \Testo\Assert::same($order, ['from-client', 'from-factory']);
     }
 
+    #[\Testo\Test]
     public function testDuplicateAcrossClientAndFactoryThrows(): void
     {
         $clientPlugin = new class('shared-name') extends AbstractPlugin {};
@@ -155,8 +155,7 @@ class PluginPropagationTestCase extends TestCase
 
         $client = new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$clientPlugin]));
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Duplicate plugin "shared-name"');
+        \Testo\Expect::exception(\RuntimeException::class)->withMessageContaining('Duplicate plugin "shared-name"');
 
         new WorkerFactory(
             DataConverter::createDefault(),
@@ -166,6 +165,7 @@ class PluginPropagationTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testClientOnlyPluginNotPropagatedToFactory(): void
     {
         $factoryConfigureCalled = false;
@@ -184,7 +184,7 @@ class PluginPropagationTestCase extends TestCase
         $client = new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
         // Client-only plugin should NOT appear in getWorkerPlugins
-        self::assertCount(0, $client->getWorkerPlugins());
+        \Testo\Assert::count($client->getWorkerPlugins(), 0);
 
         // Factory should work fine without this plugin
         $factory = new WorkerFactory(
@@ -194,9 +194,10 @@ class PluginPropagationTestCase extends TestCase
         );
         $factory->newWorker();
 
-        self::assertCount(0, $factory->getPluginRegistry()->getPlugins(PluginInterface::class));
+        \Testo\Assert::count($factory->getPluginRegistry()->getPlugins(PluginInterface::class), 0);
     }
 
+    #[\Testo\Test]
     public function testScheduleClientPluginPropagation(): void
     {
         $called = false;
@@ -222,25 +223,25 @@ class PluginPropagationTestCase extends TestCase
         $client = new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
         $schedulePlugins = $client->getScheduleClientPlugins();
-        self::assertCount(1, $schedulePlugins);
-        self::assertSame($plugin, $schedulePlugins[0]);
+        \Testo\Assert::count($schedulePlugins, 1);
+        \Testo\Assert::same($schedulePlugins[0], $plugin);
     }
 
     private function mockServiceClient(): ServiceClientInterface
     {
-        $context = $this->createMock(ContextInterface::class);
-        $context->method('getMetadata')->willReturn([]);
-        $context->method('withMetadata')->willReturn($context);
+        $context = \JMac\Testing\Double::for(ContextInterface::class);
+        $context->allows('getMetadata')->returns([]);
+        $context->allows('withMetadata')->returns($context);
 
-        $client = $this->createMock(ServiceClientInterface::class);
-        $client->method('getContext')->willReturn($context);
-        $client->method('withContext')->willReturn($client);
+        $client = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $client->allows('getContext')->returns($context);
+        $client->allows('withContext')->returns($client);
 
         return $client;
     }
 
     private function mockRpc(): RPCConnectionInterface
     {
-        return $this->createMock(RPCConnectionInterface::class);
+        return \JMac\Testing\Double::for(RPCConnectionInterface::class);
     }
 }

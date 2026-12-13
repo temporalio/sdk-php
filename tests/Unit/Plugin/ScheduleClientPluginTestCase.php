@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\ClientOptions;
 use Temporal\Client\GRPC\ContextInterface;
 use Temporal\Client\GRPC\ServiceClientInterface;
@@ -17,12 +16,11 @@ use Temporal\Plugin\ScheduleClientPluginTrait;
 
 /**
  * Acceptance tests for plugin integration with ScheduleClient.
- *
- * @group unit
- * @group plugin
  */
-class ScheduleClientPluginTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'plugin')]
+class ScheduleClientPluginTestCase
 {
+    #[\Testo\Test]
     public function testPluginConfigureScheduleClientIsCalled(): void
     {
         $called = false;
@@ -45,9 +43,10 @@ class ScheduleClientPluginTestCase extends TestCase
 
         new ScheduleClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertTrue($called);
+        \Testo\Assert::true($called);
     }
 
+    #[\Testo\Test]
     public function testPluginModifiesClientOptions(): void
     {
         $plugin = new class implements ScheduleClientPluginInterface {
@@ -68,12 +67,13 @@ class ScheduleClientPluginTestCase extends TestCase
         };
 
         $client = new ScheduleClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
-        self::assertNotNull($client);
+        \Testo\Assert::notNull($client);
     }
 
+    #[\Testo\Test]
     public function testPluginModifiesDataConverter(): void
     {
-        $customConverter = $this->createMock(DataConverterInterface::class);
+        $customConverter = \JMac\Testing\Double::for(DataConverterInterface::class);
 
         $plugin = new class($customConverter) implements ScheduleClientPluginInterface {
             use ScheduleClientPluginTrait;
@@ -93,9 +93,10 @@ class ScheduleClientPluginTestCase extends TestCase
         };
 
         $client = new ScheduleClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
-        self::assertNotNull($client);
+        \Testo\Assert::notNull($client);
     }
 
+    #[\Testo\Test]
     public function testMultiplePluginsCalledInOrder(): void
     {
         $order = [];
@@ -136,19 +137,21 @@ class ScheduleClientPluginTestCase extends TestCase
 
         new ScheduleClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin1, $plugin2]));
 
-        self::assertSame(['first', 'second'], $order);
+        \Testo\Assert::same($order, ['first', 'second']);
     }
 
+    #[\Testo\Test]
     public function testNoPluginsDoesNotBreak(): void
     {
         $client = new ScheduleClient($this->mockServiceClient());
-        self::assertNotNull($client);
+        \Testo\Assert::notNull($client);
     }
 
+    #[\Testo\Test]
     public function testPluginReceivesCorrectInitialContext(): void
     {
         $initialOptions = (new ClientOptions())->withNamespace('initial-ns');
-        $initialConverter = $this->createMock(DataConverterInterface::class);
+        $initialConverter = \JMac\Testing\Double::for(DataConverterInterface::class);
 
         $receivedOptions = null;
         $receivedConverter = null;
@@ -181,19 +184,19 @@ class ScheduleClientPluginTestCase extends TestCase
             pluginRegistry: new PluginRegistry([$plugin]),
         );
 
-        self::assertSame($initialOptions, $receivedOptions);
-        self::assertSame($initialConverter, $receivedConverter);
+        \Testo\Assert::same($receivedOptions, $initialOptions);
+        \Testo\Assert::same($receivedConverter, $initialConverter);
     }
 
     private function mockServiceClient(): ServiceClientInterface
     {
-        $context = $this->createMock(ContextInterface::class);
-        $context->method('getMetadata')->willReturn([]);
-        $context->method('withMetadata')->willReturn($context);
+        $context = \JMac\Testing\Double::for(ContextInterface::class);
+        $context->allows('getMetadata')->returns([]);
+        $context->allows('withMetadata')->returns($context);
 
-        $client = $this->createMock(ServiceClientInterface::class);
-        $client->method('getContext')->willReturn($context);
-        $client->method('withContext')->willReturn($client);
+        $client = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $client->allows('getContext')->returns($context);
+        $client->allows('withContext')->returns($client);
 
         return $client;
     }

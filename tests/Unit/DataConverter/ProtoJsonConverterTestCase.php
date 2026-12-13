@@ -16,10 +16,7 @@ use Temporal\DataConverter\PayloadConverterInterface;
 use Temporal\DataConverter\ProtoJsonConverter;
 use Temporal\Tests\Unit\AbstractUnit;
 
-/**
- * @group unit
- * @group data-converter
- */
+#[\Testo\Filter\Group('unit', 'data-converter')]
 class ProtoJsonConverterTestCase extends AbstractUnit
 {
     protected function create(): PayloadConverterInterface
@@ -27,6 +24,7 @@ class ProtoJsonConverterTestCase extends AbstractUnit
         return new ProtoJsonConverter();
     }
 
+    #[\Testo\Test]
     public function testMessageType(): void
     {
         $converter = $this->create();
@@ -36,10 +34,7 @@ class ProtoJsonConverterTestCase extends AbstractUnit
 
         $payload = $converter->toPayload($message);
 
-        $this->assertNotNull($payload);
-        $this->assertSame(
-            'tests.Test',
-            $payload->getMetadata()->offsetGet(EncodingKeys::METADATA_MESSAGE_TYPE),
-        );
+        \Testo\Assert::notNull($payload);
+        \Testo\Assert::same($payload->getMetadata()->offsetGet(EncodingKeys::METADATA_MESSAGE_TYPE), 'tests.Test');
     }
 }

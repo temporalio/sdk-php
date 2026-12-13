@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\DTO\Type\UuidType;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use Ramsey\Uuid\Uuid;
 use Ramsey\Uuid\UuidInterface;
 use ReflectionClass;
@@ -17,42 +16,34 @@ use Temporal\Tests\Unit\Internal\Marshaller\Fixture\PropertyType;
 
 final class UuidTypeTestCase extends AbstractDTOMarshalling
 {
-    #[DataProvider('matchDataProvider')]
+    #[\Testo\Data\DataProvider('matchDataProvider')]
+    #[\Testo\Test]
     public function testMatch(string $property, bool $expected): void
     {
-        $this->assertSame(
-            UuidType::match((new \ReflectionProperty(PropertyType::class, $property))->getType()),
-            $expected
-        );
+        \Testo\Assert::same($expected, UuidType::match((new \ReflectionProperty(PropertyType::class, $property))->getType()));
     }
 
-    #[DataProvider('makeRuleDataProvider')]
+    #[\Testo\Data\DataProvider('makeRuleDataProvider')]
+    #[\Testo\Test]
     public function testMakeRule(string $property, mixed $expected): void
     {
-        $this->assertEquals(
-            UuidType::makeRule(new \ReflectionProperty(PropertyType::class, $property)),
-            $expected
-        );
+        \Testo\Assert::equals($expected, UuidType::makeRule(new \ReflectionProperty(PropertyType::class, $property)));
     }
 
+    #[\Testo\Test]
     public function testParse(): void
     {
         $type = new UuidType($this->marshaller);
 
-        $this->assertEquals(
-            Uuid::fromString('d1fb065d-f118-477d-a62a-ef93dc7ee03f'),
-            $type->parse('d1fb065d-f118-477d-a62a-ef93dc7ee03f', null)
-        );
+        \Testo\Assert::equals($type->parse('d1fb065d-f118-477d-a62a-ef93dc7ee03f', null), Uuid::fromString('d1fb065d-f118-477d-a62a-ef93dc7ee03f'));
     }
 
+    #[\Testo\Test]
     public function testSerialize(): void
     {
         $type = new UuidType($this->marshaller);
 
-        $this->assertEquals(
-            'd1fb065d-f118-477d-a62a-ef93dc7ee03f',
-            $type->serialize(Uuid::fromString('d1fb065d-f118-477d-a62a-ef93dc7ee03f'))
-        );
+        \Testo\Assert::equals($type->serialize(Uuid::fromString('d1fb065d-f118-477d-a62a-ef93dc7ee03f')), 'd1fb065d-f118-477d-a62a-ef93dc7ee03f');
     }
 
     public static function matchDataProvider(): \Traversable
@@ -97,15 +88,17 @@ final class UuidTypeTestCase extends AbstractDTOMarshalling
         ];
     }
 
+    #[\Testo\Test]
     public function testMarshalUuidDto(): void
     {
         $string = '5e71ffd6-36e7-4e72-b3a5-f62dc46d35eb';
         $dto = new UuidObjectProp(Uuid::fromString($string));
 
         $result = $this->marshal($dto);
-        $this->assertSame(['interface' => $string], $result);
+        \Testo\Assert::same($result, ['interface' => $string]);
     }
 
+    #[\Testo\Test]
     public function testUnmarshalUuidDto(): void
     {
         $string = '5e71ffd6-36e7-4e72-b3a5-f62dc46d35eb';
@@ -113,7 +106,7 @@ final class UuidTypeTestCase extends AbstractDTOMarshalling
             'interface' => $string,
         ], (new ReflectionClass(UuidObjectProp::class))->newInstanceWithoutConstructor());
 
-        $this->assertSame($string, $dto->interface->toString());
+        \Testo\Assert::same($dto->interface->toString(), $string);
     }
 
 

@@ -72,6 +72,9 @@
         "spiral/code-style": "~2.3.0",
         "spiral/core": "^3.14.9",
         "ta-tikoma/phpunit-architecture-test": "^0.8.5",
+        "testo/bridge-double": "^0.1.3",
+        "testo/bridge-rector": "^0.3.7",
+        "testo/testo": "^0.10.62",
         "vimeo/psalm": "^5.26.1 || ^6.2"
     },
     "autoload-dev": {
@@ -112,7 +115,10 @@
         "transcripts:last": "php tests/Acceptance/transcript-merge.php",
         "transcripts:list": "php tests/Acceptance/transcript-merge.php --list",
         "transcripts:merge": "php tests/Acceptance/transcript-merge.php",
-        "transcripts:clean": "rm -rf runtime/tests/transcripts/*"
+        "transcripts:clean": "rm -rf runtime/tests/transcripts/*",
+        "test": "vendor/bin/testo",
+        "test:functional": "vendor/bin/testo --suite=Functional",
+        "test:acceptance": "vendor/bin/testo --suite=Acceptance"
     },
     "config": {
         "sort-packages": true,

@@ -12,29 +12,20 @@ use RoadRunner\VersionChecker\VersionChecker;
 use Temporal\Tests\Unit\AbstractUnit;
 use Temporal\Worker\Transport\RoadRunnerVersionChecker;
 
-/**
- * @group unit
- */
+#[\Testo\Filter\Group('unit')]
 final class RoadRunnerVersionCheckerTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testCheckSuccess(): void
     {
-        $installed = $this->createMock(InstalledInterface::class);
-        $installed
-            ->expects($this->once())
-            ->method('getInstalledVersion')
-            ->willReturn('2023.1.0');
+        $installed = \JMac\Testing\Double::for(InstalledInterface::class);
+        $installed->expects('getInstalledVersion')->times(1)->returns('2023.1.0');
 
-        $required = $this->createMock(RequiredInterface::class);
-        $required
-            ->expects($this->once())
-            ->method('getRequiredVersion')
-            ->willReturn('2023.1.0');
+        $required = \JMac\Testing\Double::for(RequiredInterface::class);
+        $required->expects('getRequiredVersion')->times(1)->returns('2023.1.0');
 
-        $logger = $this->createMock(LoggerInterface::class);
-        $logger
-            ->expects($this->never())
-            ->method('warning');
+        $logger = \JMac\Testing\Double::for(LoggerInterface::class);
+        $logger->expects('warning')->never();
 
         $checker = new RoadRunnerVersionChecker(
             checker: new VersionChecker(installedVersion: $installed, requiredVersion: $required),
@@ -43,25 +34,17 @@ final class RoadRunnerVersionCheckerTestCase extends AbstractUnit
         $checker->check();
     }
 
+    #[\Testo\Test]
     public function testRoadRunnerIsNotInstalled(): void
     {
-        $installed = $this->createMock(InstalledInterface::class);
-        $installed
-            ->expects($this->once())
-            ->method('getInstalledVersion')
-            ->willThrowException(new RoadrunnerNotInstalledException('Roadrunner is not installed.'));
+        $installed = \JMac\Testing\Double::for(InstalledInterface::class);
+        $installed->expects('getInstalledVersion')->times(1)->throws(new RoadrunnerNotInstalledException('Roadrunner is not installed.'));
 
-        $required = $this->createMock(RequiredInterface::class);
-        $required
-            ->expects($this->once())
-            ->method('getRequiredVersion')
-            ->willReturn('2023.1.0');
+        $required = \JMac\Testing\Double::for(RequiredInterface::class);
+        $required->expects('getRequiredVersion')->times(1)->returns('2023.1.0');
 
-        $logger = $this->createMock(LoggerInterface::class);
-        $logger
-            ->expects($this->once())
-            ->method('warning')
-            ->with('Roadrunner is not installed.');
+        $logger = \JMac\Testing\Double::for(LoggerInterface::class);
+        $logger->expects('warning')->times(1)->with('Roadrunner is not installed.', \JMac\Testing\Matching\Argument::remaining());
 
         $checker = new RoadRunnerVersionChecker(
             checker: new VersionChecker(installedVersion: $installed, requiredVersion: $required),
@@ -70,25 +53,17 @@ final class RoadRunnerVersionCheckerTestCase extends AbstractUnit
         $checker->check();
     }
 
+    #[\Testo\Test]
     public function testCheckFail(): void
     {
-        $installed = $this->createMock(InstalledInterface::class);
-        $installed
-            ->expects($this->once())
-            ->method('getInstalledVersion')
-            ->willReturn('2.12.2');
+        $installed = \JMac\Testing\Double::for(InstalledInterface::class);
+        $installed->expects('getInstalledVersion')->times(1)->returns('2.12.2');
 
-        $required = $this->createMock(RequiredInterface::class);
-        $required
-            ->expects($this->once())
-            ->method('getRequiredVersion')
-            ->willReturn('2023.1.0');
+        $required = \JMac\Testing\Double::for(RequiredInterface::class);
+        $required->expects('getRequiredVersion')->times(1)->returns('2023.1.0');
 
-        $logger = $this->createMock(LoggerInterface::class);
-        $logger
-            ->expects($this->once())
-            ->method('warning')
-            ->with('Installed RoadRunner version `2.12.2` not supported. Requires version `2023.1.0` or higher.');
+        $logger = \JMac\Testing\Double::for(LoggerInterface::class);
+        $logger->expects('warning')->times(1)->with('Installed RoadRunner version `2.12.2` not supported. Requires version `2023.1.0` or higher.', \JMac\Testing\Matching\Argument::remaining());
 
         $checker = new RoadRunnerVersionChecker(
             checker: new VersionChecker(installedVersion: $installed, requiredVersion: $required),

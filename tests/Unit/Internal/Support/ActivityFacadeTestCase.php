@@ -4,20 +4,16 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Support;
 
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\TestCase;
 use Temporal\Activity;
 use Temporal\Exception\OutOfContextException;
 
-class ActivityFacadeTestCase extends TestCase
+class ActivityFacadeTestCase
 {
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         // These methods are about being outside a context; make sure the process really is.
         Activity::setCurrentContext(null);
-
-        parent::setUp();
     }
 
     /**
@@ -62,12 +58,11 @@ class ActivityFacadeTestCase extends TestCase
         ];
     }
 
-    #[Test]
-    #[DataProvider('outOfContextMethods')]
+    #[\Testo\Test]
+    #[\Testo\Data\DataProvider('outOfContextMethods')]
     public function throwsOutOfContextException(callable $method): void
     {
-        $this->expectException(OutOfContextException::class);
-        $this->expectExceptionMessage('The Activity facade can only be used in the context of an activity execution.');
+        \Testo\Expect::exception(OutOfContextException::class)->withMessageContaining('The Activity facade can only be used in the context of an activity execution.');
 
         $method();
     }

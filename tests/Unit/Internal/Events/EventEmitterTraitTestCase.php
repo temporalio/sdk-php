@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Events;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Events\EventEmitterTrait;
 
-final class EventEmitterTraitTestCase extends TestCase
+final class EventEmitterTraitTestCase
 {
+    #[\Testo\Test]
     public function testCallbacksRunInRegistrationOrderAndOnlyOnce(): void
     {
         $emitter = $this->emitter();
@@ -23,9 +23,10 @@ final class EventEmitterTraitTestCase extends TestCase
         $emitter->emit('tick');
         $emitter->emit('tick');
 
-        self::assertSame(['a', 'b', 'c'], $seen);
+        \Testo\Assert::same($seen, ['a', 'b', 'c']);
     }
 
+    #[\Testo\Test]
     public function testACallbackRegisteredWhileTheEventIsEmittedRunsInTheSameEmit(): void
     {
         $emitter = $this->emitter();
@@ -40,9 +41,10 @@ final class EventEmitterTraitTestCase extends TestCase
 
         $emitter->emit('tick');
 
-        self::assertSame(['first', 'late'], $seen);
+        \Testo\Assert::same($seen, ['first', 'late']);
     }
 
+    #[\Testo\Test]
     public function testACallbackRegisteredAfterANestedEmitIsNotDropped(): void
     {
         $emitter = $this->emitter();
@@ -61,16 +63,18 @@ final class EventEmitterTraitTestCase extends TestCase
 
         $emitter->emit('tick');
 
-        self::assertSame(['outer', 'nested', 'after nested'], $seen);
+        \Testo\Assert::same($seen, ['outer', 'nested', 'after nested']);
     }
 
+    #[\Testo\Test]
     public function testEmittingAnUnknownEventIsANoOp(): void
     {
         $this->emitter()->emit('nothing', ['argument']);
 
-        self::assertTrue(true);
+        \Testo\Assert::true(true);
     }
 
+    #[\Testo\Test]
     public function testArgumentsArePassedToEveryCallback(): void
     {
         $emitter = $this->emitter();
@@ -85,9 +89,10 @@ final class EventEmitterTraitTestCase extends TestCase
 
         $emitter->emit('tick', [42, 'x']);
 
-        self::assertSame([[42, 'x'], [42, 'x']], $seen);
+        \Testo\Assert::same($seen, [[42, 'x'], [42, 'x']]);
     }
 
+    #[\Testo\Test]
     public function testDrainingALargeQueueIsLinear(): void
     {
         $emitter = $this->emitter();
@@ -104,12 +109,8 @@ final class EventEmitterTraitTestCase extends TestCase
         $emitter->emit('tick');
         $elapsed = \microtime(true) - $started;
 
-        self::assertSame($count, $ran);
-        self::assertLessThan(
-            1.0,
-            $elapsed,
-            \sprintf('Draining %d callbacks took %.2f s; the queue is not drained in linear time.', $count, $elapsed),
-        );
+        \Testo\Assert::same($ran, $count);
+        \Testo\Assert::numeric($elapsed)->lessThan(1.0, \sprintf('Draining %d callbacks took %.2f s; the queue is not drained in linear time.', $count, $elapsed));
     }
 
     private function emitter(): object

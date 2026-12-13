@@ -4,41 +4,41 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Schedule\Spec;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\Schedule\Spec\CalendarSpec;
 use Temporal\Client\Schedule\Spec\IntervalSpec;
 use Temporal\Client\Schedule\Spec\Range;
 use Temporal\Client\Schedule\Spec\ScheduleSpec;
 use Temporal\Client\Schedule\Spec\StructuredCalendarSpec;
 
-#[CoversClass(\Temporal\Client\Schedule\Spec\ScheduleSpec::class)]
-class ScheduleSpecTestCase extends TestCase
+#[\Testo\Codecov\Covers(\Temporal\Client\Schedule\Spec\ScheduleSpec::class)]
+class ScheduleSpecTestCase
 {
+    #[\Testo\Test]
     public function testWithTimezoneName(): void
     {
         $init = ScheduleSpec::new();
 
         $new = $init->withTimezoneName('UTC');
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame('', $init->timezoneName, 'init value was not changed');
-        $this->assertSame('UTC', $new->timezoneName);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->timezoneName, '', 'init value was not changed');
+        \Testo\Assert::same($new->timezoneName, 'UTC');
     }
 
+    #[\Testo\Test]
     public function testWithTimezoneData(): void
     {
         $init = ScheduleSpec::new();
 
         $new = $init->withTimezoneData('+01:00');
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame('', $init->timezoneData, 'init value was not changed');
-        $this->assertSame('+01:00', $new->timezoneData);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->timezoneData, '', 'init value was not changed');
+        \Testo\Assert::same($new->timezoneData, '+01:00');
     }
 
-    #[DataProvider('provideStartEndTime')]
+    #[\Testo\Data\DataProvider('provideStartEndTime')]
+    #[\Testo\Test]
     public function testWithStartTime(
         mixed $withValue,
         ?string $expectedValue,
@@ -50,12 +50,13 @@ class ScheduleSpecTestCase extends TestCase
 
         $new = $init->withStartTime($withValue);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($expectedInitValue, $init->startTime?->format(\DateTimeInterface::ATOM), 'init value was not changed');
-        $this->assertSame($expectedValue, $new->startTime?->format(\DateTimeInterface::ATOM));
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->startTime?->format(\DateTimeInterface::ATOM), $expectedInitValue, 'init value was not changed');
+        \Testo\Assert::same($new->startTime?->format(\DateTimeInterface::ATOM), $expectedValue);
     }
 
-    #[DataProvider('provideStartEndTime')]
+    #[\Testo\Data\DataProvider('provideStartEndTime')]
+    #[\Testo\Test]
     public function testWithEndTime(
         mixed $withValue,
         ?string $expectedValue,
@@ -67,9 +68,9 @@ class ScheduleSpecTestCase extends TestCase
 
         $new = $init->withStartTime($withValue);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($expectedInitValue, $init->startTime?->format(\DateTimeInterface::ATOM), 'init value was not changed');
-        $this->assertSame($expectedValue, $new->startTime?->format(\DateTimeInterface::ATOM));
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->startTime?->format(\DateTimeInterface::ATOM), $expectedInitValue, 'init value was not changed');
+        \Testo\Assert::same($new->startTime?->format(\DateTimeInterface::ATOM), $expectedValue);
     }
 
     public static function provideStartEndTime(): iterable
@@ -79,7 +80,8 @@ class ScheduleSpecTestCase extends TestCase
         yield 'unset' => [null, null, '2024-10-01T00:00:00Z', '2024-10-01T00:00:00+00:00'];
     }
 
-    #[DataProvider('provideJitter')]
+    #[\Testo\Data\DataProvider('provideJitter')]
+    #[\Testo\Test]
     public function testWithJitter(
         mixed $withValue,
         string $expectedValue,
@@ -91,9 +93,9 @@ class ScheduleSpecTestCase extends TestCase
 
         $new = $init->withJitter($withValue);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($expectedInitValue, $init->jitter->format('%y/%m/%d/%h/%i/%s'), 'init value was not changed');
-        $this->assertSame($expectedValue, $new->jitter->format('%y/%m/%d/%h/%i/%s'));
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->jitter->format('%y/%m/%d/%h/%i/%s'), $expectedInitValue, 'init value was not changed');
+        \Testo\Assert::same($new->jitter->format('%y/%m/%d/%h/%i/%s'), $expectedValue);
     }
 
     public static function provideJitter(): iterable
@@ -104,6 +106,7 @@ class ScheduleSpecTestCase extends TestCase
         yield 'null' => [null, '0/0/0/0/0/0', '10m', '0/0/0/0/10/0'];
     }
 
+    #[\Testo\Test]
     public function testWithCalendarList(): void
     {
         $init = ScheduleSpec::new();
@@ -114,11 +117,12 @@ class ScheduleSpecTestCase extends TestCase
 
         $new = $init->withCalendarList(...$calendars);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame([], $init->calendarList, 'init value was not changed');
-        $this->assertSame($calendars, $new->calendarList);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->calendarList, [], 'init value was not changed');
+        \Testo\Assert::same($new->calendarList, $calendars);
     }
 
+    #[\Testo\Test]
     public function testWithCalendarListUnset(): void
     {
         $calendars =[
@@ -129,11 +133,12 @@ class ScheduleSpecTestCase extends TestCase
 
         $new = $init->withCalendarList();
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($calendars, $init->calendarList, 'init value was not changed');
-        $this->assertSame([], $new->calendarList);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->calendarList, $calendars, 'init value was not changed');
+        \Testo\Assert::same($new->calendarList, []);
     }
 
+    #[\Testo\Test]
     public function testWithAddedCalendar(): void
     {
         $init = ScheduleSpec::new()->withCalendarList(
@@ -144,14 +149,15 @@ class ScheduleSpecTestCase extends TestCase
             CalendarSpec::new()->withSecond(6)->withMinute('*/5')
         );
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(1, $init->calendarList);
-        $this->assertSame('*/6', $init->calendarList[0]->minute);
-        $this->assertCount(2, $new->calendarList);
-        $this->assertSame('*/6', $new->calendarList[0]->minute);
-        $this->assertSame('*/5', $new->calendarList[1]->minute);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->calendarList, 1);
+        \Testo\Assert::same($init->calendarList[0]->minute, '*/6');
+        \Testo\Assert::count($new->calendarList, 2);
+        \Testo\Assert::same($new->calendarList[0]->minute, '*/6');
+        \Testo\Assert::same($new->calendarList[1]->minute, '*/5');
     }
 
+    #[\Testo\Test]
     public function testWithCronStringList(): void
     {
         $init = ScheduleSpec::new();
@@ -163,22 +169,24 @@ class ScheduleSpecTestCase extends TestCase
             }
         });
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame([], $init->cronStringList, 'init value was not changed');
-        $this->assertSame(['0 12 * * 5', '0 12 * * 1'], $new->cronStringList);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->cronStringList, [], 'init value was not changed');
+        \Testo\Assert::same($new->cronStringList, ['0 12 * * 5', '0 12 * * 1']);
     }
 
+    #[\Testo\Test]
     public function testWithCronStringListUnset(): void
     {
         $init = ScheduleSpec::new()->withCronStringList('0 12 * * 5', '0 12 * * 1');
 
         $new = $init->withCronStringList();
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame(['0 12 * * 5', '0 12 * * 1'], $init->cronStringList, 'init value was not changed');
-        $this->assertSame([], $new->cronStringList);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->cronStringList, ['0 12 * * 5', '0 12 * * 1'], 'init value was not changed');
+        \Testo\Assert::same($new->cronStringList, []);
     }
 
+    #[\Testo\Test]
     public function testWithAddedCronString(): void
     {
         $init = ScheduleSpec::new()->withCronStringList('0 12 * * 5');
@@ -191,40 +199,43 @@ class ScheduleSpecTestCase extends TestCase
                 }
             });
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame(['0 12 * * 5'], $init->cronStringList, 'init value was not changed');
-        $this->assertSame(['0 12 * * 5', '0 12 * * 1', '0 12 * * 2'], $new->cronStringList);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->cronStringList, ['0 12 * * 5'], 'init value was not changed');
+        \Testo\Assert::same($new->cronStringList, ['0 12 * * 5', '0 12 * * 1', '0 12 * * 2']);
     }
 
+    #[\Testo\Test]
     public function testWithIntervalList(): void
     {
         $init = ScheduleSpec::new();
 
         $new = $init->withIntervalList('P2Y', 5, new \DateInterval('PT3M'), IntervalSpec::new(5));
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame([], $init->intervalList, 'init value was not changed');
-        $this->assertSame('2/0/0/0/0/0', $new->intervalList[0]->interval->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame('0/0/0/0/0/5', $new->intervalList[1]->interval->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame('0/0/0/0/3/0', $new->intervalList[2]->interval->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame('0/0/0/0/0/5', $new->intervalList[3]->interval->format('%y/%m/%d/%h/%i/%s'));
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->intervalList, [], 'init value was not changed');
+        \Testo\Assert::same($new->intervalList[0]->interval->format('%y/%m/%d/%h/%i/%s'), '2/0/0/0/0/0');
+        \Testo\Assert::same($new->intervalList[1]->interval->format('%y/%m/%d/%h/%i/%s'), '0/0/0/0/0/5');
+        \Testo\Assert::same($new->intervalList[2]->interval->format('%y/%m/%d/%h/%i/%s'), '0/0/0/0/3/0');
+        \Testo\Assert::same($new->intervalList[3]->interval->format('%y/%m/%d/%h/%i/%s'), '0/0/0/0/0/5');
     }
 
+    #[\Testo\Test]
     public function testWithIntervalListUnset(): void
     {
         $init = ScheduleSpec::new()->withIntervalList('P2Y', 5, new \DateInterval('PT3M'), IntervalSpec::new(6));
 
         $new = $init->withIntervalList();
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(4, $init->intervalList);
-        $this->assertSame('2/0/0/0/0/0', $init->intervalList[0]->interval->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame('0/0/0/0/0/5', $init->intervalList[1]->interval->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame('0/0/0/0/3/0', $init->intervalList[2]->interval->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame('0/0/0/0/0/6', $init->intervalList[3]->interval->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame([], $new->intervalList);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->intervalList, 4);
+        \Testo\Assert::same($init->intervalList[0]->interval->format('%y/%m/%d/%h/%i/%s'), '2/0/0/0/0/0');
+        \Testo\Assert::same($init->intervalList[1]->interval->format('%y/%m/%d/%h/%i/%s'), '0/0/0/0/0/5');
+        \Testo\Assert::same($init->intervalList[2]->interval->format('%y/%m/%d/%h/%i/%s'), '0/0/0/0/3/0');
+        \Testo\Assert::same($init->intervalList[3]->interval->format('%y/%m/%d/%h/%i/%s'), '0/0/0/0/0/6');
+        \Testo\Assert::same($new->intervalList, []);
     }
 
+    #[\Testo\Test]
     public function testWithAddedInterval(): void
     {
         $init = ScheduleSpec::new()->withIntervalList('P2Y');
@@ -235,17 +246,18 @@ class ScheduleSpecTestCase extends TestCase
             ->withAddedInterval(new \DateInterval('PT3M'))
             ->withAddedInterval(IntervalSpec::new(6));
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(1, $init->intervalList);
-        $this->assertSame('2/0/0/0/0/0', $init->intervalList[0]->interval->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertCount(5, $new->intervalList);
-        $this->assertSame('2/0/0/0/0/0', $new->intervalList[0]->interval->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame('3/0/0/0/0/0', $new->intervalList[1]->interval->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame('0/0/0/0/0/5', $new->intervalList[2]->interval->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame('0/0/0/0/3/0', $new->intervalList[3]->interval->format('%y/%m/%d/%h/%i/%s'));
-        $this->assertSame('0/0/0/0/0/6', $new->intervalList[4]->interval->format('%y/%m/%d/%h/%i/%s'));
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->intervalList, 1);
+        \Testo\Assert::same($init->intervalList[0]->interval->format('%y/%m/%d/%h/%i/%s'), '2/0/0/0/0/0');
+        \Testo\Assert::count($new->intervalList, 5);
+        \Testo\Assert::same($new->intervalList[0]->interval->format('%y/%m/%d/%h/%i/%s'), '2/0/0/0/0/0');
+        \Testo\Assert::same($new->intervalList[1]->interval->format('%y/%m/%d/%h/%i/%s'), '3/0/0/0/0/0');
+        \Testo\Assert::same($new->intervalList[2]->interval->format('%y/%m/%d/%h/%i/%s'), '0/0/0/0/0/5');
+        \Testo\Assert::same($new->intervalList[3]->interval->format('%y/%m/%d/%h/%i/%s'), '0/0/0/0/3/0');
+        \Testo\Assert::same($new->intervalList[4]->interval->format('%y/%m/%d/%h/%i/%s'), '0/0/0/0/0/6');
     }
 
+    #[\Testo\Test]
     public function testWithStructuredCalendarList(): void
     {
         $init = ScheduleSpec::new();
@@ -256,11 +268,12 @@ class ScheduleSpecTestCase extends TestCase
 
         $new = $init->withStructuredCalendarList(...$values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame([], $init->structuredCalendarList, 'init value was not changed');
-        $this->assertSame($values, $new->structuredCalendarList);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->structuredCalendarList, [], 'init value was not changed');
+        \Testo\Assert::same($new->structuredCalendarList, $values);
     }
 
+    #[\Testo\Test]
     public function testWithStructuredCalendarListUnset(): void
     {
         $values = [
@@ -271,11 +284,12 @@ class ScheduleSpecTestCase extends TestCase
 
         $new = $init->withStructuredCalendarList();
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($values, $init->structuredCalendarList, 'init value was not changed');
-        $this->assertSame([], $new->structuredCalendarList);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->structuredCalendarList, $values, 'init value was not changed');
+        \Testo\Assert::same($new->structuredCalendarList, []);
     }
 
+    #[\Testo\Test]
     public function testWithAddedStructuredCalendar(): void
     {
         $init = ScheduleSpec::new()->withStructuredCalendarList(
@@ -286,11 +300,11 @@ class ScheduleSpecTestCase extends TestCase
             StructuredCalendarSpec::new()->withDaysOfWeek($r2 = Range::new(1, 5))
         );
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(1, $init->structuredCalendarList);
-        $this->assertSame([$r1], $init->structuredCalendarList[0]->hours);
-        $this->assertCount(2, $new->structuredCalendarList);
-        $this->assertSame([$r1], $new->structuredCalendarList[0]->hours);
-        $this->assertSame([$r2], $new->structuredCalendarList[1]->daysOfWeek);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->structuredCalendarList, 1);
+        \Testo\Assert::same($init->structuredCalendarList[0]->hours, [$r1]);
+        \Testo\Assert::count($new->structuredCalendarList, 2);
+        \Testo\Assert::same($new->structuredCalendarList[0]->hours, [$r1]);
+        \Testo\Assert::same($new->structuredCalendarList[1]->daysOfWeek, [$r2]);
     }
 }

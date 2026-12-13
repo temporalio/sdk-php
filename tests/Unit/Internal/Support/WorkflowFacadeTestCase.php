@@ -4,20 +4,16 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Support;
 
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\TestCase;
 use Temporal\Exception\OutOfContextException;
 use Temporal\Workflow;
 
-class WorkflowFacadeTestCase extends TestCase
+class WorkflowFacadeTestCase
 {
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         // These methods are about being outside a context; make sure the process really is.
         Workflow::setCurrentContext(null);
-
-        parent::setUp();
     }
 
     /**
@@ -189,12 +185,11 @@ class WorkflowFacadeTestCase extends TestCase
         ];
     }
 
-    #[Test]
-    #[DataProvider('outOfContextMethods')]
+    #[\Testo\Test]
+    #[\Testo\Data\DataProvider('outOfContextMethods')]
     public function throwsOutOfContextException(callable $method): void
     {
-        $this->expectException(OutOfContextException::class);
-        $this->expectExceptionMessage('The Workflow facade can be used only inside workflow code.');
+        \Testo\Expect::exception(OutOfContextException::class)->withMessageContaining('The Workflow facade can be used only inside workflow code.');
 
         $method();
     }

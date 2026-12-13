@@ -6,7 +6,6 @@ namespace Temporal\Tests\Unit\Client\Mapper;
 
 use Google\Protobuf\Duration;
 use Google\Protobuf\Timestamp;
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Activity\V1\ActivityExecutionInfo;
 use Temporal\Api\Activity\V1\ActivityExecutionListInfo;
 use Temporal\Api\Common\V1\ActivityType;
@@ -25,8 +24,9 @@ use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Internal\Mapper\ActivityExecutionMapper;
 use Temporal\Workflow\PendingActivityState;
 
-final class ActivityExecutionMapperTestCase extends TestCase
+final class ActivityExecutionMapperTestCase
 {
+    #[\Testo\Test]
     public function testFromInfo(): void
     {
         $converter = DataConverter::createDefault();
@@ -69,45 +69,47 @@ final class ActivityExecutionMapperTestCase extends TestCase
             ]),
         ]));
 
-        self::assertSame('act-1', $description->info->activityId);
-        self::assertSame('run-1', $description->info->runId);
-        self::assertSame('MyActivity', $description->info->activityType);
-        self::assertSame(ActivityExecutionStatus::Running, $description->info->status);
-        self::assertSame('2021-01-01T00:00:02+00:00', $description->info->executionTime?->format(\DATE_ATOM));
-        self::assertSame(PendingActivityState::Started, $description->runState);
-        self::assertSame(2, $description->attempt);
-        self::assertSame(60, (int) $description->scheduleToCloseTimeout?->totalSeconds);
-        self::assertNull($description->scheduleToStartTimeout);
-        self::assertSame(30, (int) $description->startToCloseTimeout?->totalSeconds);
-        self::assertSame(5, (int) $description->heartbeatTimeout?->totalSeconds);
-        self::assertSame(2, (int) $description->startDelay?->totalSeconds);
-        self::assertSame(4, $description->retryPolicy?->maximumAttempts);
-        self::assertSame(3, $description->priority?->priorityKey);
-        self::assertSame('progress', $description->heartbeatDetails->getValue(0, 'string'));
-        self::assertSame(7, $description->totalHeartbeatCount);
-        self::assertSame('2021-01-01T00:00:10+00:00', $description->lastAttemptCompleteTime?->format(\DATE_ATOM));
-        self::assertSame('2021-01-01T00:00:20+00:00', $description->nextAttemptScheduleTime?->format(\DATE_ATOM));
-        self::assertSame('2021-01-01T00:01:00+00:00', $description->expirationTime?->format(\DATE_ATOM));
-        self::assertSame(10, (int) $description->currentRetryInterval?->totalSeconds);
-        self::assertInstanceOf(ApplicationFailure::class, $description->lastFailure);
-        self::assertSame('worker-1', $description->lastWorkerIdentity);
-        self::assertSame('deployment', $description->lastDeploymentVersion?->deploymentName);
-        self::assertSame('build', $description->lastDeploymentVersion?->buildId);
-        self::assertSame('stop', $description->canceledReason);
-        self::assertSame('summary', $description->userMetadata->summary);
-        self::assertSame('details', $description->userMetadata->details);
+        \Testo\Assert::same($description->info->activityId, 'act-1');
+        \Testo\Assert::same($description->info->runId, 'run-1');
+        \Testo\Assert::same($description->info->activityType, 'MyActivity');
+        \Testo\Assert::same($description->info->status, ActivityExecutionStatus::Running);
+        \Testo\Assert::same($description->info->executionTime?->format(\DATE_ATOM), '2021-01-01T00:00:02+00:00');
+        \Testo\Assert::same($description->runState, PendingActivityState::Started);
+        \Testo\Assert::same($description->attempt, 2);
+        \Testo\Assert::same((int) $description->scheduleToCloseTimeout?->totalSeconds, 60);
+        \Testo\Assert::null($description->scheduleToStartTimeout);
+        \Testo\Assert::same((int) $description->startToCloseTimeout?->totalSeconds, 30);
+        \Testo\Assert::same((int) $description->heartbeatTimeout?->totalSeconds, 5);
+        \Testo\Assert::same((int) $description->startDelay?->totalSeconds, 2);
+        \Testo\Assert::same($description->retryPolicy?->maximumAttempts, 4);
+        \Testo\Assert::same($description->priority?->priorityKey, 3);
+        \Testo\Assert::same($description->heartbeatDetails->getValue(0, 'string'), 'progress');
+        \Testo\Assert::same($description->totalHeartbeatCount, 7);
+        \Testo\Assert::same($description->lastAttemptCompleteTime?->format(\DATE_ATOM), '2021-01-01T00:00:10+00:00');
+        \Testo\Assert::same($description->nextAttemptScheduleTime?->format(\DATE_ATOM), '2021-01-01T00:00:20+00:00');
+        \Testo\Assert::same($description->expirationTime?->format(\DATE_ATOM), '2021-01-01T00:01:00+00:00');
+        \Testo\Assert::same((int) $description->currentRetryInterval?->totalSeconds, 10);
+        \Testo\Assert::instanceOf($description->lastFailure, ApplicationFailure::class);
+        \Testo\Assert::same($description->lastWorkerIdentity, 'worker-1');
+        \Testo\Assert::same($description->lastDeploymentVersion?->deploymentName, 'deployment');
+        \Testo\Assert::same($description->lastDeploymentVersion?->buildId, 'build');
+        \Testo\Assert::same($description->canceledReason, 'stop');
+        \Testo\Assert::same($description->userMetadata->summary, 'summary');
+        \Testo\Assert::same($description->userMetadata->details, 'details');
     }
 
+    #[\Testo\Test]
     public function testUnknownEnumValuesBecomeUnspecified(): void
     {
         $description = (new ActivityExecutionMapper(DataConverter::createDefault(), 'default'))->fromInfo(
             (new ActivityExecutionInfo())->setStatus(999)->setRunState(999),
         );
 
-        self::assertSame(ActivityExecutionStatus::Unspecified, $description->info->status);
-        self::assertSame(PendingActivityState::Unspecified, $description->runState);
+        \Testo\Assert::same($description->info->status, ActivityExecutionStatus::Unspecified);
+        \Testo\Assert::same($description->runState, PendingActivityState::Unspecified);
     }
 
+    #[\Testo\Test]
     public function testFromListInfo(): void
     {
         $mapper = new ActivityExecutionMapper(DataConverter::createDefault(), 'default');
@@ -121,11 +123,11 @@ final class ActivityExecutionMapperTestCase extends TestCase
             'execution_duration' => (new Duration())->setSeconds(3),
         ]));
 
-        self::assertSame('act-1', $info->activityId);
-        self::assertSame(ActivityExecutionStatus::Completed, $info->status);
-        self::assertSame('queue', $info->taskQueue);
-        self::assertSame(3, (int) $info->executionDuration?->totalSeconds);
-        self::assertNull($info->closeTime);
-        self::assertSame(0, $info->searchAttributes->count());
+        \Testo\Assert::same($info->activityId, 'act-1');
+        \Testo\Assert::same($info->status, ActivityExecutionStatus::Completed);
+        \Testo\Assert::same($info->taskQueue, 'queue');
+        \Testo\Assert::same((int) $info->executionDuration?->totalSeconds, 3);
+        \Testo\Assert::null($info->closeTime);
+        \Testo\Assert::same($info->searchAttributes->count(), 0);
     }
 }

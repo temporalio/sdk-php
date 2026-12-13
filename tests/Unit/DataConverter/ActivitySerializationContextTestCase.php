@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\DataConverter;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Activity\ActivityInfo;
 use Temporal\DataConverter\ActivitySerializationContext;
 use Temporal\Workflow\WorkflowExecution;
 
-final class ActivitySerializationContextTestCase extends TestCase
+final class ActivitySerializationContextTestCase
 {
+    #[\Testo\Test]
     public function testFromWorkflowActivityInfo(): void
     {
         $info = new ActivityInfo();
@@ -22,13 +22,14 @@ final class ActivitySerializationContextTestCase extends TestCase
 
         $context = ActivitySerializationContext::fromActivityInfo($info, true);
 
-        self::assertSame('workflow-namespace', $context->namespace);
-        self::assertSame('workflow-id', $context->workflowId);
-        self::assertSame('MyActivity', $context->activityType);
-        self::assertSame('queue', $context->taskQueue);
-        self::assertTrue($context->isLocal);
+        \Testo\Assert::same($context->namespace, 'workflow-namespace');
+        \Testo\Assert::same($context->workflowId, 'workflow-id');
+        \Testo\Assert::same($context->activityType, 'MyActivity');
+        \Testo\Assert::same($context->taskQueue, 'queue');
+        \Testo\Assert::true($context->isLocal);
     }
 
+    #[\Testo\Test]
     public function testFromStandaloneActivityInfo(): void
     {
         $info = new ActivityInfo();
@@ -41,10 +42,10 @@ final class ActivitySerializationContextTestCase extends TestCase
 
         $context = ActivitySerializationContext::fromActivityInfo($info, false);
 
-        self::assertSame('activity-namespace', $context->namespace);
-        self::assertNull($context->workflowId);
-        self::assertNull($context->workflowType);
-        self::assertSame('MyActivity', $context->activityType);
-        self::assertSame('queue', $context->taskQueue);
+        \Testo\Assert::same($context->namespace, 'activity-namespace');
+        \Testo\Assert::null($context->workflowId);
+        \Testo\Assert::null($context->workflowType);
+        \Testo\Assert::same($context->activityType, 'MyActivity');
+        \Testo\Assert::same($context->taskQueue, 'queue');
     }
 }

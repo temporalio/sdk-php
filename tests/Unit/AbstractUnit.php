@@ -13,9 +13,7 @@ namespace Temporal\Tests\Unit;
 
 use Temporal\Tests\TestCase;
 
-/**
- * @group unit
- */
+#[\Testo\Filter\Group('unit')]
 abstract class AbstractUnit extends TestCase
 {
 }

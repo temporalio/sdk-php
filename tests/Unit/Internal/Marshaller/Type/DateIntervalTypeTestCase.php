@@ -6,51 +6,53 @@ namespace Temporal\Tests\Unit\Internal\Marshaller\Type;
 
 use Carbon\CarbonInterval;
 use Google\Protobuf\Duration;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Marshaller\Type\DateIntervalType;
 use Temporal\Internal\Marshaller\Type\NullableType;
 use Temporal\Internal\Support\DateInterval;
 
-#[CoversClass(DateIntervalType::class)]
-final class DateIntervalTypeTestCase extends TestCase
+#[\Testo\Codecov\Covers(DateIntervalType::class)]
+final class DateIntervalTypeTestCase
 {
+    #[\Testo\Test]
     public function testMatchDateInterval(): void
     {
         $type = $this->createReflectionNamedType(\DateInterval::class, false);
-        $this->assertTrue(DateIntervalType::match($type));
+        \Testo\Assert::true(DateIntervalType::match($type));
     }
 
+    #[\Testo\Test]
     public function testMatchCarbonInterval(): void
     {
         $type = $this->createReflectionNamedType(CarbonInterval::class, false);
-        $this->assertTrue(DateIntervalType::match($type));
+        \Testo\Assert::true(DateIntervalType::match($type));
     }
 
+    #[\Testo\Test]
     public function testMatchReturnsFalseForBuiltin(): void
     {
         $type = $this->createReflectionNamedType('int', true);
-        $this->assertFalse(DateIntervalType::match($type));
+        \Testo\Assert::false(DateIntervalType::match($type));
     }
 
+    #[\Testo\Test]
     public function testMatchReturnsFalseForNonDateInterval(): void
     {
         $type = $this->createReflectionNamedType(\stdClass::class, false);
-        $this->assertFalse(DateIntervalType::match($type));
+        \Testo\Assert::false(DateIntervalType::match($type));
     }
 
+    #[\Testo\Test]
     public function testSerializeNanoseconds(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, DateInterval::FORMAT_NANOSECONDS);
 
         $interval = CarbonInterval::seconds(5);
         $result = $type->serialize($interval);
 
-        $this->assertIsInt($result);
-        $this->assertSame(5_000_000_000, $result);
+        \Testo\Assert::int($result);
+        \Testo\Assert::same($result, 5_000_000_000);
     }
 
     public static function provideIntervalsForNanoseconds(): iterable
@@ -78,150 +80,163 @@ final class DateIntervalTypeTestCase extends TestCase
         }
     }
 
-    #[DataProvider('provideIntervalsForNanoseconds')]
+    #[\Testo\Data\DataProvider('provideIntervalsForNanoseconds')]
+    #[\Testo\Test]
     public function testSerializeNanosecondsSameAsCarbonTotal(\DateInterval $interval): void
     {
-        $type = new DateIntervalType($this->createMock(MarshallerInterface::class), DateInterval::FORMAT_NANOSECONDS);
+        $type = new DateIntervalType(\JMac\Testing\Double::for(MarshallerInterface::class), DateInterval::FORMAT_NANOSECONDS);
         $expected = (int) \round(DateInterval::parse($interval)->totalMicroseconds * 1000);
 
-        $this->assertSame($expected, $type->serialize($interval));
+        \Testo\Assert::same($type->serialize($interval), $expected);
     }
 
+    #[\Testo\Test]
     public function testSerializeSeconds(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, DateInterval::FORMAT_SECONDS);
 
         $interval = CarbonInterval::minutes(2);
         $result = $type->serialize($interval);
 
-        $this->assertSame(120, $result);
+        \Testo\Assert::same($result, 120);
     }
 
+    #[\Testo\Test]
     public function testSerializeMilliseconds(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, DateInterval::FORMAT_MILLISECONDS);
 
         $interval = CarbonInterval::seconds(3);
         $result = $type->serialize($interval);
 
-        $this->assertSame(3000, $result);
+        \Testo\Assert::same($result, 3000);
     }
 
+    #[\Testo\Test]
     public function testSerializeMicroseconds(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, DateInterval::FORMAT_MICROSECONDS);
 
         $interval = CarbonInterval::seconds(1);
         $result = $type->serialize($interval);
 
-        $this->assertSame(1_000_000, $result);
+        \Testo\Assert::same($result, 1_000_000);
     }
 
+    #[\Testo\Test]
     public function testSerializeMinutes(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, DateInterval::FORMAT_MINUTES);
 
         $interval = CarbonInterval::hours(1);
         $result = $type->serialize($interval);
 
-        $this->assertSame(60, $result);
+        \Testo\Assert::same($result, 60);
     }
 
+    #[\Testo\Test]
     public function testSerializeHours(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, DateInterval::FORMAT_HOURS);
 
         $interval = CarbonInterval::days(1);
         $result = $type->serialize($interval);
 
-        $this->assertSame(24, $result);
+        \Testo\Assert::same($result, 24);
     }
 
+    #[\Testo\Test]
     public function testSerializeDays(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, DateInterval::FORMAT_DAYS);
 
         $interval = CarbonInterval::weeks(1);
         $result = $type->serialize($interval);
 
-        $this->assertSame(7, $result);
+        \Testo\Assert::same($result, 7);
     }
 
+    #[\Testo\Test]
     public function testSerializeWeeks(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, DateInterval::FORMAT_WEEKS);
 
         $interval = CarbonInterval::weeks(2);
         $result = $type->serialize($interval);
 
-        $this->assertSame(2, $result);
+        \Testo\Assert::same($result, 2);
     }
 
+    #[\Testo\Test]
     public function testSerializeDurationFromDateInterval(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, Duration::class);
 
         $interval = new \DateInterval('PT10S');
         $result = $type->serialize($interval);
 
-        $this->assertInstanceOf(Duration::class, $result);
-        $this->assertSame(10, $result->getSeconds());
+        \Testo\Assert::instanceOf($result, Duration::class);
+        \Testo\Assert::same($result->getSeconds(), 10);
     }
 
+    #[\Testo\Test]
     public function testSerializeDurationFromCarbonInterval(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, Duration::class);
 
         $interval = CarbonInterval::seconds(30)->microseconds(500000);
         $result = $type->serialize($interval);
 
-        $this->assertInstanceOf(Duration::class, $result);
-        $this->assertSame(30, $result->getSeconds());
-        $this->assertSame(500000000, $result->getNanos());
+        \Testo\Assert::instanceOf($result, Duration::class);
+        \Testo\Assert::same($result->getSeconds(), 30);
+        \Testo\Assert::same($result->getNanos(), 500000000);
     }
 
+    #[\Testo\Test]
     public function testSerializeDurationFromInt(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, Duration::class);
 
         $result = $type->serialize(30);
 
-        $this->assertInstanceOf(Duration::class, $result);
-        $this->assertSame(30, $result->getSeconds());
-        $this->assertSame(0, $result->getNanos());
+        \Testo\Assert::instanceOf($result, Duration::class);
+        \Testo\Assert::same($result->getSeconds(), 30);
+        \Testo\Assert::same($result->getNanos(), 0);
     }
 
+    #[\Testo\Test]
     public function testSerializeDurationFromString(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, Duration::class);
 
         $result = $type->serialize('60');
 
-        $this->assertInstanceOf(Duration::class, $result);
-        $this->assertSame(60, $result->getSeconds());
+        \Testo\Assert::instanceOf($result, Duration::class);
+        \Testo\Assert::same($result->getSeconds(), 60);
     }
 
+    #[\Testo\Test]
     public function testSerializeDurationFromFloat(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, Duration::class);
 
         $result = $type->serialize(10.5);
 
-        $this->assertInstanceOf(Duration::class, $result);
-        $this->assertSame(10, $result->getSeconds());
-        $this->assertSame(500000000, $result->getNanos());
+        \Testo\Assert::instanceOf($result, Duration::class);
+        \Testo\Assert::same($result->getSeconds(), 10);
+        \Testo\Assert::same($result->getNanos(), 500000000);
     }
 
     public static function provideFloatSeconds(): iterable
@@ -233,117 +248,123 @@ final class DateIntervalTypeTestCase extends TestCase
         yield 'more seconds than nanoseconds fit in an integer' => [10_000_000_000.5, 10_000_000_000, 500_000_000];
     }
 
-    #[DataProvider('provideFloatSeconds')]
+    #[\Testo\Data\DataProvider('provideFloatSeconds')]
+    #[\Testo\Test]
     public function testSerializeDurationFromFloatKeepsNanoseconds(float $value, int $seconds, int $nanos): void
     {
-        $type = new DateIntervalType($this->createMock(MarshallerInterface::class), Duration::class);
+        $type = new DateIntervalType(\JMac\Testing\Double::for(MarshallerInterface::class), Duration::class);
 
         $result = $type->serialize($value);
 
-        $this->assertSame([$seconds, $nanos], [$result->getSeconds(), $result->getNanos()]);
+        \Testo\Assert::same([$result->getSeconds(), $result->getNanos()], [$seconds, $nanos]);
     }
 
+    #[\Testo\Test]
     public function testSerializeDurationFromInvalidTypeThrows(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, Duration::class);
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Invalid value type.');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Invalid value type.');
 
         $type->serialize(null);
     }
 
+    #[\Testo\Test]
     public function testSerializeYears(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, DateInterval::FORMAT_YEARS);
 
         $interval = CarbonInterval::years(3);
         $result = $type->serialize($interval);
 
-        $this->assertSame(3, $result);
+        \Testo\Assert::same($result, 3);
     }
 
+    #[\Testo\Test]
     public function testSerializeMonths(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, DateInterval::FORMAT_MONTHS);
 
         $interval = CarbonInterval::years(1);
         $result = $type->serialize($interval);
 
-        $this->assertSame(12, $result);
+        \Testo\Assert::same($result, 12);
     }
 
+    #[\Testo\Test]
     public function testParse(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new DateIntervalType($marshaller, DateInterval::FORMAT_SECONDS);
 
         $result = $type->parse(60, null);
 
-        $this->assertInstanceOf(CarbonInterval::class, $result);
+        \Testo\Assert::instanceOf($result, CarbonInterval::class);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForBuiltinType(): void
     {
         $property = $this->createPropertyWithType('int', true, false);
-        $this->assertNull(DateIntervalType::makeRule($property));
+        \Testo\Assert::null(DateIntervalType::makeRule($property));
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForNonDateInterval(): void
     {
         $property = $this->createPropertyWithType(\stdClass::class, false, false);
-        $this->assertNull(DateIntervalType::makeRule($property));
+        \Testo\Assert::null(DateIntervalType::makeRule($property));
     }
 
+    #[\Testo\Test]
     public function testMakeRuleForNonNullable(): void
     {
         $property = $this->createPropertyWithType(\DateInterval::class, false, false);
 
         $rule = DateIntervalType::makeRule($property);
 
-        $this->assertNotNull($rule);
-        $this->assertSame(DateIntervalType::class, $rule->type);
+        \Testo\Assert::notNull($rule);
+        \Testo\Assert::same($rule->type, DateIntervalType::class);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleForNullable(): void
     {
         $property = $this->createPropertyWithType(\DateInterval::class, false, true);
 
         $rule = DateIntervalType::makeRule($property);
 
-        $this->assertNotNull($rule);
-        $this->assertSame(NullableType::class, $rule->type);
+        \Testo\Assert::notNull($rule);
+        \Testo\Assert::same($rule->type, NullableType::class);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForNonReflectionNamedType(): void
     {
-        $property = $this->createMock(\ReflectionProperty::class);
-        $property->method('getType')->willReturn(null);
+        $property = new ReflectionPropertyFake(null);
 
-        $this->assertNull(DateIntervalType::makeRule($property));
+        \Testo\Assert::null(DateIntervalType::makeRule($property));
     }
 
     private function createReflectionNamedType(string $name, bool $isBuiltin): \ReflectionNamedType
     {
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('getName')->willReturn($name);
-        $type->method('isBuiltin')->willReturn($isBuiltin);
+        $type = \JMac\Testing\Double::for(\ReflectionNamedType::class);
+        $type->allows('getName')->returns($name);
+        $type->allows('isBuiltin')->returns($isBuiltin);
         return $type;
     }
 
     private function createPropertyWithType(string $typeName, bool $isBuiltin, bool $allowsNull): \ReflectionProperty
     {
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('getName')->willReturn($typeName);
-        $type->method('isBuiltin')->willReturn($isBuiltin);
-        $type->method('allowsNull')->willReturn($allowsNull);
+        $type = \JMac\Testing\Double::for(\ReflectionNamedType::class);
+        $type->allows('getName')->returns($typeName);
+        $type->allows('isBuiltin')->returns($isBuiltin);
+        $type->allows('allowsNull')->returns($allowsNull);
 
-        $property = $this->createMock(\ReflectionProperty::class);
-        $property->method('getType')->willReturn($type);
-        $property->method('getName')->willReturn('test');
+        $property = new ReflectionPropertyFake($type);
 
         return $property;
     }

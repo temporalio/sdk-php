@@ -11,17 +11,13 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Protocol;
 
-use PHPUnit\Framework\Attributes\Test;
 
-/**
- * @group unit
- * @group protocol
- */
+#[\Testo\Filter\Group('unit', 'protocol')]
 class DecodingCommandsTestCase extends AbstractProtocol
 {
-    #[Test]
+    #[\Testo\Assert\ExpectNoAssertions]
+    #[\Testo\Test]
     public function todo(): void
     {
-        $this->expectNotToPerformAssertions();
     }
 }

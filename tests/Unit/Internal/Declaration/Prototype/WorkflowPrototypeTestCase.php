@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Declaration\Prototype;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Common\CronSchedule;
 use Temporal\Common\MethodRetry;
 use Temporal\Internal\Declaration\Prototype\QueryDefinition;
@@ -16,8 +13,8 @@ use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
 use Temporal\Workflow\HandlerUnfinishedPolicy;
 use Temporal\Workflow\ReturnType;
 
-#[CoversClass(WorkflowPrototype::class)]
-final class WorkflowPrototypeTestCase extends TestCase
+#[\Testo\Codecov\Covers(WorkflowPrototype::class)]
+final class WorkflowPrototypeTestCase
 {
     private \ReflectionClass $reflectionClass;
     private \ReflectionMethod $reflectionMethod;
@@ -51,6 +48,7 @@ final class WorkflowPrototypeTestCase extends TestCase
         yield 'update with builtin prefix and suffix' => ['__temporal_update_test'];
     }
 
+    #[\Testo\Test]
     public function testConstructorCreatesWorkflowPrototypeWithValidName(): void
     {
         // Arrange
@@ -62,19 +60,20 @@ final class WorkflowPrototypeTestCase extends TestCase
         $prototype = new WorkflowPrototype($name, $handler, $class);
 
         // Assert
-        self::assertSame($name, $prototype->getID());
-        self::assertSame($handler, $prototype->getHandler());
-        self::assertSame($class, $prototype->getClass());
-        self::assertFalse($prototype->hasInitializer());
-        self::assertNull($prototype->getCronSchedule());
-        self::assertNull($prototype->getMethodRetry());
-        self::assertNull($prototype->getReturnType());
-        self::assertSame([], $prototype->getQueryHandlers());
-        self::assertSame([], $prototype->getSignalHandlers());
-        self::assertSame([], $prototype->getUpdateHandlers());
-        self::assertSame([], $prototype->getValidateUpdateHandlers());
+        \Testo\Assert::same($prototype->getID(), $name);
+        \Testo\Assert::same($prototype->getHandler(), $handler);
+        \Testo\Assert::same($prototype->getClass(), $class);
+        \Testo\Assert::false($prototype->hasInitializer());
+        \Testo\Assert::null($prototype->getCronSchedule());
+        \Testo\Assert::null($prototype->getMethodRetry());
+        \Testo\Assert::null($prototype->getReturnType());
+        \Testo\Assert::same($prototype->getQueryHandlers(), []);
+        \Testo\Assert::same($prototype->getSignalHandlers(), []);
+        \Testo\Assert::same($prototype->getUpdateHandlers(), []);
+        \Testo\Assert::same($prototype->getValidateUpdateHandlers(), []);
     }
 
+    #[\Testo\Test]
     public function testConstructorWithNullHandler(): void
     {
         // Arrange
@@ -85,42 +84,45 @@ final class WorkflowPrototypeTestCase extends TestCase
         $prototype = new WorkflowPrototype($name, null, $class);
 
         // Assert
-        self::assertSame($name, $prototype->getID());
-        self::assertNull($prototype->getHandler());
-        self::assertSame($class, $prototype->getClass());
+        \Testo\Assert::same($prototype->getID(), $name);
+        \Testo\Assert::null($prototype->getHandler());
+        \Testo\Assert::same($prototype->getClass(), $class);
     }
 
-    #[DataProvider('provideInvalidWorkflowNames')]
+    #[\Testo\Data\DataProvider('provideInvalidWorkflowNames')]
+    #[\Testo\Test]
     public function testConstructorThrowsExceptionForInvalidWorkflowNames(string $invalidName): void
     {
         // Assert (before Act for exceptions)
-        $this->expectException(\InvalidArgumentException::class);
+        \Testo\Expect::exception(\InvalidArgumentException::class);
 
         // Act
         new WorkflowPrototype($invalidName, null, $this->reflectionClass);
     }
 
+    #[\Testo\Test]
     public function testSetAndGetHasInitializer(): void
     {
         // Arrange
         $prototype = new WorkflowPrototype('TestWorkflow', null, $this->reflectionClass);
 
         // Act & Assert - Initially false
-        self::assertFalse($prototype->hasInitializer());
+        \Testo\Assert::false($prototype->hasInitializer());
 
         // Act - Set to true
         $prototype->setHasInitializer(true);
 
         // Assert
-        self::assertTrue($prototype->hasInitializer());
+        \Testo\Assert::true($prototype->hasInitializer());
 
         // Act - Set back to false
         $prototype->setHasInitializer(false);
 
         // Assert
-        self::assertFalse($prototype->hasInitializer());
+        \Testo\Assert::false($prototype->hasInitializer());
     }
 
+    #[\Testo\Test]
     public function testSetAndGetCronSchedule(): void
     {
         // Arrange
@@ -128,21 +130,22 @@ final class WorkflowPrototypeTestCase extends TestCase
         $cronSchedule = new CronSchedule('0 0 * * *'); // Every day at midnight
 
         // Act & Assert - Initially null
-        self::assertNull($prototype->getCronSchedule());
+        \Testo\Assert::null($prototype->getCronSchedule());
 
         // Act - Set cron schedule
         $prototype->setCronSchedule($cronSchedule);
 
         // Assert
-        self::assertSame($cronSchedule, $prototype->getCronSchedule());
+        \Testo\Assert::same($prototype->getCronSchedule(), $cronSchedule);
 
         // Act - Set to null
         $prototype->setCronSchedule(null);
 
         // Assert
-        self::assertNull($prototype->getCronSchedule());
+        \Testo\Assert::null($prototype->getCronSchedule());
     }
 
+    #[\Testo\Test]
     public function testSetAndGetMethodRetry(): void
     {
         // Arrange
@@ -150,21 +153,22 @@ final class WorkflowPrototypeTestCase extends TestCase
         $methodRetry = MethodRetry::new();
 
         // Act & Assert - Initially null
-        self::assertNull($prototype->getMethodRetry());
+        \Testo\Assert::null($prototype->getMethodRetry());
 
         // Act - Set method retry
         $prototype->setMethodRetry($methodRetry);
 
         // Assert
-        self::assertSame($methodRetry, $prototype->getMethodRetry());
+        \Testo\Assert::same($prototype->getMethodRetry(), $methodRetry);
 
         // Act - Set to null
         $prototype->setMethodRetry(null);
 
         // Assert
-        self::assertNull($prototype->getMethodRetry());
+        \Testo\Assert::null($prototype->getMethodRetry());
     }
 
+    #[\Testo\Test]
     public function testSetAndGetReturnType(): void
     {
         // Arrange
@@ -172,21 +176,22 @@ final class WorkflowPrototypeTestCase extends TestCase
         $returnType = new ReturnType('string');
 
         // Act & Assert - Initially null
-        self::assertNull($prototype->getReturnType());
+        \Testo\Assert::null($prototype->getReturnType());
 
         // Act - Set return type
         $prototype->setReturnType($returnType);
 
         // Assert
-        self::assertSame($returnType, $prototype->getReturnType());
+        \Testo\Assert::same($prototype->getReturnType(), $returnType);
 
         // Act - Set to null
         $prototype->setReturnType(null);
 
         // Assert
-        self::assertNull($prototype->getReturnType());
+        \Testo\Assert::null($prototype->getReturnType());
     }
 
+    #[\Testo\Test]
     public function testAddAndGetQueryHandlers(): void
     {
         // Arrange
@@ -199,18 +204,19 @@ final class WorkflowPrototypeTestCase extends TestCase
         );
 
         // Act & Assert - Initially empty
-        self::assertSame([], $prototype->getQueryHandlers());
+        \Testo\Assert::same($prototype->getQueryHandlers(), []);
 
         // Act - Add query handler
         $prototype->addQueryHandler($queryDefinition);
 
         // Assert
         $handlers = $prototype->getQueryHandlers();
-        self::assertCount(1, $handlers);
-        self::assertArrayHasKey('testQuery', $handlers);
-        self::assertSame($queryDefinition, $handlers['testQuery']);
+        \Testo\Assert::count($handlers, 1);
+        \Testo\Assert::array($handlers)->hasKeys('testQuery');
+        \Testo\Assert::same($handlers['testQuery'], $queryDefinition);
     }
 
+    #[\Testo\Test]
     public function testAddMultipleQueryHandlers(): void
     {
         // Arrange
@@ -234,14 +240,14 @@ final class WorkflowPrototypeTestCase extends TestCase
 
         // Assert
         $handlers = $prototype->getQueryHandlers();
-        self::assertCount(2, $handlers);
-        self::assertArrayHasKey('firstQuery', $handlers);
-        self::assertArrayHasKey('secondQuery', $handlers);
-        self::assertSame($firstQuery, $handlers['firstQuery']);
-        self::assertSame($secondQuery, $handlers['secondQuery']);
+        \Testo\Assert::count($handlers, 2);
+        \Testo\Assert::array($handlers)->hasKeys('firstQuery')->hasKeys('secondQuery');
+        \Testo\Assert::same($handlers['firstQuery'], $firstQuery);
+        \Testo\Assert::same($handlers['secondQuery'], $secondQuery);
     }
 
-    #[DataProvider('provideInvalidQueryNames')]
+    #[\Testo\Data\DataProvider('provideInvalidQueryNames')]
+    #[\Testo\Test]
     public function testAddQueryHandlerThrowsExceptionForInvalidNames(string $invalidName): void
     {
         // Arrange
@@ -254,12 +260,13 @@ final class WorkflowPrototypeTestCase extends TestCase
         );
 
         // Assert (before Act for exceptions)
-        $this->expectException(\InvalidArgumentException::class);
+        \Testo\Expect::exception(\InvalidArgumentException::class);
 
         // Act
         $prototype->addQueryHandler($queryDefinition);
     }
 
+    #[\Testo\Test]
     public function testAddAndGetSignalHandlers(): void
     {
         // Arrange
@@ -272,18 +279,19 @@ final class WorkflowPrototypeTestCase extends TestCase
         );
 
         // Act & Assert - Initially empty
-        self::assertSame([], $prototype->getSignalHandlers());
+        \Testo\Assert::same($prototype->getSignalHandlers(), []);
 
         // Act - Add signal handler
         $prototype->addSignalHandler($signalDefinition);
 
         // Assert
         $handlers = $prototype->getSignalHandlers();
-        self::assertCount(1, $handlers);
-        self::assertArrayHasKey('testSignal', $handlers);
-        self::assertSame($signalDefinition, $handlers['testSignal']);
+        \Testo\Assert::count($handlers, 1);
+        \Testo\Assert::array($handlers)->hasKeys('testSignal');
+        \Testo\Assert::same($handlers['testSignal'], $signalDefinition);
     }
 
+    #[\Testo\Test]
     public function testAddMultipleSignalHandlers(): void
     {
         // Arrange
@@ -307,14 +315,14 @@ final class WorkflowPrototypeTestCase extends TestCase
 
         // Assert
         $handlers = $prototype->getSignalHandlers();
-        self::assertCount(2, $handlers);
-        self::assertArrayHasKey('firstSignal', $handlers);
-        self::assertArrayHasKey('secondSignal', $handlers);
-        self::assertSame($firstSignal, $handlers['firstSignal']);
-        self::assertSame($secondSignal, $handlers['secondSignal']);
+        \Testo\Assert::count($handlers, 2);
+        \Testo\Assert::array($handlers)->hasKeys('firstSignal')->hasKeys('secondSignal');
+        \Testo\Assert::same($handlers['firstSignal'], $firstSignal);
+        \Testo\Assert::same($handlers['secondSignal'], $secondSignal);
     }
 
-    #[DataProvider('provideInvalidSignalNames')]
+    #[\Testo\Data\DataProvider('provideInvalidSignalNames')]
+    #[\Testo\Test]
     public function testAddSignalHandlerThrowsExceptionForInvalidNames(string $invalidName): void
     {
         // Arrange
@@ -327,12 +335,13 @@ final class WorkflowPrototypeTestCase extends TestCase
         );
 
         // Assert (before Act for exceptions)
-        $this->expectException(\InvalidArgumentException::class);
+        \Testo\Expect::exception(\InvalidArgumentException::class);
 
         // Act
         $prototype->addSignalHandler($signalDefinition);
     }
 
+    #[\Testo\Test]
     public function testAddAndGetUpdateHandlers(): void
     {
         // Arrange
@@ -347,18 +356,19 @@ final class WorkflowPrototypeTestCase extends TestCase
         );
 
         // Act & Assert - Initially empty
-        self::assertSame([], $prototype->getUpdateHandlers());
+        \Testo\Assert::same($prototype->getUpdateHandlers(), []);
 
         // Act - Add update handler
         $prototype->addUpdateHandler($updateDefinition);
 
         // Assert
         $handlers = $prototype->getUpdateHandlers();
-        self::assertCount(1, $handlers);
-        self::assertArrayHasKey('testUpdate', $handlers);
-        self::assertSame($updateDefinition, $handlers['testUpdate']);
+        \Testo\Assert::count($handlers, 1);
+        \Testo\Assert::array($handlers)->hasKeys('testUpdate');
+        \Testo\Assert::same($handlers['testUpdate'], $updateDefinition);
     }
 
+    #[\Testo\Test]
     public function testAddMultipleUpdateHandlers(): void
     {
         // Arrange
@@ -386,14 +396,14 @@ final class WorkflowPrototypeTestCase extends TestCase
 
         // Assert
         $handlers = $prototype->getUpdateHandlers();
-        self::assertCount(2, $handlers);
-        self::assertArrayHasKey('firstUpdate', $handlers);
-        self::assertArrayHasKey('secondUpdate', $handlers);
-        self::assertSame($firstUpdate, $handlers['firstUpdate']);
-        self::assertSame($secondUpdate, $handlers['secondUpdate']);
+        \Testo\Assert::count($handlers, 2);
+        \Testo\Assert::array($handlers)->hasKeys('firstUpdate')->hasKeys('secondUpdate');
+        \Testo\Assert::same($handlers['firstUpdate'], $firstUpdate);
+        \Testo\Assert::same($handlers['secondUpdate'], $secondUpdate);
     }
 
-    #[DataProvider('provideInvalidUpdateNames')]
+    #[\Testo\Data\DataProvider('provideInvalidUpdateNames')]
+    #[\Testo\Test]
     public function testAddUpdateHandlerThrowsExceptionForInvalidNames(string $invalidName): void
     {
         // Arrange
@@ -408,12 +418,13 @@ final class WorkflowPrototypeTestCase extends TestCase
         );
 
         // Assert (before Act for exceptions)
-        $this->expectException(\InvalidArgumentException::class);
+        \Testo\Expect::exception(\InvalidArgumentException::class);
 
         // Act
         $prototype->addUpdateHandler($updateDefinition);
     }
 
+    #[\Testo\Test]
     public function testAddAndGetValidateUpdateHandlers(): void
     {
         // Arrange
@@ -421,18 +432,19 @@ final class WorkflowPrototypeTestCase extends TestCase
         $validatorMethod = $this->reflectionMethod;
 
         // Act & Assert - Initially empty
-        self::assertSame([], $prototype->getValidateUpdateHandlers());
+        \Testo\Assert::same($prototype->getValidateUpdateHandlers(), []);
 
         // Act - Add validator
         $prototype->addValidateUpdateHandler('testValidator', $validatorMethod);
 
         // Assert
         $validators = $prototype->getValidateUpdateHandlers();
-        self::assertCount(1, $validators);
-        self::assertArrayHasKey('testValidator', $validators);
-        self::assertSame($validatorMethod, $validators['testValidator']);
+        \Testo\Assert::count($validators, 1);
+        \Testo\Assert::array($validators)->hasKeys('testValidator');
+        \Testo\Assert::same($validators['testValidator'], $validatorMethod);
     }
 
+    #[\Testo\Test]
     public function testAddMultipleValidateUpdateHandlers(): void
     {
         // Arrange
@@ -446,13 +458,13 @@ final class WorkflowPrototypeTestCase extends TestCase
 
         // Assert
         $validators = $prototype->getValidateUpdateHandlers();
-        self::assertCount(2, $validators);
-        self::assertArrayHasKey('firstValidator', $validators);
-        self::assertArrayHasKey('secondValidator', $validators);
-        self::assertSame($firstValidator, $validators['firstValidator']);
-        self::assertSame($secondValidator, $validators['secondValidator']);
+        \Testo\Assert::count($validators, 2);
+        \Testo\Assert::array($validators)->hasKeys('firstValidator')->hasKeys('secondValidator');
+        \Testo\Assert::same($validators['firstValidator'], $firstValidator);
+        \Testo\Assert::same($validators['secondValidator'], $secondValidator);
     }
 
+    #[\Testo\Test]
     public function testQueryHandlerOverwritesPreviousWithSameName(): void
     {
         // Arrange
@@ -476,10 +488,11 @@ final class WorkflowPrototypeTestCase extends TestCase
 
         // Assert
         $handlers = $prototype->getQueryHandlers();
-        self::assertCount(1, $handlers);
-        self::assertSame($secondQuery, $handlers['duplicateName']);
+        \Testo\Assert::count($handlers, 1);
+        \Testo\Assert::same($handlers['duplicateName'], $secondQuery);
     }
 
+    #[\Testo\Test]
     public function testSignalHandlerOverwritesPreviousWithSameName(): void
     {
         // Arrange
@@ -503,10 +516,11 @@ final class WorkflowPrototypeTestCase extends TestCase
 
         // Assert
         $handlers = $prototype->getSignalHandlers();
-        self::assertCount(1, $handlers);
-        self::assertSame($secondSignal, $handlers['duplicateName']);
+        \Testo\Assert::count($handlers, 1);
+        \Testo\Assert::same($handlers['duplicateName'], $secondSignal);
     }
 
+    #[\Testo\Test]
     public function testUpdateHandlerOverwritesPreviousWithSameName(): void
     {
         // Arrange
@@ -534,10 +548,11 @@ final class WorkflowPrototypeTestCase extends TestCase
 
         // Assert
         $handlers = $prototype->getUpdateHandlers();
-        self::assertCount(1, $handlers);
-        self::assertSame($secondUpdate, $handlers['duplicateName']);
+        \Testo\Assert::count($handlers, 1);
+        \Testo\Assert::same($handlers['duplicateName'], $secondUpdate);
     }
 
+    #[\Testo\Test]
     public function testValidateUpdateHandlerOverwritesPreviousWithSameName(): void
     {
         // Arrange
@@ -551,10 +566,11 @@ final class WorkflowPrototypeTestCase extends TestCase
 
         // Assert
         $validators = $prototype->getValidateUpdateHandlers();
-        self::assertCount(1, $validators);
-        self::assertSame($secondValidator, $validators['duplicateName']);
+        \Testo\Assert::count($validators, 1);
+        \Testo\Assert::same($validators['duplicateName'], $secondValidator);
     }
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         // Arrange (common setup)

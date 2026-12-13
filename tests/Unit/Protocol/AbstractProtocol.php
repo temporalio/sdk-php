@@ -13,10 +13,7 @@ namespace Temporal\Tests\Unit\Protocol;
 
 use Temporal\Tests\Unit\AbstractUnit;
 
-/**
- * @group unit
- * @group protocol
- */
+#[\Testo\Filter\Group('unit', 'protocol')]
 abstract class AbstractProtocol extends AbstractUnit
 {
 }

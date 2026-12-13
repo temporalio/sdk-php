@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\DataConverter;
 
-use PHPUnit\Framework\Attributes\CoversClass;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodingKeys;
@@ -23,25 +22,28 @@ use Temporal\DataConverter\Type;
 use Temporal\DataConverter\WorkflowSerializationContext;
 use Temporal\Tests\Unit\AbstractUnit;
 
-#[CoversClass(DataConverter::class)]
+#[\Testo\Codecov\Covers(DataConverter::class)]
 final class DataConverterSerializationContextTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testWithNewContextReturnsDifferentInstance(): void
     {
         $converter = new DataConverter(new NullConverter());
         $context = new WorkflowSerializationContext('default', 'wf-1');
 
-        self::assertNotSame($converter, $converter->withSerializationContext($context));
+        \Testo\Assert::notSame($converter->withSerializationContext($context), $converter);
     }
 
+    #[\Testo\Test]
     public function testWithIdenticalContextReturnsSameInstance(): void
     {
         $context = new WorkflowSerializationContext('default', 'wf-1');
         $converter = (new DataConverter(new NullConverter()))->withSerializationContext($context);
 
-        self::assertSame($converter, $converter->withSerializationContext($context));
+        \Testo\Assert::same($converter->withSerializationContext($context), $converter);
     }
 
+    #[\Testo\Test]
     public function testAwarePayloadConverterIsRewrappedWithContext(): void
     {
         $aware = new RecordingAwarePayloadConverter();
@@ -51,9 +53,10 @@ final class DataConverterSerializationContextTestCase extends AbstractUnit
         $bound = $converter->withSerializationContext($context);
         $bound->toPayload('value');
 
-        self::assertNull($aware->lastUsedContext);
+        \Testo\Assert::null($aware->lastUsedContext);
     }
 
+    #[\Testo\Test]
     public function testPlainPayloadConverterIsLeftIntact(): void
     {
         $plain = new RecordingPlainPayloadConverter();
@@ -64,9 +67,10 @@ final class DataConverterSerializationContextTestCase extends AbstractUnit
         $bound = $converter->withSerializationContext($context);
         $bound->toPayload('value');
 
-        self::assertSame(1, $plain->callCount);
+        \Testo\Assert::same($plain->callCount, 1);
     }
 
+    #[\Testo\Test]
     public function testReWrappedConverterReceivesContextAtConversionTime(): void
     {
         $aware = new RecordingAwarePayloadConverter();
@@ -77,9 +81,9 @@ final class DataConverterSerializationContextTestCase extends AbstractUnit
         $bound->toPayload('value');
 
         $rewrapped = $aware->lastClone;
-        self::assertNotNull($rewrapped);
-        self::assertSame($context, $rewrapped->boundContext);
-        self::assertSame(1, $rewrapped->callCount);
+        \Testo\Assert::notNull($rewrapped);
+        \Testo\Assert::same($rewrapped->boundContext, $context);
+        \Testo\Assert::same($rewrapped->callCount, 1);
     }
 }
 

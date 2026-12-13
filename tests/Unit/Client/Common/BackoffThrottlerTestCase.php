@@ -4,11 +4,9 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Client\Common;
 
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\Common\BackoffThrottler;
 
-final class BackoffThrottlerTestCase extends TestCase
+final class BackoffThrottlerTestCase
 {
     public static function provideConstructorInvalidArguments(): iterable
     {
@@ -18,14 +16,15 @@ final class BackoffThrottlerTestCase extends TestCase
         yield 'backoffCoefficient is less than 1' => [1, 0.1, 0.9, '$backoffCoefficient must be greater than 1.'];
     }
 
-    #[DataProvider('provideConstructorInvalidArguments')]
+    #[\Testo\Data\DataProvider('provideConstructorInvalidArguments')]
+    #[\Testo\Test]
     public function testInvalidArguments(
         int $maxInterval,
         float $maxJitterCoefficient,
         float $backoffCoefficient,
         ?string $exceptionMessage = null,
     ): void {
-        $exceptionMessage === null or $this->expectExceptionMessage($exceptionMessage);
+        $exceptionMessage === null or \Testo\Expect::exception(\Throwable::class)->withMessageContaining($exceptionMessage);
 
         new BackoffThrottler($maxInterval, $maxJitterCoefficient, $backoffCoefficient);
     }
@@ -38,12 +37,13 @@ final class BackoffThrottlerTestCase extends TestCase
         yield 'overflow' => [300_000, 100, 500];
     }
 
-    #[DataProvider('provideCalculatorData')]
+    #[\Testo\Data\DataProvider('provideCalculatorData')]
+    #[\Testo\Test]
     public function testCalculateSleepTime(int $expected, int $fails, int $interval): void
     {
         $throttler = new BackoffThrottler(300_000, 0.0, 3.0);
 
-        self::assertSame($expected, $throttler->calculateSleepTime($fails, $interval));
+        \Testo\Assert::same($throttler->calculateSleepTime($fails, $interval), $expected);
     }
 
     public static function provideCalculatorInvalidArgs(): iterable
@@ -54,15 +54,17 @@ final class BackoffThrottlerTestCase extends TestCase
         yield 'interval is zero' => [1, 0];
     }
 
-    #[DataProvider('provideCalculatorInvalidArgs')]
+    #[\Testo\Data\DataProvider('provideCalculatorInvalidArgs')]
+    #[\Testo\Test]
     public function testCalculateSleepTimeInvalidArgs(int $fails, int $interval): void
     {
         $throttler = new BackoffThrottler(300_000, 0.0, 3.0);
 
-        $this->expectException(\InvalidArgumentException::class);
+        \Testo\Expect::exception(\InvalidArgumentException::class);
         $throttler->calculateSleepTime($fails, $interval);
     }
 
+    #[\Testo\Test]
     public function testCalculateSleepTimeWithJitter(): void
     {
         $throttler = new BackoffThrottler(300_000, 0.2, 2.0);
@@ -74,10 +76,9 @@ final class BackoffThrottlerTestCase extends TestCase
             $sleep = $throttler->calculateSleepTime(1, 1000);
             $notSame = $notSame || $sleep !== $sleepTime;
 
-            self::assertGreaterThanOrEqual(800, $sleep);
-            self::assertLessThanOrEqual(1200, $sleep);
+            \Testo\Assert::numeric($sleep)->greaterThanOrEqual(800)->lessThanOrEqual(1200);
         }
 
-        self::assertTrue($notSame);
+        \Testo\Assert::true($notSame);
     }
 }

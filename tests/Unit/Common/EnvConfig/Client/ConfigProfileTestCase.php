@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Common\EnvConfig\Client;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\ClientOptions;
 use Temporal\Client\GRPC\ServiceClient;
 use Temporal\Common\EnvConfig\Client\ConfigCodec;
@@ -14,8 +11,8 @@ use Temporal\Common\EnvConfig\Client\ConfigProfile;
 use Temporal\Common\EnvConfig\Client\ConfigTls;
 use Temporal\Common\EnvConfig\Exception\CodecNotSupportedException;
 
-#[CoversClass(ConfigProfile::class)]
-final class ConfigProfileTestCase extends TestCase
+#[\Testo\Codecov\Covers(ConfigProfile::class)]
+final class ConfigProfileTestCase
 {
     public static function provideStringableApiKeys(): \Generator
     {
@@ -51,6 +48,7 @@ final class ConfigProfileTestCase extends TestCase
         ];
     }
 
+    #[\Testo\Test]
     public function testConstructorInitializesBasicProperties(): void
     {
         // Arrange & Act
@@ -61,11 +59,12 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        self::assertSame('localhost:7233', $profile->address);
-        self::assertSame('default', $profile->namespace);
-        self::assertSame('test-key', $profile->apiKey);
+        \Testo\Assert::same($profile->address, 'localhost:7233');
+        \Testo\Assert::same($profile->namespace, 'default');
+        \Testo\Assert::same($profile->apiKey, 'test-key');
     }
 
+    #[\Testo\Test]
     public function testConstructorWithNullValues(): void
     {
         // Arrange & Act
@@ -76,14 +75,15 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        self::assertNull($profile->address);
-        self::assertNull($profile->namespace);
-        self::assertNull($profile->apiKey);
-        self::assertNull($profile->tlsConfig);
-        self::assertSame([], $profile->grpcMeta);
-        self::assertNull($profile->codecConfig);
+        \Testo\Assert::null($profile->address);
+        \Testo\Assert::null($profile->namespace);
+        \Testo\Assert::null($profile->apiKey);
+        \Testo\Assert::null($profile->tlsConfig);
+        \Testo\Assert::same($profile->grpcMeta, []);
+        \Testo\Assert::null($profile->codecConfig);
     }
 
+    #[\Testo\Test]
     public function testConstructorNormalizesEmptyStringToNull(): void
     {
         // Arrange & Act
@@ -94,11 +94,12 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        self::assertNull($profile->address);
-        self::assertNull($profile->namespace);
-        self::assertNull($profile->apiKey);
+        \Testo\Assert::null($profile->address);
+        \Testo\Assert::null($profile->namespace);
+        \Testo\Assert::null($profile->apiKey);
     }
 
+    #[\Testo\Test]
     public function testConstructorCreatesDefaultTlsWhenApiKeyIsProvided(): void
     {
         // Arrange & Act
@@ -109,14 +110,15 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        self::assertInstanceOf(ConfigTls::class, $profile->tlsConfig);
-        self::assertFalse($profile->tlsConfig->disabled);
-        self::assertNull($profile->tlsConfig->rootCerts);
-        self::assertNull($profile->tlsConfig->privateKey);
-        self::assertNull($profile->tlsConfig->certChain);
-        self::assertNull($profile->tlsConfig->serverName);
+        \Testo\Assert::instanceOf($profile->tlsConfig, ConfigTls::class);
+        \Testo\Assert::false($profile->tlsConfig->disabled);
+        \Testo\Assert::null($profile->tlsConfig->rootCerts);
+        \Testo\Assert::null($profile->tlsConfig->privateKey);
+        \Testo\Assert::null($profile->tlsConfig->certChain);
+        \Testo\Assert::null($profile->tlsConfig->serverName);
     }
 
+    #[\Testo\Test]
     public function testConstructorDoesNotCreateDefaultTlsWhenNoApiKey(): void
     {
         // Arrange & Act
@@ -127,9 +129,10 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        self::assertNull($profile->tlsConfig);
+        \Testo\Assert::null($profile->tlsConfig);
     }
 
+    #[\Testo\Test]
     public function testConstructorUsesProvidedTlsConfigOverDefault(): void
     {
         // Arrange
@@ -150,11 +153,12 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        self::assertSame($tlsConfig, $profile->tlsConfig);
-        self::assertTrue($profile->tlsConfig->disabled);
-        self::assertSame('ca.pem', $profile->tlsConfig->rootCerts);
+        \Testo\Assert::same($profile->tlsConfig, $tlsConfig);
+        \Testo\Assert::true($profile->tlsConfig->disabled);
+        \Testo\Assert::same($profile->tlsConfig->rootCerts, 'ca.pem');
     }
 
+    #[\Testo\Test]
     public function testConstructorNormalizesGrpcMetaKeysToLowercase(): void
     {
         // Arrange & Act
@@ -169,12 +173,13 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        self::assertSame([
+        \Testo\Assert::same($profile->grpcMeta, [
             'x-custom-header' => ['value1'],
             'authorization' => ['Bearer token'],
-        ], $profile->grpcMeta);
+        ]);
     }
 
+    #[\Testo\Test]
     public function testConstructorConvertsGrpcMetaStringsToArrays(): void
     {
         // Arrange & Act
@@ -189,13 +194,14 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        self::assertSame([
+        \Testo\Assert::same($profile->grpcMeta, [
             'header1' => ['single-value'],
             'header2' => ['array-value'],
-        ], $profile->grpcMeta);
+        ]);
     }
 
-    #[DataProvider('provideStringableApiKeys')]
+    #[\Testo\Data\DataProvider('provideStringableApiKeys')]
+    #[\Testo\Test]
     public function testConstructorAcceptsStringableApiKey(
         string|\Stringable $apiKey,
         string $expectedString,
@@ -208,10 +214,11 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        self::assertSame($expectedString, (string) $profile->apiKey);
+        \Testo\Assert::same((string) $profile->apiKey, $expectedString);
     }
 
-    #[DataProvider('provideGrpcMetaVariations')]
+    #[\Testo\Data\DataProvider('provideGrpcMetaVariations')]
+    #[\Testo\Test]
     public function testConstructorHandlesGrpcMetaVariations(
         array $input,
         array $expected,
@@ -225,9 +232,10 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        self::assertSame($expected, $profile->grpcMeta);
+        \Testo\Assert::same($profile->grpcMeta, $expected);
     }
 
+    #[\Testo\Test]
     public function testConstructorThrowsExceptionWhenCodecEndpointIsSet(): void
     {
         // Arrange
@@ -237,8 +245,7 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        $this->expectException(CodecNotSupportedException::class);
-        $this->expectExceptionMessage('Remote codec configuration is not supported in the PHP SDK');
+        \Testo\Expect::exception(CodecNotSupportedException::class)->withMessageContaining('Remote codec configuration is not supported in the PHP SDK');
 
         // Act
         new ConfigProfile(
@@ -249,6 +256,7 @@ final class ConfigProfileTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testConstructorThrowsExceptionWhenCodecAuthIsSet(): void
     {
         // Arrange
@@ -258,8 +266,7 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        $this->expectException(CodecNotSupportedException::class);
-        $this->expectExceptionMessage('Remote codec configuration is not supported in the PHP SDK');
+        \Testo\Expect::exception(CodecNotSupportedException::class)->withMessageContaining('Remote codec configuration is not supported in the PHP SDK');
 
         // Act
         new ConfigProfile(
@@ -270,6 +277,7 @@ final class ConfigProfileTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testConstructorThrowsExceptionWhenBothCodecFieldsAreSet(): void
     {
         // Arrange
@@ -279,8 +287,7 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        $this->expectException(CodecNotSupportedException::class);
-        $this->expectExceptionMessage('Remote codec configuration is not supported in the PHP SDK');
+        \Testo\Expect::exception(CodecNotSupportedException::class)->withMessageContaining('Remote codec configuration is not supported in the PHP SDK');
 
         // Act
         new ConfigProfile(
@@ -291,6 +298,7 @@ final class ConfigProfileTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testConstructorDoesNotThrowExceptionForEmptyCodec(): void
     {
         // Arrange & Act
@@ -302,9 +310,10 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        self::assertInstanceOf(ConfigCodec::class, $profile->codecConfig);
+        \Testo\Assert::instanceOf($profile->codecConfig, ConfigCodec::class);
     }
 
+    #[\Testo\Test]
     public function testMergeWithOverridesAddress(): void
     {
         // Arrange
@@ -323,11 +332,12 @@ final class ConfigProfileTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertSame('new-address:7233', $merged->address);
-        self::assertSame('old-namespace', $merged->namespace);
-        self::assertSame('old-key', $merged->apiKey);
+        \Testo\Assert::same($merged->address, 'new-address:7233');
+        \Testo\Assert::same($merged->namespace, 'old-namespace');
+        \Testo\Assert::same($merged->apiKey, 'old-key');
     }
 
+    #[\Testo\Test]
     public function testMergeWithOverridesNamespace(): void
     {
         // Arrange
@@ -346,10 +356,11 @@ final class ConfigProfileTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertSame('localhost:7233', $merged->address);
-        self::assertSame('new-namespace', $merged->namespace);
+        \Testo\Assert::same($merged->address, 'localhost:7233');
+        \Testo\Assert::same($merged->namespace, 'new-namespace');
     }
 
+    #[\Testo\Test]
     public function testMergeWithOverridesApiKey(): void
     {
         // Arrange
@@ -368,9 +379,10 @@ final class ConfigProfileTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertSame('new-key', $merged->apiKey);
+        \Testo\Assert::same($merged->apiKey, 'new-key');
     }
 
+    #[\Testo\Test]
     public function testMergeWithMergesTlsConfigs(): void
     {
         // Arrange
@@ -398,12 +410,13 @@ final class ConfigProfileTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertInstanceOf(ConfigTls::class, $merged->tlsConfig);
-        self::assertTrue($merged->tlsConfig->disabled);
-        self::assertSame('new-ca.pem', $merged->tlsConfig->rootCerts);
-        self::assertSame('old-key.pem', $merged->tlsConfig->privateKey);
+        \Testo\Assert::instanceOf($merged->tlsConfig, ConfigTls::class);
+        \Testo\Assert::true($merged->tlsConfig->disabled);
+        \Testo\Assert::same($merged->tlsConfig->rootCerts, 'new-ca.pem');
+        \Testo\Assert::same($merged->tlsConfig->privateKey, 'old-key.pem');
     }
 
+    #[\Testo\Test]
     public function testMergeWithMergesGrpcMeta(): void
     {
         // Arrange
@@ -430,13 +443,14 @@ final class ConfigProfileTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertSame([
+        \Testo\Assert::same($merged->grpcMeta, [
             'header1' => ['value1'],
             'header2' => ['new-value2'],
             'header3' => ['value3'],
-        ], $merged->grpcMeta);
+        ]);
     }
 
+    #[\Testo\Test]
     public function testMergeWithNullOverrideKeepsBaseValues(): void
     {
         // Arrange
@@ -457,13 +471,14 @@ final class ConfigProfileTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertSame('localhost:7233', $merged->address);
-        self::assertSame('default', $merged->namespace);
-        self::assertSame('api-key', $merged->apiKey);
-        self::assertInstanceOf(ConfigTls::class, $merged->tlsConfig);
-        self::assertSame(['header1' => ['value1']], $merged->grpcMeta);
+        \Testo\Assert::same($merged->address, 'localhost:7233');
+        \Testo\Assert::same($merged->namespace, 'default');
+        \Testo\Assert::same($merged->apiKey, 'api-key');
+        \Testo\Assert::instanceOf($merged->tlsConfig, ConfigTls::class);
+        \Testo\Assert::same($merged->grpcMeta, ['header1' => ['value1']]);
     }
 
+    #[\Testo\Test]
     public function testToClientOptionsWithNamespace(): void
     {
         // Arrange
@@ -477,10 +492,11 @@ final class ConfigProfileTestCase extends TestCase
         $options = $profile->toClientOptions();
 
         // Assert
-        self::assertInstanceOf(ClientOptions::class, $options);
-        self::assertSame('my-namespace', $options->namespace);
+        \Testo\Assert::instanceOf($options, ClientOptions::class);
+        \Testo\Assert::same($options->namespace, 'my-namespace');
     }
 
+    #[\Testo\Test]
     public function testToClientOptionsWithoutNamespace(): void
     {
         // Arrange
@@ -494,10 +510,11 @@ final class ConfigProfileTestCase extends TestCase
         $options = $profile->toClientOptions();
 
         // Assert
-        self::assertInstanceOf(ClientOptions::class, $options);
-        self::assertSame('default', $options->namespace);
+        \Testo\Assert::instanceOf($options, ClientOptions::class);
+        \Testo\Assert::same($options->namespace, 'default');
     }
 
+    #[\Testo\Test]
     public function testToServiceClientThrowsExceptionWhenAddressIsNull(): void
     {
         // Arrange
@@ -508,13 +525,13 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Address is required to create ServiceClient');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Address is required to create ServiceClient');
 
         // Act
         $profile->toServiceClient();
     }
 
+    #[\Testo\Test]
     public function testToServiceClientCreatesClientWithoutTls(): void
     {
         // Arrange
@@ -528,9 +545,10 @@ final class ConfigProfileTestCase extends TestCase
         $client = $profile->toServiceClient();
 
         // Assert
-        self::assertInstanceOf(ServiceClient::class, $client);
+        \Testo\Assert::instanceOf($client, ServiceClient::class);
     }
 
+    #[\Testo\Test]
     public function testToServiceClientCreatesClientWithTls(): void
     {
         // Arrange
@@ -545,9 +563,10 @@ final class ConfigProfileTestCase extends TestCase
         $client = $profile->toServiceClient();
 
         // Assert
-        self::assertInstanceOf(ServiceClient::class, $client);
+        \Testo\Assert::instanceOf($client, ServiceClient::class);
     }
 
+    #[\Testo\Test]
     public function testToServiceClientCreatesClientWithDisabledTls(): void
     {
         // Arrange
@@ -562,9 +581,10 @@ final class ConfigProfileTestCase extends TestCase
         $client = $profile->toServiceClient();
 
         // Assert
-        self::assertInstanceOf(ServiceClient::class, $client);
+        \Testo\Assert::instanceOf($client, ServiceClient::class);
     }
 
+    #[\Testo\Test]
     public function testToServiceClientCreatesClientWithApiKey(): void
     {
         // Arrange
@@ -578,9 +598,10 @@ final class ConfigProfileTestCase extends TestCase
         $client = $profile->toServiceClient();
 
         // Assert
-        self::assertInstanceOf(ServiceClient::class, $client);
+        \Testo\Assert::instanceOf($client, ServiceClient::class);
     }
 
+    #[\Testo\Test]
     public function testToServiceClientCreatesClientWithFullTlsConfig(): void
     {
         // Arrange
@@ -601,9 +622,10 @@ final class ConfigProfileTestCase extends TestCase
         $client = $profile->toServiceClient();
 
         // Assert
-        self::assertInstanceOf(ServiceClient::class, $client);
+        \Testo\Assert::instanceOf($client, ServiceClient::class);
     }
 
+    #[\Testo\Test]
     public function testToServiceClientCreatesClientWithGrpcMeta(): void
     {
         // Arrange
@@ -621,14 +643,15 @@ final class ConfigProfileTestCase extends TestCase
         $client = $profile->toServiceClient();
 
         // Assert
-        self::assertInstanceOf(ServiceClient::class, $client);
+        \Testo\Assert::instanceOf($client, ServiceClient::class);
         $metadata = $client->getContext()->getMetadata();
-        self::assertArrayHasKey('x-custom-header', $metadata);
-        self::assertSame(['custom-value'], $metadata['x-custom-header']);
-        self::assertArrayHasKey('authorization', $metadata);
-        self::assertSame(['Bearer token'], $metadata['authorization']);
+        \Testo\Assert::array($metadata)->hasKeys('x-custom-header');
+        \Testo\Assert::same($metadata['x-custom-header'], ['custom-value']);
+        \Testo\Assert::array($metadata)->hasKeys('authorization');
+        \Testo\Assert::same($metadata['authorization'], ['Bearer token']);
     }
 
+    #[\Testo\Test]
     public function testToServiceClientCreatesClientWithAllFeatures(): void
     {
         // Arrange
@@ -652,9 +675,10 @@ final class ConfigProfileTestCase extends TestCase
         $client = $profile->toServiceClient();
 
         // Assert
-        self::assertInstanceOf(ServiceClient::class, $client);
+        \Testo\Assert::instanceOf($client, ServiceClient::class);
     }
 
+    #[\Testo\Test]
     public function testPropertiesAreReadonly(): void
     {
         // Arrange
@@ -668,24 +692,25 @@ final class ConfigProfileTestCase extends TestCase
         $reflection = new \ReflectionClass($profile);
 
         $addressProperty = $reflection->getProperty('address');
-        self::assertTrue($addressProperty->isReadOnly());
+        \Testo\Assert::true($addressProperty->isReadOnly());
 
         $namespaceProperty = $reflection->getProperty('namespace');
-        self::assertTrue($namespaceProperty->isReadOnly());
+        \Testo\Assert::true($namespaceProperty->isReadOnly());
 
         $apiKeyProperty = $reflection->getProperty('apiKey');
-        self::assertTrue($apiKeyProperty->isReadOnly());
+        \Testo\Assert::true($apiKeyProperty->isReadOnly());
 
         $tlsConfigProperty = $reflection->getProperty('tlsConfig');
-        self::assertTrue($tlsConfigProperty->isReadOnly());
+        \Testo\Assert::true($tlsConfigProperty->isReadOnly());
 
         $grpcMetaProperty = $reflection->getProperty('grpcMeta');
-        self::assertTrue($grpcMetaProperty->isReadOnly());
+        \Testo\Assert::true($grpcMetaProperty->isReadOnly());
 
         $codecConfigProperty = $reflection->getProperty('codecConfig');
-        self::assertTrue($codecConfigProperty->isReadOnly());
+        \Testo\Assert::true($codecConfigProperty->isReadOnly());
     }
 
+    #[\Testo\Test]
     public function testMergeWithHandlesBothTlsConfigsNull(): void
     {
         // Arrange
@@ -706,9 +731,10 @@ final class ConfigProfileTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertNull($merged->tlsConfig);
+        \Testo\Assert::null($merged->tlsConfig);
     }
 
+    #[\Testo\Test]
     public function testMergeWithHandlesBaseTlsConfigNull(): void
     {
         // Arrange
@@ -729,10 +755,11 @@ final class ConfigProfileTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertInstanceOf(ConfigTls::class, $merged->tlsConfig);
-        self::assertFalse($merged->tlsConfig->disabled);
+        \Testo\Assert::instanceOf($merged->tlsConfig, ConfigTls::class);
+        \Testo\Assert::false($merged->tlsConfig->disabled);
     }
 
+    #[\Testo\Test]
     public function testMergeWithHandlesOverrideTlsConfigNull(): void
     {
         // Arrange
@@ -753,10 +780,11 @@ final class ConfigProfileTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertInstanceOf(ConfigTls::class, $merged->tlsConfig);
-        self::assertTrue($merged->tlsConfig->disabled);
+        \Testo\Assert::instanceOf($merged->tlsConfig, ConfigTls::class);
+        \Testo\Assert::true($merged->tlsConfig->disabled);
     }
 
+    #[\Testo\Test]
     public function testMergeWithHandlesBothCodecConfigsNull(): void
     {
         // Arrange
@@ -777,9 +805,10 @@ final class ConfigProfileTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertNull($merged->codecConfig);
+        \Testo\Assert::null($merged->codecConfig);
     }
 
+    #[\Testo\Test]
     public function testMergeWithHandlesBaseCodecConfigNull(): void
     {
         // Arrange
@@ -800,9 +829,10 @@ final class ConfigProfileTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertInstanceOf(ConfigCodec::class, $merged->codecConfig);
+        \Testo\Assert::instanceOf($merged->codecConfig, ConfigCodec::class);
     }
 
+    #[\Testo\Test]
     public function testMergeWithHandlesOverrideCodecConfigNull(): void
     {
         // Arrange
@@ -823,9 +853,10 @@ final class ConfigProfileTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertInstanceOf(ConfigCodec::class, $merged->codecConfig);
+        \Testo\Assert::instanceOf($merged->codecConfig, ConfigCodec::class);
     }
 
+    #[\Testo\Test]
     public function testConstructorWithEmptyGrpcMeta(): void
     {
         // Arrange & Act
@@ -837,9 +868,10 @@ final class ConfigProfileTestCase extends TestCase
         );
 
         // Assert
-        self::assertSame([], $profile->grpcMeta);
+        \Testo\Assert::same($profile->grpcMeta, []);
     }
 
+    #[\Testo\Test]
     public function testToServiceClientWithEmptyGrpcMeta(): void
     {
         // Arrange
@@ -854,6 +886,6 @@ final class ConfigProfileTestCase extends TestCase
         $client = $profile->toServiceClient();
 
         // Assert
-        self::assertInstanceOf(ServiceClient::class, $client);
+        \Testo\Assert::instanceOf($client, ServiceClient::class);
     }
 }

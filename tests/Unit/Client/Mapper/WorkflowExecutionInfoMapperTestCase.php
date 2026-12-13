@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Client\Mapper;
 
 use Google\Protobuf\Timestamp;
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Common\V1\Memo;
 use Temporal\Api\Common\V1\SearchAttributes;
 use Temporal\Api\Common\V1\WorkflowExecution;
@@ -18,8 +17,9 @@ use Temporal\Internal\Mapper\WorkflowExecutionInfoMapper;
 use Temporal\Workflow\ResetPointInfo;
 use Temporal\Workflow\WorkflowExecutionStatus;
 
-final class WorkflowExecutionInfoMapperTestCase extends TestCase
+final class WorkflowExecutionInfoMapperTestCase
 {
+    #[\Testo\Test]
     public function testFromPayload(): void
     {
         $mapper = $this->createMapper();
@@ -69,34 +69,35 @@ final class WorkflowExecutionInfoMapperTestCase extends TestCase
             ]),
         );
 
-        $this->assertSame('6007db2e-4beb-4d81-94ee-98cbd19f9c3c', $info->execution->getID());
-        $this->assertSame('9ebb5672-b0cd-474e-b008-9a14e3591863', $info->execution->getRunID());
-        $this->assertSame('HistoryLengthWorkflow', $info->type->name);
-        $this->assertSame('2021-01-01T00:00:00.000000Z', $info->startTime->format('Y-m-d\TH:i:s.u\Z'));
-        $this->assertSame('2021-02-01T00:00:00.000000Z', $info->closeTime->format('Y-m-d\TH:i:s.u\Z'));
-        $this->assertSame(WorkflowExecutionStatus::Completed, $info->status);
-        $this->assertSame(15, $info->historyLength);
-        $this->assertSame('parentNamespaceId', $info->parentNamespaceId);
-        $this->assertSame('f81c8119-d53a-4100-9d53-7dabac8849c2', $info->parentExecution->getID());
-        $this->assertSame('bcf079a9-e6f3-4040-93e8-ca185650a04e', $info->parentExecution->getRunID());
-        $this->assertSame('2021-01-01T00:00:00.000000Z', $info->executionTime->format('Y-m-d\TH:i:s.u\Z'));
-        $this->assertSame(2, $info->memo->count());
-        $this->assertEquals(['mem1' => 'value1', 'mem2' => 'value2'], $info->memo->getValues());
-        $this->assertEquals(['attr1' => 'value1', 'attr2' => 'value2'], $info->searchAttributes->getValues());
-        $this->assertSame('taskQueue', $info->taskQueue);
-        $this->assertSame(1, $info->stateTransitionCount);
-        $this->assertCount(1, $info->autoResetPoints);
-        $this->assertInstanceOf(ResetPointInfo::class, $info->autoResetPoints[0]);
-        $this->assertSame('runId', $info->autoResetPoints[0]->runId);
-        $this->assertSame(1, $info->autoResetPoints[0]->firstWorkflowTaskCompletedId);
-        $this->assertSame('2021-01-01T00:00:00.000000Z', $info->autoResetPoints[0]->createTime->format('Y-m-d\TH:i:s.u\Z'));
-        $this->assertTrue($info->autoResetPoints[0]->resettable);
-        $this->assertSame('binaryChecksum', $info->autoResetPoints[0]->binaryChecksum);
-        $this->assertSame(1, $info->historySizeBytes);
-        $this->assertSame('buildId', $info->mostRecentWorkerVersionStamp->buildId);
-        $this->assertTrue($info->mostRecentWorkerVersionStamp->useVersioning);
+        \Testo\Assert::same($info->execution->getID(), '6007db2e-4beb-4d81-94ee-98cbd19f9c3c');
+        \Testo\Assert::same($info->execution->getRunID(), '9ebb5672-b0cd-474e-b008-9a14e3591863');
+        \Testo\Assert::same($info->type->name, 'HistoryLengthWorkflow');
+        \Testo\Assert::same($info->startTime->format('Y-m-d\TH:i:s.u\Z'), '2021-01-01T00:00:00.000000Z');
+        \Testo\Assert::same($info->closeTime->format('Y-m-d\TH:i:s.u\Z'), '2021-02-01T00:00:00.000000Z');
+        \Testo\Assert::same($info->status, WorkflowExecutionStatus::Completed);
+        \Testo\Assert::same($info->historyLength, 15);
+        \Testo\Assert::same($info->parentNamespaceId, 'parentNamespaceId');
+        \Testo\Assert::same($info->parentExecution->getID(), 'f81c8119-d53a-4100-9d53-7dabac8849c2');
+        \Testo\Assert::same($info->parentExecution->getRunID(), 'bcf079a9-e6f3-4040-93e8-ca185650a04e');
+        \Testo\Assert::same($info->executionTime->format('Y-m-d\TH:i:s.u\Z'), '2021-01-01T00:00:00.000000Z');
+        \Testo\Assert::same($info->memo->count(), 2);
+        \Testo\Assert::equals($info->memo->getValues(), ['mem1' => 'value1', 'mem2' => 'value2']);
+        \Testo\Assert::equals($info->searchAttributes->getValues(), ['attr1' => 'value1', 'attr2' => 'value2']);
+        \Testo\Assert::same($info->taskQueue, 'taskQueue');
+        \Testo\Assert::same($info->stateTransitionCount, 1);
+        \Testo\Assert::count($info->autoResetPoints, 1);
+        \Testo\Assert::instanceOf($info->autoResetPoints[0], ResetPointInfo::class);
+        \Testo\Assert::same($info->autoResetPoints[0]->runId, 'runId');
+        \Testo\Assert::same($info->autoResetPoints[0]->firstWorkflowTaskCompletedId, 1);
+        \Testo\Assert::same($info->autoResetPoints[0]->createTime->format('Y-m-d\TH:i:s.u\Z'), '2021-01-01T00:00:00.000000Z');
+        \Testo\Assert::true($info->autoResetPoints[0]->resettable);
+        \Testo\Assert::same($info->autoResetPoints[0]->binaryChecksum, 'binaryChecksum');
+        \Testo\Assert::same($info->historySizeBytes, 1);
+        \Testo\Assert::same($info->mostRecentWorkerVersionStamp->buildId, 'buildId');
+        \Testo\Assert::true($info->mostRecentWorkerVersionStamp->useVersioning);
     }
 
+    #[\Testo\Test]
     public function testFromPayloadWithPausedStatus(): void
     {
         $info = $this->createMapper()->fromMessage(
@@ -107,7 +108,7 @@ final class WorkflowExecutionInfoMapperTestCase extends TestCase
             ]),
         );
 
-        $this->assertSame(WorkflowExecutionStatus::Paused, $info->status);
+        \Testo\Assert::same($info->status, WorkflowExecutionStatus::Paused);
     }
 
     private function createMapper(): WorkflowExecutionInfoMapper

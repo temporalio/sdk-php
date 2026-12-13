@@ -18,6 +18,7 @@ use Temporal\Tests\Unit\DTO\Type\DateIntervalType\Stub\DateIntervalDto;
 
 class DateIntervalTestCase extends AbstractDTOMarshalling
 {
+    #[\Testo\Test]
     public function testMarshalAndUnmarshalWithoutAttribute(): void
     {
         $dto = new DateIntervalDto();
@@ -26,7 +27,7 @@ class DateIntervalTestCase extends AbstractDTOMarshalling
         $result = $this->marshal($dto);
         $unmarshal = $this->unmarshal($result, new DateIntervalDto());
 
-        self::assertInstanceOf(DateInterval::class, $unmarshal->interval);
+        \Testo\Assert::instanceOf($unmarshal->interval, DateInterval::class);
     }
 
     // public function testMarshalAndUnmarshalCorrectValue(): void

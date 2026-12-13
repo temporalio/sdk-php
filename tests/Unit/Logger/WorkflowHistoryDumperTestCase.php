@@ -5,9 +5,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Logger;
 
 use Google\Protobuf\Timestamp;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\UsesClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Enums\V1\EventType;
 use Temporal\Api\Enums\V1\WorkflowTaskFailedCause;
 use Temporal\Api\Failure\V1\ApplicationFailureInfo;
@@ -29,104 +26,93 @@ use Temporal\Testing\Transcript\TranscriptWriter;
 use Temporal\Testing\Transcript\WorkflowHistoryDumper;
 use Temporal\Workflow\WorkflowExecution;
 
-#[CoversClass(WorkflowHistoryDumper::class)]
-#[UsesClass(TranscriptWriter::class)]
-#[UsesClass(TranscriptReader::class)]
-#[UsesClass(TranscriptLine::class)]
-#[UsesClass(TranscriptSection::class)]
-#[UsesClass(MalformedTranscriptException::class)]
-#[UsesClass(WorkflowExecution::class)]
-#[UsesClass(WorkflowExecutionHistory::class)]
-#[UsesClass(Paginator::class)]
-#[UsesClass(HistoryEvent::class)]
-#[UsesClass(History::class)]
-#[UsesClass(GetWorkflowExecutionHistoryResponse::class)]
-#[UsesClass(EventType::class)]
-#[UsesClass(Timestamp::class)]
-final class WorkflowHistoryDumperTestCase extends TestCase
+#[\Testo\Codecov\Covers(WorkflowHistoryDumper::class)]
+final class WorkflowHistoryDumperTestCase
 {
     use TranscriptTestSupport;
 
 
+    #[\Testo\Test]
     public function testWritesHistorySkippedMetaWhenArgsAreEmpty(): void
     {
         $writer = $this->newWriter('empty.log');
-        $client = $this->createMock(WorkflowClientInterface::class);
-        $client->expects(self::never())->method('getWorkflowHistory');
+        $client = \JMac\Testing\Double::for(WorkflowClientInterface::class);
+        $client->expects('getWorkflowHistory')->never();
 
         (new WorkflowHistoryDumper())->dump($writer, $client, []);
         $writer->flush();
 
         $meta = $this->readMeta();
-        self::assertCount(1, $meta);
-        self::assertSame('history_skipped', $meta[0]->attributes['event']);
-        self::assertSame('no_executions_inspected', $meta[0]->attributes['reason']);
+        \Testo\Assert::count($meta, 1);
+        \Testo\Assert::same($meta[0]->attributes['event'], 'history_skipped');
+        \Testo\Assert::same($meta[0]->attributes['reason'], 'no_executions_inspected');
     }
 
+    #[\Testo\Test]
     public function testWritesHistorySkippedWhenNoStubsPresent(): void
     {
         $writer = $this->newWriter('nonstub.log');
-        $client = $this->createMock(WorkflowClientInterface::class);
-        $client->expects(self::never())->method('getWorkflowHistory');
+        $client = \JMac\Testing\Double::for(WorkflowClientInterface::class);
+        $client->expects('getWorkflowHistory')->never();
 
         (new WorkflowHistoryDumper())->dump($writer, $client, ['just-a-string', 42, new \stdClass()]);
         $writer->flush();
 
         $meta = $this->readMeta();
-        self::assertSame('history_skipped', $meta[0]->attributes['event']);
+        \Testo\Assert::same($meta[0]->attributes['event'], 'history_skipped');
     }
 
+    #[\Testo\Test]
     public function testWritesHistoryEventsAndDumpedMetaForSingleExecution(): void
     {
         $writer = $this->newWriter('single.log');
         $execution = new WorkflowExecution('wf-1', 'run-1');
-        $stub = $this->createMock(WorkflowStubInterface::class);
-        $stub->method('getExecution')->willReturn($execution);
+        $stub = \JMac\Testing\Double::for(WorkflowStubInterface::class);
+        $stub->allows('getExecution')->returns($execution);
 
         $events = [
             $this->newEvent(1, EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED, 1700000000, 123),
             $this->newEvent(2, EventType::EVENT_TYPE_WORKFLOW_TASK_SCHEDULED, 1700000001, 456),
         ];
-        $client = $this->createMock(WorkflowClientInterface::class);
-        $client->method('getWorkflowHistory')->willReturn($this->makeHistory($events));
+        $client = \JMac\Testing\Double::for(WorkflowClientInterface::class);
+        $client->allows('getWorkflowHistory')->returns($this->makeHistory($events));
 
         (new WorkflowHistoryDumper())->dump($writer, $client, [$stub]);
         $writer->flush();
 
         $reader = new TranscriptReader($this->directory);
         $history = $reader->findBySection(TranscriptSection::HISTORY);
-        self::assertCount(2, $history);
-        self::assertSame(1, $history[0]->attributes['event_id']);
-        self::assertSame('EVENT_TYPE_WORKFLOW_EXECUTION_STARTED', $history[0]->attributes['event_type']);
-        self::assertSame('wf-1', $history[0]->attributes['workflow_id']);
-        self::assertSame('run-1', $history[0]->attributes['run_id']);
-        self::assertSame('1700000000.000000123', $history[0]->attributes['event_time']);
-        self::assertSame(2, $history[1]->attributes['event_id']);
+        \Testo\Assert::count($history, 2);
+        \Testo\Assert::same($history[0]->attributes['event_id'], 1);
+        \Testo\Assert::same($history[0]->attributes['event_type'], 'EVENT_TYPE_WORKFLOW_EXECUTION_STARTED');
+        \Testo\Assert::same($history[0]->attributes['workflow_id'], 'wf-1');
+        \Testo\Assert::same($history[0]->attributes['run_id'], 'run-1');
+        \Testo\Assert::same($history[0]->attributes['event_time'], '1700000000.000000123');
+        \Testo\Assert::same($history[1]->attributes['event_id'], 2);
 
         $dumpedMetas = \array_values(\array_filter(
             $reader->findBySection(TranscriptSection::META),
             static fn(TranscriptLine $line): bool => ($line->attributes['event'] ?? null) === 'history_dumped',
         ));
-        self::assertCount(1, $dumpedMetas);
-        self::assertSame('wf-1', $dumpedMetas[0]->attributes['workflow_id']);
-        self::assertSame(2, $dumpedMetas[0]->attributes['event_count']);
+        \Testo\Assert::count($dumpedMetas, 1);
+        \Testo\Assert::same($dumpedMetas[0]->attributes['workflow_id'], 'wf-1');
+        \Testo\Assert::same($dumpedMetas[0]->attributes['event_count'], 2);
     }
 
+    #[\Testo\Test]
     public function testDeduplicatesExecutionsWithSameIdAndRunId(): void
     {
         $writer = $this->newWriter('dedup.log');
         $execution = new WorkflowExecution('wf-dup', 'run-1');
-        $stubA = $this->createMock(WorkflowStubInterface::class);
-        $stubA->method('getExecution')->willReturn($execution);
-        $stubB = $this->createMock(WorkflowStubInterface::class);
-        $stubB->method('getExecution')->willReturn(new WorkflowExecution('wf-dup', 'run-1'));
+        $stubA = \JMac\Testing\Double::for(WorkflowStubInterface::class);
+        $stubA->allows('getExecution')->returns($execution);
+        $stubB = \JMac\Testing\Double::for(WorkflowStubInterface::class);
+        $stubB->allows('getExecution')->returns(new WorkflowExecution('wf-dup', 'run-1'));
 
-        $client = $this->createMock(WorkflowClientInterface::class);
-        $client->expects(self::once())
-            ->method('getWorkflowHistory')
-            ->willReturn($this->makeHistory([
-                $this->newEvent(1, EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED),
-            ]));
+        $client = \JMac\Testing\Double::for(WorkflowClientInterface::class);
+        $client->expects('getWorkflowHistory')->times(1)->returns($this->makeHistory([
+            $this->newEvent(1, EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED),
+        ]));
 
         (new WorkflowHistoryDumper())->dump($writer, $client, [$stubA, $stubB]);
         $writer->flush();
@@ -136,24 +122,20 @@ final class WorkflowHistoryDumperTestCase extends TestCase
             $reader->findBySection(TranscriptSection::META),
             static fn(TranscriptLine $line): bool => ($line->attributes['event'] ?? null) === 'history_dumped',
         ));
-        self::assertCount(1, $dumpedMetas, 'Same execution id+runId should be dumped once');
+        \Testo\Assert::count($dumpedMetas, 1, 'Same execution id+runId should be dumped once');
     }
 
+    #[\Testo\Test]
     public function testDumpsBothExecutionsWhenSameIdButDifferentRunId(): void
     {
         $writer = $this->newWriter('two-runs.log');
-        $stubA = $this->createMock(WorkflowStubInterface::class);
-        $stubA->method('getExecution')->willReturn(new WorkflowExecution('wf-retry', 'run-1'));
-        $stubB = $this->createMock(WorkflowStubInterface::class);
-        $stubB->method('getExecution')->willReturn(new WorkflowExecution('wf-retry', 'run-2'));
+        $stubA = \JMac\Testing\Double::for(WorkflowStubInterface::class);
+        $stubA->allows('getExecution')->returns(new WorkflowExecution('wf-retry', 'run-1'));
+        $stubB = \JMac\Testing\Double::for(WorkflowStubInterface::class);
+        $stubB->allows('getExecution')->returns(new WorkflowExecution('wf-retry', 'run-2'));
 
-        $client = $this->createMock(WorkflowClientInterface::class);
-        $client->expects(self::exactly(2))
-            ->method('getWorkflowHistory')
-            ->willReturnOnConsecutiveCalls(
-                $this->makeHistory([$this->newEvent(1, EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)]),
-                $this->makeHistory([$this->newEvent(1, EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)]),
-            );
+        $client = \JMac\Testing\Double::for(WorkflowClientInterface::class);
+        $client->expects('getWorkflowHistory')->times(2)->returns($this->makeHistory([$this->newEvent(1, EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)]), $this->makeHistory([$this->newEvent(1, EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)]));
 
         (new WorkflowHistoryDumper())->dump($writer, $client, [$stubA, $stubB]);
         $writer->flush();
@@ -163,42 +145,44 @@ final class WorkflowHistoryDumperTestCase extends TestCase
             $reader->findBySection(TranscriptSection::META),
             static fn(TranscriptLine $line): bool => ($line->attributes['event'] ?? null) === 'history_dumped',
         ));
-        self::assertCount(2, $dumpedMetas);
+        \Testo\Assert::count($dumpedMetas, 2);
         $runIds = \array_map(static fn(TranscriptLine $line): mixed => $line->attributes['run_id'], $dumpedMetas);
-        self::assertEqualsCanonicalizing(['run-1', 'run-2'], $runIds);
+        \Testo\Assert::array($runIds)->sameElementsAs(['run-1', 'run-2']);
     }
 
+    #[\Testo\Test]
     public function testWritesHistoryErrorWhenClientThrows(): void
     {
         $writer = $this->newWriter('err.log');
-        $stub = $this->createMock(WorkflowStubInterface::class);
-        $stub->method('getExecution')->willReturn(new WorkflowExecution('wf-err', 'run-x'));
+        $stub = \JMac\Testing\Double::for(WorkflowStubInterface::class);
+        $stub->allows('getExecution')->returns(new WorkflowExecution('wf-err', 'run-x'));
 
-        $client = $this->createMock(WorkflowClientInterface::class);
-        $client->method('getWorkflowHistory')->willThrowException(new \RuntimeException('temporal-unreachable'));
+        $client = \JMac\Testing\Double::for(WorkflowClientInterface::class);
+        $client->allows('getWorkflowHistory')->throws(new \RuntimeException('temporal-unreachable'));
 
         (new WorkflowHistoryDumper())->dump($writer, $client, [$stub]);
         $writer->flush();
 
         $reader = new TranscriptReader($this->directory);
         $errors = $reader->findBySection(TranscriptSection::HISTORY_ERROR);
-        self::assertCount(1, $errors);
-        self::assertSame('wf-err', $errors[0]->attributes['workflow_id']);
-        self::assertSame(\RuntimeException::class, $errors[0]->attributes['class']);
-        self::assertSame('temporal-unreachable', $errors[0]->payload['message']);
+        \Testo\Assert::count($errors, 1);
+        \Testo\Assert::same($errors[0]->attributes['workflow_id'], 'wf-err');
+        \Testo\Assert::same($errors[0]->attributes['class'], \RuntimeException::class);
+        \Testo\Assert::same($errors[0]->payload['message'], 'temporal-unreachable');
 
         $dumped = \array_filter(
             $reader->findBySection(TranscriptSection::META),
             static fn(TranscriptLine $line): bool => ($line->attributes['event'] ?? null) === 'history_dumped',
         );
-        self::assertEmpty($dumped);
+        \Testo\Assert::blank($dumped);
     }
 
+    #[\Testo\Test]
     public function testEnrichesHistoryEntriesWithDeltaMsAndFailureSummary(): void
     {
         $writer = $this->newWriter('enrich.log');
-        $stub = $this->createMock(WorkflowStubInterface::class);
-        $stub->method('getExecution')->willReturn(new WorkflowExecution('wf-1', 'run-1'));
+        $stub = \JMac\Testing\Double::for(WorkflowStubInterface::class);
+        $stub->allows('getExecution')->returns(new WorkflowExecution('wf-1', 'run-1'));
 
         $start = $this->newEvent(1, EventType::EVENT_TYPE_WORKFLOW_EXECUTION_STARTED, 1700000000, 0);
         $failed = $this->newEvent(2, EventType::EVENT_TYPE_WORKFLOW_EXECUTION_FAILED, 1700000000, 250_000_000);
@@ -213,28 +197,29 @@ final class WorkflowHistoryDumperTestCase extends TestCase
             ),
         );
 
-        $client = $this->createMock(WorkflowClientInterface::class);
-        $client->method('getWorkflowHistory')->willReturn($this->makeHistory([$start, $failed]));
+        $client = \JMac\Testing\Double::for(WorkflowClientInterface::class);
+        $client->allows('getWorkflowHistory')->returns($this->makeHistory([$start, $failed]));
 
         (new WorkflowHistoryDumper())->dump($writer, $client, [$stub]);
         $writer->flush();
 
         $reader = new TranscriptReader($this->directory);
         $history = $reader->findBySection(TranscriptSection::HISTORY);
-        self::assertCount(2, $history);
-        self::assertSame(0, $history[0]->attributes['delta_ms']);
-        self::assertSame(250, $history[1]->attributes['delta_ms']);
-        self::assertSame('application_failure_info', $history[1]->attributes['failure_kind']);
-        self::assertSame('Should not be called', $history[1]->attributes['failure_message']);
-        self::assertArrayNotHasKey('failure_kind', $history[0]->attributes);
-        self::assertArrayNotHasKey('cause', $history[0]->attributes);
+        \Testo\Assert::count($history, 2);
+        \Testo\Assert::same($history[0]->attributes['delta_ms'], 0);
+        \Testo\Assert::same($history[1]->attributes['delta_ms'], 250);
+        \Testo\Assert::same($history[1]->attributes['failure_kind'], 'application_failure_info');
+        \Testo\Assert::same($history[1]->attributes['failure_message'], 'Should not be called');
+        \Testo\Assert::array($history[0]->attributes)->doesNotHaveKeys('failure_kind');
+        \Testo\Assert::array($history[0]->attributes)->doesNotHaveKeys('cause');
     }
 
+    #[\Testo\Test]
     public function testRecordsCauseAttributeForChildWorkflowStartFailure(): void
     {
         $writer = $this->newWriter('cause.log');
-        $stub = $this->createMock(WorkflowStubInterface::class);
-        $stub->method('getExecution')->willReturn(new WorkflowExecution('wf-c', 'run-c'));
+        $stub = \JMac\Testing\Double::for(WorkflowStubInterface::class);
+        $stub->allows('getExecution')->returns(new WorkflowExecution('wf-c', 'run-c'));
 
         $event = $this->newEvent(7, EventType::EVENT_TYPE_START_CHILD_WORKFLOW_EXECUTION_FAILED, 1700000000, 0);
         $event->setStartChildWorkflowExecutionFailedEventAttributes(
@@ -242,21 +227,18 @@ final class WorkflowHistoryDumperTestCase extends TestCase
                 ->setCause(WorkflowTaskFailedCause::WORKFLOW_TASK_FAILED_CAUSE_WORKFLOW_WORKER_UNHANDLED_FAILURE),
         );
 
-        $client = $this->createMock(WorkflowClientInterface::class);
-        $client->method('getWorkflowHistory')->willReturn($this->makeHistory([$event]));
+        $client = \JMac\Testing\Double::for(WorkflowClientInterface::class);
+        $client->allows('getWorkflowHistory')->returns($this->makeHistory([$event]));
 
         (new WorkflowHistoryDumper())->dump($writer, $client, [$stub]);
         $writer->flush();
 
         $reader = new TranscriptReader($this->directory);
         $history = $reader->findBySection(TranscriptSection::HISTORY);
-        self::assertCount(1, $history);
-        self::assertArrayHasKey('cause', $history[0]->attributes);
-        self::assertSame(
-            (string) WorkflowTaskFailedCause::WORKFLOW_TASK_FAILED_CAUSE_WORKFLOW_WORKER_UNHANDLED_FAILURE,
-            (string) $history[0]->attributes['cause'],
-        );
-        self::assertArrayNotHasKey('failure_kind', $history[0]->attributes);
+        \Testo\Assert::count($history, 1);
+        \Testo\Assert::array($history[0]->attributes)->hasKeys('cause');
+        \Testo\Assert::same((string) $history[0]->attributes['cause'], (string) WorkflowTaskFailedCause::WORKFLOW_TASK_FAILED_CAUSE_WORKFLOW_WORKER_UNHANDLED_FAILURE);
+        \Testo\Assert::array($history[0]->attributes)->doesNotHaveKeys('failure_kind');
     }
 
     private function newWriter(string $name): TranscriptWriter

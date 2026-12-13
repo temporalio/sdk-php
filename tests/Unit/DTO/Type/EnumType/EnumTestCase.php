@@ -19,6 +19,7 @@ use Temporal\Tests\Unit\DTO\Type\EnumType\Stub\SimpleEnum;
 
 class EnumTestCase extends AbstractDTOMarshalling
 {
+    #[\Testo\Test]
     public function testMarshal(): void
     {
         $dto = new EnumDto();
@@ -29,49 +30,54 @@ class EnumTestCase extends AbstractDTOMarshalling
         $dto->nullable = null;
 
         $result = $this->marshal($dto);
-        $this->assertSame(['name' => 'TEST'], $result['simpleEnum']);
-        $this->assertSame(['name' => 'TESTED_ENUM', 'value' => 'tested'], $result['scalarEnum']);
-        $this->assertSame(['name' => 'TEST'], $result['autoSimpleEnum']);
-        $this->assertSame(['name' => 'TESTED_ENUM', 'value' => 'tested'], $result['autoScalarEnum']);
-        $this->assertNull($result['nullable']);
+        \Testo\Assert::same($result['simpleEnum'], ['name' => 'TEST']);
+        \Testo\Assert::same($result['scalarEnum'], ['name' => 'TESTED_ENUM', 'value' => 'tested']);
+        \Testo\Assert::same($result['autoSimpleEnum'], ['name' => 'TEST']);
+        \Testo\Assert::same($result['autoScalarEnum'], ['name' => 'TESTED_ENUM', 'value' => 'tested']);
+        \Testo\Assert::null($result['nullable']);
     }
 
+    #[\Testo\Test]
     public function testMarshalEnumIntoNullable(): void
     {
         $dto = new EnumDto();
         $dto->nullable = ScalarEnum::TESTED_ENUM;
 
         $result = $this->marshal($dto);
-        $this->assertSame(['name' => 'TESTED_ENUM', 'value' => 'tested'], $result['nullable']);
+        \Testo\Assert::same($result['nullable'], ['name' => 'TESTED_ENUM', 'value' => 'tested']);
     }
 
+    #[\Testo\Test]
     public function testUnmarshalBackedEnumUsingScalarValue(): void
     {
         $dto = $this->unmarshal([
             'scalarEnum' => ScalarEnum::TESTED_ENUM->value,
         ], new EnumDto());
 
-        $this->assertSame(ScalarEnum::TESTED_ENUM, $dto->scalarEnum);
+        \Testo\Assert::same($dto->scalarEnum, ScalarEnum::TESTED_ENUM);
     }
 
+    #[\Testo\Test]
     public function testUnmarshalBackedEnumUsingValueInArray(): void
     {
         $dto = $this->unmarshal([
             'scalarEnum' => ['value' => ScalarEnum::TESTED_ENUM->value],
         ], new EnumDto());
 
-        $this->assertSame(ScalarEnum::TESTED_ENUM, $dto->scalarEnum);
+        \Testo\Assert::same($dto->scalarEnum, ScalarEnum::TESTED_ENUM);
     }
 
+    #[\Testo\Test]
     public function testUnmarshalEnumUsingNameInArray(): void
     {
         $dto = $this->unmarshal([
             'simpleEnum' => ['name' => SimpleEnum::TEST->name],
         ], new EnumDto());
 
-        $this->assertSame(SimpleEnum::TEST, $dto->simpleEnum);
+        \Testo\Assert::same($dto->simpleEnum, SimpleEnum::TEST);
     }
 
+    #[\Testo\Test]
     public function testUnmarshalNonBackedEnumUsingScalarArgument(): void
     {
         try {
@@ -79,12 +85,13 @@ class EnumTestCase extends AbstractDTOMarshalling
                 'simpleEnum' => SimpleEnum::TEST->name,
             ], new EnumDto());
 
-            $this->fail('Expected exception');
+            \Testo\Assert::fail('Expected exception');
         } catch (\Throwable $e) {
-            $this->assertInstanceOf(\InvalidArgumentException::class, $e->getPrevious());
+            \Testo\Assert::instanceOf($e->getPrevious(), \InvalidArgumentException::class);
         }
     }
 
+    #[\Testo\Test]
     public function testMarshalAndUnmarshalSame(): void
     {
         $dto = new EnumDTO();
@@ -97,9 +104,10 @@ class EnumTestCase extends AbstractDTOMarshalling
         $result = $this->marshal($dto);
         $unmarshal = $this->unmarshal($result, new EnumDTO());
 
-        $this->assertEquals($dto, $unmarshal);
+        \Testo\Assert::equals($unmarshal, $dto);
     }
 
+    #[\Testo\Test]
     public function testUnmarshalNullToNotNullable(): void
     {
         try {
@@ -107,17 +115,11 @@ class EnumTestCase extends AbstractDTOMarshalling
                 'autoSimpleEnum' => null,
             ], new EnumDto());
 
-            $this->fail('Null value should not be allowed.');
+            \Testo\Assert::fail('Null value should not be allowed.');
         } catch (\Throwable $e) {
-            $this->assertStringContainsString(
-                '`autoSimpleEnum`',
-                $e->getMessage(),
-            );
-            $this->assertInstanceOf(\InvalidArgumentException::class, $e->getPrevious());
-            $this->assertStringContainsString(
-                'Invalid Enum value',
-                $e->getPrevious()->getMessage(),
-            );
+            \Testo\Assert::string($e->getMessage())->contains('`autoSimpleEnum`');
+            \Testo\Assert::instanceOf($e->getPrevious(), \InvalidArgumentException::class);
+            \Testo\Assert::string($e->getPrevious()->getMessage())->contains('Invalid Enum value');
         }
     }
 

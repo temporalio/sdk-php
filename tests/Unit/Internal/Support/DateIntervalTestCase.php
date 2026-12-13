@@ -5,13 +5,10 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Internal\Support;
 
 use Carbon\CarbonInterval;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Support\DateInterval;
 
-#[CoversClass(DateInterval::class)]
-final class DateIntervalTestCase extends TestCase
+#[\Testo\Codecov\Covers(DateInterval::class)]
+final class DateIntervalTestCase
 {
     public static function provideValuesToParse(): iterable
     {
@@ -61,26 +58,29 @@ final class DateIntervalTestCase extends TestCase
         yield 'lowercase' => ['p2d', false];
     }
 
-    #[DataProvider('provideValuesToParse')]
+    #[\Testo\Data\DataProvider('provideValuesToParse')]
+    #[\Testo\Test]
     public function testParse(mixed $value, string $format, int $microseconds, string $formatted): void
     {
         $i = DateInterval::parse($value, $format);
 
-        self::assertSame($microseconds, (int) $i->totalMicroseconds);
-        self::assertSame($formatted, $i->format('%d/%h/%i/%s'));
+        \Testo\Assert::same((int) $i->totalMicroseconds, $microseconds);
+        \Testo\Assert::same($i->format('%d/%h/%i/%s'), $formatted);
         if ($i->totalMicroseconds > 1_000_000) {
-            self::assertGreaterThan(0, $i->totalSeconds);
+            \Testo\Assert::numeric($i->totalSeconds)->greaterThan(0);
         }
     }
 
+    #[\Testo\Test]
     public function testParseAndFormat(): void
     {
         $i = DateInterval::parse(6_200, DateInterval::FORMAT_MILLISECONDS);
 
-        $this->assertSame(6_200_000, (int) $i->totalMicroseconds);
-        self::assertSame('0/0/0/6', $i->format('%y/%h/%i/%s'));
+        \Testo\Assert::same((int) $i->totalMicroseconds, 6_200_000);
+        \Testo\Assert::same($i->format('%y/%h/%i/%s'), '0/0/0/6');
     }
 
+    #[\Testo\Test]
     public function testParseFromDuration(): void
     {
         $duration = (new \Google\Protobuf\Duration())
@@ -89,62 +89,67 @@ final class DateIntervalTestCase extends TestCase
 
         $i = DateInterval::parse($duration);
 
-        self::assertSame(5124, (int) $i->totalSeconds);
-        self::assertSame(123_456, $i->microseconds);
+        \Testo\Assert::same((int) $i->totalSeconds, 5124);
+        \Testo\Assert::same($i->microseconds, 123_456);
     }
 
+    #[\Testo\Test]
     public function testParseWithFractionalHours(): void
     {
         $i = DateInterval::parse(1.5, DateInterval::FORMAT_HOURS);
 
-        $this->assertSame('0/1/30/0', $i->format('%d/%h/%i/%s'));
+        \Testo\Assert::same($i->format('%d/%h/%i/%s'), '0/1/30/0');
     }
 
+    #[\Testo\Test]
     public function testParseWithFractionalDays(): void
     {
         $i = DateInterval::parse(1.5, DateInterval::FORMAT_DAYS);
 
-        $this->assertSame('1/12/0/0', $i->format('%d/%h/%i/%s'));
+        \Testo\Assert::same($i->format('%d/%h/%i/%s'), '1/12/0/0');
     }
 
+    #[\Testo\Test]
     public function testParseWithFractionalWeeks(): void
     {
         $i = DateInterval::parse(0.5, DateInterval::FORMAT_WEEKS);
 
-        $this->assertSame('3/12/0/0', $i->format('%d/%h/%i/%s'));
+        \Testo\Assert::same($i->format('%d/%h/%i/%s'), '3/12/0/0');
     }
 
+    #[\Testo\Test]
     public function testParseInvalidType(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Unrecognized date time interval format');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Unrecognized date time interval format');
 
         DateInterval::parse(new \stdClass());
     }
 
+    #[\Testo\Test]
     public function testParseInvalidFormat(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Invalid date interval format');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Invalid date interval format');
 
         DateInterval::parse(100, 'invalid_format');
     }
 
+    #[\Testo\Test]
     public function testToDurationWithNullEmptyAndEmptyInterval(): void
     {
         $interval = new \DateInterval('PT0S');
         $result = DateInterval::toDuration($interval, nullEmpty: true);
 
-        $this->assertNull($result);
+        \Testo\Assert::null($result);
     }
 
+    #[\Testo\Test]
     public function testToDurationWithNullEmptyAndNonEmptyInterval(): void
     {
         $interval = new \DateInterval('PT5S');
         $result = DateInterval::toDuration($interval, nullEmpty: true);
 
-        $this->assertNotNull($result);
-        $this->assertSame(5, $result->getSeconds());
+        \Testo\Assert::notNull($result);
+        \Testo\Assert::same($result->getSeconds(), 5);
     }
 
     public static function provideIntervalsForDuration(): iterable
@@ -172,67 +177,78 @@ final class DateIntervalTestCase extends TestCase
         }
     }
 
-    #[DataProvider('provideIntervalsForDuration')]
+    #[\Testo\Data\DataProvider('provideIntervalsForDuration')]
+    #[\Testo\Test]
     public function testToDurationSameAsCarbonTotal(\DateInterval $interval): void
     {
         $parsed = DateInterval::parse($interval);
 
         $result = DateInterval::toDuration($interval);
 
-        $this->assertSame((int) $parsed->totalSeconds, $result->getSeconds());
-        $this->assertSame($parsed->microseconds * 1000, $result->getNanos());
+        \Testo\Assert::same($result->getSeconds(), (int) $parsed->totalSeconds);
+        \Testo\Assert::same($result->getNanos(), $parsed->microseconds * 1000);
     }
 
+    #[\Testo\Test]
     public function testToDurationWithNull(): void
     {
         $result = DateInterval::toDuration(null);
 
-        $this->assertNull($result);
+        \Testo\Assert::null($result);
     }
 
+    #[\Testo\Test]
     public function testParseOrNullReturnsNullForNull(): void
     {
-        $this->assertNull(DateInterval::parseOrNull(null));
+        \Testo\Assert::null(DateInterval::parseOrNull(null));
     }
 
+    #[\Testo\Test]
     public function testParseOrNullReturnsIntervalForValue(): void
     {
         $result = DateInterval::parseOrNull(5, DateInterval::FORMAT_SECONDS);
 
-        $this->assertInstanceOf(\Carbon\CarbonInterval::class, $result);
+        \Testo\Assert::instanceOf($result, \Carbon\CarbonInterval::class);
     }
 
+    #[\Testo\Test]
     public function testAssertReturnsTrueForString(): void
     {
-        $this->assertTrue(DateInterval::assert('PT5S'));
+        \Testo\Assert::true(DateInterval::assert('PT5S'));
     }
 
+    #[\Testo\Test]
     public function testAssertReturnsTrueForInt(): void
     {
-        $this->assertTrue(DateInterval::assert(5));
+        \Testo\Assert::true(DateInterval::assert(5));
     }
 
+    #[\Testo\Test]
     public function testAssertReturnsTrueForFloat(): void
     {
-        $this->assertTrue(DateInterval::assert(1.5));
+        \Testo\Assert::true(DateInterval::assert(1.5));
     }
 
+    #[\Testo\Test]
     public function testAssertReturnsTrueForDateInterval(): void
     {
-        $this->assertTrue(DateInterval::assert(new \DateInterval('PT5S')));
+        \Testo\Assert::true(DateInterval::assert(new \DateInterval('PT5S')));
     }
 
+    #[\Testo\Test]
     public function testAssertReturnsFalseForNull(): void
     {
-        $this->assertFalse(DateInterval::assert(null));
+        \Testo\Assert::false(DateInterval::assert(null));
     }
 
+    #[\Testo\Test]
     public function testAssertReturnsFalseForArray(): void
     {
-        $this->assertFalse(DateInterval::assert([]));
+        \Testo\Assert::false(DateInterval::assert([]));
     }
 
-    #[DataProvider('provideIso8601DurationFormats')]
+    #[\Testo\Data\DataProvider('provideIso8601DurationFormats')]
+    #[\Testo\Test]
     public function testParseDetectsIso8601FormatCorrectly(string $interval, bool $shouldBeIso8601): void
     {
         // Arrange
@@ -243,15 +259,11 @@ final class DateIntervalTestCase extends TestCase
         $result = $method->invoke(null, $interval);
 
         // Assert
-        self::assertSame(
-            $shouldBeIso8601,
-            $result,
-            \sprintf(
-                'String "%s" should %s recognized as ISO 8601 duration format',
-                $interval,
-                $shouldBeIso8601 ? 'be' : 'NOT be',
-            ),
-        );
+        \Testo\Assert::same($result, $shouldBeIso8601, \sprintf(
+            'String "%s" should %s recognized as ISO 8601 duration format',
+            $interval,
+            $shouldBeIso8601 ? 'be' : 'NOT be',
+        ));
     }
 
     public static function provideCarbonDateIntervalDifferences(): \Generator
@@ -269,7 +281,8 @@ final class DateIntervalTestCase extends TestCase
         yield 'PT5S - explicit seconds' => ['PT5S', false];
     }
 
-    #[DataProvider('provideCarbonDateIntervalDifferences')]
+    #[\Testo\Data\DataProvider('provideCarbonDateIntervalDifferences')]
+    #[\Testo\Test]
     public function testParseTriggersWarningWhenCarbonAndDateIntervalDiffer(
         string $interval,
         bool $shouldTriggerWarning,
@@ -295,37 +308,17 @@ final class DateIntervalTestCase extends TestCase
         }
 
         // Assert
-        self::assertInstanceOf(\Carbon\CarbonInterval::class, $result);
+        \Testo\Assert::instanceOf($result, \Carbon\CarbonInterval::class);
 
         if ($shouldTriggerWarning) {
-            self::assertTrue(
-                $warningTriggered,
-                \sprintf('Expected warning for interval "%s" but none was triggered', $interval),
-            );
-            self::assertStringContainsString(
-                'Ambiguous duration',
-                $warningMessage,
-                'Warning message should mention ambiguous duration',
-            );
-            self::assertStringContainsString(
-                \sprintf('"%s"', $interval),
-                $warningMessage,
-                'Warning message should contain the interval value',
-            );
-            self::assertStringContainsString(
-                'Carbon and DateInterval parse it differently',
-                $warningMessage,
-                'Warning message should explain the issue',
-            );
+            \Testo\Assert::true($warningTriggered, \sprintf('Expected warning for interval "%s" but none was triggered', $interval));
+            \Testo\Assert::string($warningMessage)->contains('Ambiguous duration', 'Warning message should mention ambiguous duration')->contains(\sprintf('"%s"', $interval), 'Warning message should contain the interval value')->contains('Carbon and DateInterval parse it differently', 'Warning message should explain the issue');
         } else {
-            self::assertFalse(
-                $warningTriggered,
-                \sprintf(
-                    'Did not expect warning for interval "%s" but one was triggered: %s',
-                    $interval,
-                    $warningMessage,
-                ),
-            );
+            \Testo\Assert::false($warningTriggered, \sprintf(
+                'Did not expect warning for interval "%s" but one was triggered: %s',
+                $interval,
+                $warningMessage,
+            ));
         }
     }
 
@@ -338,7 +331,8 @@ final class DateIntervalTestCase extends TestCase
         yield 'natural language - 30 minutes' => ['30 minutes'];
     }
 
-    #[DataProvider('provideNonIso8601FormatsNoWarning')]
+    #[\Testo\Data\DataProvider('provideNonIso8601FormatsNoWarning')]
+    #[\Testo\Test]
     public function testParseDoesNotTriggerWarningForNonIso8601Formats(string $interval): void
     {
         // Arrange
@@ -360,13 +354,10 @@ final class DateIntervalTestCase extends TestCase
         }
 
         // Assert
-        self::assertInstanceOf(\Carbon\CarbonInterval::class, $result);
-        self::assertFalse(
-            $warningTriggered,
-            \sprintf(
-                'Non-ISO 8601 format "%s" should not trigger DateInterval comparison warning',
-                $interval,
-            ),
-        );
+        \Testo\Assert::instanceOf($result, \Carbon\CarbonInterval::class);
+        \Testo\Assert::false($warningTriggered, \sprintf(
+            'Non-ISO 8601 format "%s" should not trigger DateInterval comparison warning',
+            $interval,
+        ));
     }
 }

@@ -5,9 +5,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Logger;
 
 use JetBrains\PhpStorm\Language;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\UsesClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Testing\Transcript\MalformedTranscriptException;
 use Temporal\Testing\Transcript\TranscriptLine;
 use Temporal\Testing\Transcript\TranscriptReader;
@@ -15,16 +12,12 @@ use Temporal\Testing\Transcript\TranscriptSection;
 use Temporal\Testing\Transcript\TranscriptWriter;
 use Temporal\Tests\Acceptance\App\Runtime\FatalHandler;
 
-#[CoversClass(FatalHandler::class)]
-#[UsesClass(TranscriptWriter::class)]
-#[UsesClass(TranscriptSection::class)]
-#[UsesClass(TranscriptReader::class)]
-#[UsesClass(TranscriptLine::class)]
-#[UsesClass(MalformedTranscriptException::class)]
-final class FatalHandlerTestCase extends TestCase
+#[\Testo\Codecov\Covers(FatalHandler::class)]
+final class FatalHandlerTestCase
 {
     use TranscriptTestSupport;
 
+    #[\Testo\Test]
     public function testUserErrorIsRecordedAsFatalViaShutdownFunction(): void
     {
         $logFile = $this->directory . '/fatal.log';
@@ -35,10 +28,11 @@ final class FatalHandlerTestCase extends TestCase
 
         $reader = new TranscriptReader($this->directory);
         $fatal = $reader->findBySection(TranscriptSection::FATAL);
-        self::assertNotEmpty($fatal, $this->diagnostic('Expected a [FATAL] line', $logFile));
-        self::assertStringContainsString('intentional fatal', (string) ($fatal[0]->payload['message'] ?? ''));
+        \Testo\Assert::notBlank($fatal, $this->diagnostic('Expected a [FATAL] line', $logFile));
+        \Testo\Assert::string((string) ($fatal[0]->payload['message'] ?? ''))->contains('intentional fatal');
     }
 
+    #[\Testo\Test]
     public function testUncaughtErrorIsRecordedAsFatalViaExceptionHandler(): void
     {
         $logFile = $this->directory . '/uncaught.log';
@@ -49,11 +43,12 @@ final class FatalHandlerTestCase extends TestCase
 
         $reader = new TranscriptReader($this->directory);
         $fatal = $reader->findBySection(TranscriptSection::FATAL);
-        self::assertNotEmpty($fatal, $this->diagnostic('FATAL marker missing', $logFile));
-        self::assertSame(\Error::class, $fatal[0]->attributes['class']);
-        self::assertSame('uncaught fatal', (string) $fatal[0]->payload['message']);
+        \Testo\Assert::notBlank($fatal, $this->diagnostic('FATAL marker missing', $logFile));
+        \Testo\Assert::same($fatal[0]->attributes['class'], \Error::class);
+        \Testo\Assert::same((string) $fatal[0]->payload['message'], 'uncaught fatal');
     }
 
+    #[\Testo\Test]
     public function testWritesPriorToFatalArePreserved(): void
     {
         $logFile = $this->directory . '/preserved.log';
@@ -68,9 +63,9 @@ final class FatalHandlerTestCase extends TestCase
         $boundaries = $reader->findBySection(TranscriptSection::TEST_START);
         $logs = $reader->findBySection(TranscriptSection::LOG);
         $fatal = $reader->findBySection(TranscriptSection::FATAL);
-        self::assertNotEmpty($boundaries, $this->diagnostic('TEST_START not preserved across fatal', $logFile));
-        self::assertNotEmpty($logs, $this->diagnostic('LOG not preserved across fatal', $logFile));
-        self::assertNotEmpty($fatal, $this->diagnostic('FATAL marker missing', $logFile));
+        \Testo\Assert::notBlank($boundaries, $this->diagnostic('TEST_START not preserved across fatal', $logFile));
+        \Testo\Assert::notBlank($logs, $this->diagnostic('LOG not preserved across fatal', $logFile));
+        \Testo\Assert::notBlank($fatal, $this->diagnostic('FATAL marker missing', $logFile));
     }
 
     private function diagnostic(string $message, string $logFile): string
@@ -105,7 +100,7 @@ final class FatalHandlerTestCase extends TestCase
         $command = \escapeshellarg(\PHP_BINARY) . ' ' . \escapeshellarg($scriptPath) . ' 2>&1';
         \exec($command, $output, $exitCode);
         $this->lastFixtureOutput = $output;
-        self::assertNotSame(0, $exitCode, 'Fixture process should exit non-zero on fatal; output: ' . \implode("\n", $output));
+        \Testo\Assert::notSame($exitCode, 0, 'Fixture process should exit non-zero on fatal; output: ' . \implode("\n", $output));
     }
 
     private function lastFixtureOutput(): string

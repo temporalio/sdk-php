@@ -23,25 +23,24 @@ final class AwaitPromiseSettlementTestCase extends AbstractUnit
     private $worker;
     private bool $flagBackup;
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->flagBackup = FeatureFlags::$settleAwaitOnFirstSettledCondition;
         $this->factory = WorkerFactoryMock::create();
         $this->worker = $this->factory->newWorker();
-
-        parent::setUp();
     }
 
+    #[\Testo\Lifecycle\AfterTest]
     protected function tearDown(): void
     {
         FeatureFlags::$settleAwaitOnFirstSettledCondition = $this->flagBackup;
-
-        parent::tearDown();
     }
 
+    #[\Testo\Test]
+    #[\Testo\Assert\ExpectNoAssertions]
     public function testClosureFalseTimesOut(): void
     {
-        $this->addToAssertionCount(1);
         $this->worker->registerWorkflowObject(
             new
             #[Workflow\WorkflowInterface]
@@ -61,9 +60,10 @@ final class AwaitPromiseSettlementTestCase extends AbstractUnit
         $this->factory->run($this->worker);
     }
 
+    #[\Testo\Test]
+    #[\Testo\Assert\ExpectNoAssertions]
     public function testClosureTrueUnblocks(): void
     {
-        $this->addToAssertionCount(1);
         $this->worker->registerWorkflowObject(
             new
             #[Workflow\WorkflowInterface]
@@ -83,9 +83,10 @@ final class AwaitPromiseSettlementTestCase extends AbstractUnit
         $this->factory->run($this->worker);
     }
 
+    #[\Testo\Test]
+    #[\Testo\Assert\ExpectNoAssertions]
     public function testFulfilledPromiseUnblocks(): void
     {
-        $this->addToAssertionCount(1);
         $this->worker->registerWorkflowObject(
             new
             #[Workflow\WorkflowInterface]
@@ -105,9 +106,10 @@ final class AwaitPromiseSettlementTestCase extends AbstractUnit
         $this->factory->run($this->worker);
     }
 
+    #[\Testo\Test]
+    #[\Testo\Assert\ExpectNoAssertions]
     public function testSingleRejectedPromisePropagates(): void
     {
-        $this->addToAssertionCount(1);
         $this->worker->registerWorkflowObject(
             new
             #[Workflow\WorkflowInterface]
@@ -131,9 +133,10 @@ final class AwaitPromiseSettlementTestCase extends AbstractUnit
         $this->factory->run($this->worker);
     }
 
+    #[\Testo\Test]
+    #[\Testo\Assert\ExpectNoAssertions]
     public function testEmptyAwaitFailsFast(): void
     {
-        $this->addToAssertionCount(1);
         $this->worker->registerWorkflowObject(
             new
             #[Workflow\WorkflowInterface]
@@ -157,10 +160,11 @@ final class AwaitPromiseSettlementTestCase extends AbstractUnit
         $this->factory->run($this->worker);
     }
 
+    #[\Testo\Test]
+    #[\Testo\Assert\ExpectNoAssertions]
     public function testRejectedConditionPropagatesWhenFlagEnabled(): void
     {
         FeatureFlags::$settleAwaitOnFirstSettledCondition = true;
-        $this->addToAssertionCount(1);
         $this->registerRejectingAwaitWithTimeoutWorkflow();
 
         $this->worker->runWorkflow('AwaitPromiseWorkflow');
@@ -168,10 +172,11 @@ final class AwaitPromiseSettlementTestCase extends AbstractUnit
         $this->factory->run($this->worker);
     }
 
+    #[\Testo\Test]
+    #[\Testo\Assert\ExpectNoAssertions]
     public function testRejectedConditionIsIgnoredWhenFlagDisabled(): void
     {
         FeatureFlags::$settleAwaitOnFirstSettledCondition = false;
-        $this->addToAssertionCount(1);
         $this->registerRejectingAwaitWithTimeoutWorkflow();
 
         $this->worker->runWorkflow('AwaitPromiseWorkflow');
@@ -179,10 +184,11 @@ final class AwaitPromiseSettlementTestCase extends AbstractUnit
         $this->factory->run($this->worker);
     }
 
+    #[\Testo\Test]
+    #[\Testo\Assert\ExpectNoAssertions]
     public function testMultiConditionRejectPropagatesWhenFlagEnabled(): void
     {
         FeatureFlags::$settleAwaitOnFirstSettledCondition = true;
-        $this->addToAssertionCount(1);
         $this->worker->registerWorkflowObject(
             new
             #[Workflow\WorkflowInterface]

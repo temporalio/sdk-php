@@ -17,6 +17,7 @@ final class WorkflowContextLeakTestCase extends AbstractUnit
     private WorkerFactoryInterface $factory;
     private WorkerMock $worker;
 
+    #[\Testo\Test]
     public function testTheWorkflowContextIsGoneAfterAnActivation(): void
     {
         $this->worker->registerWorkflowObject(
@@ -38,10 +39,11 @@ final class WorkflowContextLeakTestCase extends AbstractUnit
         $this->worker->assertWorkflowReturns('done');
         $this->factory->run($this->worker);
 
-        $this->expectException(OutOfContextException::class);
+        \Testo\Expect::exception(OutOfContextException::class);
         Workflow::getInfo();
     }
 
+    #[\Testo\Test]
     public function testTheWorkflowContextIsGoneAfterAnActivationThrows(): void
     {
         $this->worker->registerWorkflowObject(
@@ -76,22 +78,20 @@ final class WorkflowContextLeakTestCase extends AbstractUnit
         } catch (\Throwable) {
         }
 
-        $this->expectException(OutOfContextException::class);
+        \Testo\Expect::exception(OutOfContextException::class);
         Workflow::getInfo();
     }
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->factory = WorkerFactoryMock::create();
         $this->worker = $this->factory->newWorker();
-
-        parent::setUp();
     }
 
+    #[\Testo\Lifecycle\AfterTest]
     protected function tearDown(): void
     {
         Workflow::setCurrentContext(null);
-
-        parent::tearDown();
     }
 }

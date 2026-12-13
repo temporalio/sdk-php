@@ -14,20 +14,21 @@ namespace Temporal\Tests;
 use Carbon\CarbonInterval;
 use PHPUnit\Framework\TestCase as BaseTestCase;
 
-abstract class TestCase extends BaseTestCase
+abstract class TestCase
 {
+    #[\Testo\Common\Attribute\AssertMethod]
     protected function assertEqualIntervals(\DateInterval $expected, \DateInterval $actual): void
     {
         if ($expected instanceof CarbonInterval) {
-            $expected->equalTo($actual) or $this->fail("Failed asserting that two intervals are equal.");
+            $expected->equalTo($actual) or \Testo\Assert::fail("Failed asserting that two intervals are equal.");
             return;
         }
 
         if ($actual instanceof CarbonInterval) {
-            $actual->equalTo($expected) or $this->fail("Failed asserting that two intervals are equal.");
+            $actual->equalTo($expected) or \Testo\Assert::fail("Failed asserting that two intervals are equal.");
             return;
         }
 
-        $this->assertEquals($expected, $actual);
+        \Testo\Assert::equals($actual, $expected);
     }
 }

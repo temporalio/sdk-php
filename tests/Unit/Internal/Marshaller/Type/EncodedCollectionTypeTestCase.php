@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Marshaller\Type;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Common\V1\Header;
 use Temporal\Api\Common\V1\Memo;
 use Temporal\Api\Common\V1\Payloads;
@@ -15,207 +13,219 @@ use Temporal\DataConverter\EncodedCollection;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Marshaller\Type\EncodedCollectionType;
 
-#[CoversClass(EncodedCollectionType::class)]
-final class EncodedCollectionTypeTestCase extends TestCase
+#[\Testo\Codecov\Covers(EncodedCollectionType::class)]
+final class EncodedCollectionTypeTestCase
 {
+    #[\Testo\Test]
     public function testMatchReturnsTrueForEncodedCollection(): void
     {
         $type = $this->createReflectionNamedType(EncodedCollection::class, false);
 
-        $this->assertTrue(EncodedCollectionType::match($type));
+        \Testo\Assert::true(EncodedCollectionType::match($type));
     }
 
+    #[\Testo\Test]
     public function testMatchReturnsFalseForBuiltinType(): void
     {
         $type = $this->createReflectionNamedType('array', true);
 
-        $this->assertFalse(EncodedCollectionType::match($type));
+        \Testo\Assert::false(EncodedCollectionType::match($type));
     }
 
+    #[\Testo\Test]
     public function testMatchReturnsFalseForUnrelatedClass(): void
     {
         $type = $this->createReflectionNamedType(\stdClass::class, false);
 
-        $this->assertFalse(EncodedCollectionType::match($type));
+        \Testo\Assert::false(EncodedCollectionType::match($type));
     }
 
+    #[\Testo\Test]
     public function testParseNull(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EncodedCollectionType($marshaller);
 
         $result = $type->parse(null, null);
 
-        $this->assertInstanceOf(EncodedCollection::class, $result);
-        $this->assertTrue($result->isEmpty());
+        \Testo\Assert::instanceOf($result, EncodedCollection::class);
+        \Testo\Assert::true($result->isEmpty());
     }
 
+    #[\Testo\Test]
     public function testParseArray(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EncodedCollectionType($marshaller);
 
         $result = $type->parse(['key' => 'value'], null);
 
-        $this->assertInstanceOf(EncodedCollection::class, $result);
-        $this->assertSame('value', $result->getValue('key'));
+        \Testo\Assert::instanceOf($result, EncodedCollection::class);
+        \Testo\Assert::same($result->getValue('key'), 'value');
     }
 
+    #[\Testo\Test]
     public function testParseEncodedCollection(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EncodedCollectionType($marshaller);
 
         $collection = EncodedCollection::fromValues(['k' => 'v']);
         $result = $type->parse($collection, null);
 
-        $this->assertSame($collection, $result);
+        \Testo\Assert::same($result, $collection);
     }
 
+    #[\Testo\Test]
     public function testParseInvalidTypeThrows(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EncodedCollectionType($marshaller);
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Unsupported value type');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Unsupported value type');
 
         $type->parse(42, null);
     }
 
+    #[\Testo\Test]
     public function testSerializeWithoutMarshalTo(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EncodedCollectionType($marshaller);
 
         $collection = EncodedCollection::fromValues(['a' => 1, 'b' => 2]);
         $result = $type->serialize($collection);
 
-        $this->assertSame(['a' => 1, 'b' => 2], $result);
+        \Testo\Assert::same($result, ['a' => 1, 'b' => 2]);
     }
 
+    #[\Testo\Test]
     public function testSerializeNonEncodedCollectionThrows(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EncodedCollectionType($marshaller);
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Unsupported value type');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Unsupported value type');
 
         $type->serialize('not a collection');
     }
 
+    #[\Testo\Test]
     public function testSerializeWithUnsupportedMarshalToThrows(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EncodedCollectionType($marshaller, \stdClass::class);
 
         $collection = EncodedCollection::empty();
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('Unsupported target type');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('Unsupported target type');
 
         $type->serialize($collection);
     }
 
+    #[\Testo\Test]
     public function testSerializeWithSearchAttributesMarshalTo(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EncodedCollectionType($marshaller, SearchAttributes::class);
 
-        $converter = $this->createMock(DataConverterInterface::class);
-        $converter->method('toPayload')->willReturn(new \Temporal\Api\Common\V1\Payload());
+        $converter = \JMac\Testing\Double::for(DataConverterInterface::class);
+        $converter->allows('toPayload')->returns(new \Temporal\Api\Common\V1\Payload());
 
         $collection = EncodedCollection::fromValues(['key' => 'val'], $converter);
         $result = $type->serialize($collection);
 
-        $this->assertInstanceOf(SearchAttributes::class, $result);
+        \Testo\Assert::instanceOf($result, SearchAttributes::class);
     }
 
+    #[\Testo\Test]
     public function testSerializeWithMemoMarshalTo(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EncodedCollectionType($marshaller, Memo::class);
 
-        $converter = $this->createMock(DataConverterInterface::class);
-        $converter->method('toPayload')->willReturn(new \Temporal\Api\Common\V1\Payload());
+        $converter = \JMac\Testing\Double::for(DataConverterInterface::class);
+        $converter->allows('toPayload')->returns(new \Temporal\Api\Common\V1\Payload());
 
         $collection = EncodedCollection::fromValues(['key' => 'val'], $converter);
         $result = $type->serialize($collection);
 
-        $this->assertInstanceOf(Memo::class, $result);
+        \Testo\Assert::instanceOf($result, Memo::class);
     }
 
+    #[\Testo\Test]
     public function testSerializeWithPayloadsMarshalTo(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EncodedCollectionType($marshaller, Payloads::class);
 
-        $converter = $this->createMock(DataConverterInterface::class);
-        $converter->method('toPayload')->willReturn(new \Temporal\Api\Common\V1\Payload());
+        $converter = \JMac\Testing\Double::for(DataConverterInterface::class);
+        $converter->allows('toPayload')->returns(new \Temporal\Api\Common\V1\Payload());
 
         $collection = EncodedCollection::fromValues(['key' => 'val'], $converter);
         $result = $type->serialize($collection);
 
-        $this->assertInstanceOf(Payloads::class, $result);
+        \Testo\Assert::instanceOf($result, Payloads::class);
     }
 
+    #[\Testo\Test]
     public function testSerializeWithHeaderMarshalTo(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new EncodedCollectionType($marshaller, Header::class);
 
-        $converter = $this->createMock(DataConverterInterface::class);
-        $converter->method('toPayload')->willReturn(new \Temporal\Api\Common\V1\Payload());
+        $converter = \JMac\Testing\Double::for(DataConverterInterface::class);
+        $converter->allows('toPayload')->returns(new \Temporal\Api\Common\V1\Payload());
 
         $collection = EncodedCollection::fromValues(['key' => 'val'], $converter);
         $result = $type->serialize($collection);
 
-        $this->assertInstanceOf(Header::class, $result);
+        \Testo\Assert::instanceOf($result, Header::class);
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForBuiltinType(): void
     {
         $property = $this->createPropertyWithType('array', true, false);
 
-        $this->assertNull(EncodedCollectionType::makeRule($property));
+        \Testo\Assert::null(EncodedCollectionType::makeRule($property));
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsNullForNonMatchingClass(): void
     {
         $property = $this->createPropertyWithType(\stdClass::class, false, false);
 
-        $this->assertNull(EncodedCollectionType::makeRule($property));
+        \Testo\Assert::null(EncodedCollectionType::makeRule($property));
     }
 
+    #[\Testo\Test]
     public function testMakeRuleReturnsRuleForEncodedCollection(): void
     {
         $property = $this->createPropertyWithType(EncodedCollection::class, false, false);
 
         $rule = EncodedCollectionType::makeRule($property);
 
-        $this->assertNotNull($rule);
-        $this->assertSame(EncodedCollectionType::class, $rule->type);
+        \Testo\Assert::notNull($rule);
+        \Testo\Assert::same($rule->type, EncodedCollectionType::class);
     }
 
     private function createReflectionNamedType(string $name, bool $isBuiltin): \ReflectionNamedType
     {
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('getName')->willReturn($name);
-        $type->method('isBuiltin')->willReturn($isBuiltin);
+        $type = \JMac\Testing\Double::for(\ReflectionNamedType::class);
+        $type->allows('getName')->returns($name);
+        $type->allows('isBuiltin')->returns($isBuiltin);
         return $type;
     }
 
     private function createPropertyWithType(string $typeName, bool $isBuiltin, bool $allowsNull): \ReflectionProperty
     {
-        $type = $this->createMock(\ReflectionNamedType::class);
-        $type->method('getName')->willReturn($typeName);
-        $type->method('isBuiltin')->willReturn($isBuiltin);
-        $type->method('allowsNull')->willReturn($allowsNull);
+        $type = \JMac\Testing\Double::for(\ReflectionNamedType::class);
+        $type->allows('getName')->returns($typeName);
+        $type->allows('isBuiltin')->returns($isBuiltin);
+        $type->allows('allowsNull')->returns($allowsNull);
 
-        $property = $this->createMock(\ReflectionProperty::class);
-        $property->method('getType')->willReturn($type);
-        $property->method('getName')->willReturn('test');
+        $property = new ReflectionPropertyFake($type);
 
         return $property;
     }

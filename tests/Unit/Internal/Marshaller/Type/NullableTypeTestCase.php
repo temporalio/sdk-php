@@ -4,60 +4,64 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Marshaller\Type;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Marshaller\Type\NullableType;
 use Temporal\Internal\Marshaller\Type\ArrayType;
 
-#[CoversClass(NullableType::class)]
-final class NullableTypeTestCase extends TestCase
+#[\Testo\Codecov\Covers(NullableType::class)]
+final class NullableTypeTestCase
 {
+    #[\Testo\Test]
     public function testParseNullReturnsNull(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new NullableType($marshaller);
 
-        $this->assertNull($type->parse(null, null));
+        \Testo\Assert::null($type->parse(null, null));
     }
 
+    #[\Testo\Test]
     public function testParseNonNullWithoutInnerTypeReturnsValue(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new NullableType($marshaller);
 
-        $this->assertSame('hello', $type->parse('hello', null));
+        \Testo\Assert::same($type->parse('hello', null), 'hello');
     }
 
+    #[\Testo\Test]
     public function testParseNonNullWithInnerTypeDelegates(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new NullableType($marshaller, ArrayType::class);
 
-        $this->assertSame([1, 2, 3], $type->parse([1, 2, 3], []));
+        \Testo\Assert::same($type->parse([1, 2, 3], []), [1, 2, 3]);
     }
 
+    #[\Testo\Test]
     public function testSerializeNullReturnsNull(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new NullableType($marshaller);
 
-        $this->assertNull($type->serialize(null));
+        \Testo\Assert::null($type->serialize(null));
     }
 
+    #[\Testo\Test]
     public function testSerializeNonNullWithoutInnerTypeReturnsValue(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new NullableType($marshaller);
 
-        $this->assertSame('hello', $type->serialize('hello'));
+        \Testo\Assert::same($type->serialize('hello'), 'hello');
     }
 
+    #[\Testo\Test]
     public function testSerializeNonNullWithInnerTypeDelegates(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new NullableType($marshaller, ArrayType::class);
 
-        $this->assertSame([1, 2], $type->serialize([1, 2]));
+        \Testo\Assert::same($type->serialize([1, 2]), [1, 2]);
     }
 }

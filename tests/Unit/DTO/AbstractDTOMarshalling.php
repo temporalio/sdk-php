@@ -20,11 +20,10 @@ use Temporal\Internal\Marshaller\TypeFactory;
 use Temporal\Tests\Unit\AbstractUnit;
 
 /**
- * @group unit
- * @group dto-marshalling
  *
  * @psalm-import-type CallableTypeMatcher from TypeFactory
  */
+#[\Testo\Filter\Group('unit', 'dto-marshalling')]
 abstract class AbstractDTOMarshalling extends AbstractUnit
 {
     /**
@@ -35,10 +34,9 @@ abstract class AbstractDTOMarshalling extends AbstractUnit
     /**
      * @return void
      */
+    #[\Testo\Lifecycle\BeforeTest]
     public function setUp(): void
     {
-        parent::setUp();
-
         $this->marshaller = new Marshaller(
             new AttributeMapperFactory(
                 new AttributeReader()

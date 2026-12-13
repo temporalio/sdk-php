@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Client;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Workflowservice\V1\StartWorkflowExecutionRequest;
 use Temporal\Api\Workflowservice\V1\StartWorkflowExecutionResponse;
 use Temporal\Client\GRPC\ServiceClientInterface;
@@ -19,8 +17,8 @@ use Temporal\Internal\Support\DateInterval;
  * @internal
  *
  */
-#[CoversClass(\Temporal\Internal\Client\WorkflowStub::class)]
-final class WorkflowStarterTestCase extends TestCase
+#[\Testo\Codecov\Covers(\Temporal\Internal\Client\WorkflowStub::class)]
+final class WorkflowStarterTestCase
 {
     private const NAMESPACE = 'test-namespace';
     private const IDENTITY = 'test-identity';
@@ -29,35 +27,39 @@ final class WorkflowStarterTestCase extends TestCase
     /**
      * @link https://github.com/temporalio/sdk-php/issues/387
      */
+    #[\Testo\Test]
     public function testDelayIsNullIfNotSpecified(): void
     {
         $options = new WorkflowOptions();
 
         $request = $this->startRequest('test-workflow', $options);
 
-        self::assertNull($request->getWorkflowStartDelay());
+        \Testo\Assert::null($request->getWorkflowStartDelay());
     }
 
+    #[\Testo\Test]
     public function testDelayIsNullIfEmpty(): void
     {
         $options = (new WorkflowOptions())->withWorkflowStartDelay(0);
 
         $request = $this->startRequest('test-workflow', $options);
 
-        self::assertNull($request->getWorkflowStartDelay());
+        \Testo\Assert::null($request->getWorkflowStartDelay());
     }
 
+    #[\Testo\Test]
     public function testDelayIfSpecifiedSeconds(): void
     {
         $options = (new WorkflowOptions())->withWorkflowStartDelay(10);
 
         $request = $this->startRequest('test-workflow', $options);
 
-        self::assertNotNull($request->getWorkflowStartDelay());
-        self::assertSame(10, $request->getWorkflowStartDelay()->getSeconds());
-        self::assertSame(0, $request->getWorkflowStartDelay()->getNanos());
+        \Testo\Assert::notNull($request->getWorkflowStartDelay());
+        \Testo\Assert::same($request->getWorkflowStartDelay()->getSeconds(), 10);
+        \Testo\Assert::same($request->getWorkflowStartDelay()->getNanos(), 0);
     }
 
+    #[\Testo\Test]
     public function testDelayIfSpecifiedNanos(): void
     {
         $options = (new WorkflowOptions())
@@ -65,9 +67,9 @@ final class WorkflowStarterTestCase extends TestCase
 
         $request = $this->startRequest('test-workflow', $options);
 
-        self::assertNotNull($request->getWorkflowStartDelay());
-        self::assertSame(0, $request->getWorkflowStartDelay()->getSeconds());
-        self::assertSame(42000, $request->getWorkflowStartDelay()->getNanos());
+        \Testo\Assert::notNull($request->getWorkflowStartDelay());
+        \Testo\Assert::same($request->getWorkflowStartDelay()->getSeconds(), 0);
+        \Testo\Assert::same($request->getWorkflowStartDelay()->getNanos(), 42000);
     }
 
     private function startRequest(
@@ -80,19 +82,12 @@ final class WorkflowStarterTestCase extends TestCase
             ->withIdentity(self::IDENTITY);
 
         $result = null;
-        $clientMock = $this->createMock(ServiceClientInterface::class);
-        $clientMock
-            ->expects($this->once())
-            ->method('StartWorkflowExecution')
-            ->with(
-                $this->callback(static function (StartWorkflowExecutionRequest $request) use (&$result) {
-                    $result = $request;
-                    return true;
-                })
-            )->willReturn(
-                (new StartWorkflowExecutionResponse())
-                    ->setRunId(self::WORKFLOW_RUN_ID)
-            );
+        $clientMock = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $clientMock->expects('StartWorkflowExecution')->times(1)->with(\JMac\Testing\Matching\Argument::satisfies(static function (StartWorkflowExecutionRequest $request) use (&$result) {
+            $result = $request;
+            return true;
+        }), \JMac\Testing\Matching\Argument::remaining())->returns((new StartWorkflowExecutionResponse())
+            ->setRunId(self::WORKFLOW_RUN_ID));
 
         $starter = new WorkflowStarter(
             serviceClient: $clientMock,
@@ -104,7 +99,7 @@ final class WorkflowStarterTestCase extends TestCase
         $execution = $starter->start($workflowType, $options, $args);
 
         if (self::WORKFLOW_RUN_ID !== $execution->getRunID()) {
-            $this->fail('Unexpected workflow run ID.');
+            \Testo\Assert::fail('Unexpected workflow run ID.');
         }
 
         return $result;

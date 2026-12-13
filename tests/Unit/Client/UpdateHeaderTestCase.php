@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Client;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Update\V1\UpdateRef;
 use Temporal\Api\Workflowservice\V1\ExecuteMultiOperationRequest;
@@ -37,68 +36,61 @@ final class UpdateHeaderTestCase extends AbstractUnit
         yield 'update with start, explicit converter' => [true, true];
     }
 
-    #[DataProvider('headers')]
+    #[\Testo\Data\DataProvider('headers')]
+    #[\Testo\Test]
     public function testHeaderConversion(bool $withStart, bool $explicitConverter): void
     {
-        $converter = $this->createMock(DataConverterInterface::class);
-        $headerConverter = $explicitConverter ? $this->createMock(DataConverterInterface::class) : $converter;
+        $converter = \JMac\Testing\Double::for(DataConverterInterface::class);
+        $headerConverter = $explicitConverter ? \JMac\Testing\Double::for(DataConverterInterface::class) : $converter;
         $encoded = new Payload(['metadata' => ['encoding' => 'custom/header'], 'data' => 'converted']);
         $raw = new Payload(['metadata' => ['encoding' => 'custom/raw'], 'data' => "\x00raw\xff"]);
         $rawBytes = $raw->serializeToString();
 
-        $headerConverter->expects(self::once())->method('toPayload')->with('value')->willReturn($encoded);
-        $headerConverter->expects(self::never())->method('fromPayload');
+        $headerConverter->expects('toPayload')->times(1)->with('value', \JMac\Testing\Matching\Argument::remaining())->returns($encoded);
+        $headerConverter->expects('fromPayload')->never();
         if ($explicitConverter) {
-            $converter->expects(self::never())->method('toPayload');
-            $converter->expects(self::never())->method('fromPayload');
+            $converter->expects('toPayload')->never();
+            $converter->expects('fromPayload')->never();
         }
         $header = $explicitConverter
             ? Header::fromPayloadCollection(['raw' => $raw], $headerConverter)->withValue('value', 'value')
             : Header::fromValues(['value' => 'value'])->withValue('raw', $raw);
 
-        $interceptor = $this->createMock(WorkflowClientCallsInterceptor::class);
-        $interceptor->method('update')->willReturnCallback(
-            static fn(UpdateInput $input, callable $next) => $next($input->with(header: $header)),
-        );
-        $interceptor->method('updateWithStart')->willReturnCallback(
-            static fn(UpdateWithStartInput $input, callable $next) => $next(
-                $input->with(updateInput: $input->updateInput->with(header: $header)),
-            ),
-        );
+        $interceptor = \JMac\Testing\Double::for(WorkflowClientCallsInterceptor::class);
+        $interceptor->allows('update')->resolves(static fn(UpdateInput $input, callable $next) => $next($input->with(header: $header)));
+        $interceptor->allows('updateWithStart')->resolves(static fn(UpdateWithStartInput $input, callable $next) => $next(
+            $input->with(updateInput: $input->updateInput->with(header: $header)),
+        ));
 
-        $service = $this->createMock(ServiceClientInterface::class);
-        $service->method('getContext')->willReturn(Context::default());
-        $service->method('withContext')->willReturnSelf();
+        $service = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $service->allows('getContext')->returns(Context::default());
+        $service->allows('withContext')->returns($service);
         $response = (new UpdateWorkflowExecutionResponse())->setUpdateRef(
             (new UpdateRef())->setUpdateId('update-id'),
         );
         $checkHeader = static function (UpdateWorkflowExecutionRequest $request) use ($encoded, $rawBytes): void {
             $fields = $request->getRequest()->getInput()->getHeader()->getFields();
-            self::assertCount(2, $fields);
-            self::assertSame($encoded->serializeToString(), $fields['value']->serializeToString());
-            self::assertSame($rawBytes, $fields['raw']->serializeToString());
+            \Testo\Assert::count($fields, 2);
+            \Testo\Assert::same($fields['value']->serializeToString(), $encoded->serializeToString());
+            \Testo\Assert::same($fields['raw']->serializeToString(), $rawBytes);
         };
         if ($withStart) {
-            $service->expects(self::once())->method('ExecuteMultiOperation')->willReturnCallback(
-                static function (ExecuteMultiOperationRequest $request) use ($checkHeader, $response) {
-                    $checkHeader($request->getOperations()[1]->getUpdateWorkflow());
+            $service->expects('ExecuteMultiOperation')->times(1)->resolves(static function (ExecuteMultiOperationRequest $request) use ($checkHeader, $response) {
+                $checkHeader($request->getOperations()[1]->getUpdateWorkflow());
 
-                    return (new ExecuteMultiOperationResponse())->setResponses([
-                        (new Response())->setStartWorkflow(
-                            (new StartWorkflowExecutionResponse())->setRunId('run-id'),
-                        ),
-                        (new Response())->setUpdateWorkflow($response),
-                    ]);
-                },
-            );
+                return (new ExecuteMultiOperationResponse())->setResponses([
+                    (new Response())->setStartWorkflow(
+                        (new StartWorkflowExecutionResponse())->setRunId('run-id'),
+                    ),
+                    (new Response())->setUpdateWorkflow($response),
+                ]);
+            });
         } else {
-            $service->expects(self::once())->method('UpdateWorkflowExecution')->willReturnCallback(
-                static function (UpdateWorkflowExecutionRequest $request) use ($checkHeader, $response) {
-                    $checkHeader($request);
+            $service->expects('UpdateWorkflowExecution')->times(1)->resolves(static function (UpdateWorkflowExecutionRequest $request) use ($checkHeader, $response) {
+                $checkHeader($request);
 
-                    return $response;
-                },
-            );
+                return $response;
+            });
         }
         $client = new WorkflowClient(
             $service,
@@ -112,7 +104,7 @@ final class UpdateHeaderTestCase extends AbstractUnit
             $client->newUntypedRunningWorkflowStub('workflow-id')->startUpdate('update');
         }
 
-        self::assertSame($headerConverter, $header->getDataConverter());
-        self::assertSame($rawBytes, $raw->serializeToString());
+        \Testo\Assert::same($header->getDataConverter(), $headerConverter);
+        \Testo\Assert::same($raw->serializeToString(), $rawBytes);
     }
 }

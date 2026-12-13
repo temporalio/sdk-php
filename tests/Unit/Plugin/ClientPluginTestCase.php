@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\ClientOptions;
 use Temporal\Client\GRPC\ContextInterface;
 use Temporal\Client\GRPC\ServiceClientInterface;
@@ -22,12 +21,11 @@ use Temporal\Plugin\WorkerPluginTrait;
 
 /**
  * Acceptance tests for plugin integration with WorkflowClient.
- *
- * @group unit
- * @group plugin
  */
-class ClientPluginTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'plugin')]
+class ClientPluginTestCase
 {
+    #[\Testo\Test]
     public function testPluginConfigureClientIsCalled(): void
     {
         $called = false;
@@ -50,9 +48,10 @@ class ClientPluginTestCase extends TestCase
 
         new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertTrue($called);
+        \Testo\Assert::true($called);
     }
 
+    #[\Testo\Test]
     public function testPluginModifiesClientOptions(): void
     {
         $plugin = new class implements ClientPluginInterface {
@@ -75,12 +74,13 @@ class ClientPluginTestCase extends TestCase
         $client = new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
         // The namespace metadata is set from plugin-modified options
-        self::assertNotNull($client->getServiceClient());
+        \Testo\Assert::notNull($client->getServiceClient());
     }
 
+    #[\Testo\Test]
     public function testPluginModifiesDataConverter(): void
     {
-        $customConverter = $this->createMock(DataConverterInterface::class);
+        $customConverter = \JMac\Testing\Double::for(DataConverterInterface::class);
 
         $plugin = new class($customConverter) implements ClientPluginInterface {
             use ClientPluginTrait;
@@ -101,9 +101,10 @@ class ClientPluginTestCase extends TestCase
 
         // Should not throw — converter is applied
         $client = new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
-        self::assertNotNull($client);
+        \Testo\Assert::notNull($client);
     }
 
+    #[\Testo\Test]
     public function testPluginAddsInterceptor(): void
     {
         $interceptor = new class implements WorkflowClientCallsInterceptor {
@@ -129,9 +130,10 @@ class ClientPluginTestCase extends TestCase
 
         // Should not throw — interceptor pipeline is built with plugin interceptor
         $client = new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
-        self::assertNotNull($client);
+        \Testo\Assert::notNull($client);
     }
 
+    #[\Testo\Test]
     public function testMultiplePluginsCalledInOrder(): void
     {
         $order = [];
@@ -172,20 +174,21 @@ class ClientPluginTestCase extends TestCase
 
         new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin1, $plugin2]));
 
-        self::assertSame(['first', 'second'], $order);
+        \Testo\Assert::same($order, ['first', 'second']);
     }
 
+    #[\Testo\Test]
     public function testDuplicatePluginThrowsException(): void
     {
         $plugin1 = new class('dup') extends AbstractPlugin {};
         $plugin2 = new class('dup') extends AbstractPlugin {};
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Duplicate plugin "dup"');
+        \Testo\Expect::exception(\RuntimeException::class)->withMessageContaining('Duplicate plugin "dup"');
 
         new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin1, $plugin2]));
     }
 
+    #[\Testo\Test]
     public function testGetWorkerPluginsPropagation(): void
     {
         $plugin = new class('combo') extends AbstractPlugin {};
@@ -193,10 +196,11 @@ class ClientPluginTestCase extends TestCase
         $client = new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
         $workerPlugins = $client->getWorkerPlugins();
-        self::assertCount(1, $workerPlugins);
-        self::assertSame($plugin, $workerPlugins[0]);
+        \Testo\Assert::count($workerPlugins, 1);
+        \Testo\Assert::same($workerPlugins[0], $plugin);
     }
 
+    #[\Testo\Test]
     public function testGetScheduleClientPluginsPropagation(): void
     {
         $plugin = new class('combo') extends AbstractPlugin {};
@@ -204,10 +208,11 @@ class ClientPluginTestCase extends TestCase
         $client = new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
         $schedulePlugins = $client->getScheduleClientPlugins();
-        self::assertCount(1, $schedulePlugins);
-        self::assertSame($plugin, $schedulePlugins[0]);
+        \Testo\Assert::count($schedulePlugins, 1);
+        \Testo\Assert::same($schedulePlugins[0], $plugin);
     }
 
+    #[\Testo\Test]
     public function testClientOnlyPluginNotPropagatedToWorkers(): void
     {
         $plugin = new class implements ClientPluginInterface {
@@ -221,10 +226,11 @@ class ClientPluginTestCase extends TestCase
 
         $client = new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertCount(0, $client->getWorkerPlugins());
-        self::assertCount(0, $client->getScheduleClientPlugins());
+        \Testo\Assert::count($client->getWorkerPlugins(), 0);
+        \Testo\Assert::count($client->getScheduleClientPlugins(), 0);
     }
 
+    #[\Testo\Test]
     public function testWorkerOnlyPluginNotPropagatedToScheduleClient(): void
     {
         $plugin = new class implements ClientPluginInterface, WorkerPluginInterface {
@@ -239,19 +245,19 @@ class ClientPluginTestCase extends TestCase
 
         $client = new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertCount(1, $client->getWorkerPlugins());
-        self::assertCount(0, $client->getScheduleClientPlugins());
+        \Testo\Assert::count($client->getWorkerPlugins(), 1);
+        \Testo\Assert::count($client->getScheduleClientPlugins(), 0);
     }
 
     private function mockServiceClient(): ServiceClientInterface
     {
-        $context = $this->createMock(ContextInterface::class);
-        $context->method('getMetadata')->willReturn([]);
-        $context->method('withMetadata')->willReturn($context);
+        $context = \JMac\Testing\Double::for(ContextInterface::class);
+        $context->allows('getMetadata')->returns([]);
+        $context->allows('withMetadata')->returns($context);
 
-        $client = $this->createMock(ServiceClientInterface::class);
-        $client->method('getContext')->willReturn($context);
-        $client->method('withContext')->willReturn($client);
+        $client = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $client->allows('getContext')->returns($context);
+        $client->allows('withContext')->returns($client);
 
         return $client;
     }

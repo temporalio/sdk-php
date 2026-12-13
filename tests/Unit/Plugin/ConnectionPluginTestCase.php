@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\GRPC\ContextInterface;
 use Temporal\Client\GRPC\ServiceClientInterface;
 use Temporal\Client\ScheduleClient;
@@ -21,12 +20,11 @@ use Temporal\Plugin\ScheduleClientPluginTrait;
 
 /**
  * Tests for ConnectionPluginInterface integration with WorkflowClient and ScheduleClient.
- *
- * @group unit
- * @group plugin
  */
-class ConnectionPluginTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'plugin')]
+class ConnectionPluginTestCase
 {
+    #[\Testo\Test]
     public function testConfigureServiceClientCalledFromWorkflowClient(): void
     {
         $called = false;
@@ -50,9 +48,10 @@ class ConnectionPluginTestCase extends TestCase
 
         new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertTrue($called);
+        \Testo\Assert::true($called);
     }
 
+    #[\Testo\Test]
     public function testConfigureServiceClientCalledFromScheduleClient(): void
     {
         $called = false;
@@ -76,21 +75,22 @@ class ConnectionPluginTestCase extends TestCase
 
         new ScheduleClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertTrue($called);
+        \Testo\Assert::true($called);
     }
 
+    #[\Testo\Test]
     public function testPluginModifiesServiceClientViaWithAuthKey(): void
     {
         $authedClient = $this->mockServiceClient();
 
-        $originalClient = $this->createMock(ServiceClientInterface::class);
-        $originalClient->method('withAuthKey')->willReturn($authedClient);
+        $originalClient = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $originalClient->allows('withAuthKey')->returns($authedClient);
         // Allow context calls for the client constructor
-        $context = $this->createMock(ContextInterface::class);
-        $context->method('getMetadata')->willReturn([]);
-        $context->method('withMetadata')->willReturn($context);
-        $originalClient->method('getContext')->willReturn($context);
-        $originalClient->method('withContext')->willReturn($originalClient);
+        $context = \JMac\Testing\Double::for(ContextInterface::class);
+        $context->allows('getMetadata')->returns([]);
+        $context->allows('withMetadata')->returns($context);
+        $originalClient->allows('getContext')->returns($context);
+        $originalClient->allows('withContext')->returns($originalClient);
 
         $plugin = new class implements ConnectionPluginInterface, ClientPluginInterface {
             use ConnectionPluginTrait;
@@ -112,25 +112,24 @@ class ConnectionPluginTestCase extends TestCase
         $client = new WorkflowClient($originalClient, pluginRegistry: new PluginRegistry([$plugin]));
 
         // The service client should be the authed version
-        self::assertSame($authedClient, $client->getServiceClient());
+        \Testo\Assert::same($client->getServiceClient(), $authedClient);
     }
 
+    #[\Testo\Test]
     public function testPluginAddsMetadataViaContext(): void
     {
         $metadataSet = null;
 
-        $context = $this->createMock(ContextInterface::class);
-        $context->method('getMetadata')->willReturn([]);
-        $context->method('withMetadata')->willReturnCallback(
-            static function (array $metadata) use ($context, &$metadataSet) {
-                $metadataSet = $metadata;
-                return $context;
-            },
-        );
+        $context = \JMac\Testing\Double::for(ContextInterface::class);
+        $context->allows('getMetadata')->returns([]);
+        $context->allows('withMetadata')->resolves(static function (array $metadata) use ($context, &$metadataSet) {
+            $metadataSet = $metadata;
+            return $context;
+        });
 
-        $serviceClient = $this->createMock(ServiceClientInterface::class);
-        $serviceClient->method('getContext')->willReturn($context);
-        $serviceClient->method('withContext')->willReturn($serviceClient);
+        $serviceClient = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $serviceClient->allows('getContext')->returns($context);
+        $serviceClient->allows('withContext')->returns($serviceClient);
 
         $plugin = new class implements ConnectionPluginInterface, ClientPluginInterface {
             use ConnectionPluginTrait;
@@ -155,9 +154,10 @@ class ConnectionPluginTestCase extends TestCase
         new WorkflowClient($serviceClient, pluginRegistry: new PluginRegistry([$plugin]));
 
         // Metadata should have been set (by plugin and then by WorkflowClient for namespace)
-        self::assertNotNull($metadataSet);
+        \Testo\Assert::notNull($metadataSet);
     }
 
+    #[\Testo\Test]
     public function testMultipleConnectionPluginsCalledInOrder(): void
     {
         $order = [];
@@ -200,9 +200,10 @@ class ConnectionPluginTestCase extends TestCase
 
         new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin1, $plugin2]));
 
-        self::assertSame(['first', 'second'], $order);
+        \Testo\Assert::same($order, ['first', 'second']);
     }
 
+    #[\Testo\Test]
     public function testConnectionPluginRunsBeforeClientPlugin(): void
     {
         $order = [];
@@ -233,18 +234,20 @@ class ConnectionPluginTestCase extends TestCase
 
         new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertSame(['connection', 'client'], $order);
+        \Testo\Assert::same($order, ['connection', 'client']);
     }
 
+    #[\Testo\Test]
     public function testDefaultTraitIsNoOp(): void
     {
         $plugin = new class('test.noop') extends AbstractPlugin {};
 
         // Should not throw — all trait methods are no-ops
         $client = new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
-        self::assertNotNull($client);
+        \Testo\Assert::notNull($client);
     }
 
+    #[\Testo\Test]
     public function testAbstractPluginWorksWithConnectionPlugin(): void
     {
         $called = false;
@@ -267,9 +270,10 @@ class ConnectionPluginTestCase extends TestCase
 
         new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertTrue($called);
+        \Testo\Assert::true($called);
     }
 
+    #[\Testo\Test]
     public function testConnectionOnlyPluginNotRegisteredAsClientPlugin(): void
     {
         // A plugin implementing only ConnectionPluginInterface
@@ -294,9 +298,10 @@ class ConnectionPluginTestCase extends TestCase
 
         new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertTrue($called);
+        \Testo\Assert::true($called);
     }
 
+    #[\Testo\Test]
     public function testConnectionPluginCanInterceptByWrappingNext(): void
     {
         $order = [];
@@ -321,19 +326,19 @@ class ConnectionPluginTestCase extends TestCase
 
         new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertSame(['before', 'after'], $order);
+        \Testo\Assert::same($order, ['before', 'after']);
     }
 
     private function mockServiceClient(): ServiceClientInterface
     {
-        $context = $this->createMock(ContextInterface::class);
-        $context->method('getMetadata')->willReturn([]);
-        $context->method('withMetadata')->willReturn($context);
+        $context = \JMac\Testing\Double::for(ContextInterface::class);
+        $context->allows('getMetadata')->returns([]);
+        $context->allows('withMetadata')->returns($context);
 
-        $client = $this->createMock(ServiceClientInterface::class);
-        $client->method('getContext')->willReturn($context);
-        $client->method('withContext')->willReturn($client);
-        $client->method('withAuthKey')->willReturn($client);
+        $client = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $client->allows('getContext')->returns($context);
+        $client->allows('withContext')->returns($client);
+        $client->allows('withAuthKey')->returns($client);
 
         return $client;
     }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\GRPC\ContextInterface;
 use Temporal\Client\GRPC\ServiceClientInterface;
 use Temporal\Client\ScheduleClient;
@@ -23,8 +22,9 @@ use Temporal\Plugin\WorkerPluginTrait;
 use Temporal\WorkerFactory;
 use Temporal\Worker\WorkerInterface;
 
-class PluginChainTestCase extends TestCase
+class PluginChainTestCase
 {
+    #[\Testo\Test]
     public function testClientPluginInterception(): void
     {
         $order = [];
@@ -48,9 +48,10 @@ class PluginChainTestCase extends TestCase
 
         new WorkflowClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertSame(['before', 'after'], $order);
+        \Testo\Assert::same($order, ['before', 'after']);
     }
 
+    #[\Testo\Test]
     public function testScheduleClientPluginInterception(): void
     {
         $order = [];
@@ -74,9 +75,10 @@ class PluginChainTestCase extends TestCase
 
         new ScheduleClient($this->mockServiceClient(), pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertSame(['before', 'after'], $order);
+        \Testo\Assert::same($order, ['before', 'after']);
     }
 
+    #[\Testo\Test]
     public function testWorkerFactoryPluginInterception(): void
     {
         $order = [];
@@ -100,9 +102,10 @@ class PluginChainTestCase extends TestCase
 
         WorkerFactory::create(pluginRegistry: new PluginRegistry([$plugin]));
 
-        self::assertSame(['before', 'after'], $order);
+        \Testo\Assert::same($order, ['before', 'after']);
     }
 
+    #[\Testo\Test]
     public function testWorkerPluginInterception(): void
     {
         $order = [];
@@ -134,18 +137,18 @@ class PluginChainTestCase extends TestCase
         $factory = WorkerFactory::create(pluginRegistry: new PluginRegistry([$plugin]));
         $factory->newWorker('test-queue');
 
-        self::assertSame(['before_config', 'after_config', 'before_init', 'after_init'], $order);
+        \Testo\Assert::same($order, ['before_config', 'after_config', 'before_init', 'after_init']);
     }
 
     private function mockServiceClient(): ServiceClientInterface
     {
-        $context = $this->createMock(ContextInterface::class);
-        $context->method('getMetadata')->willReturn([]);
-        $context->method('withMetadata')->willReturn($context);
+        $context = \JMac\Testing\Double::for(ContextInterface::class);
+        $context->allows('getMetadata')->returns([]);
+        $context->allows('withMetadata')->returns($context);
 
-        $client = $this->createMock(ServiceClientInterface::class);
-        $client->method('getContext')->willReturn($context);
-        $client->method('withContext')->willReturn($client);
+        $client = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $client->allows('getContext')->returns($context);
+        $client->allows('withContext')->returns($client);
 
         return $client;
     }

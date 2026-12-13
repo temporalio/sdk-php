@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Client;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Workflowservice\V1\RespondActivityTaskCompletedByIdRequest;
 use Temporal\Api\Workflowservice\V1\RespondActivityTaskCompletedByIdResponse;
@@ -70,20 +69,19 @@ final class ContextStampingConverter implements PayloadConverterInterface, Seria
     }
 }
 
-final class SerializationContextClientTestCase extends TestCase
+final class SerializationContextClientTestCase
 {
     private const NAMESPACE = 'test-ns';
 
+    #[\Testo\Test]
     public function testStartWorkflowMemoIsEncodedWithWorkflowContext(): void
     {
         $captured = null;
-        $service = $this->createMock(ServiceClientInterface::class);
-        $service->method('StartWorkflowExecution')->willReturnCallback(
-            static function (StartWorkflowExecutionRequest $request) use (&$captured): StartWorkflowExecutionResponse {
-                $captured = $request;
-                return (new StartWorkflowExecutionResponse())->setRunId('run-1');
-            },
-        );
+        $service = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $service->allows('StartWorkflowExecution')->resolves(static function (StartWorkflowExecutionRequest $request) use (&$captured): StartWorkflowExecutionResponse {
+            $captured = $request;
+            return (new StartWorkflowExecutionResponse())->setRunId('run-1');
+        });
 
         $starter = new WorkflowStarter(
             serviceClient: $service,
@@ -101,32 +99,25 @@ final class SerializationContextClientTestCase extends TestCase
         $expected = 'wf:' . self::NAMESPACE . ':wf-1';
 
         // Control: the input carries the workflow context.
-        self::assertSame(
-            $expected,
-            $captured->getInput()->getPayloads()[0]->getMetadata()[ContextStampingConverter::KEY],
-        );
+        \Testo\Assert::same($captured->getInput()->getPayloads()[0]->getMetadata()[ContextStampingConverter::KEY], $expected);
 
         // The memo must carry the same workflow context.
-        self::assertSame(
-            $expected,
-            $captured->getMemo()->getFields()['note']->getMetadata()[ContextStampingConverter::KEY],
-        );
+        \Testo\Assert::same($captured->getMemo()->getFields()['note']->getMetadata()[ContextStampingConverter::KEY], $expected);
     }
 
     /**
      * The async completion client applies the activity context it is given, so
      * the out-of-band result carries the activity signature.
      */
+    #[\Testo\Test]
     public function testAsyncActivityCompletionResultIsEncodedWithActivityContext(): void
     {
         $captured = null;
-        $service = $this->createMock(ServiceClientInterface::class);
-        $service->method('RespondActivityTaskCompletedById')->willReturnCallback(
-            static function (RespondActivityTaskCompletedByIdRequest $request) use (&$captured): RespondActivityTaskCompletedByIdResponse {
-                $captured = $request;
-                return new RespondActivityTaskCompletedByIdResponse();
-            },
-        );
+        $service = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $service->allows('RespondActivityTaskCompletedById')->resolves(static function (RespondActivityTaskCompletedByIdRequest $request) use (&$captured): RespondActivityTaskCompletedByIdResponse {
+            $captured = $request;
+            return new RespondActivityTaskCompletedByIdResponse();
+        });
 
         $client = new ActivityCompletionClient(
             $service,
@@ -142,9 +133,6 @@ final class SerializationContextClientTestCase extends TestCase
             ))
             ->complete('wf-1', 'run-1', 'act-1', 'the-result');
 
-        self::assertSame(
-            'act:' . self::NAMESPACE . ':MyActivity',
-            $captured->getResult()->getPayloads()[0]->getMetadata()[ContextStampingConverter::KEY],
-        );
+        \Testo\Assert::same($captured->getResult()->getPayloads()[0]->getMetadata()[ContextStampingConverter::KEY], 'act:' . self::NAMESPACE . ':MyActivity');
     }
 }

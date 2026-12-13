@@ -11,8 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Worker;
 
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\TestDox;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\JsonConverter;
 use Temporal\Internal\Declaration\Dispatcher\AutowiredPayloads;
@@ -22,10 +20,7 @@ function global_function(): int
     return 0xDEAD_BEEF;
 }
 
-/**
- * @group unit
- * @group worker
- */
+#[\Testo\Filter\Group('unit', 'worker')]
 class AutowiringTestCase extends AbstractWorker
 {
     public static function staticMethod(): int
@@ -54,17 +49,16 @@ class AutowiringTestCase extends AbstractWorker
         return global_function();
     }
 
-    #[DataProvider('reflectionDataProvider')]
-    #[TestDox("Checks an attempt to create a new autowiring context from different callable types")]
+    #[\Testo\Assert\ExpectNoAssertions]
+    #[\Testo\Data\DataProvider('reflectionDataProvider')]
+    #[\Testo\Test]
     public function testCreation(\ReflectionFunctionAbstract $fn): void
     {
-        $this->expectNotToPerformAssertions();
 
         new AutowiredPayloads($fn, new DataConverter());
     }
-
-    #[TestDox("Checks invocation with an object context or exception otherwise (if static context required)")]
-    #[DataProvider('reflectionDataProvider')]
+    #[\Testo\Data\DataProvider('reflectionDataProvider')]
+    #[\Testo\Test]
     public function testInstanceCallMethodInvocation(\ReflectionFunctionAbstract $fn): void
     {
         $handler = new AutowiredPayloads($fn, new DataConverter(new JsonConverter()));
@@ -72,9 +66,9 @@ class AutowiringTestCase extends AbstractWorker
         // If the static context is required, then the method invocation with
         // "this" context should return an BadMethodCallException error.
         if ($handler->isStaticContextRequired()) {
-            $this->expectException(\BadMethodCallException::class);
+            \Testo\Expect::exception(\BadMethodCallException::class);
         }
 
-        $this->assertSame(0xDEAD_BEEF, $handler->dispatch($this, []));
+        \Testo\Assert::same($handler->dispatch($this, []), 0xDEAD_BEEF);
     }
 }

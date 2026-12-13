@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Schedule\Spec;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\Schedule\Spec\Range;
 use Temporal\Client\Schedule\Spec\StructuredCalendarSpec;
 
-#[CoversClass(\Temporal\Client\Schedule\Spec\StructuredCalendarSpec::class)]
-class StructuredCalendarSpecTestCase extends TestCase
+#[\Testo\Codecov\Covers(\Temporal\Client\Schedule\Spec\StructuredCalendarSpec::class)]
+class StructuredCalendarSpecTestCase
 {
+    #[\Testo\Test]
     public function testWithSeconds(): void
     {
         $init = StructuredCalendarSpec::new();
@@ -22,11 +21,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withSeconds(...$values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame([], $init->seconds, 'init value was not changed');
-        $this->assertSame($values, $new->seconds);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->seconds, [], 'init value was not changed');
+        \Testo\Assert::same($new->seconds, $values);
     }
 
+    #[\Testo\Test]
     public function testWithSecondsUnset(): void
     {
         $values = [
@@ -37,11 +37,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withSeconds();
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($values, $init->seconds, 'init value was not changed');
-        $this->assertSame([], $new->seconds);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->seconds, $values, 'init value was not changed');
+        \Testo\Assert::same($new->seconds, []);
     }
 
+    #[\Testo\Test]
     public function testWithAddedSecond(): void
     {
         $init = StructuredCalendarSpec::new()->withSeconds(
@@ -52,14 +53,15 @@ class StructuredCalendarSpecTestCase extends TestCase
             $r2 = Range::new(1, 60, 6)
         );
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(1, $init->seconds);
-        $this->assertSame($r1, $init->seconds[0]);
-        $this->assertCount(2, $new->seconds);
-        $this->assertSame($r1, $new->seconds[0]);
-        $this->assertSame($r2, $new->seconds[1]);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->seconds, 1);
+        \Testo\Assert::same($init->seconds[0], $r1);
+        \Testo\Assert::count($new->seconds, 2);
+        \Testo\Assert::same($new->seconds[0], $r1);
+        \Testo\Assert::same($new->seconds[1], $r2);
     }
 
+    #[\Testo\Test]
     public function testWithMinutes(): void
     {
         $init = StructuredCalendarSpec::new();
@@ -70,11 +72,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withMinutes(...$values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame([], $init->minutes, 'init value was not changed');
-        $this->assertSame($values, $new->minutes);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->minutes, [], 'init value was not changed');
+        \Testo\Assert::same($new->minutes, $values);
     }
 
+    #[\Testo\Test]
     public function testWithMinutesUnset(): void
     {
         $values = [
@@ -85,11 +88,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withMinutes();
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($values, $init->minutes, 'init value was not changed');
-        $this->assertSame([], $new->minutes);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->minutes, $values, 'init value was not changed');
+        \Testo\Assert::same($new->minutes, []);
     }
 
+    #[\Testo\Test]
     public function testWithAddedMinute(): void
     {
         $init = StructuredCalendarSpec::new()->withMinutes(
@@ -100,14 +104,15 @@ class StructuredCalendarSpecTestCase extends TestCase
             $r2 = Range::new(1, 60, 6)
         );
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(1, $init->minutes);
-        $this->assertSame($r1, $init->minutes[0]);
-        $this->assertCount(2, $new->minutes);
-        $this->assertSame($r1, $new->minutes[0]);
-        $this->assertSame($r2, $new->minutes[1]);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->minutes, 1);
+        \Testo\Assert::same($init->minutes[0], $r1);
+        \Testo\Assert::count($new->minutes, 2);
+        \Testo\Assert::same($new->minutes[0], $r1);
+        \Testo\Assert::same($new->minutes[1], $r2);
     }
 
+    #[\Testo\Test]
     public function testWithHours(): void
     {
         $init = StructuredCalendarSpec::new();
@@ -118,11 +123,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withHours(...$values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame([], $init->hours, 'init value was not changed');
-        $this->assertSame($values, $new->hours);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->hours, [], 'init value was not changed');
+        \Testo\Assert::same($new->hours, $values);
     }
 
+    #[\Testo\Test]
     public function testWithHoursUnset(): void
     {
         $values = [
@@ -133,11 +139,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withHours();
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($values, $init->hours, 'init value was not changed');
-        $this->assertSame([], $new->hours);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->hours, $values, 'init value was not changed');
+        \Testo\Assert::same($new->hours, []);
     }
 
+    #[\Testo\Test]
     public function testWithAddedHour(): void
     {
         $init = StructuredCalendarSpec::new()->withHours(
@@ -148,14 +155,15 @@ class StructuredCalendarSpecTestCase extends TestCase
             $r2 = Range::new(1, 24, 2)
         );
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(1, $init->hours);
-        $this->assertSame($r1, $init->hours[0]);
-        $this->assertCount(2, $new->hours);
-        $this->assertSame($r1, $new->hours[0]);
-        $this->assertSame($r2, $new->hours[1]);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->hours, 1);
+        \Testo\Assert::same($init->hours[0], $r1);
+        \Testo\Assert::count($new->hours, 2);
+        \Testo\Assert::same($new->hours[0], $r1);
+        \Testo\Assert::same($new->hours[1], $r2);
     }
 
+    #[\Testo\Test]
     public function testWithDaysOfMonth(): void
     {
         $init = StructuredCalendarSpec::new();
@@ -166,11 +174,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withDaysOfMonth(...$values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame([], $init->daysOfMonth, 'init value was not changed');
-        $this->assertSame($values, $new->daysOfMonth);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->daysOfMonth, [], 'init value was not changed');
+        \Testo\Assert::same($new->daysOfMonth, $values);
     }
 
+    #[\Testo\Test]
     public function testWithDaysOfMonthUnset(): void
     {
         $values = [
@@ -181,11 +190,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withDaysOfMonth();
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($values, $init->daysOfMonth, 'init value was not changed');
-        $this->assertSame([], $new->daysOfMonth);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->daysOfMonth, $values, 'init value was not changed');
+        \Testo\Assert::same($new->daysOfMonth, []);
     }
 
+    #[\Testo\Test]
     public function testWithAddedDayOfMonth(): void
     {
         $init = StructuredCalendarSpec::new()->withDaysOfMonth(
@@ -196,14 +206,15 @@ class StructuredCalendarSpecTestCase extends TestCase
             $r2 = Range::new(1, 31, 2)
         );
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(1, $init->daysOfMonth);
-        $this->assertSame($r1, $init->daysOfMonth[0]);
-        $this->assertCount(2, $new->daysOfMonth);
-        $this->assertSame($r1, $new->daysOfMonth[0]);
-        $this->assertSame($r2, $new->daysOfMonth[1]);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->daysOfMonth, 1);
+        \Testo\Assert::same($init->daysOfMonth[0], $r1);
+        \Testo\Assert::count($new->daysOfMonth, 2);
+        \Testo\Assert::same($new->daysOfMonth[0], $r1);
+        \Testo\Assert::same($new->daysOfMonth[1], $r2);
     }
 
+    #[\Testo\Test]
     public function testWithMonths(): void
     {
         $init = StructuredCalendarSpec::new();
@@ -214,11 +225,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withMonths(...$values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame([], $init->months, 'init value was not changed');
-        $this->assertSame($values, $new->months);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->months, [], 'init value was not changed');
+        \Testo\Assert::same($new->months, $values);
     }
 
+    #[\Testo\Test]
     public function testWithMonthsUnset(): void
     {
         $values = [
@@ -229,11 +241,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withMonths();
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($values, $init->months, 'init value was not changed');
-        $this->assertSame([], $new->months);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->months, $values, 'init value was not changed');
+        \Testo\Assert::same($new->months, []);
     }
 
+    #[\Testo\Test]
     public function testWithAddedMonth(): void
     {
         $init = StructuredCalendarSpec::new()->withMonths(
@@ -244,14 +257,15 @@ class StructuredCalendarSpecTestCase extends TestCase
             $r2 = Range::new(1, 12, 2)
         );
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(1, $init->months);
-        $this->assertSame($r1, $init->months[0]);
-        $this->assertCount(2, $new->months);
-        $this->assertSame($r1, $new->months[0]);
-        $this->assertSame($r2, $new->months[1]);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->months, 1);
+        \Testo\Assert::same($init->months[0], $r1);
+        \Testo\Assert::count($new->months, 2);
+        \Testo\Assert::same($new->months[0], $r1);
+        \Testo\Assert::same($new->months[1], $r2);
     }
 
+    #[\Testo\Test]
     public function testWithDaysOfWeek(): void
     {
         $init = StructuredCalendarSpec::new();
@@ -262,11 +276,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withDaysOfWeek(...$values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame([], $init->daysOfWeek, 'init value was not changed');
-        $this->assertSame($values, $new->daysOfWeek);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->daysOfWeek, [], 'init value was not changed');
+        \Testo\Assert::same($new->daysOfWeek, $values);
     }
 
+    #[\Testo\Test]
     public function testWithDaysOfWeekUnset(): void
     {
         $values = [
@@ -277,11 +292,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withDaysOfWeek();
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($values, $init->daysOfWeek, 'init value was not changed');
-        $this->assertSame([], $new->daysOfWeek);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->daysOfWeek, $values, 'init value was not changed');
+        \Testo\Assert::same($new->daysOfWeek, []);
     }
 
+    #[\Testo\Test]
     public function testWithAddedDayOfWeek(): void
     {
         $init = StructuredCalendarSpec::new()->withDaysOfWeek(
@@ -292,14 +308,15 @@ class StructuredCalendarSpecTestCase extends TestCase
             $r2 = Range::new(1, 7, 2)
         );
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(1, $init->daysOfWeek);
-        $this->assertSame($r1, $init->daysOfWeek[0]);
-        $this->assertCount(2, $new->daysOfWeek);
-        $this->assertSame($r1, $new->daysOfWeek[0]);
-        $this->assertSame($r2, $new->daysOfWeek[1]);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->daysOfWeek, 1);
+        \Testo\Assert::same($init->daysOfWeek[0], $r1);
+        \Testo\Assert::count($new->daysOfWeek, 2);
+        \Testo\Assert::same($new->daysOfWeek[0], $r1);
+        \Testo\Assert::same($new->daysOfWeek[1], $r2);
     }
 
+    #[\Testo\Test]
     public function testWithYears(): void
     {
         $init = StructuredCalendarSpec::new();
@@ -310,11 +327,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withYears(...$values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame([], $init->years, 'init value was not changed');
-        $this->assertSame($values, $new->years);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->years, [], 'init value was not changed');
+        \Testo\Assert::same($new->years, $values);
     }
 
+    #[\Testo\Test]
     public function testWithYearsUnset(): void
     {
         $values = [
@@ -325,11 +343,12 @@ class StructuredCalendarSpecTestCase extends TestCase
 
         $new = $init->withYears();
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame($values, $init->years, 'init value was not changed');
-        $this->assertSame([], $new->years);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->years, $values, 'init value was not changed');
+        \Testo\Assert::same($new->years, []);
     }
 
+    #[\Testo\Test]
     public function testWithAddedYear(): void
     {
         $init = StructuredCalendarSpec::new()->withYears(
@@ -340,31 +359,33 @@ class StructuredCalendarSpecTestCase extends TestCase
             $r2 = Range::new(2021, 2042, 2)
         );
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(1, $init->years);
-        $this->assertSame($r1, $init->years[0]);
-        $this->assertCount(2, $new->years);
-        $this->assertSame($r1, $new->years[0]);
-        $this->assertSame($r2, $new->years[1]);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->years, 1);
+        \Testo\Assert::same($init->years[0], $r1);
+        \Testo\Assert::count($new->years, 2);
+        \Testo\Assert::same($new->years[0], $r1);
+        \Testo\Assert::same($new->years[1], $r2);
     }
 
+    #[\Testo\Test]
     public function testWithComment(): void
     {
         $init = StructuredCalendarSpec::new();
         $new = $init->withComment('test comment');
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame('', $init->comment, 'init value was not changed');
-        $this->assertSame('test comment', $new->comment);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->comment, '', 'init value was not changed');
+        \Testo\Assert::same($new->comment, 'test comment');
     }
 
+    #[\Testo\Test]
     public function testWithoutComment(): void
     {
         $init = StructuredCalendarSpec::new()->withComment('test comment');
         $new = $init->withComment('');
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame('test comment', $init->comment, 'init value was not changed');
-        $this->assertSame('', $new->comment);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->comment, 'test comment', 'init value was not changed');
+        \Testo\Assert::same($new->comment, '');
     }
 }

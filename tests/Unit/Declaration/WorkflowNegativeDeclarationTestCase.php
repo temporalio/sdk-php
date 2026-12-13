@@ -11,8 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Declaration;
 
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\TestDox;
 use Temporal\Exception\InstantiationException;
 use Temporal\Internal\Declaration\Instantiator\WorkflowInstantiator;
 use Temporal\Internal\Declaration\Reader\WorkflowReader;
@@ -22,22 +20,18 @@ use Temporal\Tests\Unit\Declaration\Fixture\WorkflowWithMultipleMethods;
 use Temporal\Tests\Unit\Declaration\Fixture\WorkflowWithoutHandler;
 use Temporal\Workflow\WorkflowInterface;
 
-/**
- * @group unit
- * @group declaration
- */
+#[\Testo\Filter\Group('unit', 'declaration')]
 class WorkflowNegativeDeclarationTestCase extends AbstractDeclaration
 {
     /**
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Validate errors while loading workflow without WorkflowInterface attribute")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithoutInterfaceAttribute(WorkflowReader $reader): void
     {
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage(\vsprintf(
+        \Testo\Expect::exception(\LogicException::class)->withMessageContaining(\vsprintf(
             'Workflow class %s or one of his parents (i.e. class, interface or trait) must contain #[%s] attribute',
             [
                 UnannotatedClass::class,
@@ -52,11 +46,11 @@ class WorkflowNegativeDeclarationTestCase extends AbstractDeclaration
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Workflow handlers duplication")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowMethodDuplication(WorkflowReader $reader): void
     {
-        $this->expectException(\LogicException::class);
+        \Testo\Expect::exception(\LogicException::class);
 
         $reader->fromClass(WorkflowWithMultipleMethods::class);
     }
@@ -65,14 +59,11 @@ class WorkflowNegativeDeclarationTestCase extends AbstractDeclaration
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Workflow without handler instantiation")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithoutHandlerInstantiation(WorkflowReader $reader): void
     {
-        $this->expectException(InstantiationException::class);
-        $this->expectExceptionMessage(
-            \sprintf('Unable to instantiate workflow "%s" without handler method', WorkflowWithoutHandler::class),
-        );
+        \Testo\Expect::exception(InstantiationException::class)->withMessageContaining(\sprintf('Unable to instantiate workflow "%s" without handler method', WorkflowWithoutHandler::class));
 
         $protorype = $reader->fromClass(WorkflowWithoutHandler::class);
 

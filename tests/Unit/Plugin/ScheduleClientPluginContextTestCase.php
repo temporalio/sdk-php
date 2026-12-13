@@ -4,38 +4,36 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\ClientOptions;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Plugin\ScheduleClientPluginContext;
 
-/**
- * @group unit
- * @group plugin
- */
-class ScheduleClientPluginContextTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'plugin')]
+class ScheduleClientPluginContextTestCase
 {
+    #[\Testo\Test]
     public function testBuilderPattern(): void
     {
         $options = new ClientOptions();
         $context = new ScheduleClientPluginContext($options);
 
-        self::assertSame($options, $context->getClientOptions());
-        self::assertNull($context->getDataConverter());
+        \Testo\Assert::same($context->getClientOptions(), $options);
+        \Testo\Assert::null($context->getDataConverter());
     }
 
+    #[\Testo\Test]
     public function testSetters(): void
     {
         $context = new ScheduleClientPluginContext(new ClientOptions());
         $newOptions = new ClientOptions();
-        $converter = $this->createMock(DataConverterInterface::class);
+        $converter = \JMac\Testing\Double::for(DataConverterInterface::class);
 
         $result = $context
             ->setClientOptions($newOptions)
             ->setDataConverter($converter);
 
-        self::assertSame($context, $result);
-        self::assertSame($newOptions, $context->getClientOptions());
-        self::assertSame($converter, $context->getDataConverter());
+        \Testo\Assert::same($result, $context);
+        \Testo\Assert::same($context->getClientOptions(), $newOptions);
+        \Testo\Assert::same($context->getDataConverter(), $converter);
     }
 }

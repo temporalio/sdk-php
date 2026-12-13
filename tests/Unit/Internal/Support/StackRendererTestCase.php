@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Support;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Sdk\V1\EnhancedStackTrace;
 use Temporal\Api\Sdk\V1\StackTrace;
 use Temporal\Api\Sdk\V1\StackTraceFileLocation;
@@ -16,10 +12,24 @@ use Temporal\Api\Sdk\V1\StackTraceSDKInfo;
 use Temporal\Common\SdkVersion;
 use Temporal\Internal\Support\StackRenderer;
 
-#[RunTestsInSeparateProcesses]
-#[CoversClass(StackRenderer::class)]
-final class StackRendererTestCase extends TestCase
+#[\Testo\Codecov\Covers(StackRenderer::class)]
+final class StackRendererTestCase
 {
+    private array $savedIgnorePaths;
+
+    #[\Testo\Lifecycle\BeforeTest]
+    public function saveIgnoredPaths(): void
+    {
+        (new \ReflectionMethod(StackRenderer::class, 'init'))->invoke(null);
+        $this->savedIgnorePaths = (new \ReflectionProperty(StackRenderer::class, 'ignorePaths'))->getValue();
+    }
+
+    #[\Testo\Lifecycle\AfterTest]
+    public function restoreIgnoredPaths(): void
+    {
+        (new \ReflectionProperty(StackRenderer::class, 'ignorePaths'))->setValue(null, $this->savedIgnorePaths);
+    }
+
     public static function provideStackTraceWithDifferentPathTypes(): \Generator
     {
         yield 'directory with trailing slash' => [
@@ -79,7 +89,8 @@ final class StackRendererTestCase extends TestCase
         ];
     }
 
-    #[DataProvider('provideStackTraceWithDifferentPathTypes')]
+    #[\Testo\Data\DataProvider('provideStackTraceWithDifferentPathTypes')]
+    #[\Testo\Test]
     public function testRenderStringWithDifferentPathTypes(
         string $ignoredPath,
         array $stackTrace,
@@ -90,10 +101,11 @@ final class StackRendererTestCase extends TestCase
         $result = StackRenderer::renderString($stackTrace);
 
         // Assert
-        self::assertSame($expectedOutput, $result);
+        \Testo\Assert::same($result, $expectedOutput);
     }
 
-    #[DataProvider('provideFunctionNameCombinations')]
+    #[\Testo\Data\DataProvider('provideFunctionNameCombinations')]
+    #[\Testo\Test]
     public function testRenderProtoGeneratesFunctionNames(
         array $stackFrame,
         string $expectedFunctionName,
@@ -106,9 +118,10 @@ final class StackRendererTestCase extends TestCase
 
         // Assert
         $location = $result->getStacks()[0]->getLocations()[0];
-        self::assertSame($expectedFunctionName, $location->getFunctionName());
+        \Testo\Assert::same($location->getFunctionName(), $expectedFunctionName);
     }
 
+    #[\Testo\Test]
     public function testAddIgnoredPathAddsPathToIgnoreList(): void
     {
         // Arrange
@@ -124,9 +137,10 @@ final class StackRendererTestCase extends TestCase
 
         // Assert
         $expected = '/app/file.php:20';
-        self::assertSame($expected, $result);
+        \Testo\Assert::same($result, $expected);
     }
 
+    #[\Testo\Test]
     public function testRenderStringWithEmptyStackTrace(): void
     {
         // Arrange
@@ -136,9 +150,10 @@ final class StackRendererTestCase extends TestCase
         $result = StackRenderer::renderString($stackTrace);
 
         // Assert
-        self::assertSame('', $result);
+        \Testo\Assert::same($result, '');
     }
 
+    #[\Testo\Test]
     public function testRenderStringWithStackTraceWithoutFiles(): void
     {
         // Arrange
@@ -151,9 +166,10 @@ final class StackRendererTestCase extends TestCase
         $result = StackRenderer::renderString($stackTrace);
 
         // Assert
-        self::assertSame('', $result);
+        \Testo\Assert::same($result, '');
     }
 
+    #[\Testo\Test]
     public function testRenderStringWithBasicStackTrace(): void
     {
         // Arrange
@@ -168,9 +184,10 @@ final class StackRendererTestCase extends TestCase
 
         // Assert
         $expected = "/app/file1.php:10\n/app/file2.php:20\n/app/file3.php:-";
-        self::assertSame($expected, $result);
+        \Testo\Assert::same($result, $expected);
     }
 
+    #[\Testo\Test]
     public function testRenderStringWithInternalFramesSkipped(): void
     {
         // Arrange
@@ -188,9 +205,10 @@ final class StackRendererTestCase extends TestCase
 
         // Assert
         $expected = "/app/file1.php:10\n  ... skipped 2 internal frames\n/app/file2.php:20";
-        self::assertSame($expected, $result);
+        \Testo\Assert::same($result, $expected);
     }
 
+    #[\Testo\Test]
     public function testRenderStringWithConsecutiveInternalFrames(): void
     {
         // Arrange
@@ -209,9 +227,10 @@ final class StackRendererTestCase extends TestCase
 
         // Assert
         $expected = "/app/file1.php:20";
-        self::assertSame($expected, $result);
+        \Testo\Assert::same($result, $expected);
     }
 
+    #[\Testo\Test]
     public function testRenderProtoWithEmptyStackTrace(): void
     {
         // Arrange
@@ -221,15 +240,16 @@ final class StackRendererTestCase extends TestCase
         $result = StackRenderer::renderProto($stackTrace);
 
         // Assert
-        self::assertInstanceOf(EnhancedStackTrace::class, $result);
-        self::assertInstanceOf(StackTraceSDKInfo::class, $result->getSdk());
-        self::assertSame(SdkVersion::SDK_NAME, $result->getSdk()->getName());
-        self::assertSame(SdkVersion::getSdkVersion(), $result->getSdk()->getVersion());
-        self::assertCount(0, $result->getSources());
-        self::assertCount(1, $result->getStacks());
-        self::assertCount(0, $result->getStacks()[0]->getLocations());
+        \Testo\Assert::instanceOf($result, EnhancedStackTrace::class);
+        \Testo\Assert::instanceOf($result->getSdk(), StackTraceSDKInfo::class);
+        \Testo\Assert::same($result->getSdk()->getName(), SdkVersion::SDK_NAME);
+        \Testo\Assert::same($result->getSdk()->getVersion(), SdkVersion::getSdkVersion());
+        \Testo\Assert::count($result->getSources(), 0);
+        \Testo\Assert::count($result->getStacks(), 1);
+        \Testo\Assert::count($result->getStacks()[0]->getLocations(), 0);
     }
 
+    #[\Testo\Test]
     public function testRenderProtoWithBasicStackTrace(): void
     {
         // Arrange
@@ -252,45 +272,46 @@ final class StackRendererTestCase extends TestCase
         $result = StackRenderer::renderProto($stackTrace);
 
         // Assert
-        self::assertInstanceOf(EnhancedStackTrace::class, $result);
+        \Testo\Assert::instanceOf($result, EnhancedStackTrace::class);
 
         // Check SDK info
         $sdk = $result->getSdk();
-        self::assertSame(SdkVersion::SDK_NAME, $sdk->getName());
-        self::assertSame(SdkVersion::getSdkVersion(), $sdk->getVersion());
+        \Testo\Assert::same($sdk->getName(), SdkVersion::SDK_NAME);
+        \Testo\Assert::same($sdk->getVersion(), SdkVersion::getSdkVersion());
 
         // Check sources contain the readable file
         $sources = $result->getSources();
-        self::assertArrayHasKey(__FILE__, $sources);
-        self::assertInstanceOf(StackTraceFileSlice::class, $sources[__FILE__]);
-        self::assertSame(0, $sources[__FILE__]->getLineOffset());
-        self::assertStringContainsString('<?php', $sources[__FILE__]->getContent());
+        \Testo\Assert::true($sources->offsetExists(__FILE__));
+        \Testo\Assert::instanceOf($sources[__FILE__], StackTraceFileSlice::class);
+        \Testo\Assert::same($sources[__FILE__]->getLineOffset(), 0);
+        \Testo\Assert::string($sources[__FILE__]->getContent())->contains('<?php');
 
         // Check stack traces
         $stacks = $result->getStacks();
-        self::assertCount(1, $stacks);
-        self::assertInstanceOf(StackTrace::class, $stacks[0]);
+        \Testo\Assert::count($stacks, 1);
+        \Testo\Assert::instanceOf($stacks[0], StackTrace::class);
 
         // Check locations
         $locations = $stacks[0]->getLocations();
-        self::assertCount(2, $locations);
+        \Testo\Assert::count($locations, 2);
 
         // First location
         $firstLocation = $locations[0];
-        self::assertInstanceOf(StackTraceFileLocation::class, $firstLocation);
-        self::assertSame(__FILE__, $firstLocation->getFilePath());
-        self::assertSame(123, $firstLocation->getLine());
-        self::assertSame('TestClass::testMethod', $firstLocation->getFunctionName());
-        self::assertFalse($firstLocation->getInternalCode());
+        \Testo\Assert::instanceOf($firstLocation, StackTraceFileLocation::class);
+        \Testo\Assert::same($firstLocation->getFilePath(), __FILE__);
+        \Testo\Assert::same($firstLocation->getLine(), 123);
+        \Testo\Assert::same($firstLocation->getFunctionName(), 'TestClass::testMethod');
+        \Testo\Assert::false($firstLocation->getInternalCode());
 
         // Second location
         $secondLocation = $locations[1];
-        self::assertSame('/another/file.php', $secondLocation->getFilePath());
-        self::assertSame(456, $secondLocation->getLine());
-        self::assertSame('anotherMethod', $secondLocation->getFunctionName());
-        self::assertFalse($secondLocation->getInternalCode());
+        \Testo\Assert::same($secondLocation->getFilePath(), '/another/file.php');
+        \Testo\Assert::same($secondLocation->getLine(), 456);
+        \Testo\Assert::same($secondLocation->getFunctionName(), 'anotherMethod');
+        \Testo\Assert::false($secondLocation->getInternalCode());
     }
 
+    #[\Testo\Test]
     public function testRenderProtoWithInternalCode(): void
     {
         // Arrange
@@ -306,17 +327,18 @@ final class StackRendererTestCase extends TestCase
 
         // Assert
         $locations = $result->getStacks()[0]->getLocations();
-        self::assertCount(2, $locations);
+        \Testo\Assert::count($locations, 2);
 
         // Internal location should be marked as internal
-        self::assertTrue($locations[0]->getInternalCode());
-        self::assertFalse($locations[1]->getInternalCode());
+        \Testo\Assert::true($locations[0]->getInternalCode());
+        \Testo\Assert::false($locations[1]->getInternalCode());
 
         // Sources should not contain internal files
         $sources = $result->getSources();
-        self::assertArrayNotHasKey('/internal/file.php', $sources);
+        \Testo\Assert::false($sources->offsetExists('/internal/file.php'));
     }
 
+    #[\Testo\Test]
     public function testRenderProtoWithMissingFileInformation(): void
     {
         // Arrange
@@ -330,21 +352,22 @@ final class StackRendererTestCase extends TestCase
 
         // Assert
         $locations = $result->getStacks()[0]->getLocations();
-        self::assertCount(2, $locations);
+        \Testo\Assert::count($locations, 2);
 
         // First location without file
         $firstLocation = $locations[0];
-        self::assertSame('', $firstLocation->getFilePath());
-        self::assertSame(0, $firstLocation->getLine());
-        self::assertSame('someFunction', $firstLocation->getFunctionName());
+        \Testo\Assert::same($firstLocation->getFilePath(), '');
+        \Testo\Assert::same($firstLocation->getLine(), 0);
+        \Testo\Assert::same($firstLocation->getFunctionName(), 'someFunction');
 
         // Second location with line but no file
         $secondLocation = $locations[1];
-        self::assertSame('', $secondLocation->getFilePath());
-        self::assertSame(123, $secondLocation->getLine());
-        self::assertSame('anotherFunction', $secondLocation->getFunctionName());
+        \Testo\Assert::same($secondLocation->getFilePath(), '');
+        \Testo\Assert::same($secondLocation->getLine(), 123);
+        \Testo\Assert::same($secondLocation->getFunctionName(), 'anotherFunction');
     }
 
+    #[\Testo\Test]
     public function testRenderProtoHandlesUnreadableFiles(): void
     {
         // Arrange
@@ -358,12 +381,13 @@ final class StackRendererTestCase extends TestCase
 
         // Assert
         $sources = $result->getSources();
-        self::assertArrayHasKey($nonExistentFile, $sources);
+        \Testo\Assert::true($sources->offsetExists($nonExistentFile));
 
         $fileSlice = $sources[$nonExistentFile];
-        self::assertStringContainsString('Failed to read file', $fileSlice->getContent());
+        \Testo\Assert::string($fileSlice->getContent())->contains('Failed to read file');
     }
 
+    #[\Testo\Test]
     public function testInitializationAddsTemporalInternalPath(): void
     {
         // Arrange
@@ -378,6 +402,6 @@ final class StackRendererTestCase extends TestCase
 
         // Assert - Temporal internal files should be skipped by default
         $expected = "/app/file.php:20";
-        self::assertSame($expected, $result);
+        \Testo\Assert::same($result, $expected);
     }
 }

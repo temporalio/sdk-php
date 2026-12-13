@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Client\GRPC;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\Test;
 use Temporal\Api\Operatorservice\V1\AddOrUpdateRemoteClusterRequest;
 use Temporal\Api\Operatorservice\V1\AddOrUpdateRemoteClusterResponse;
 use Temporal\Api\Operatorservice\V1\AddSearchAttributesRequest;
@@ -40,9 +38,10 @@ use Temporal\Interceptor\GrpcClientInterceptor;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Tests\TestCase;
 
-#[CoversClass(OperatorClient::class)]
+#[\Testo\Codecov\Covers(OperatorClient::class)]
 final class OperatorClientTestCase extends TestCase
 {
+    #[\Testo\Test]
     public function testDeleteNamespaceUsesSdkOperatorClient(): void
     {
         $captured = new class {
@@ -83,13 +82,13 @@ final class OperatorClientTestCase extends TestCase
 
         $response = $client->DeleteNamespace((new DeleteNamespaceRequest())->setNamespace('test-namespace'));
 
-        self::assertSame('DeleteNamespace', $captured->method);
-        self::assertSame('test-namespace', $captured->request?->getNamespace());
-        self::assertSame(['Bearer test-key'], $captured->context?->getMetadata()['Authorization'] ?? null);
-        self::assertSame('temporal-system-deleted', $response->getDeletedNamespace());
+        \Testo\Assert::same($captured->method, 'DeleteNamespace');
+        \Testo\Assert::same($captured->request?->getNamespace(), 'test-namespace');
+        \Testo\Assert::same($captured->context?->getMetadata()['Authorization'] ?? null, ['Bearer test-key']);
+        \Testo\Assert::same($response->getDeletedNamespace(), 'temporal-system-deleted');
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function addSearchAttributes(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -98,11 +97,11 @@ final class OperatorClientTestCase extends TestCase
 
         $client->AddSearchAttributes(new AddSearchAttributesRequest());
 
-        self::assertSame('AddSearchAttributes', $captured->method);
-        self::assertInstanceOf(AddSearchAttributesRequest::class, $captured->arg);
+        \Testo\Assert::same($captured->method, 'AddSearchAttributes');
+        \Testo\Assert::instanceOf($captured->arg, AddSearchAttributesRequest::class);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function removeSearchAttributes(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -111,11 +110,11 @@ final class OperatorClientTestCase extends TestCase
 
         $client->RemoveSearchAttributes(new RemoveSearchAttributesRequest());
 
-        self::assertSame('RemoveSearchAttributes', $captured->method);
-        self::assertInstanceOf(RemoveSearchAttributesRequest::class, $captured->arg);
+        \Testo\Assert::same($captured->method, 'RemoveSearchAttributes');
+        \Testo\Assert::instanceOf($captured->arg, RemoveSearchAttributesRequest::class);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function listSearchAttributes(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -124,11 +123,11 @@ final class OperatorClientTestCase extends TestCase
 
         $client->ListSearchAttributes(new ListSearchAttributesRequest());
 
-        self::assertSame('ListSearchAttributes', $captured->method);
-        self::assertInstanceOf(ListSearchAttributesRequest::class, $captured->arg);
+        \Testo\Assert::same($captured->method, 'ListSearchAttributes');
+        \Testo\Assert::instanceOf($captured->arg, ListSearchAttributesRequest::class);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function addOrUpdateRemoteCluster(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -137,11 +136,11 @@ final class OperatorClientTestCase extends TestCase
 
         $client->AddOrUpdateRemoteCluster(new AddOrUpdateRemoteClusterRequest());
 
-        self::assertSame('AddOrUpdateRemoteCluster', $captured->method);
-        self::assertInstanceOf(AddOrUpdateRemoteClusterRequest::class, $captured->arg);
+        \Testo\Assert::same($captured->method, 'AddOrUpdateRemoteCluster');
+        \Testo\Assert::instanceOf($captured->arg, AddOrUpdateRemoteClusterRequest::class);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function removeRemoteCluster(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -150,11 +149,11 @@ final class OperatorClientTestCase extends TestCase
 
         $client->RemoveRemoteCluster(new RemoveRemoteClusterRequest());
 
-        self::assertSame('RemoveRemoteCluster', $captured->method);
-        self::assertInstanceOf(RemoveRemoteClusterRequest::class, $captured->arg);
+        \Testo\Assert::same($captured->method, 'RemoveRemoteCluster');
+        \Testo\Assert::instanceOf($captured->arg, RemoveRemoteClusterRequest::class);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function listClusters(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -163,11 +162,11 @@ final class OperatorClientTestCase extends TestCase
 
         $client->ListClusters(new ListClustersRequest());
 
-        self::assertSame('ListClusters', $captured->method);
-        self::assertInstanceOf(ListClustersRequest::class, $captured->arg);
+        \Testo\Assert::same($captured->method, 'ListClusters');
+        \Testo\Assert::instanceOf($captured->arg, ListClustersRequest::class);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function getNexusEndpoint(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -176,11 +175,11 @@ final class OperatorClientTestCase extends TestCase
 
         $client->GetNexusEndpoint(new GetNexusEndpointRequest());
 
-        self::assertSame('GetNexusEndpoint', $captured->method);
-        self::assertInstanceOf(GetNexusEndpointRequest::class, $captured->arg);
+        \Testo\Assert::same($captured->method, 'GetNexusEndpoint');
+        \Testo\Assert::instanceOf($captured->arg, GetNexusEndpointRequest::class);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function createNexusEndpoint(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -189,11 +188,11 @@ final class OperatorClientTestCase extends TestCase
 
         $client->CreateNexusEndpoint(new CreateNexusEndpointRequest());
 
-        self::assertSame('CreateNexusEndpoint', $captured->method);
-        self::assertInstanceOf(CreateNexusEndpointRequest::class, $captured->arg);
+        \Testo\Assert::same($captured->method, 'CreateNexusEndpoint');
+        \Testo\Assert::instanceOf($captured->arg, CreateNexusEndpointRequest::class);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function updateNexusEndpoint(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -202,11 +201,11 @@ final class OperatorClientTestCase extends TestCase
 
         $client->UpdateNexusEndpoint(new UpdateNexusEndpointRequest());
 
-        self::assertSame('UpdateNexusEndpoint', $captured->method);
-        self::assertInstanceOf(UpdateNexusEndpointRequest::class, $captured->arg);
+        \Testo\Assert::same($captured->method, 'UpdateNexusEndpoint');
+        \Testo\Assert::instanceOf($captured->arg, UpdateNexusEndpointRequest::class);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function deleteNexusEndpoint(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -215,11 +214,11 @@ final class OperatorClientTestCase extends TestCase
 
         $client->DeleteNexusEndpoint(new DeleteNexusEndpointRequest());
 
-        self::assertSame('DeleteNexusEndpoint', $captured->method);
-        self::assertInstanceOf(DeleteNexusEndpointRequest::class, $captured->arg);
+        \Testo\Assert::same($captured->method, 'DeleteNexusEndpoint');
+        \Testo\Assert::instanceOf($captured->arg, DeleteNexusEndpointRequest::class);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function listNexusEndpoints(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -228,11 +227,11 @@ final class OperatorClientTestCase extends TestCase
 
         $client->ListNexusEndpoints(new ListNexusEndpointsRequest());
 
-        self::assertSame('ListNexusEndpoints', $captured->method);
-        self::assertInstanceOf(ListNexusEndpointsRequest::class, $captured->arg);
+        \Testo\Assert::same($captured->method, 'ListNexusEndpoints');
+        \Testo\Assert::instanceOf($captured->arg, ListNexusEndpointsRequest::class);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function customContextIsPassedToInterceptor(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -242,10 +241,10 @@ final class OperatorClientTestCase extends TestCase
         $ctx = $client->getContext()->withMetadata(['x-custom' => ['value']]);
         $client->ListClusters(new ListClustersRequest(), $ctx);
 
-        self::assertSame(['value'], $captured->ctx->getMetadata()['x-custom'] ?? null);
+        \Testo\Assert::same($captured->ctx->getMetadata()['x-custom'] ?? null, ['value']);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function authKeyIsInjectedIntoContext(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -255,10 +254,10 @@ final class OperatorClientTestCase extends TestCase
         $client = $client->withAuthKey('operator-key');
         $client->ListClusters(new ListClustersRequest());
 
-        self::assertSame(['Bearer operator-key'], $captured->ctx->getMetadata()['Authorization'] ?? null);
+        \Testo\Assert::same($captured->ctx->getMetadata()['Authorization'] ?? null, ['Bearer operator-key']);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function withoutAuthKeyNoAuthorizationHeader(): void
     {
         [$captured, $client] = $this->createInterceptedClient(
@@ -267,10 +266,10 @@ final class OperatorClientTestCase extends TestCase
 
         $client->ListClusters(new ListClustersRequest());
 
-        self::assertArrayNotHasKey('Authorization', $captured->ctx->getMetadata());
+        \Testo\Assert::array($captured->ctx->getMetadata())->doesNotHaveKeys('Authorization');
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function withContextReturnsNewImmutableInstance(): void
     {
         [, $client] = $this->createInterceptedClient(
@@ -280,12 +279,12 @@ final class OperatorClientTestCase extends TestCase
         $ctx = $client->getContext()->withMetadata(['foo' => ['bar']]);
         $client2 = $client->withContext($ctx);
 
-        self::assertNotSame($client, $client2);
-        self::assertSame($ctx, $client2->getContext());
-        self::assertNotSame($ctx, $client->getContext());
+        \Testo\Assert::notSame($client2, $client);
+        \Testo\Assert::same($client2->getContext(), $ctx);
+        \Testo\Assert::notSame($client->getContext(), $ctx);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function withAuthKeyReturnsNewImmutableInstance(): void
     {
         [, $client] = $this->createInterceptedClient(
@@ -294,10 +293,10 @@ final class OperatorClientTestCase extends TestCase
 
         $client2 = $client->withAuthKey('key');
 
-        self::assertNotSame($client, $client2);
+        \Testo\Assert::notSame($client2, $client);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function closeDisconnectsConnection(): void
     {
         $client = (new OperatorClient(static fn() => new class extends ApiOperatorServiceClient {
@@ -313,27 +312,27 @@ final class OperatorClientTestCase extends TestCase
 
         $client->close();
 
-        self::assertFalse($client->getConnection()->isConnected());
+        \Testo\Assert::false($client->getConnection()->isConnected());
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function implementsGrpcClientInterface(): void
     {
         [, $client] = $this->createInterceptedClient(
             static fn() => new ListClustersResponse(),
         );
 
-        self::assertInstanceOf(GrpcClientInterface::class, $client);
+        \Testo\Assert::instanceOf($client, GrpcClientInterface::class);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function implementsOperatorClientInterface(): void
     {
         [, $client] = $this->createInterceptedClient(
             static fn() => new ListClustersResponse(),
         );
 
-        self::assertInstanceOf(OperatorClientInterface::class, $client);
+        \Testo\Assert::instanceOf($client, OperatorClientInterface::class);
     }
 
     /**

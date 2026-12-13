@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Workflow;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Internal\Workflow\Process\DeferredGenerator;
 
 /**
  * @psalm-type Action = 'current'|'send'|'key'|'next'|'valid'|'rewind'|'getReturn'
  */
-final class DeferredGeneratorTestCase extends TestCase
+final class DeferredGeneratorTestCase
 {
+    #[\Testo\Test]
     public function testSimple(): void
     {
         $this->compare(
@@ -32,6 +32,7 @@ final class DeferredGeneratorTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testCompareSendingValues(): void
     {
         $this->compare(
@@ -50,6 +51,7 @@ final class DeferredGeneratorTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testCompareThrowingExceptions(): void
     {
         $this->compare(
@@ -71,6 +73,7 @@ final class DeferredGeneratorTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testCompareReturn(): void
     {
         $this->compare(
@@ -85,6 +88,7 @@ final class DeferredGeneratorTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testCompareEmpty(): void
     {
         $this->compare(
@@ -99,6 +103,7 @@ final class DeferredGeneratorTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testCompareEmptyReturn(): void
     {
         $this->compare(
@@ -114,6 +119,7 @@ final class DeferredGeneratorTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testCompareEmptyThrow(): void
     {
         $this->compare(
@@ -125,6 +131,7 @@ final class DeferredGeneratorTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testCompareEmptyThrowValid(): void
     {
         $this->compare(
@@ -136,6 +143,7 @@ final class DeferredGeneratorTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testCompareEmptyThrowGetKey(): void
     {
         $this->compare(
@@ -147,31 +155,34 @@ final class DeferredGeneratorTestCase extends TestCase
         );
     }
 
+    #[\Testo\Test]
     public function testLazyNotGeneratorValidGetReturn(): void
     {
         $lazy = DeferredGenerator::fromHandler(fn() => 42, EncodedValues::empty());
 
-        $this->assertFalse($lazy->valid());
-        $this->assertSame(42, $lazy->getReturn());
+        \Testo\Assert::false($lazy->valid());
+        \Testo\Assert::same($lazy->getReturn(), 42);
     }
 
+    #[\Testo\Test]
     public function testLazyNotGeneratorCurrent(): void
     {
         $lazy = DeferredGenerator::fromHandler(fn() => 42, EncodedValues::empty());
 
-        $this->assertNull($lazy->current());
+        \Testo\Assert::null($lazy->current());
     }
 
+    #[\Testo\Test]
     public function testLazyNotGeneratorWithException(): void
     {
         $lazy = DeferredGenerator::fromHandler(fn() => throw new \Exception('foo'), EncodedValues::empty());
 
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('foo');
+        \Testo\Expect::exception(\Exception::class)->withMessageContaining('foo');
 
         $lazy->current();
     }
 
+    #[\Testo\Test]
     public function testLazyNotGeneratorWithException2(): void
     {
         $lazy = DeferredGenerator::fromHandler(fn() => throw new \Exception('foo'), EncodedValues::empty());
@@ -182,9 +193,10 @@ final class DeferredGeneratorTestCase extends TestCase
             // ignore
         }
 
-        $this->assertNull($lazy->current());
+        \Testo\Assert::null($lazy->current());
     }
 
+    #[\Testo\Test]
     public function testLazyOnGeneratorHandler(): void
     {
         $lazy = DeferredGenerator::fromHandler(static function () {
@@ -194,14 +206,15 @@ final class DeferredGeneratorTestCase extends TestCase
 
         try {
             $lazy->current();
-            $this->fail('Exception was not thrown');
+            \Testo\Assert::fail('Exception was not thrown');
         } catch (\LogicException) {
             // ignore
         }
 
-        $this->assertNull($lazy->current());
+        \Testo\Assert::null($lazy->current());
     }
 
+    #[\Testo\Test]
     public function testGetResultFromNotStartedGenerator(): void
     {
         $closure = fn() => (function () {
@@ -210,7 +223,7 @@ final class DeferredGeneratorTestCase extends TestCase
 
         $handler = DeferredGenerator::fromHandler($closure, EncodedValues::empty());
 
-        $this->expectException(\LogicException::class);
+        \Testo\Expect::exception(\LogicException::class);
         $handler->getReturn();
     }
 
@@ -262,25 +275,25 @@ final class DeferredGeneratorTestCase extends TestCase
                 # ignore
             }
 
-            $this->assertSame($result, $result2, "Generator and DeferredGenerator results differ [$i] `$method`");
-            $this->assertSame($result, $result3, "Generator and DeferredGenerator results differ [$i] `$method`");
+            \Testo\Assert::same($result2, $result, "Generator and DeferredGenerator results differ [$i] `$method`");
+            \Testo\Assert::same($result3, $result, "Generator and DeferredGenerator results differ [$i] `$method`");
             if ($caught) {
-                $this->assertNull($c1, "Error was caught twice [$i] `$method`");
-                $this->assertNull($c2, "Error was caught twice [$i] `$method`");
+                \Testo\Assert::null($c1, "Error was caught twice [$i] `$method`");
+                \Testo\Assert::null($c2, "Error was caught twice [$i] `$method`");
             }
             if ($e !== null) {
-                $this->assertNotNull($e2, "Generator and DeferredGenerator exceptions differ [$i] `$method`");
-                $this->assertNotNull($e3, "Generator and DeferredGenerator exceptions differ [$i] `$method`");
+                \Testo\Assert::notNull($e2, "Generator and DeferredGenerator exceptions differ [$i] `$method`");
+                \Testo\Assert::notNull($e3, "Generator and DeferredGenerator exceptions differ [$i] `$method`");
                 if (!$caught && !\in_array($method, ['rewind'], true)) {
-                    $this->assertNotNull($c1, "Error was not caught [$i] `$method`");
-                    $this->assertNotNull($c2, "Error was not caught [$i] `$method`");
+                    \Testo\Assert::notNull($c1, "Error was not caught [$i] `$method`");
+                    \Testo\Assert::notNull($c2, "Error was not caught [$i] `$method`");
                     $caught = true;
                 }
             } else {
-                $this->assertNull($e2, "Generator and DeferredGenerator exceptions differ [$i] `$method`");
-                $this->assertNull($e3, "Generator and DeferredGenerator exceptions differ [$i] `$method`");
-                $this->assertNull($c1, "There must be no error caught [$i] `$method`");
-                $this->assertNull($c2, "There must be no error caught [$i] `$method`");
+                \Testo\Assert::null($e2, "Generator and DeferredGenerator exceptions differ [$i] `$method`");
+                \Testo\Assert::null($e3, "Generator and DeferredGenerator exceptions differ [$i] `$method`");
+                \Testo\Assert::null($c1, "There must be no error caught [$i] `$method`");
+                \Testo\Assert::null($c2, "There must be no error caught [$i] `$method`");
             }
         }
     }

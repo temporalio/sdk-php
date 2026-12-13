@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Framework\Expectation;
 
 use DateTimeImmutable;
-use PHPUnit\Framework\ExpectationFailedException;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Internal\Transport\Request\NewTimer;
 use Temporal\Worker\Transport\Command\CommandInterface;
@@ -43,10 +42,8 @@ final class Timer implements ExpectationInterface
 
     public function fail(): void
     {
-        throw new ExpectationFailedException(
-            $this->summary === null
+        \Testo\Assert::fail($this->summary === null
                 ? "Expected timer for $this->seconds seconds."
-                : "Expected timer for $this->seconds seconds with summary `$this->summary`.",
-        );
+                : "Expected timer for $this->seconds seconds with summary `$this->summary`.",);
     }
 }

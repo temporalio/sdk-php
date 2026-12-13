@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Workflow\Process;
 
-use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\TestCase;
 use React\Promise\PromiseInterface;
 use Temporal\Internal\Transport\ClientInterface;
 use Temporal\Internal\Workflow\Process\Scope;
@@ -19,26 +17,26 @@ use Temporal\Worker\Transport\Command\RequestInterface;
  * handler must NOT fire on registration: firing would call client->cancel() on the just-queued
  * command and silently strip the completion, leaving the workflow unable to finish.
  */
-final class ScopeOnRequestCancelTestCase extends TestCase
+final class ScopeOnRequestCancelTestCase
 {
-    #[Test]
+    #[\Testo\Test]
     public function nonCancellableRequestInCancelledScopeKeepsQueuedCommand(): void
     {
-        $client = $this->createMock(ClientInterface::class);
-        $client->method('isQueued')->willReturn(true);
-        $client->expects($this->never())->method('cancel');
-        $client->expects($this->never())->method('request');
+        $client = \JMac\Testing\Double::for(ClientInterface::class);
+        $client->allows('isQueued')->returns(true);
+        $client->expects('cancel')->never();
+        $client->expects('request')->never();
 
-        $context = $this->createMock(WorkflowContext::class);
-        $context->method('getClient')->willReturn($client);
+        $context = \JMac\Testing\Double::for(WorkflowContext::class);
+        $context->allows('getClient')->returns($client);
 
-        $request = $this->createMock(RequestInterface::class);
-        $request->method('getID')->willReturn(42);
+        $request = \JMac\Testing\Double::for(RequestInterface::class);
+        $request->allows('getID')->returns(42);
 
-        $scope = new OnRequestProbeScope($context, $this->createMock(ScopeContext::class));
+        $scope = new OnRequestProbeScope($context, \JMac\Testing\Double::for(ScopeContext::class));
         $scope->cancel();
 
-        $scope->callOnRequest($request, $this->createMock(PromiseInterface::class), cancellable: false);
+        $scope->callOnRequest($request, \JMac\Testing\Double::for(PromiseInterface::class), cancellable: false);
     }
 }
 

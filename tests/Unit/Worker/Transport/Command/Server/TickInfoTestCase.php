@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Worker\Transport\Command\Server;
 
-use PHPUnit\Framework\Attributes\CoversClass;
 use Temporal\Tests\Unit\AbstractUnit;
 use Temporal\Worker\Transport\Command\Server\TickInfo;
 use Temporal\Workflow\WorkflowInfo;
 
-#[CoversClass(TickInfo::class)]
+#[\Testo\Codecov\Covers(TickInfo::class)]
 final class TickInfoTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testApplyToCopiesHistoryAndContinueAsNew(): void
     {
         $info = new WorkflowInfo();
@@ -24,11 +24,12 @@ final class TickInfoTestCase extends AbstractUnit
 
         $tick->applyTo($info);
 
-        self::assertSame(42, $info->historyLength);
-        self::assertSame(1024, $info->historySize);
-        self::assertTrue($info->shouldContinueAsNew);
+        \Testo\Assert::same($info->historyLength, 42);
+        \Testo\Assert::same($info->historySize, 1024);
+        \Testo\Assert::true($info->shouldContinueAsNew);
     }
 
+    #[\Testo\Test]
     public function testApplyToOverwritesPreviousValues(): void
     {
         $info = new WorkflowInfo();
@@ -38,8 +39,8 @@ final class TickInfoTestCase extends AbstractUnit
 
         (new TickInfo(time: new \DateTimeImmutable('2026-01-01T00:00:00+00:00')))->applyTo($info);
 
-        self::assertSame(0, $info->historyLength);
-        self::assertSame(0, $info->historySize);
-        self::assertFalse($info->shouldContinueAsNew);
+        \Testo\Assert::same($info->historyLength, 0);
+        \Testo\Assert::same($info->historySize, 0);
+        \Testo\Assert::false($info->shouldContinueAsNew);
     }
 }

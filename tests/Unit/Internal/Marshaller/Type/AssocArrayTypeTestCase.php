@@ -4,74 +4,73 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Marshaller\Type;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Marshaller\Type\AssocArrayType;
 
-#[CoversClass(AssocArrayType::class)]
-final class AssocArrayTypeTestCase extends TestCase
+#[\Testo\Codecov\Covers(AssocArrayType::class)]
+final class AssocArrayTypeTestCase
 {
+    #[\Testo\Test]
     public function testParseArrayWithoutInnerType(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new AssocArrayType($marshaller);
 
-        $this->assertSame(['a' => 1, 'b' => 2], $type->parse(['a' => 1, 'b' => 2], null));
+        \Testo\Assert::same($type->parse(['a' => 1, 'b' => 2], null), ['a' => 1, 'b' => 2]);
     }
 
+    #[\Testo\Test]
     public function testParseNonArrayThrows(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new AssocArrayType($marshaller);
 
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('must be a type of array');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('must be a type of array');
 
         $type->parse('not an array', null);
     }
 
+    #[\Testo\Test]
     public function testParseWithInnerType(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
-        $marshaller->method('unmarshal')->willReturnCallback(
-            fn(array $data, object $obj) => (object) $data,
-        );
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
+        $marshaller->allows('unmarshal')->resolves(fn(array $data, object $obj) => (object) $data);
         $type = new AssocArrayType($marshaller, \stdClass::class);
 
         $result = $type->parse(['key' => ['foo' => 'bar']], []);
 
-        $this->assertIsArray($result);
-        $this->assertCount(1, $result);
-        $this->assertEquals((object) ['foo' => 'bar'], $result['key']);
+        \Testo\Assert::array($result);
+        \Testo\Assert::count($result, 1);
+        \Testo\Assert::equals($result['key'], (object) ['foo' => 'bar']);
     }
 
+    #[\Testo\Test]
     public function testSerializeArrayWithoutInnerType(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new AssocArrayType($marshaller);
 
         $result = $type->serialize(['a' => 1, 'b' => 2]);
 
-        $this->assertEquals((object) ['a' => 1, 'b' => 2], $result);
+        \Testo\Assert::equals($result, (object) ['a' => 1, 'b' => 2]);
     }
 
+    #[\Testo\Test]
     public function testSerializeWithInnerType(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
-        $marshaller->method('marshal')->willReturnCallback(
-            fn(object $obj) => (array) $obj,
-        );
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
+        $marshaller->allows('marshal')->resolves(fn(object $obj) => (array) $obj);
         $type = new AssocArrayType($marshaller, \stdClass::class);
 
         $result = $type->serialize(['key' => (object) ['foo' => 'bar']]);
 
-        $this->assertEquals((object) ['key' => ['foo' => 'bar']], $result);
+        \Testo\Assert::equals($result, (object) ['key' => ['foo' => 'bar']]);
     }
 
+    #[\Testo\Test]
     public function testSerializeIterableWithoutInnerType(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $type = new AssocArrayType($marshaller);
 
         $generator = (static function () {
@@ -81,6 +80,6 @@ final class AssocArrayTypeTestCase extends TestCase
 
         $result = $type->serialize($generator);
 
-        $this->assertEquals((object) ['a' => 1, 'b' => 2], $result);
+        \Testo\Assert::equals($result, (object) ['a' => 1, 'b' => 2]);
     }
 }

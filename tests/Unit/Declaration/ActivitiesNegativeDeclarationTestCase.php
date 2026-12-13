@@ -11,32 +11,26 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Declaration;
 
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\TestDox;
 use Temporal\Internal\Declaration\Reader\ActivityReader;
 use Temporal\Tests\Unit\Declaration\Fixture\ActivityNamesDuplication;
 use Temporal\Tests\Unit\Declaration\Fixture\ActivityWithPrivateMethod;
 use Temporal\Tests\Unit\Declaration\Fixture\ActivityWithProtectedMethod;
 use Temporal\Tests\Unit\Declaration\Fixture\ActivityWithPublicStaticMethod;
 
-/**
- * @group unit
- * @group declaration
- */
+#[\Testo\Filter\Group('unit', 'declaration')]
 class ActivitiesNegativeDeclarationTestCase extends AbstractDeclaration
 {
     /**
      * @param ActivityReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Checks for errors when reading activity class methods with the same name")]
-    #[DataProvider('activityReaderDataProvider')]
+    #[\Testo\Data\DataProvider('activityReaderDataProvider')]
+    #[\Testo\Test]
     public function testNameConflict(ActivityReader $reader): void
     {
         $reflection = new \ReflectionMethod(ActivityNamesDuplication::class, 'a');
 
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage(\vsprintf(
+        \Testo\Expect::exception(\LogicException::class)->withMessageContaining(\vsprintf(
             'An Activity method %s::b() with the same name "a" has already been previously ' .
             'registered in %s:%d',
             [
@@ -53,12 +47,11 @@ class ActivitiesNegativeDeclarationTestCase extends AbstractDeclaration
      * @param ActivityReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Checks for errors when declaring a private method with an activity method attribute declaration")]
-    #[DataProvider('activityReaderDataProvider')]
+    #[\Testo\Data\DataProvider('activityReaderDataProvider')]
+    #[\Testo\Test]
     public function testPrivateMethod(ActivityReader $reader): void
     {
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage(\vsprintf(
+        \Testo\Expect::exception(\LogicException::class)->withMessageContaining(\vsprintf(
             'An Activity method can only be a public non-static method, but %s::%s() does not meet these criteria',
             [
                 ActivityWithPrivateMethod::class,
@@ -73,12 +66,11 @@ class ActivitiesNegativeDeclarationTestCase extends AbstractDeclaration
      * @param ActivityReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Checks for errors when declaring a protected method with an activity method attribute declaration")]
-    #[DataProvider('activityReaderDataProvider')]
+    #[\Testo\Data\DataProvider('activityReaderDataProvider')]
+    #[\Testo\Test]
     public function testProtectedMethod(ActivityReader $reader): void
     {
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage(\vsprintf(
+        \Testo\Expect::exception(\LogicException::class)->withMessageContaining(\vsprintf(
             'An Activity method can only be a public non-static method, but %s::%s() does not meet these criteria',
             [
                 ActivityWithProtectedMethod::class,
@@ -93,12 +85,11 @@ class ActivitiesNegativeDeclarationTestCase extends AbstractDeclaration
      * @param ActivityReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Checks for errors when declaring a public static method with an activity method attribute declaration")]
-    #[DataProvider('activityReaderDataProvider')]
+    #[\Testo\Data\DataProvider('activityReaderDataProvider')]
+    #[\Testo\Test]
     public function testPublicStaticMethod(ActivityReader $reader): void
     {
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage(\vsprintf(
+        \Testo\Expect::exception(\LogicException::class)->withMessageContaining(\vsprintf(
             'An Activity method can only be a public non-static method, but %s::%s() does not meet these criteria',
             [
                 ActivityWithPublicStaticMethod::class,

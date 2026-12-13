@@ -16,6 +16,7 @@ use Temporal\Tests\Unit\DTO\AbstractDTOMarshalling;
 
 class ArrayTestCase extends AbstractDTOMarshalling
 {
+    #[\Testo\Test]
     public function testMarshalling(): void
     {
         $dto = new ArrayDto();
@@ -33,7 +34,7 @@ class ArrayTestCase extends AbstractDTOMarshalling
         $dto->assocOfType = ['foo' => (object)['baz' => 'bar']];
 
         $result = $this->marshal($dto);
-        $this->assertSame([
+        \Testo\Assert::same($result, [
             'foo' => ['foo'],
             'bar' => ['bar'],
             'baz' => null,
@@ -44,9 +45,10 @@ class ArrayTestCase extends AbstractDTOMarshalling
             'iterableNullable' => null,
             'assoc' => ['foo' => 'bar'],
             'assocOfType' => ['foo' => ['baz' => 'bar']],
-        ], $result);
+        ]);
     }
 
+    #[\Testo\Test]
     public function testUnmarshalling(): void
     {
         $dto = $this->unmarshal([
@@ -62,25 +64,26 @@ class ArrayTestCase extends AbstractDTOMarshalling
             'assocOfType' => ['key' => ['foo' => 'bar']],
         ], new ArrayDto());
 
-        $this->assertSame(['foo'], $dto->foo);
-        $this->assertSame(['bar'], $dto->bar);
-        $this->assertSame(null, $dto->baz);
-        $this->assertSame(['foo'], $dto->autoArray);
-        $this->assertSame(['bar'], $dto->nullableFoo);
-        $this->assertSame(['it'], $dto->iterable);
-        $this->assertSame(['itn'], $dto->iterableNullable);
-        $this->assertSame(null, $dto->nullableBar);
-        $this->assertSame(['foo' => 'bar'], $dto->assoc);
-        $this->assertEquals(['key' => (object)['foo' => 'bar']], $dto->assocOfType);
+        \Testo\Assert::same($dto->foo, ['foo']);
+        \Testo\Assert::same($dto->bar, ['bar']);
+        \Testo\Assert::same($dto->baz, null);
+        \Testo\Assert::same($dto->autoArray, ['foo']);
+        \Testo\Assert::same($dto->nullableFoo, ['bar']);
+        \Testo\Assert::same($dto->iterable, ['it']);
+        \Testo\Assert::same($dto->iterableNullable, ['itn']);
+        \Testo\Assert::same($dto->nullableBar, null);
+        \Testo\Assert::same($dto->assoc, ['foo' => 'bar']);
+        \Testo\Assert::equals($dto->assocOfType, ['key' => (object)['foo' => 'bar']]);
     }
 
+    #[\Testo\Test]
     public function testSetNullToNotNullable(): void
     {
         $dto = $this->unmarshal([
             'foo' => null,
         ], new ArrayDto());
 
-        self::assertSame([], $dto->foo);
+        \Testo\Assert::same($dto->foo, []);
     }
 
     protected function getTypeMatchers(): array

@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Client\GRPC;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\Test;
 use Temporal\Api\Cloud\Cloudservice\V1\CloudServiceClient as ApiCloudServiceClient;
 use Temporal\Api\Cloud\Cloudservice\V1\GetUsersRequest;
 use Temporal\Api\Cloud\Cloudservice\V1\GetUsersResponse;
@@ -19,53 +17,53 @@ use Temporal\Interceptor\GrpcClientInterceptor;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Tests\TestCase;
 
-#[CoversClass(CloudClient::class)]
+#[\Testo\Codecov\Covers(CloudClient::class)]
 final class CloudClientTestCase extends TestCase
 {
-    #[Test]
+    #[\Testo\Test]
     public function rpcIsDispatchedByMethodName(): void
     {
         [$captured, $client] = $this->createInterceptedClient();
 
         $response = $client->GetUsers((new GetUsersRequest())->setPageSize(10));
 
-        self::assertSame('GetUsers', $captured->method);
-        self::assertInstanceOf(GetUsersRequest::class, $captured->arg);
-        self::assertSame(10, $captured->arg->getPageSize());
-        self::assertSame('next-page', $response->getNextPageToken());
+        \Testo\Assert::same($captured->method, 'GetUsers');
+        \Testo\Assert::instanceOf($captured->arg, GetUsersRequest::class);
+        \Testo\Assert::same($captured->arg->getPageSize(), 10);
+        \Testo\Assert::same($response->getNextPageToken(), 'next-page');
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function apiVersionIsInjectedIntoContext(): void
     {
         [$captured, $client] = $this->createInterceptedClient();
 
         $client->withApiVersion('2024-05-13-00')->GetUsers(new GetUsersRequest());
 
-        self::assertSame(['2024-05-13-00'], $captured->ctx->getMetadata()['temporal-cloud-api-version'] ?? null);
+        \Testo\Assert::same($captured->ctx->getMetadata()['temporal-cloud-api-version'] ?? null, ['2024-05-13-00']);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function withoutApiVersionNoVersionHeader(): void
     {
         [$captured, $client] = $this->createInterceptedClient();
 
         $client->GetUsers(new GetUsersRequest());
 
-        self::assertArrayNotHasKey('temporal-cloud-api-version', $captured->ctx->getMetadata());
+        \Testo\Assert::array($captured->ctx->getMetadata())->doesNotHaveKeys('temporal-cloud-api-version');
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function apiVersionIsInjectedIntoPerCallContext(): void
     {
         [$captured, $client] = $this->createInterceptedClient();
 
         $client->withApiVersion('2024-05-13-00')->GetUsers(new GetUsersRequest(), Context::default()->withTimeout(5));
 
-        self::assertSame(['2024-05-13-00'], $captured->ctx->getMetadata()['temporal-cloud-api-version'] ?? null);
+        \Testo\Assert::same($captured->ctx->getMetadata()['temporal-cloud-api-version'] ?? null, ['2024-05-13-00']);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function apiVersionDoesNotOverrideExplicitContextHeader(): void
     {
         [$captured, $client] = $this->createInterceptedClient();
@@ -75,10 +73,10 @@ final class CloudClientTestCase extends TestCase
             ->withApiVersion('2024-05-13-00')
             ->GetUsers(new GetUsersRequest());
 
-        self::assertSame(['explicit'], $captured->ctx->getMetadata()['temporal-cloud-api-version'] ?? null);
+        \Testo\Assert::same($captured->ctx->getMetadata()['temporal-cloud-api-version'] ?? null, ['explicit']);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function apiVersionDoesNotOverrideExplicitPerCallHeader(): void
     {
         [$captured, $client] = $this->createInterceptedClient();
@@ -86,21 +84,21 @@ final class CloudClientTestCase extends TestCase
         $ctx = Context::default()->withMetadata(['temporal-cloud-api-version' => ['explicit']]);
         $client->withApiVersion('2024-05-13-00')->GetUsers(new GetUsersRequest(), $ctx);
 
-        self::assertSame(['explicit'], $captured->ctx->getMetadata()['temporal-cloud-api-version'] ?? null);
+        \Testo\Assert::same($captured->ctx->getMetadata()['temporal-cloud-api-version'] ?? null, ['explicit']);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function apiVersionIsCombinedWithAuthKey(): void
     {
         [$captured, $client] = $this->createInterceptedClient();
 
         $client->withApiVersion('2024-05-13-00')->withAuthKey('cloud-key')->GetUsers(new GetUsersRequest());
 
-        self::assertSame(['2024-05-13-00'], $captured->ctx->getMetadata()['temporal-cloud-api-version'] ?? null);
-        self::assertSame(['Bearer cloud-key'], $captured->ctx->getMetadata()['Authorization'] ?? null);
+        \Testo\Assert::same($captured->ctx->getMetadata()['temporal-cloud-api-version'] ?? null, ['2024-05-13-00']);
+        \Testo\Assert::same($captured->ctx->getMetadata()['Authorization'] ?? null, ['Bearer cloud-key']);
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function withApiVersionReturnsNewImmutableInstance(): void
     {
         [$captured, $client] = $this->createInterceptedClient();
@@ -108,17 +106,17 @@ final class CloudClientTestCase extends TestCase
         $client2 = $client->withApiVersion('2024-05-13-00');
         $client->GetUsers(new GetUsersRequest());
 
-        self::assertNotSame($client, $client2);
-        self::assertArrayNotHasKey('temporal-cloud-api-version', $captured->ctx->getMetadata());
+        \Testo\Assert::notSame($client2, $client);
+        \Testo\Assert::array($captured->ctx->getMetadata())->doesNotHaveKeys('temporal-cloud-api-version');
     }
 
-    #[Test]
+    #[\Testo\Test]
     public function implementsCloudClientInterface(): void
     {
         [, $client] = $this->createInterceptedClient();
 
-        self::assertInstanceOf(CloudClientInterface::class, $client);
-        self::assertInstanceOf(GrpcClientInterface::class, $client);
+        \Testo\Assert::instanceOf($client, CloudClientInterface::class);
+        \Testo\Assert::instanceOf($client, GrpcClientInterface::class);
     }
 
     /**

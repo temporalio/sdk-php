@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Common\EnvConfig\Client;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Common\EnvConfig\Client\ConfigCodec;
 
-#[CoversClass(ConfigCodec::class)]
-final class ConfigCodecTestCase extends TestCase
+#[\Testo\Codecov\Covers(ConfigCodec::class)]
+final class ConfigCodecTestCase
 {
+    #[\Testo\Test]
     public function testConstructorInitializesProperties(): void
     {
         // Arrange & Act
@@ -20,20 +19,22 @@ final class ConfigCodecTestCase extends TestCase
         );
 
         // Assert
-        self::assertSame('https://codec.example.com', $codec->endpoint);
-        self::assertSame('Bearer token123', $codec->auth);
+        \Testo\Assert::same($codec->endpoint, 'https://codec.example.com');
+        \Testo\Assert::same($codec->auth, 'Bearer token123');
     }
 
+    #[\Testo\Test]
     public function testConstructorWithNullValues(): void
     {
         // Arrange & Act
         $codec = new ConfigCodec();
 
         // Assert
-        self::assertNull($codec->endpoint);
-        self::assertNull($codec->auth);
+        \Testo\Assert::null($codec->endpoint);
+        \Testo\Assert::null($codec->auth);
     }
 
+    #[\Testo\Test]
     public function testMergeWithOverridesEndpoint(): void
     {
         // Arrange
@@ -50,10 +51,11 @@ final class ConfigCodecTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertSame('https://new.example.com', $merged->endpoint);
-        self::assertSame('Bearer old-token', $merged->auth);
+        \Testo\Assert::same($merged->endpoint, 'https://new.example.com');
+        \Testo\Assert::same($merged->auth, 'Bearer old-token');
     }
 
+    #[\Testo\Test]
     public function testMergeWithOverridesAuth(): void
     {
         // Arrange
@@ -70,10 +72,11 @@ final class ConfigCodecTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertSame('https://codec.example.com', $merged->endpoint);
-        self::assertSame('Bearer new-token', $merged->auth);
+        \Testo\Assert::same($merged->endpoint, 'https://codec.example.com');
+        \Testo\Assert::same($merged->auth, 'Bearer new-token');
     }
 
+    #[\Testo\Test]
     public function testMergeWithOverridesBothValues(): void
     {
         // Arrange
@@ -90,10 +93,11 @@ final class ConfigCodecTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertSame('https://new.example.com', $merged->endpoint);
-        self::assertSame('Bearer new-token', $merged->auth);
+        \Testo\Assert::same($merged->endpoint, 'https://new.example.com');
+        \Testo\Assert::same($merged->auth, 'Bearer new-token');
     }
 
+    #[\Testo\Test]
     public function testMergeWithNullOverrideKeepsBaseValues(): void
     {
         // Arrange
@@ -107,10 +111,11 @@ final class ConfigCodecTestCase extends TestCase
         $merged = $base->mergeWith($override);
 
         // Assert
-        self::assertSame('https://codec.example.com', $merged->endpoint);
-        self::assertSame('Bearer token123', $merged->auth);
+        \Testo\Assert::same($merged->endpoint, 'https://codec.example.com');
+        \Testo\Assert::same($merged->auth, 'Bearer token123');
     }
 
+    #[\Testo\Test]
     public function testPropertiesAreReadonly(): void
     {
         // Arrange
@@ -124,7 +129,7 @@ final class ConfigCodecTestCase extends TestCase
         $endpointProperty = $reflection->getProperty('endpoint');
         $authProperty = $reflection->getProperty('auth');
 
-        self::assertTrue($endpointProperty->isReadOnly());
-        self::assertTrue($authProperty->isReadOnly());
+        \Testo\Assert::true($endpointProperty->isReadOnly());
+        \Testo\Assert::true($authProperty->isReadOnly());
     }
 }

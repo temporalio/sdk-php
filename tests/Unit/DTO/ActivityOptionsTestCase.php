@@ -23,6 +23,7 @@ class ActivityOptionsTestCase extends AbstractDTOMarshalling
     /**
      * @throws \ReflectionException
      */
+    #[\Testo\Test]
     public function testMarshalling(): void
     {
         $dto = new ActivityOptions();
@@ -44,105 +45,117 @@ class ActivityOptionsTestCase extends AbstractDTOMarshalling
             'Summary' => '',
         ];
 
-        $this->assertSame($expected, $this->marshal($dto));
+        \Testo\Assert::same($this->marshal($dto), $expected);
     }
 
+    #[\Testo\Test]
     public function testTaskQueueChangesNotMutateState(): void
     {
         $dto = new ActivityOptions();
 
-        $this->assertNotSame($dto, $dto->withTaskQueue(Uuid::v4()));
+        \Testo\Assert::notSame($dto->withTaskQueue(Uuid::v4()), $dto);
     }
 
+    #[\Testo\Test]
     public function testScheduleToCloseTimeoutChangesNotMutateState(): void
     {
         $dto = new ActivityOptions();
 
-        $this->assertNotSame($dto, $dto->withScheduleToCloseTimeout(
+        \Testo\Assert::notSame($dto->withScheduleToCloseTimeout(
             CarbonInterval::days(42)
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testScheduleToStartTimeoutChangesNotMutateState(): void
     {
         $dto = new ActivityOptions();
 
-        $this->assertNotSame($dto, $dto->withScheduleToStartTimeout(
+        \Testo\Assert::notSame($dto->withScheduleToStartTimeout(
             CarbonInterval::days(42)
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testStartToCloseTimeoutChangesNotMutateState(): void
     {
         $dto = new ActivityOptions();
 
-        $this->assertNotSame($dto, $dto->withStartToCloseTimeout(
+        \Testo\Assert::notSame($dto->withStartToCloseTimeout(
             CarbonInterval::days(42)
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testHeartbeatTimeoutChangesNotMutateState(): void
     {
         $dto = new ActivityOptions();
 
-        $this->assertNotSame($dto, $dto->withHeartbeatTimeout(
+        \Testo\Assert::notSame($dto->withHeartbeatTimeout(
             CarbonInterval::days(42)
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testCancellationTypeChangesNotMutateState(): void
     {
         $dto = new ActivityOptions();
 
-        $this->assertNotSame($dto, $dto->withCancellationType(
+        \Testo\Assert::notSame($dto->withCancellationType(
             ActivityCancellationType::ABANDON
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testCancellationTypeChangesNotMutateStateUsingEnum(): void
     {
         $dto = new ActivityOptions();
 
         $new = $dto->withCancellationType(ActivityCancellationType::WaitCancellationCompleted);
-        $this->assertNotSame($dto, $new);
-        $this->assertSame(ActivityCancellationType::WAIT_CANCELLATION_COMPLETED, $new->cancellationType);
+        \Testo\Assert::notSame($new, $dto);
+        \Testo\Assert::same($new->cancellationType, ActivityCancellationType::WAIT_CANCELLATION_COMPLETED);
     }
 
+    #[\Testo\Test]
     public function testActivityIdChangesNotMutateState(): void
     {
         $dto = new ActivityOptions();
 
-        $this->assertNotSame($dto, $dto->withActivityId(
+        \Testo\Assert::notSame($dto->withActivityId(
             Uuid::v4()
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testRetryOptionsChangesNotMutateState(): void
     {
         $dto = new ActivityOptions();
 
-        $this->assertNotSame($dto, $dto->withRetryOptions(
+        \Testo\Assert::notSame($dto->withRetryOptions(
             RetryOptions::new()
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testMergeWithMethodRetryFillsDefaultRetryOptions(): void
     {
         $dto = ActivityOptions::new()
             ->withRetryOptions(RetryOptions::new())
             ->mergeWith(new MethodRetry(maximumAttempts: 5));
 
-        $this->assertSame(5, $dto->retryOptions->maximumAttempts);
+        \Testo\Assert::same($dto->retryOptions->maximumAttempts, 5);
     }
 
+    #[\Testo\Test]
     public function testMergeWithMethodRetryCreatesRetryOptionsWhenNull(): void
     {
         $dto = ActivityOptions::new()->mergeWith(new MethodRetry(maximumAttempts: 5));
 
-        $this->assertNotNull($dto->retryOptions);
-        $this->assertSame(5, $dto->retryOptions->maximumAttempts);
+        \Testo\Assert::notNull($dto->retryOptions);
+        \Testo\Assert::same($dto->retryOptions->maximumAttempts, 5);
     }
 
+    #[\Testo\Test]
     public function testMergeWithMethodRetryKeepsUserDefinedFields(): void
     {
         $methodRetry = new MethodRetry(maximumAttempts: 5, maximumInterval: 30);
@@ -150,22 +163,24 @@ class ActivityOptionsTestCase extends AbstractDTOMarshalling
             ->withRetryOptions(RetryOptions::new()->withMaximumAttempts(1))
             ->mergeWith($methodRetry);
 
-        $this->assertSame(1, $dto->retryOptions->maximumAttempts);
-        $this->assertSame($methodRetry->maximumInterval, $dto->retryOptions->maximumInterval);
+        \Testo\Assert::same($dto->retryOptions->maximumAttempts, 1);
+        \Testo\Assert::same($dto->retryOptions->maximumInterval, $methodRetry->maximumInterval);
     }
 
+    #[\Testo\Test]
     public function testMergeWithNullRetryDoesNotChangeRetryOptions(): void
     {
         $retry = RetryOptions::new()->withMaximumAttempts(7);
         $dto = ActivityOptions::new()->withRetryOptions($retry)->mergeWith(null);
 
-        $this->assertSame(7, $dto->retryOptions->maximumAttempts);
+        \Testo\Assert::same($dto->retryOptions->maximumAttempts, 7);
     }
 
+    #[\Testo\Test]
     public function testMergeWithDoesNotMutateState(): void
     {
         $dto = new ActivityOptions();
 
-        $this->assertNotSame($dto, $dto->mergeWith(new MethodRetry(maximumAttempts: 5)));
+        \Testo\Assert::notSame($dto->mergeWith(new MethodRetry(maximumAttempts: 5)), $dto);
     }
 }

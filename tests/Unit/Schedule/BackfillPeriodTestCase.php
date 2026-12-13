@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Schedule;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\Schedule\BackfillPeriod;
 use Temporal\Client\Schedule\Policy\ScheduleOverlapPolicy;
 
-#[CoversClass(\Temporal\Client\Schedule\BackfillPeriod::class)]
-class BackfillPeriodTestCase extends TestCase
+#[\Testo\Codecov\Covers(\Temporal\Client\Schedule\BackfillPeriod::class)]
+class BackfillPeriodTestCase
 {
+    #[\Testo\Test]
     public function testCreateFromDatetimeImmutable(): void
     {
         $period = BackfillPeriod::new(
@@ -20,11 +19,12 @@ class BackfillPeriodTestCase extends TestCase
             ScheduleOverlapPolicy::CancelOther,
         );
 
-        $this->assertSame('2021-01-01T00:00:00+00:00', $period->startTime->format(\DateTimeInterface::ATOM));
-        $this->assertSame('2021-01-02T00:00:00+00:00', $period->endTime->format(\DateTimeInterface::ATOM));
-        $this->assertSame(ScheduleOverlapPolicy::CancelOther, $period->overlapPolicy);
+        \Testo\Assert::same($period->startTime->format(\DateTimeInterface::ATOM), '2021-01-01T00:00:00+00:00');
+        \Testo\Assert::same($period->endTime->format(\DateTimeInterface::ATOM), '2021-01-02T00:00:00+00:00');
+        \Testo\Assert::same($period->overlapPolicy, ScheduleOverlapPolicy::CancelOther);
     }
 
+    #[\Testo\Test]
     public function testCreateFromString(): void
     {
         $period = BackfillPeriod::new(
@@ -33,23 +33,25 @@ class BackfillPeriodTestCase extends TestCase
             ScheduleOverlapPolicy::Unspecified,
         );
 
-        $this->assertSame('2021-01-01T00:00:00+00:00', $period->startTime->format(\DateTimeInterface::ATOM));
-        $this->assertSame('2021-01-02T00:00:00+00:00', $period->endTime->format(\DateTimeInterface::ATOM));
-        $this->assertSame(ScheduleOverlapPolicy::Unspecified, $period->overlapPolicy);
+        \Testo\Assert::same($period->startTime->format(\DateTimeInterface::ATOM), '2021-01-01T00:00:00+00:00');
+        \Testo\Assert::same($period->endTime->format(\DateTimeInterface::ATOM), '2021-01-02T00:00:00+00:00');
+        \Testo\Assert::same($period->overlapPolicy, ScheduleOverlapPolicy::Unspecified);
     }
 
+    #[\Testo\Test]
     public function testWithStartTimeString(): void
     {
         $init = BackfillPeriod::new('2021-01-01T00:00:00+00:00', '2021-01-02T00:00:00+00:00');
 
         $period = $init->withStartTime('2021-05-01T00:00:00+00:00');
 
-        $this->assertNotSame($init, $period);
-        $this->assertSame('2021-05-01T00:00:00+00:00', $period->startTime->format(\DateTimeInterface::ATOM));
-        $this->assertSame('2021-01-02T00:00:00+00:00', $period->endTime->format(\DateTimeInterface::ATOM));
-        $this->assertSame(ScheduleOverlapPolicy::Unspecified, $period->overlapPolicy);
+        \Testo\Assert::notSame($period, $init);
+        \Testo\Assert::same($period->startTime->format(\DateTimeInterface::ATOM), '2021-05-01T00:00:00+00:00');
+        \Testo\Assert::same($period->endTime->format(\DateTimeInterface::ATOM), '2021-01-02T00:00:00+00:00');
+        \Testo\Assert::same($period->overlapPolicy, ScheduleOverlapPolicy::Unspecified);
     }
 
+    #[\Testo\Test]
     public function testWithStartTimeDatetimeImmutable(): void
     {
         $init = BackfillPeriod::new('2021-01-01T00:00:00+00:00', '2021-01-02T00:00:00+00:00');
@@ -58,24 +60,26 @@ class BackfillPeriodTestCase extends TestCase
             $dto = \DateTimeImmutable::createFromFormat(\DateTimeInterface::ATOM, '2021-05-01T00:00:00+00:00'),
         );
 
-        $this->assertNotSame($init, $period);
-        $this->assertSame($dto, $period->startTime);
-        $this->assertSame('2021-01-02T00:00:00+00:00', $period->endTime->format(\DateTimeInterface::ATOM));
-        $this->assertSame(ScheduleOverlapPolicy::Unspecified, $period->overlapPolicy);
+        \Testo\Assert::notSame($period, $init);
+        \Testo\Assert::same($period->startTime, $dto);
+        \Testo\Assert::same($period->endTime->format(\DateTimeInterface::ATOM), '2021-01-02T00:00:00+00:00');
+        \Testo\Assert::same($period->overlapPolicy, ScheduleOverlapPolicy::Unspecified);
     }
 
+    #[\Testo\Test]
     public function testWithEndTimeString(): void
     {
         $init = BackfillPeriod::new('2021-01-01T00:00:00+00:00', '2021-01-02T00:00:00+00:00');
 
         $period = $init->withEndTime('2021-05-01T00:00:00+00:00');
 
-        $this->assertNotSame($init, $period);
-        $this->assertSame('2021-01-01T00:00:00+00:00', $period->startTime->format(\DateTimeInterface::ATOM));
-        $this->assertSame('2021-05-01T00:00:00+00:00', $period->endTime->format(\DateTimeInterface::ATOM));
-        $this->assertSame(ScheduleOverlapPolicy::Unspecified, $period->overlapPolicy);
+        \Testo\Assert::notSame($period, $init);
+        \Testo\Assert::same($period->startTime->format(\DateTimeInterface::ATOM), '2021-01-01T00:00:00+00:00');
+        \Testo\Assert::same($period->endTime->format(\DateTimeInterface::ATOM), '2021-05-01T00:00:00+00:00');
+        \Testo\Assert::same($period->overlapPolicy, ScheduleOverlapPolicy::Unspecified);
     }
 
+    #[\Testo\Test]
     public function testWithEndTimeDatetimeImmutable(): void
     {
         $init = BackfillPeriod::new('2021-01-01T00:00:00+00:00', '2021-01-02T00:00:00+00:00');
@@ -84,22 +88,23 @@ class BackfillPeriodTestCase extends TestCase
             $dto = \DateTimeImmutable::createFromFormat(\DateTimeInterface::ATOM, '2021-05-01T00:00:00+00:00'),
         );
 
-        $this->assertNotSame($init, $period);
-        $this->assertSame('2021-01-01T00:00:00+00:00', $period->startTime->format(\DateTimeInterface::ATOM));
-        $this->assertSame($dto, $period->endTime);
-        $this->assertSame(ScheduleOverlapPolicy::Unspecified, $period->overlapPolicy);
+        \Testo\Assert::notSame($period, $init);
+        \Testo\Assert::same($period->startTime->format(\DateTimeInterface::ATOM), '2021-01-01T00:00:00+00:00');
+        \Testo\Assert::same($period->endTime, $dto);
+        \Testo\Assert::same($period->overlapPolicy, ScheduleOverlapPolicy::Unspecified);
     }
 
+    #[\Testo\Test]
     public function testWithOverlapPolicy(): void
     {
         $init = BackfillPeriod::new('2021-01-01T00:00:00+00:00', '2021-01-02T00:00:00+00:00');
 
         $period = $init->withOverlapPolicy(ScheduleOverlapPolicy::CancelOther);
 
-        $this->assertNotSame($init, $period);
-        $this->assertSame(ScheduleOverlapPolicy::Unspecified, $init->overlapPolicy, 'init overlap policy');
-        $this->assertSame('2021-01-01T00:00:00+00:00', $period->startTime->format(\DateTimeInterface::ATOM));
-        $this->assertSame('2021-01-02T00:00:00+00:00', $period->endTime->format(\DateTimeInterface::ATOM));
-        $this->assertSame(ScheduleOverlapPolicy::CancelOther, $period->overlapPolicy);
+        \Testo\Assert::notSame($period, $init);
+        \Testo\Assert::same($init->overlapPolicy, ScheduleOverlapPolicy::Unspecified, 'init overlap policy');
+        \Testo\Assert::same($period->startTime->format(\DateTimeInterface::ATOM), '2021-01-01T00:00:00+00:00');
+        \Testo\Assert::same($period->endTime->format(\DateTimeInterface::ATOM), '2021-01-02T00:00:00+00:00');
+        \Testo\Assert::same($period->overlapPolicy, ScheduleOverlapPolicy::CancelOther);
     }
 }

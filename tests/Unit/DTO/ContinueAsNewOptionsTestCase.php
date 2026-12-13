@@ -18,6 +18,7 @@ class ContinueAsNewOptionsTestCase extends AbstractDTOMarshalling
     /**
      * @throws \ReflectionException
      */
+    #[\Testo\Test]
     public function testMarshalling(): void
     {
         $dto = new ContinueAsNewOptions();
@@ -28,6 +29,6 @@ class ContinueAsNewOptionsTestCase extends AbstractDTOMarshalling
             'WorkflowTaskTimeout' => 0,
         ];
 
-        $this->assertSame($expected, $this->marshal($dto));
+        \Testo\Assert::same($this->marshal($dto), $expected);
     }
 }

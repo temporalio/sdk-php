@@ -17,10 +17,7 @@ use Temporal\Internal\Declaration\Reader\ActivityReader;
 use Temporal\Internal\Declaration\Reader\WorkflowReader;
 use Temporal\Tests\Unit\AbstractUnit;
 
-/**
- * @group unit
- * @group declaration
- */
+#[\Testo\Filter\Group('unit', 'declaration')]
 abstract class AbstractDeclaration extends AbstractUnit
 {
     /**

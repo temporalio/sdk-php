@@ -11,17 +11,12 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Declaration;
 
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\TestDox;
 use Temporal\Internal\Declaration\Prototype\ActivityPrototype;
 use Temporal\Internal\Declaration\Reader\ActivityReader;
 use Temporal\Tests\Unit\Declaration\Fixture\ActivitiesWithPublicMethods;
 use Temporal\Tests\Unit\Declaration\Fixture\ChildActivityMethods;
 
-/**
- * @group unit
- * @group declaration
- */
+#[\Testo\Filter\Group('unit', 'declaration')]
 class ActivityDeclarationTestCase extends AbstractDeclaration
 {
     /**
@@ -37,31 +32,31 @@ class ActivityDeclarationTestCase extends AbstractDeclaration
      * @param ActivityReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading activities (should return activity prototypes for all non-static public methods)")]
-    #[DataProvider('activityReaderDataProvider')]
+    #[\Testo\Data\DataProvider('activityReaderDataProvider')]
+    #[\Testo\Test]
     public function testActivitiesFromPublicNonStaticMethods(ActivityReader $reader): void
     {
         $prototypes = $reader->fromClass(ActivitiesWithPublicMethods::class);
 
-        $this->assertCount(3, $prototypes);
+        \Testo\Assert::count($prototypes, 3);
 
-        $this->assertSame(['a', 'b', 'c'], $this->arrayToActivityNames($prototypes));
+        \Testo\Assert::same($this->arrayToActivityNames($prototypes), ['a', 'b', 'c']);
     }
 
     /**
      * @param ActivityReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox('')]
-    #[DataProvider('activityReaderDataProvider')]
+    #[\Testo\Data\DataProvider('activityReaderDataProvider')]
+    #[\Testo\Test]
     public function testInheritedActivities(ActivityReader $reader): void
     {
         $prototypes = $reader->fromClass(ChildActivityMethods::class);
 
-        $this->assertCount(3, $prototypes);
+        \Testo\Assert::count($prototypes, 3);
 
         $names = $this->arrayToActivityNames($prototypes);
 
-        $this->assertSame(['activityMethodFromInterface', 'prefix.alternativeActivityName', 'activityMethod'], $names);
+        \Testo\Assert::same($names, ['activityMethodFromInterface', 'prefix.alternativeActivityName', 'activityMethod']);
     }
 }

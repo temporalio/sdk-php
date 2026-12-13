@@ -4,39 +4,39 @@ declare(strict_types=1);
 
 namespace Schedule;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Client\Schedule\BackfillPeriod;
 use Temporal\Client\Schedule\Policy\ScheduleOverlapPolicy;
 use Temporal\Client\Schedule\ScheduleOptions;
 use Temporal\DataConverter\EncodedCollection;
 
-#[CoversClass(\Temporal\Client\Schedule\ScheduleOptions::class)]
-class ScheduleOptionsTestCase extends TestCase
+#[\Testo\Codecov\Covers(\Temporal\Client\Schedule\ScheduleOptions::class)]
+class ScheduleOptionsTestCase
 {
+    #[\Testo\Test]
     public function testWithNamespace(): void
     {
         $init = ScheduleOptions::new();
 
         $new = $init->withNamespace('foo');
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertNull($init->namespace, 'default value was not changed');
-        $this->assertSame('foo', $new->namespace);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::null($init->namespace, 'default value was not changed');
+        \Testo\Assert::same($new->namespace, 'foo');
     }
 
+    #[\Testo\Test]
     public function testWithTriggerImmediately(): void
     {
         $init = ScheduleOptions::new();
 
         $new = $init->withTriggerImmediately(true);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertFalse($init->triggerImmediately, 'default value was not changed');
-        $this->assertTrue($new->triggerImmediately);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::false($init->triggerImmediately, 'default value was not changed');
+        \Testo\Assert::true($new->triggerImmediately);
     }
 
+    #[\Testo\Test]
     public function testWithBackfills(): void
     {
         $init = ScheduleOptions::new();
@@ -47,11 +47,12 @@ class ScheduleOptionsTestCase extends TestCase
 
         $new = $init->withBackfills(...$values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertSame([], $init->backfills, 'value was not changed');
-        $this->assertSame($values, $new->backfills);
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::same($init->backfills, [], 'value was not changed');
+        \Testo\Assert::same($new->backfills, $values);
     }
 
+    #[\Testo\Test]
     public function testWithAddedBackfills(): void
     {
         $init = ScheduleOptions::new();
@@ -63,11 +64,11 @@ class ScheduleOptionsTestCase extends TestCase
         $new0 = $init->withAddedBackfill($values[0]);
         $new1 = $new0->withAddedBackfill($values[1]);
 
-        $this->assertNotSame($init, $new0, 'immutable method clones object');
-        $this->assertNotSame($new1, $new0, 'immutable method clones object');
-        $this->assertSame([], $init->backfills, 'default value was not changed');
-        $this->assertSame([$values[0]], $new0->backfills);
-        $this->assertSame($values, $new1->backfills);
+        \Testo\Assert::notSame($new0, $init, 'immutable method clones object');
+        \Testo\Assert::notSame($new0, $new1, 'immutable method clones object');
+        \Testo\Assert::same($init->backfills, [], 'default value was not changed');
+        \Testo\Assert::same($new0->backfills, [$values[0]]);
+        \Testo\Assert::same($new1->backfills, $values);
     }
 
     public static function provideEncodedValues(): iterable
@@ -91,7 +92,8 @@ class ScheduleOptionsTestCase extends TestCase
         yield 'clear' => [[], [], ['foo' => 'bar'], ['foo' => 'bar']];
     }
 
-    #[DataProvider('provideEncodedValues')]
+    #[\Testo\Data\DataProvider('provideEncodedValues')]
+    #[\Testo\Test]
     public function testWithMemo(mixed $values, array $expect, mixed $initValues = null, array $initExpect = []): void
     {
         $init = ScheduleOptions::new();
@@ -99,14 +101,15 @@ class ScheduleOptionsTestCase extends TestCase
 
         $new = $init->withMemo($values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(\count($initExpect), $init->memo, 'init value was not changed');
-        $this->assertSame($initExpect, $init->memo->getValues(), 'init value was not changed');
-        $this->assertCount(\count($expect), $new->memo);
-        $this->assertSame($expect, $new->memo->getValues());
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->memo, \count($initExpect), 'init value was not changed');
+        \Testo\Assert::same($init->memo->getValues(), $initExpect, 'init value was not changed');
+        \Testo\Assert::count($new->memo, \count($expect));
+        \Testo\Assert::same($new->memo->getValues(), $expect);
     }
 
-    #[DataProvider('provideEncodedValues')]
+    #[\Testo\Data\DataProvider('provideEncodedValues')]
+    #[\Testo\Test]
     public function testWithSearchAttributes(mixed $values, array $expect, mixed $initValues = null, array $initExpect = []): void
     {
         $init = ScheduleOptions::new();
@@ -114,10 +117,10 @@ class ScheduleOptionsTestCase extends TestCase
 
         $new = $init->withSearchAttributes($values);
 
-        $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertCount(\count($initExpect), $init->searchAttributes, 'init value was not changed');
-        $this->assertSame($initExpect, $init->searchAttributes->getValues(), 'init value was not changed');
-        $this->assertCount(\count($expect), $new->searchAttributes);
-        $this->assertSame($expect, $new->searchAttributes->getValues());
+        \Testo\Assert::notSame($new, $init, 'immutable method clones object');
+        \Testo\Assert::count($init->searchAttributes, \count($initExpect), 'init value was not changed');
+        \Testo\Assert::same($init->searchAttributes->getValues(), $initExpect, 'init value was not changed');
+        \Testo\Assert::count($new->searchAttributes, \count($expect));
+        \Testo\Assert::same($new->searchAttributes->getValues(), $expect);
     }
 }

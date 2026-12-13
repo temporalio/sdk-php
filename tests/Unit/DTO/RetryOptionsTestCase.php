@@ -19,6 +19,7 @@ class RetryOptionsTestCase extends AbstractDTOMarshalling
     /**
      * @throws \ReflectionException
      */
+    #[\Testo\Test]
     public function testMarshallingDefaultValues(): void
     {
         $dto = new RetryOptions();
@@ -31,16 +32,17 @@ class RetryOptionsTestCase extends AbstractDTOMarshalling
             'non_retryable_error_types' => [],
         ];
 
-        $this->assertSame($expected, $result = $this->marshal($dto));
+        \Testo\Assert::same($result = $this->marshal($dto), $expected);
         $json = \json_encode($result);
 
         /** @var RetryPolicy $message */
         $message = new RetryPolicy();
         $message->mergeFromJsonString($json);
 
-        $this->assertSame(2.0, $message->getBackoffCoefficient());
+        \Testo\Assert::same($message->getBackoffCoefficient(), 2.0);
     }
 
+    #[\Testo\Test]
     public function testMarshallingIntervals(): void
     {
         $dto = RetryOptions::new()
@@ -57,9 +59,10 @@ class RetryOptionsTestCase extends AbstractDTOMarshalling
             'non_retryable_error_types' => [],
         ];
 
-        $this->assertSame($expected, $this->marshal($dto));
+        \Testo\Assert::same($this->marshal($dto), $expected);
     }
 
+    #[\Testo\Test]
     public function testUnmarshalLegacyIntervals(): void
     {
         $expected = [
@@ -72,9 +75,9 @@ class RetryOptionsTestCase extends AbstractDTOMarshalling
 
         $this->unmarshal($expected, $unmarshalled = new RetryOptions());
 
-        self::assertSame(10.0, (float)$unmarshalled->initialInterval->totalSeconds);
-        self::assertSame(15.0, (float)$unmarshalled->maximumInterval->totalSeconds);
-        self::assertSame(3.0, $unmarshalled->backoffCoefficient);
-        self::assertSame(5, $unmarshalled->maximumAttempts);
+        \Testo\Assert::same((float)$unmarshalled->initialInterval->totalSeconds, 10.0);
+        \Testo\Assert::same((float)$unmarshalled->maximumInterval->totalSeconds, 15.0);
+        \Testo\Assert::same($unmarshalled->backoffCoefficient, 3.0);
+        \Testo\Assert::same($unmarshalled->maximumAttempts, 5);
     }
 }

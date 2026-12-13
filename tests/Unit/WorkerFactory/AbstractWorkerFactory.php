@@ -13,10 +13,7 @@ namespace Temporal\Tests\Unit\WorkerFactory;
 
 use Temporal\Tests\Unit\AbstractUnit;
 
-/**
- * @group worker
- * @group unit
- */
+#[\Testo\Filter\Group('worker', 'unit')]
 abstract class AbstractWorkerFactory extends AbstractUnit
 {
 }

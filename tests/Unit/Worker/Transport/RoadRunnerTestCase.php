@@ -12,31 +12,20 @@ use Temporal\Tests\Unit\AbstractUnit;
 use Temporal\Worker\Transport\RoadRunner;
 use Temporal\Worker\Transport\RoadRunnerVersionChecker;
 
-/**
- * @group unit
- */
+#[\Testo\Filter\Group('unit')]
 final class RoadRunnerTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testCreateShouldCallVersionCheck(): void
     {
-        $installed = $this->createMock(InstalledInterface::class);
-        $installed
-            ->expects($this->once())
-            ->method('getInstalledVersion')
-            ->willReturn('2023.1.0');
+        $installed = \JMac\Testing\Double::for(InstalledInterface::class);
+        $installed->expects('getInstalledVersion')->times(1)->returns('2023.1.0');
 
-        $required = $this->createMock(RequiredInterface::class);
-        $required
-            ->expects($this->once())
-            ->method('getRequiredVersion')
-            ->willReturn('2023.1.0');
+        $required = \JMac\Testing\Double::for(RequiredInterface::class);
+        $required->expects('getRequiredVersion')->times(1)->returns('2023.1.0');
 
-        $comparator = $this->createMock(ComparatorInterface::class);
-        $comparator
-            ->expects($this->once())
-            ->method('greaterThan')
-            ->with('2023.1.0', '2023.1.0')
-            ->willReturn(true);
+        $comparator = \JMac\Testing\Double::for(ComparatorInterface::class);
+        $comparator->expects('greaterThan')->times(1)->with('2023.1.0', '2023.1.0', \JMac\Testing\Matching\Argument::remaining())->returns(true);
 
         $checker = new RoadRunnerVersionChecker(checker: new VersionChecker(
             installedVersion: $installed,

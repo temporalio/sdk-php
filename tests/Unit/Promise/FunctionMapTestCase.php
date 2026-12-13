@@ -15,13 +15,11 @@ use Temporal\Promise;
  */
 final class FunctionMapTestCase extends BaseFunction
 {
+    #[\Testo\Test]
     public function testMapInputValuesArray(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo([2, 4, 6]));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same([2, 4, 6]), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::map(
             [1, 2, 3],
@@ -29,13 +27,11 @@ final class FunctionMapTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testMapInputPromisesArray(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo([2, 4, 6]));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same([2, 4, 6]), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::map(
             [Promise::resolve(1), Promise::resolve(2), Promise::resolve(3)],
@@ -43,13 +39,11 @@ final class FunctionMapTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testMapMixedInputArray(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo([2, 4, 6]));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same([2, 4, 6]), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::map(
             [1, Promise::resolve(2), 3],
@@ -57,13 +51,11 @@ final class FunctionMapTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testMapInputWhenMapperReturnsAPromise(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo([2, 4, 6]));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same([2, 4, 6]), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::map(
             [1, 2, 3],
@@ -71,13 +63,11 @@ final class FunctionMapTestCase extends BaseFunction
         )->then($mock);
     }
 
+    #[\Testo\Test]
     public function testPreserveTheOrderOfArrayWhenResolvingAsyncPromises(): void
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo([2, 4, 6]));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same([2, 4, 6]), \JMac\Testing\Matching\Argument::remaining());
 
         $deferred = new Deferred();
 
@@ -89,14 +79,12 @@ final class FunctionMapTestCase extends BaseFunction
         $deferred->resolve(2);
     }
 
+    #[\Testo\Test]
     public function testRejectWhenInputContainsRejection(): void
     {
         $e = new Exception();
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo($e));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same($e), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::map(
             [Promise::resolve(1), Promise::reject($e), Promise::resolve(3)],
@@ -104,14 +92,12 @@ final class FunctionMapTestCase extends BaseFunction
         )->then($this->expectCallableNever(), $mock);
     }
 
+    #[\Testo\Test]
     public function testRejectWhenInputPromiseRejects(): void
     {
         $e = new Exception();
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke')
-            ->with($this->identicalTo($e));
+        $mock->expects('__invoke')->times(1)->with(\JMac\Testing\Matching\Argument::same($e), \JMac\Testing\Matching\Argument::remaining());
 
         Promise::map(
             [Promise::reject($e)],
@@ -119,12 +105,11 @@ final class FunctionMapTestCase extends BaseFunction
         )->then($this->expectCallableNever(), $mock);
     }
 
+    #[\Testo\Test]
     public function testCancelInputPromise(): void
     {
         $mock = $this->creteCancellableMock();
-        $mock
-            ->expects($this->once())
-            ->method('cancel');
+        $mock->expects('cancel')->times(1);
 
         Promise::map(
             [$mock],
@@ -132,19 +117,16 @@ final class FunctionMapTestCase extends BaseFunction
         )->cancel();
     }
 
+    #[\Testo\Test]
     public function testCancelInputArrayPromises(): void
     {
         $mock1 = $this
             ->creteCancellableMock();
-        $mock1
-            ->expects($this->once())
-            ->method('cancel');
+        $mock1->expects('cancel')->times(1);
 
         $mock2 = $this
             ->creteCancellableMock();
-        $mock2
-            ->expects($this->once())
-            ->method('cancel');
+        $mock2->expects('cancel')->times(1);
 
         Promise::map(
             [$mock1, $mock2],

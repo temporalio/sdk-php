@@ -11,30 +11,28 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Interceptor;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Interceptor\Header;
 use Temporal\Tests\Unit\AbstractUnit;
 
-/**
- * @group unit
- * @group interceptor
- */
+#[\Testo\Filter\Group('unit', 'interceptor')]
 class HeaderTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testToHeaderFromValuesWithoutConverterException(): void
     {
         $header = Header::empty()->withValue('foo', 'bar');
         \assert($header instanceof Header);
 
-        $this->assertCount(1, $header);
-        $this->assertSame('bar', $header->getValue('foo'));
+        \Testo\Assert::count($header, 1);
+        \Testo\Assert::same($header->getValue('foo'), 'bar');
 
-        $this->expectException(\LogicException::class);
+        \Testo\Expect::exception(\LogicException::class);
         $header->toHeader();
     }
 
+    #[\Testo\Test]
     public function testToHeaderFromValuesWithConverter(): void
     {
         $converter = $this->getDataConverter();
@@ -42,35 +40,38 @@ class HeaderTestCase extends AbstractUnit
         \assert($header instanceof Header);
         $header->setDataConverter($converter);
 
-        $this->assertCount(1, $header);
-        $this->assertSame('bar', $header->getValue('foo'));
+        \Testo\Assert::count($header, 1);
+        \Testo\Assert::same($header->getValue('foo'), 'bar');
 
         $header->toHeader();
         $collection = $header->toHeader()->getFields();
-        $this->assertCount(1, $collection);
-        $this->assertSame('bar', $converter->fromPayload($collection->offsetGet('foo'), null));
+        \Testo\Assert::count($collection, 1);
+        \Testo\Assert::same($converter->fromPayload($collection->offsetGet('foo'), null), 'bar');
     }
 
+    #[\Testo\Test]
     public function testWithValueImmutability(): void
     {
         $source = Header::empty();
 
         $collection = $source->withValue('foo', 'bar');
 
-        $this->assertCount(1, $collection);
-        $this->assertSame('bar', $collection->getValue('foo'));
+        \Testo\Assert::count($collection, 1);
+        \Testo\Assert::same($collection->getValue('foo'), 'bar');
         // Immutability
-        $this->assertNotSame($collection, $source);
+        \Testo\Assert::notSame($source, $collection);
     }
 
-    #[DataProvider('fromValuesProvider')]
+    #[\Testo\Data\DataProvider('fromValuesProvider')]
+    #[\Testo\Test]
     public function testFromValues(array $input, array $output): void
     {
         $collection = Header::fromValues($input);
 
-        $this->assertSame($output, $collection->getValues());
+        \Testo\Assert::same($collection->getValues(), $output);
     }
 
+    #[\Testo\Test]
     public function testOverwriteProtoWithValue(): void
     {
         $header = Header::fromValues(['foo' => 'bar']);
@@ -81,16 +82,17 @@ class HeaderTestCase extends AbstractUnit
         $header = Header::fromPayloadCollection($protoCollection, $this->getDataConverter());
 
         // Check
-        $this->assertSame('bar', $header->getValue('foo'));
+        \Testo\Assert::same($header->getValue('foo'), 'bar');
 
         // Overwrite `foo` value
-        $this->assertCount(1, $header);
+        \Testo\Assert::count($header, 1);
         $header = $header->withValue('foo', 'baz');
 
-        $this->assertCount(1, $header);
-        $this->assertSame('baz', $header->getValue('foo'));
+        \Testo\Assert::count($header, 1);
+        \Testo\Assert::same($header->getValue('foo'), 'baz');
     }
 
+    #[\Testo\Test]
     public function testProtoWithValue(): void
     {
         $header = Header::fromValues(['foo' => 'bar']);
@@ -102,11 +104,12 @@ class HeaderTestCase extends AbstractUnit
             ->withValue('baz', 'qux');
 
         // Overwrite `foo` value
-        $this->assertCount(2, $header);
-        $this->assertSame('bar', $header->getValue('foo'));
-        $this->assertSame('qux', $header->getValue('baz'));
+        \Testo\Assert::count($header, 2);
+        \Testo\Assert::same($header->getValue('foo'), 'bar');
+        \Testo\Assert::same($header->getValue('baz'), 'qux');
     }
 
+    #[\Testo\Test]
     public function testEmptyHeaderToProtoPackable(): void
     {
         $collection = Header::empty();
@@ -115,9 +118,10 @@ class HeaderTestCase extends AbstractUnit
         $header = $collection->toHeader();
         $header->serializeToString();
         // There is no exception
-        $this->assertTrue(true);
+        \Testo\Assert::true(true);
     }
 
+    #[\Testo\Test]
     public function testHeaderFromValuesToProtoPackable(): void
     {
         $converter = $this->getDataConverter();
@@ -126,8 +130,8 @@ class HeaderTestCase extends AbstractUnit
         $header->setDataConverter($converter);
 
         $collection = $header->toHeader()->getFields();
-        $this->assertCount(1, $collection);
-        $this->assertSame('bar', $converter->fromPayload($collection->offsetGet('foo'), null));
+        \Testo\Assert::count($collection, 1);
+        \Testo\Assert::same($converter->fromPayload($collection->offsetGet('foo'), null), 'bar');
     }
 
     public static function fromValuesProvider(): iterable

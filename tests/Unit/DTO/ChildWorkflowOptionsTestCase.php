@@ -23,6 +23,7 @@ class ChildWorkflowOptionsTestCase extends AbstractDTOMarshalling
     /**
      * @throws \ReflectionException
      */
+    #[\Testo\Test]
     public function testMarshalling(): void
     {
         $dto = new ChildWorkflowOptions();
@@ -50,83 +51,92 @@ class ChildWorkflowOptionsTestCase extends AbstractDTOMarshalling
             ],
         ];
 
-        $this->assertSame($expected, $this->marshal($dto));
+        \Testo\Assert::same($this->marshal($dto), $expected);
     }
 
+    #[\Testo\Test]
     public function testWorkflowIdReusePolicyChangesNotMutateStateUsingConstant(): void
     {
         $dto = new ChildWorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withWorkflowIdReusePolicy(
+        \Testo\Assert::notSame($dto->withWorkflowIdReusePolicy(
             IdReusePolicy::POLICY_ALLOW_DUPLICATE
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testWorkflowIdReusePolicyChangesNotMutateStateUsingEnum(): void
     {
         $dto = new ChildWorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withWorkflowIdReusePolicy(
+        \Testo\Assert::notSame($dto->withWorkflowIdReusePolicy(
             IdReusePolicy::AllowDuplicateFailedOnly
-        ));
-        $this->assertSame(IdReusePolicy::AllowDuplicateFailedOnly->value, $dto->workflowIdReusePolicy);
+        ), $dto);
+        \Testo\Assert::same($dto->workflowIdReusePolicy, IdReusePolicy::AllowDuplicateFailedOnly->value);
     }
 
+    #[\Testo\Test]
     public function testParentClosePolicyChangesNotMutateStateUsingConstant(): void
     {
         $dto = new ChildWorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withParentClosePolicy(
+        \Testo\Assert::notSame($dto->withParentClosePolicy(
             ParentClosePolicy::POLICY_ABANDON
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testParentClosePolicyChangesNotMutateStateUsingEnum(): void
     {
         $dto = new ChildWorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withParentClosePolicy(
+        \Testo\Assert::notSame($dto->withParentClosePolicy(
             ParentClosePolicy::Terminate
-        ));
-        $this->assertSame(ParentClosePolicy::Terminate->value, $dto->parentClosePolicy);
+        ), $dto);
+        \Testo\Assert::same($dto->parentClosePolicy, ParentClosePolicy::Terminate->value);
     }
 
+    #[\Testo\Test]
     public function testChildWorkflowCancellationTypeChangesNotMutateStateUsingConstant(): void
     {
         $dto = new ChildWorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withChildWorkflowCancellationType(
+        \Testo\Assert::notSame($dto->withChildWorkflowCancellationType(
             ChildWorkflowCancellationType::WAIT_CANCELLATION_COMPLETED
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testChildWorkflowCancellationTypeChangesNotMutateStateUsingEnum(): void
     {
         $dto = new ChildWorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withChildWorkflowCancellationType(
+        \Testo\Assert::notSame($dto->withChildWorkflowCancellationType(
             ChildWorkflowCancellationType::WaitCancellationCompleted
-        ));
-        $this->assertSame(ChildWorkflowCancellationType::TryCancel->value, $dto->cancellationType);
+        ), $dto);
+        \Testo\Assert::same($dto->cancellationType, ChildWorkflowCancellationType::TryCancel->value);
     }
 
+    #[\Testo\Test]
     public function testMergeWithMethodRetryFillsDefaultRetryOptions(): void
     {
         $dto = ChildWorkflowOptions::new()
             ->withRetryOptions(RetryOptions::new())
             ->mergeWith(new MethodRetry(maximumAttempts: 5));
 
-        $this->assertSame(5, $dto->retryOptions->maximumAttempts);
+        \Testo\Assert::same($dto->retryOptions->maximumAttempts, 5);
     }
 
+    #[\Testo\Test]
     public function testMergeWithMethodRetryCreatesRetryOptionsWhenNull(): void
     {
         $dto = ChildWorkflowOptions::new()->mergeWith(new MethodRetry(maximumAttempts: 5));
 
-        $this->assertNotNull($dto->retryOptions);
-        $this->assertSame(5, $dto->retryOptions->maximumAttempts);
+        \Testo\Assert::notNull($dto->retryOptions);
+        \Testo\Assert::same($dto->retryOptions->maximumAttempts, 5);
     }
 
+    #[\Testo\Test]
     public function testMergeWithMethodRetryKeepsUserDefinedFields(): void
     {
         $methodRetry = new MethodRetry(maximumAttempts: 5, maximumInterval: 30);
@@ -134,7 +144,7 @@ class ChildWorkflowOptionsTestCase extends AbstractDTOMarshalling
             ->withRetryOptions(RetryOptions::new()->withMaximumAttempts(1))
             ->mergeWith($methodRetry);
 
-        $this->assertSame(1, $dto->retryOptions->maximumAttempts);
-        $this->assertSame($methodRetry->maximumInterval, $dto->retryOptions->maximumInterval);
+        \Testo\Assert::same($dto->retryOptions->maximumAttempts, 1);
+        \Testo\Assert::same($dto->retryOptions->maximumInterval, $methodRetry->maximumInterval);
     }
 }

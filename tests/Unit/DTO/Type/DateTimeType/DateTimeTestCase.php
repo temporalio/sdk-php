@@ -21,6 +21,7 @@ use Temporal\Tests\Unit\DTO\Type\DateTimeType\Stub\DateTimeDto;
 
 class DateTimeTestCase extends AbstractDTOMarshalling
 {
+    #[\Testo\Test]
     public function testMarshal(): void
     {
         $dto = new DateTimeDto();
@@ -33,16 +34,17 @@ class DateTimeTestCase extends AbstractDTOMarshalling
 
         $result = $this->marshal($dto);
 
-        $this->assertSame([
+        \Testo\Assert::same($result, [
             'date1' => '2020-12-15T11:13:00+00:00',
             'date2' => '2020-12-15T11:13:01+00:00',
             'immutable' => '2020-12-15T11:13:02+00:00',
             'dateTime' => '2020-12-15T11:13:03+00:00',
             'carbon' => '2020-12-15T11:13:04+00:00',
             'carbonImmutable' => '2020-12-15T11:13:05+00:00',
-        ], $result);
+        ]);
     }
 
+    #[\Testo\Test]
     public function testUnmarshal(): void
     {
         $dto = new DateTimeDto();
@@ -62,7 +64,7 @@ class DateTimeTestCase extends AbstractDTOMarshalling
             'carbonImmutable' => '2020-12-15T11:13:05+00:00',
         ], new DateTimeDto());
 
-        $this->assertEquals($dto, $result);
+        \Testo\Assert::equals($result, $dto);
     }
 
     protected function getTypeMatchers(): array

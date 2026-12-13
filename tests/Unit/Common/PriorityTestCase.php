@@ -4,38 +4,39 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Common;
 
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Common\Priority;
 
-final class PriorityTestCase extends TestCase
+final class PriorityTestCase
 {
+    #[\Testo\Test]
     public function testWithFairnessWeightValidValue(): void
     {
         $priority = Priority::new()->withFairnessWeight(1.0);
 
-        $this->assertSame(1.0, $priority->fairnessWeight);
+        \Testo\Assert::same($priority->fairnessWeight, 1.0);
     }
 
+    #[\Testo\Test]
     public function testWithFairnessWeightMinBoundary(): void
     {
         $priority = Priority::new()->withFairnessWeight(0.001);
 
-        $this->assertSame(0.001, $priority->fairnessWeight);
+        \Testo\Assert::same($priority->fairnessWeight, 0.001);
     }
 
+    #[\Testo\Test]
     public function testWithFairnessWeightMaxBoundary(): void
     {
         $priority = Priority::new()->withFairnessWeight(1000.0);
 
-        $this->assertSame(1000.0, $priority->fairnessWeight);
+        \Testo\Assert::same($priority->fairnessWeight, 1000.0);
     }
 
-    #[DataProvider('invalidFairnessWeightProvider')]
+    #[\Testo\Data\DataProvider('invalidFairnessWeightProvider')]
+    #[\Testo\Test]
     public function testWithFairnessWeightThrowsOnInvalidValue(float $value): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('FairnessWeight must be in the range [0.001, 1000].');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('FairnessWeight must be in the range [0.001, 1000].');
 
         Priority::new()->withFairnessWeight($value);
     }
@@ -51,13 +52,14 @@ final class PriorityTestCase extends TestCase
         ];
     }
 
+    #[\Testo\Test]
     public function testWithFairnessWeightIsImmutable(): void
     {
         $original = Priority::new();
         $modified = $original->withFairnessWeight(5.0);
 
-        $this->assertNotSame($original, $modified);
-        $this->assertSame(0.0, $original->fairnessWeight);
-        $this->assertSame(5.0, $modified->fairnessWeight);
+        \Testo\Assert::notSame($modified, $original);
+        \Testo\Assert::same($original->fairnessWeight, 0.0);
+        \Testo\Assert::same($modified->fairnessWeight, 5.0);
     }
 }

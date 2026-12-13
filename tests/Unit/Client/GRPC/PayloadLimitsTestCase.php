@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Client\GRPC;
 
-use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\Payloads;
@@ -25,11 +24,12 @@ use Temporal\Client\WorkflowClient;
 use Temporal\Interceptor\GrpcClientInterceptor;
 use Temporal\Internal\Interceptor\Pipeline;
 
-final class PayloadLimitsTestCase extends TestCase
+final class PayloadLimitsTestCase
 {
     /** @var array<array-key, array{string, array}> */
     private array $records = [];
 
+    #[\Testo\Test]
     public function testWarningIsLoggedOnRpcCall(): void
     {
         $client = $this->createClient()->withPayloadLimits(
@@ -39,20 +39,22 @@ final class PayloadLimitsTestCase extends TestCase
 
         $client->testCall($this->request(2000));
 
-        self::assertCount(1, $this->records);
-        self::assertStringContainsString('[TMPRL1103]', $this->records[0][0]);
-        self::assertSame('testCall', $this->records[0][1]['method']);
+        \Testo\Assert::count($this->records, 1);
+        \Testo\Assert::string($this->records[0][0])->contains('[TMPRL1103]');
+        \Testo\Assert::same($this->records[0][1]['method'], 'testCall');
     }
 
+    #[\Testo\Test]
     public function testNoWarningWithoutLimits(): void
     {
         $client = $this->createClient();
 
         $client->testCall($this->request(2000));
 
-        self::assertSame([], $this->records);
+        \Testo\Assert::same($this->records, []);
     }
 
+    #[\Testo\Test]
     public function testLimitsCanBeDisabled(): void
     {
         $client = $this->createClient()->withPayloadLimits(
@@ -62,9 +64,10 @@ final class PayloadLimitsTestCase extends TestCase
 
         $client->testCall($this->request(2000));
 
-        self::assertSame([], $this->records);
+        \Testo\Assert::same($this->records, []);
     }
 
+    #[\Testo\Test]
     public function testWarningsCanBeTurnedOff(): void
     {
         $client = $this->createClient()
@@ -73,9 +76,10 @@ final class PayloadLimitsTestCase extends TestCase
 
         $client->testCall($this->request(2000));
 
-        self::assertSame([], $this->records);
+        \Testo\Assert::same($this->records, []);
     }
 
+    #[\Testo\Test]
     public function testWarnsWhenTheInterceptorPipelineIsInstalledFirst(): void
     {
         $client = $this->createClient()
@@ -84,9 +88,10 @@ final class PayloadLimitsTestCase extends TestCase
 
         $client->testCall($this->request(2000));
 
-        self::assertCount(1, $this->records);
+        \Testo\Assert::count($this->records, 1);
     }
 
+    #[\Testo\Test]
     public function testWarnsWhenTheLimitsAreInstalledFirst(): void
     {
         $client = $this->createClient()
@@ -95,9 +100,10 @@ final class PayloadLimitsTestCase extends TestCase
 
         $client->testCall($this->request(2000));
 
-        self::assertCount(1, $this->records);
+        \Testo\Assert::count($this->records, 1);
     }
 
+    #[\Testo\Test]
     public function testWorkflowClientEnablesWarnings(): void
     {
         $client = new WorkflowClient(
@@ -109,10 +115,11 @@ final class PayloadLimitsTestCase extends TestCase
         $serviceClient = $this->serviceClientOf($client);
         $serviceClient->testCall($this->request(2000));
 
-        self::assertCount(1, $this->records);
-        self::assertStringContainsString('[TMPRL1103]', $this->records[0][0]);
+        \Testo\Assert::count($this->records, 1);
+        \Testo\Assert::string($this->records[0][0])->contains('[TMPRL1103]');
     }
 
+    #[\Testo\Test]
     public function testWorkflowClientRespectsDisabledLimits(): void
     {
         $client = new WorkflowClient(
@@ -124,9 +131,10 @@ final class PayloadLimitsTestCase extends TestCase
         $serviceClient = $this->serviceClientOf($client);
         $serviceClient->testCall($this->request(1024 * 1024));
 
-        self::assertSame([], $this->records);
+        \Testo\Assert::same($this->records, []);
     }
 
+    #[\Testo\Test]
     public function testWorkflowClientWarnsWithTheDefaultLimits(): void
     {
         $client = new WorkflowClient($this->createClient(), logger: $this->createLogger());
@@ -134,10 +142,11 @@ final class PayloadLimitsTestCase extends TestCase
         $serviceClient = $this->serviceClientOf($client);
         $serviceClient->testCall($this->request(PayloadLimitOptions::DEFAULT_PAYLOAD_SIZE_WARNING + 1));
 
-        self::assertCount(1, $this->records);
-        self::assertStringContainsString('[TMPRL1103]', $this->records[0][0]);
+        \Testo\Assert::count($this->records, 1);
+        \Testo\Assert::string($this->records[0][0])->contains('[TMPRL1103]');
     }
 
+    #[\Testo\Test]
     public function testWorkflowClientKeepsSilentBelowTheDefaultLimits(): void
     {
         $client = new WorkflowClient($this->createClient(), logger: $this->createLogger());
@@ -145,9 +154,10 @@ final class PayloadLimitsTestCase extends TestCase
         $serviceClient = $this->serviceClientOf($client);
         $serviceClient->testCall($this->request(1024));
 
-        self::assertSame([], $this->records);
+        \Testo\Assert::same($this->records, []);
     }
 
+    #[\Testo\Test]
     public function testRetriedCallIsMeasuredOnce(): void
     {
         $client = $this->createClient(failures: 2)->withPayloadLimits(
@@ -157,9 +167,10 @@ final class PayloadLimitsTestCase extends TestCase
 
         $client->testCall($this->request(2000));
 
-        self::assertCount(1, $this->records);
+        \Testo\Assert::count($this->records, 1);
     }
 
+    #[\Testo\Test]
     public function testExplicitLimitsOfTheServiceClientSurviveTheClient(): void
     {
         $client = new WorkflowClient(
@@ -169,9 +180,10 @@ final class PayloadLimitsTestCase extends TestCase
         $serviceClient = $this->serviceClientOf($client);
         $serviceClient->testCall($this->request(1024 * 1024));
 
-        self::assertSame([], $this->records);
+        \Testo\Assert::same($this->records, []);
     }
 
+    #[\Testo\Test]
     public function testExplicitLoggerOfTheServiceClientSurvivesTheClient(): void
     {
         $serviceClient = $this->createClient()
@@ -182,9 +194,10 @@ final class PayloadLimitsTestCase extends TestCase
         $serviceClient = $this->serviceClientOf($client);
         $serviceClient->testCall($this->request(2000));
 
-        self::assertCount(1, $this->records);
+        \Testo\Assert::count($this->records, 1);
     }
 
+    #[\Testo\Test]
     public function testTheSecondClientOnAServiceClientKeepsItsOwnLimits(): void
     {
         $first = new WorkflowClient($this->createClient(), logger: $this->createLogger());
@@ -197,9 +210,10 @@ final class PayloadLimitsTestCase extends TestCase
 
         $this->serviceClientOf($second)->testCall($this->request(1024 * 1024));
 
-        self::assertSame([], $this->records);
+        \Testo\Assert::same($this->records, []);
     }
 
+    #[\Testo\Test]
     public function testScheduleClientMeasuresTheRequestItBuilds(): void
     {
         ScheduleClient::create($this->createClient(), logger: $this->createLogger())
@@ -210,28 +224,29 @@ final class PayloadLimitsTestCase extends TestCase
                 ),
             );
 
-        self::assertCount(1, $this->records);
-        self::assertStringContainsString('[TMPRL1103]', $this->records[0][0]);
-        self::assertSame('CreateSchedule', $this->records[0][1]['method']);
+        \Testo\Assert::count($this->records, 1);
+        \Testo\Assert::string($this->records[0][0])->contains('[TMPRL1103]');
+        \Testo\Assert::same($this->records[0][1]['method'], 'CreateSchedule');
     }
 
+    #[\Testo\Test]
     public function testClientIsImmutable(): void
     {
         $client = $this->createClient();
 
         $result = $client->withPayloadLimits(new PayloadLimitOptions(1024, 1024), $this->createLogger());
 
-        self::assertNotSame($client, $result);
+        \Testo\Assert::notSame($result, $client);
 
         $client->testCall($this->request(2000));
 
-        self::assertSame([], $this->records, 'The original client is not affected.');
+        \Testo\Assert::same($this->records, [], 'The original client is not affected.');
     }
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->records = [];
-        parent::setUp();
     }
 
     private function passThroughInterceptor(): GrpcClientInterceptor
@@ -255,7 +270,7 @@ final class PayloadLimitsTestCase extends TestCase
     {
         $serviceClient = $client->getServiceClient();
 
-        self::assertInstanceOf($this->createClient()::class, $serviceClient);
+        \Testo\Assert::instanceOf($serviceClient, $this->createClient()::class);
 
         return $serviceClient;
     }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Workflow;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\ExceptionInterceptor;
@@ -33,17 +32,18 @@ use Temporal\Workflow\UpdateValidatorMethod;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
-final class ReadOnlyCallbackTestCase extends TestCase
+final class ReadOnlyCallbackTestCase
 {
     private WorkerFactoryMock $factory;
 
+    #[\Testo\Test]
     public function testAQueryHandlerCannotCreateACommand(): void
     {
         [$process, $instance] = $this->start(new QueryingWorkflow());
         $queued = $this->factory->getQueue()->count();
 
         $handler = $instance->getQueryDispatcher()->findQueryHandler('sendsACommand');
-        self::assertNotNull($handler);
+        \Testo\Assert::notNull($handler);
 
         $error = null;
 
@@ -55,11 +55,12 @@ final class ReadOnlyCallbackTestCase extends TestCase
             Workflow::setCurrentContext(null);
         }
 
-        self::assertSame($queued, $this->factory->getQueue()->count(), 'A query handler created a command.');
-        self::assertInstanceOf(IllegalStateException::class, $error);
-        self::assertSame('Workflow calls that send commands are not allowed inside read-only callbacks.', $error->getMessage());
+        \Testo\Assert::same($this->factory->getQueue()->count(), $queued, 'A query handler created a command.');
+        \Testo\Assert::instanceOf($error, IllegalStateException::class);
+        \Testo\Assert::same($error->getMessage(), 'Workflow calls that send commands are not allowed inside read-only callbacks.');
     }
 
+    #[\Testo\Test]
     public function testAQueryHandlerDoesNotOverwriteTheWorkflowTrace(): void
     {
         [$process, $instance] = $this->start(new QueryingWorkflow());
@@ -73,9 +74,10 @@ final class ReadOnlyCallbackTestCase extends TestCase
             Workflow::setCurrentContext(null);
         }
 
-        self::assertSame($before, $process->getContext()->getStackTrace());
+        \Testo\Assert::same($process->getContext()->getStackTrace(), $before);
     }
 
+    #[\Testo\Test]
     public function testAnUpdateValidatorCannotCreateACommand(): void
     {
         $workflow = new ValidatingWorkflow();
@@ -86,7 +88,7 @@ final class ReadOnlyCallbackTestCase extends TestCase
 
         try {
             $validator = $instance->getUpdateDispatcher()->findValidateUpdateHandler('sendsACommand');
-            self::assertNotNull($validator);
+            \Testo\Assert::notNull($validator);
             $validator(new UpdateInput(
                 'sendsACommand',
                 'update-id',
@@ -101,11 +103,12 @@ final class ReadOnlyCallbackTestCase extends TestCase
             Workflow::setCurrentContext(null);
         }
 
-        self::assertSame($queued, $this->factory->getQueue()->count(), 'An update validator created a command.');
-        self::assertInstanceOf(IllegalStateException::class, $error);
-        self::assertSame('Workflow calls that send commands are not allowed inside read-only callbacks.', $error->getMessage());
+        \Testo\Assert::same($this->factory->getQueue()->count(), $queued, 'An update validator created a command.');
+        \Testo\Assert::instanceOf($error, IllegalStateException::class);
+        \Testo\Assert::same($error->getMessage(), 'Workflow calls that send commands are not allowed inside read-only callbacks.');
     }
 
+    #[\Testo\Test]
     public function testTheGuardIsDisabledByItsFeatureFlag(): void
     {
         FeatureFlags::$readOnlyWorkflowCallbacks = false;
@@ -114,53 +117,57 @@ final class ReadOnlyCallbackTestCase extends TestCase
             $workflow = new ConditionSendingWorkflow();
             $this->start($workflow);
 
-            self::assertNull($workflow->error);
-            self::assertGreaterThan(0, $this->factory->getQueue()->count());
+            \Testo\Assert::null($workflow->error);
+            \Testo\Assert::numeric($this->factory->getQueue()->count())->greaterThan(0);
         } finally {
             FeatureFlags::$readOnlyWorkflowCallbacks = true;
         }
     }
 
+    #[\Testo\Test]
     public function testAnAwaitConditionCannotCreateACommand(): void
     {
         $workflow = new ConditionSendingWorkflow();
         $this->start($workflow);
 
-        self::assertSame(0, $this->factory->getQueue()->count(), 'An await condition created a command.');
-        self::assertInstanceOf(IllegalStateException::class, $workflow->error);
-        self::assertSame('Workflow calls that send commands are not allowed inside read-only callbacks.', $workflow->error->getMessage());
+        \Testo\Assert::same($this->factory->getQueue()->count(), 0, 'An await condition created a command.');
+        \Testo\Assert::instanceOf($workflow->error, IllegalStateException::class);
+        \Testo\Assert::same($workflow->error->getMessage(), 'Workflow calls that send commands are not allowed inside read-only callbacks.');
     }
 
+    #[\Testo\Test]
     public function testASideEffectCallbackCannotCreateACommand(): void
     {
         $workflow = new SideEffectSendingWorkflow();
         $this->start($workflow);
 
-        self::assertInstanceOf(IllegalStateException::class, $workflow->error);
-        self::assertSame('Workflow calls that send commands are not allowed inside read-only callbacks.', $workflow->error->getMessage());
+        \Testo\Assert::instanceOf($workflow->error, IllegalStateException::class);
+        \Testo\Assert::same($workflow->error->getMessage(), 'Workflow calls that send commands are not allowed inside read-only callbacks.');
     }
 
+    #[\Testo\Test]
     public function testAnInboundInterceptorCannotCreateACommandAroundAQueryHandler(): void
     {
         $interceptor = new CommandSendingInboundInterceptor();
         [$process, $instance] = $this->start(new HarmlessHandlersWorkflow(), [$interceptor]);
 
         $handler = $instance->getQueryDispatcher()->findQueryHandler('harmless');
-        self::assertNotNull($handler);
+        \Testo\Assert::notNull($handler);
 
         $handler(new QueryInput('harmless', EncodedValues::empty(), $process->getContext()->getInfo()));
 
-        self::assertInstanceOf(IllegalStateException::class, $interceptor->error);
-        self::assertSame('Workflow calls that send commands are not allowed inside read-only callbacks.', $interceptor->error->getMessage());
+        \Testo\Assert::instanceOf($interceptor->error, IllegalStateException::class);
+        \Testo\Assert::same($interceptor->error->getMessage(), 'Workflow calls that send commands are not allowed inside read-only callbacks.');
     }
 
+    #[\Testo\Test]
     public function testAnInboundInterceptorCannotCreateACommandAroundAnUpdateValidator(): void
     {
         $interceptor = new CommandSendingInboundInterceptor();
         [$process, $instance] = $this->start(new HarmlessHandlersWorkflow(), [$interceptor]);
 
         $validator = $instance->getUpdateDispatcher()->findValidateUpdateHandler('harmless');
-        self::assertNotNull($validator);
+        \Testo\Assert::notNull($validator);
 
         $validator(new UpdateInput(
             'harmless',
@@ -171,10 +178,11 @@ final class ReadOnlyCallbackTestCase extends TestCase
             false,
         ));
 
-        self::assertInstanceOf(IllegalStateException::class, $interceptor->error);
-        self::assertSame('Workflow calls that send commands are not allowed inside read-only callbacks.', $interceptor->error->getMessage());
+        \Testo\Assert::instanceOf($interceptor->error, IllegalStateException::class);
+        \Testo\Assert::same($interceptor->error->getMessage(), 'Workflow calls that send commands are not allowed inside read-only callbacks.');
     }
 
+    #[\Testo\Lifecycle\AfterTest]
     protected function tearDown(): void
     {
         Workflow::setCurrentContext(null);

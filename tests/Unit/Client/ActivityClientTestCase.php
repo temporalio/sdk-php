@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Client;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use Temporal\Api\Activity\V1\ActivityExecutionInfo;
 use Temporal\Api\Activity\V1\ActivityExecutionOutcome;
 use Temporal\Api\Common\V1\ActivityType;
@@ -24,7 +22,6 @@ use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\Client\ActivityFailedException;
 use Temporal\Exception\Failure\ApplicationFailure;
-use PHPUnit\Framework\MockObject\MockObject;
 use Temporal\Api\Enums\V1\RetryState;
 use Temporal\Api\Workflowservice\V1\CountActivityExecutionsRequest;
 use Temporal\Api\Workflowservice\V1\CountActivityExecutionsResponse;
@@ -55,8 +52,8 @@ use Temporal\Plugin\ClientPluginTrait;
 use Temporal\Plugin\PluginRegistry;
 use Temporal\Tests\TestCase;
 
-#[CoversClass(ActivityClient::class)]
-#[CoversClass(ActivityHandle::class)]
+#[\Testo\Codecov\Covers(ActivityClient::class)]
+#[\Testo\Codecov\Covers(ActivityHandle::class)]
 final class ActivityClientTestCase extends TestCase
 {
     public static function provideInvalidOptions(): iterable
@@ -71,17 +68,16 @@ final class ActivityClientTestCase extends TestCase
         yield 'no timeouts' => [$valid->withStartToCloseTimeout(0)];
     }
 
+    #[\Testo\Test]
     public function testStartBuildsRequest(): void
     {
         $captured = new \ArrayObject();
-        $client = $this->createMock(ServiceClientInterface::class);
-        $client->method('withContext')->willReturnSelf();
-        $client->expects($this->once())
-            ->method('StartActivityExecution')
-            ->willReturnCallback(static function (StartActivityExecutionRequest $request) use ($captured) {
-                $captured['request'] = $request;
-                return (new StartActivityExecutionResponse())->setRunId('run-id');
-            });
+        $client = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $client->allows('withContext')->returns($client);
+        $client->expects('StartActivityExecution')->times(1)->resolves(static function (StartActivityExecutionRequest $request) use ($captured) {
+            $captured['request'] = $request;
+            return (new StartActivityExecutionResponse())->setRunId('run-id');
+        });
 
         $handle = ActivityClient::create($client)->start(
             'type',
@@ -96,97 +92,86 @@ final class ActivityClientTestCase extends TestCase
         );
 
         $request = $captured['request'];
-        self::assertSame('activity-id', $request->getActivityId());
-        self::assertSame('type', $request->getActivityType()->getName());
-        self::assertSame('queue', $request->getTaskQueue()->getName());
-        self::assertSame(30, (int) $request->getScheduleToCloseTimeout()->getSeconds());
-        self::assertSame(ActivityIdConflictPolicy::UseExisting->value, $request->getIdConflictPolicy());
-        self::assertSame(
-            'summary',
-            DataConverter::createDefault()->fromPayload($request->getUserMetadata()->getSummary(), 'string'),
-        );
-        self::assertSame(
-            ['arg', 42],
-            EncodedValues::fromPayloads($request->getInput(), DataConverter::createDefault())->getValues(),
-        );
-        self::assertSame('activity-id', $handle->getID());
-        self::assertSame('run-id', $handle->getRunID());
+        \Testo\Assert::same($request->getActivityId(), 'activity-id');
+        \Testo\Assert::same($request->getActivityType()->getName(), 'type');
+        \Testo\Assert::same($request->getTaskQueue()->getName(), 'queue');
+        \Testo\Assert::same((int) $request->getScheduleToCloseTimeout()->getSeconds(), 30);
+        \Testo\Assert::same($request->getIdConflictPolicy(), ActivityIdConflictPolicy::UseExisting->value);
+        \Testo\Assert::same(DataConverter::createDefault()->fromPayload($request->getUserMetadata()->getSummary(), 'string'), 'summary');
+        \Testo\Assert::same(EncodedValues::fromPayloads($request->getInput(), DataConverter::createDefault())->getValues(), ['arg', 42]);
+        \Testo\Assert::same($handle->getID(), 'activity-id');
+        \Testo\Assert::same($handle->getRunID(), 'run-id');
     }
 
-    #[DataProvider('provideInvalidOptions')]
+    #[\Testo\Data\DataProvider('provideInvalidOptions')]
+    #[\Testo\Test]
     public function testStartRejectsInvalidOptions(StartActivityOptions $options): void
     {
-        $client = $this->createMock(ServiceClientInterface::class);
-        $client->method('withContext')->willReturnSelf();
-        $client->expects($this->never())->method('StartActivityExecution');
+        $client = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $client->allows('withContext')->returns($client);
+        $client->expects('StartActivityExecution')->never();
 
-        $this->expectException(\InvalidArgumentException::class);
+        \Testo\Expect::exception(\InvalidArgumentException::class);
 
         ActivityClient::create($client)->start('type', $options);
     }
 
+    #[\Testo\Test]
     public function testGetResultPollsUntilOutcome(): void
     {
-        $client = $this->createMock(ServiceClientInterface::class);
-        $client->method('withContext')->willReturnSelf();
-        $client->method('DescribeActivityExecution')->willReturn(self::describeResponse());
-        $client->expects($this->exactly(2))
-            ->method('PollActivityExecution')
-            ->willReturnOnConsecutiveCalls(
-                new PollActivityExecutionResponse(),
-                (new PollActivityExecutionResponse())->setOutcome(
-                    (new ActivityExecutionOutcome())->setResult(
-                        EncodedValues::fromValues(['done'], DataConverter::createDefault())->toPayloads(),
-                    ),
-                ),
-            );
+        $client = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $client->allows('withContext')->returns($client);
+        $client->allows('DescribeActivityExecution')->returns(self::describeResponse());
+        $client->expects('PollActivityExecution')->times(2)->returns(new PollActivityExecutionResponse(), (new PollActivityExecutionResponse())->setOutcome(
+            (new ActivityExecutionOutcome())->setResult(
+                EncodedValues::fromValues(['done'], DataConverter::createDefault())->toPayloads(),
+            ),
+        ));
 
         $result = ActivityClient::create($client)->getHandle('activity-id', 'run-id')->getResult('string');
 
-        self::assertSame('done', $result);
+        \Testo\Assert::same($result, 'done');
     }
 
+    #[\Testo\Test]
     public function testGetResultThrowsOnFailure(): void
     {
-        $client = $this->createMock(ServiceClientInterface::class);
-        $client->method('withContext')->willReturnSelf();
-        $client->method('DescribeActivityExecution')->willReturn(self::describeResponse());
-        $client->method('PollActivityExecution')->willReturn(
-            (new PollActivityExecutionResponse())->setRunId('run-id')->setOutcome(
-                (new ActivityExecutionOutcome())->setRetryState(RetryState::RETRY_STATE_MAXIMUM_ATTEMPTS_REACHED)->setFailure(
-                    (new Failure())
-                        ->setMessage('boom')
-                        ->setApplicationFailureInfo((new ApplicationFailureInfo())->setType('TestError')),
-                ),
+        $client = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $client->allows('withContext')->returns($client);
+        $client->allows('DescribeActivityExecution')->returns(self::describeResponse());
+        $client->allows('PollActivityExecution')->returns((new PollActivityExecutionResponse())->setRunId('run-id')->setOutcome(
+            (new ActivityExecutionOutcome())->setRetryState(RetryState::RETRY_STATE_MAXIMUM_ATTEMPTS_REACHED)->setFailure(
+                (new Failure())
+                    ->setMessage('boom')
+                    ->setApplicationFailureInfo((new ApplicationFailureInfo())->setType('TestError')),
             ),
-        );
+        ));
 
         try {
             ActivityClient::create($client)->getHandle('activity-id', 'run-id')->getResult();
-            self::fail('Expected ActivityFailedException');
+            \Testo\Assert::fail('Expected ActivityFailedException');
         } catch (ActivityFailedException $e) {
-            self::assertSame('activity-id', $e->activityId);
-            self::assertSame('run-id', $e->runId);
-            self::assertSame(RetryState::RETRY_STATE_MAXIMUM_ATTEMPTS_REACHED, $e->retryState);
-            self::assertInstanceOf(ApplicationFailure::class, $e->getPrevious());
-            self::assertSame('TestError', $e->getPrevious()->getType());
+            \Testo\Assert::same($e->activityId, 'activity-id');
+            \Testo\Assert::same($e->runId, 'run-id');
+            \Testo\Assert::same($e->retryState, RetryState::RETRY_STATE_MAXIMUM_ATTEMPTS_REACHED);
+            \Testo\Assert::instanceOf($e->getPrevious(), ApplicationFailure::class);
+            \Testo\Assert::same($e->getPrevious()->getType(), 'TestError');
         }
     }
 
+    #[\Testo\Test]
     public function testStartSendsInterceptorHeaderAndCallsInterceptors(): void
     {
         $captured = new \ArrayObject();
         $client = $this->mockClient();
-        $client->method('StartActivityExecution')->willReturnCallback(
-            static function (StartActivityExecutionRequest $request) use ($captured) {
-                $captured['start'] = $request;
-                return (new StartActivityExecutionResponse())->setRunId('run-id');
-            },
-        );
-        $client->method('PollActivityExecution')->willReturn(self::resultResponse('run-id', ['done']));
-        $client->method('DescribeActivityExecution')->willReturn(self::describeResponse());
-        $client->method('RequestCancelActivityExecution')->willReturn(new RequestCancelActivityExecutionResponse());
-        $client->method('TerminateActivityExecution')->willReturn(new TerminateActivityExecutionResponse());
+        $client->allows('StartActivityExecution')->resolves(static function (StartActivityExecutionRequest $request) use ($captured) {
+            $captured['start'] = $request;
+            return (new StartActivityExecutionResponse())->setRunId('run-id');
+        });
+        $client->allows('PollActivityExecution')->returns(self::resultResponse('run-id', ['done']));
+        $client->allows('DescribeActivityExecution')->returns(self::describeResponse());
+        $client->allows('RequestCancelActivityExecution')->returns(new RequestCancelActivityExecutionResponse());
+        $client->allows('TerminateActivityExecution')->returns(new TerminateActivityExecutionResponse());
         $interceptor = new RecordingInterceptor();
 
         $handle = ActivityClient::create($client, interceptorProvider: new SimplePipelineProvider([$interceptor]))
@@ -196,25 +181,21 @@ final class ActivityClientTestCase extends TestCase
         $handle->cancel('stop');
         $handle->terminate('stop');
 
-        self::assertSame(['start', 'getResult', 'describe', 'cancel', 'terminate'], $interceptor->calls);
+        \Testo\Assert::same($interceptor->calls, ['start', 'getResult', 'describe', 'cancel', 'terminate']);
         $header = $captured['start']->getHeader();
-        self::assertNotNull($header);
-        self::assertSame(
-            'traced',
-            DataConverter::createDefault()->fromPayload($header->getFields()['trace'], 'string'),
-        );
+        \Testo\Assert::notNull($header);
+        \Testo\Assert::same(DataConverter::createDefault()->fromPayload($header->getFields()['trace'], 'string'), 'traced');
     }
 
+    #[\Testo\Test]
     public function testClientPluginConfiguresOptionsAndInterceptors(): void
     {
         $captured = new \ArrayObject();
         $client = $this->mockClient();
-        $client->method('StartActivityExecution')->willReturnCallback(
-            static function (StartActivityExecutionRequest $request) use ($captured) {
-                $captured['start'] = $request;
-                return (new StartActivityExecutionResponse())->setRunId('run-id');
-            },
-        );
+        $client->allows('StartActivityExecution')->resolves(static function (StartActivityExecutionRequest $request) use ($captured) {
+            $captured['start'] = $request;
+            return (new StartActivityExecutionResponse())->setRunId('run-id');
+        });
         $interceptor = new RecordingInterceptor();
         $plugin = new class($interceptor) implements ClientPluginInterface {
             use ClientPluginTrait;
@@ -237,133 +218,132 @@ final class ActivityClientTestCase extends TestCase
         ActivityClient::create($client, pluginRegistry: new PluginRegistry([$plugin]))
             ->start('type', self::validOptions());
 
-        self::assertSame('plugin-namespace', $captured['start']->getNamespace());
-        self::assertSame(['start'], $interceptor->calls);
+        \Testo\Assert::same($captured['start']->getNamespace(), 'plugin-namespace');
+        \Testo\Assert::same($interceptor->calls, ['start']);
     }
 
+    #[\Testo\Test]
     public function testStartTurnsEmptyRunIdIntoNull(): void
     {
         $client = $this->mockClient();
-        $client->method('StartActivityExecution')->willReturn(new StartActivityExecutionResponse());
+        $client->allows('StartActivityExecution')->returns(new StartActivityExecutionResponse());
 
         $handle = ActivityClient::create($client)->start('type', self::validOptions());
 
-        self::assertNull($handle->getRunID());
+        \Testo\Assert::null($handle->getRunID());
     }
 
+    #[\Testo\Test]
     public function testDescribeRequestsHeartbeatDetailsAndLastFailure(): void
     {
         $captured = new \ArrayObject();
         $client = $this->mockClient();
-        $client->method('DescribeActivityExecution')->willReturnCallback(
-            static function (DescribeActivityExecutionRequest $request) use ($captured) {
-                $captured['describe'] = $request;
-                return self::describeResponse();
-            },
-        );
+        $client->allows('DescribeActivityExecution')->resolves(static function (DescribeActivityExecutionRequest $request) use ($captured) {
+            $captured['describe'] = $request;
+            return self::describeResponse();
+        });
 
         ActivityClient::create($client)->getHandle('activity-id', 'run-id')->describe();
 
-        self::assertTrue($captured['describe']->getIncludeHeartbeatDetails());
-        self::assertTrue($captured['describe']->getIncludeLastFailure());
+        \Testo\Assert::true($captured['describe']->getIncludeHeartbeatDetails());
+        \Testo\Assert::true($captured['describe']->getIncludeLastFailure());
     }
 
+    #[\Testo\Test]
     public function testGetResultReturnsNullForEmptyPayloads(): void
     {
         $client = $this->mockClient();
-        $client->method('DescribeActivityExecution')->willReturn(self::describeResponse());
-        $client->method('PollActivityExecution')->willReturn(self::resultResponse('run-id', []));
+        $client->allows('DescribeActivityExecution')->returns(self::describeResponse());
+        $client->allows('PollActivityExecution')->returns(self::resultResponse('run-id', []));
 
-        self::assertNull(ActivityClient::create($client)->getHandle('activity-id', 'run-id')->getResult('string'));
+        \Testo\Assert::null(ActivityClient::create($client)->getHandle('activity-id', 'run-id')->getResult('string'));
     }
 
+    #[\Testo\Test]
     public function testGetResultPollsAgainAfterPollTimeout(): void
     {
         $client = $this->mockClient();
-        $client->method('DescribeActivityExecution')->willReturn(self::describeResponse());
-        $client->expects($this->exactly(2))
-            ->method('PollActivityExecution')
-            ->willReturnOnConsecutiveCalls(
-                $this->throwException(new TimeoutException('poll timeout')),
-                self::resultResponse('run-id', ['done']),
-            );
+        $client->allows('DescribeActivityExecution')->returns(self::describeResponse());
+        $pollCalls = 0;
+        $client->expects('PollActivityExecution')->times(2)->resolves(static function () use (&$pollCalls) {
+            if ($pollCalls++ === 0) {
+                throw new TimeoutException('poll timeout');
+            }
+            return self::resultResponse('run-id', ['done']);
+        });
 
-        self::assertSame('done', ActivityClient::create($client)->getHandle('activity-id')->getResult('string'));
+        \Testo\Assert::same(ActivityClient::create($client)->getHandle('activity-id')->getResult('string'), 'done');
     }
 
+    #[\Testo\Test]
     public function testSerializationContextUsesPolledRunId(): void
     {
         $captured = new \ArrayObject();
         $client = $this->mockClient();
-        $client->method('PollActivityExecution')->willReturn(self::resultResponse('run-2', ['done']));
-        $client->method('DescribeActivityExecution')->willReturnCallback(
-            static function (DescribeActivityExecutionRequest $request) use ($captured) {
-                $captured['describe'] = $request;
-                return self::describeResponse();
-            },
-        );
+        $client->allows('PollActivityExecution')->returns(self::resultResponse('run-2', ['done']));
+        $client->allows('DescribeActivityExecution')->resolves(static function (DescribeActivityExecutionRequest $request) use ($captured) {
+            $captured['describe'] = $request;
+            return self::describeResponse();
+        });
 
         ActivityClient::create($client)->getHandle('activity-id')->getResult();
 
-        self::assertSame('run-2', $captured['describe']->getRunId());
+        \Testo\Assert::same($captured['describe']->getRunId(), 'run-2');
     }
 
+    #[\Testo\Test]
     public function testHandleWithoutRunIdReadsContextOfEachRun(): void
     {
         $describedRuns = new \ArrayObject();
         $client = $this->mockClient();
-        $client->method('PollActivityExecution')->willReturnOnConsecutiveCalls(
-            self::resultResponse('run-1', ['first']),
-            self::resultResponse('run-2', ['second']),
-        );
-        $client->method('DescribeActivityExecution')->willReturnCallback(
-            static function (DescribeActivityExecutionRequest $request) use ($describedRuns) {
-                $describedRuns[] = $request->getRunId();
-                return self::describeResponse();
-            },
-        );
+        $client->allows('PollActivityExecution')->returns(self::resultResponse('run-1', ['first']), self::resultResponse('run-2', ['second']));
+        $client->allows('DescribeActivityExecution')->resolves(static function (DescribeActivityExecutionRequest $request) use ($describedRuns) {
+            $describedRuns[] = $request->getRunId();
+            return self::describeResponse();
+        });
 
         $handle = ActivityClient::create($client)->getHandle('activity-id');
         $handle->getResult();
         $handle->getResult();
 
-        self::assertSame(['run-1', 'run-2'], $describedRuns->getArrayCopy());
+        \Testo\Assert::same($describedRuns->getArrayCopy(), ['run-1', 'run-2']);
     }
 
+    #[\Testo\Test]
     public function testHandleWithRunIdReadsContextOnce(): void
     {
         $client = $this->mockClient();
-        $client->method('PollActivityExecution')->willReturn(self::resultResponse('run-id', ['done']));
-        $client->expects($this->once())->method('DescribeActivityExecution')->willReturn(self::describeResponse());
+        $client->allows('PollActivityExecution')->returns(self::resultResponse('run-id', ['done']));
+        $client->expects('DescribeActivityExecution')->times(1)->returns(self::describeResponse());
 
         $handle = ActivityClient::create($client)->getHandle('activity-id', 'run-id');
         $handle->getResult();
         $handle->getResult();
     }
 
+    #[\Testo\Test]
     public function testGetResultPausesBetweenEmptyPollsNearDeadline(): void
     {
         $polls = new \ArrayObject();
         $client = $this->mockClient();
-        $client->method('PollActivityExecution')->willReturnCallback(
-            static function () use ($polls) {
-                $polls[] = true;
-                return new PollActivityExecutionResponse();
-            },
-        );
+        $client->allows('PollActivityExecution')->resolves(static function () use ($polls) {
+            $polls[] = true;
+            return new PollActivityExecutionResponse();
+        });
 
         try {
             ActivityClient::create($client)->getHandle('activity-id')->getResult(timeout: 1);
-            self::fail('Expected TimeoutException');
+            \Testo\Assert::fail('Expected TimeoutException');
         } catch (TimeoutException) {
-            self::assertLessThanOrEqual(11, $polls->count());
+            \Testo\Assert::numeric($polls->count())->lessThanOrEqual(11);
         }
     }
 
+    #[\Testo\Test]
     public function testInterceptorReturnsStartOutputWithoutCallingService(): void
     {
         $client = $this->mockClient();
-        $client->expects($this->never())->method('StartActivityExecution');
+        $client->expects('StartActivityExecution')->never();
         $interceptor = new class implements ActivityClientCallsInterceptor {
             use ActivityClientCallsInterceptorTrait;
 
@@ -376,49 +356,45 @@ final class ActivityClientTestCase extends TestCase
         $handle = ActivityClient::create($client, interceptorProvider: new SimplePipelineProvider([$interceptor]))
             ->start('type', self::validOptions());
 
-        self::assertSame('intercepted-id', $handle->getID());
-        self::assertSame('intercepted-run', $handle->getRunID());
+        \Testo\Assert::same($handle->getID(), 'intercepted-id');
+        \Testo\Assert::same($handle->getRunID(), 'intercepted-run');
     }
 
+    #[\Testo\Test]
     public function testNotFoundBecomesActivityNotFoundException(): void
     {
         $client = $this->mockClient();
-        $client->method('DescribeActivityExecution')->willThrowException(
-            new ServiceClientException((object) ['code' => StatusCode::NOT_FOUND, 'details' => 'not found', 'metadata' => []]),
-        );
+        $client->allows('DescribeActivityExecution')->throws(new ServiceClientException((object) ['code' => StatusCode::NOT_FOUND, 'details' => 'not found', 'metadata' => []]));
 
         try {
             ActivityClient::create($client)->getHandle('activity-id', 'run-id')->describe();
-            self::fail('Expected ActivityNotFoundException');
+            \Testo\Assert::fail('Expected ActivityNotFoundException');
         } catch (ActivityNotFoundException $e) {
-            self::assertSame('activity-id', $e->activityId);
-            self::assertSame('run-id', $e->runId);
+            \Testo\Assert::same($e->activityId, 'activity-id');
+            \Testo\Assert::same($e->runId, 'run-id');
         }
     }
 
+    #[\Testo\Test]
     public function testNamespaceOverride(): void
     {
         $captured = new \ArrayObject();
         $client = $this->mockClient();
-        $client->method('RequestCancelActivityExecution')->willReturnCallback(
-            static function (RequestCancelActivityExecutionRequest $request) use ($captured) {
-                $captured['cancel'] = $request;
-                return new RequestCancelActivityExecutionResponse();
-            },
-        );
-        $client->method('CountActivityExecutions')->willReturnCallback(
-            static function (CountActivityExecutionsRequest $request) use ($captured) {
-                $captured['count'] = $request;
-                return new CountActivityExecutionsResponse();
-            },
-        );
+        $client->allows('RequestCancelActivityExecution')->resolves(static function (RequestCancelActivityExecutionRequest $request) use ($captured) {
+            $captured['cancel'] = $request;
+            return new RequestCancelActivityExecutionResponse();
+        });
+        $client->allows('CountActivityExecutions')->resolves(static function (CountActivityExecutionsRequest $request) use ($captured) {
+            $captured['count'] = $request;
+            return new CountActivityExecutionsResponse();
+        });
         $activityClient = ActivityClient::create($client);
 
         $activityClient->getHandle('activity-id', 'run-id', 'other-namespace')->cancel();
         $activityClient->countExecutions('query', 'other-namespace');
 
-        self::assertSame('other-namespace', $captured['cancel']->getNamespace());
-        self::assertSame('other-namespace', $captured['count']->getNamespace());
+        \Testo\Assert::same($captured['cancel']->getNamespace(), 'other-namespace');
+        \Testo\Assert::same($captured['count']->getNamespace(), 'other-namespace');
     }
 
     private static function validOptions(): StartActivityOptions
@@ -438,11 +414,11 @@ final class ActivityClientTestCase extends TestCase
         );
     }
 
-    private function mockClient(): ServiceClientInterface&MockObject
+    private function mockClient(): ServiceClientInterface&\JMac\Testing\DoubleInterface
     {
-        $client = $this->createMock(ServiceClientInterface::class);
-        $client->method('withContext')->willReturnSelf();
-        $client->method('getContext')->willReturn(Context::default());
+        $client = \JMac\Testing\Double::for(ServiceClientInterface::class);
+        $client->allows('withContext')->returns($client);
+        $client->allows('getContext')->returns(Context::default());
 
         return $client;
     }

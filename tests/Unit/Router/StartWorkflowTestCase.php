@@ -44,6 +44,7 @@ final class StartWorkflowTestCase extends AbstractUnit
     private WorkflowContext $workflowContext;
     private MarshallerInterface $marshaller;
 
+    #[\Testo\Test]
     public function testWorkflowIsStartedAndRunning(): void
     {
         $request = new Request($runId = Uuid::v4(), DummyWorkflow::class, EncodedValues::fromValues([]));
@@ -52,22 +53,22 @@ final class StartWorkflowTestCase extends AbstractUnit
         $workflowInfo->type->name = 'DummyWorkflow';
         $workflowInfo->execution = new WorkflowExecution('123', (string) $request->getID());
 
-        $this->marshaller->expects($this->once())
-            ->method('unmarshal')
-            ->willReturn(new Input($workflowInfo));
+        $this->marshaller->expects('unmarshal')->times(1)->returns(new Input($workflowInfo));
 
         $this->router->handle($request, [], new Deferred());
-        $this->assertNotNull($this->services->running->find($runId));
-        $this->assertNotNull($this->services->running->find($workflowInfo->execution->getRunID()));
+        \Testo\Assert::notNull($this->services->running->find($runId));
+        \Testo\Assert::notNull($this->services->running->find($workflowInfo->execution->getRunID()));
     }
 
+    #[\Testo\Test]
     public function testRequestRunId(): void
     {
         $request = new Request($runId = Uuid::v4(), DummyWorkflow::class, EncodedValues::fromValues([]));
 
-        $this->assertSame($runId, $request->getID());
+        \Testo\Assert::same($request->getID(), $runId);
     }
 
+    #[\Testo\Test]
     public function testStartingAlreadyRunningWorkflow(): void
     {
         $request = new Request(Uuid::v4(), DummyWorkflow::class, EncodedValues::fromValues([]));
@@ -77,15 +78,14 @@ final class StartWorkflowTestCase extends AbstractUnit
         $workflowInfo->execution = new WorkflowExecution('123', (string) $request->getID());
         $this->services->running->add($this->createIdentifiable($request->getID()));
 
-        $this->marshaller->expects($this->once())
-            ->method('unmarshal')
-            ->willReturn(new Input($workflowInfo));
+        $this->marshaller->expects('unmarshal')->times(1)->returns(new Input($workflowInfo));
 
-        $this->expectException(\OutOfBoundsException::class);
+        \Testo\Expect::exception(\OutOfBoundsException::class);
 
         $this->router->handle($request, [], new Deferred());
     }
 
+    #[\Testo\Test]
     public function testUnknownWorkflowWithoutDynamicWorkflowThrows(): void
     {
         $request = new Request($runId = Uuid::v4(), 'UnknownWorkflow', EncodedValues::fromValues([]));
@@ -94,41 +94,37 @@ final class StartWorkflowTestCase extends AbstractUnit
         $workflowInfo->type->name = 'UnknownWorkflow';
         $workflowInfo->execution = new WorkflowExecution('123', $runId);
 
-        $this->marshaller->expects($this->once())
-            ->method('unmarshal')
-            ->willReturn(new Input($workflowInfo));
+        $this->marshaller->expects('unmarshal')->times(1)->returns(new Input($workflowInfo));
 
         try {
             $this->router->handle($request, [], new Deferred());
-            $this->fail('An unknown workflow type must be rejected.');
+            \Testo\Assert::fail('An unknown workflow type must be rejected.');
         } catch (\OutOfRangeException $e) {
-            $this->assertSame('Workflow with the specified name "UnknownWorkflow" was not registered', $e->getMessage());
+            \Testo\Assert::same($e->getMessage(), 'Workflow with the specified name "UnknownWorkflow" was not registered');
         }
     }
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $workflow = new \stdClass();
         $prototype = new WorkflowPrototype('std-class', null, new \ReflectionClass($workflow));
-        $dataConverter = $this->createMock(DataConverterInterface::class);
-        $this->marshaller = $this->createMock(MarshallerInterface::class);
-        $wfInstance = $this->createMockForIntersectionOfInterfaces([WorkflowInstanceInterface::class, Destroyable::class]);
-        $wfInstance->method('getQueryDispatcher')
-            ->willReturn(new QueryDispatcher($prototype, $workflow));
-        $wfInstance->method('getSignalDispatcher')
-            ->willReturn(new SignalDispatcher($prototype, $workflow));
-        $wfInstance->method('getUpdateDispatcher')
-            ->willReturn(new UpdateDispatcher($prototype, $workflow));
+        $dataConverter = \JMac\Testing\Double::for(DataConverterInterface::class);
+        $this->marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
+        $wfInstance = \JMac\Testing\Double::for(WorkflowInstanceInterface::class, Destroyable::class);
+        $wfInstance->allows('getQueryDispatcher')->returns(new QueryDispatcher($prototype, $workflow));
+        $wfInstance->allows('getSignalDispatcher')->returns(new SignalDispatcher($prototype, $workflow));
+        $wfInstance->allows('getUpdateDispatcher')->returns(new UpdateDispatcher($prototype, $workflow));
 
         $this->services = new ServiceContainer(
-            $this->createMock(LoopInterface::class),
-            $this->createMock(EnvironmentInterface::class),
-            $this->createMock(ClientInterface::class),
-            $this->createMock(ReaderInterface::class),
-            $this->createMock(QueueInterface::class),
+            \JMac\Testing\Double::for(LoopInterface::class),
+            \JMac\Testing\Double::for(EnvironmentInterface::class),
+            \JMac\Testing\Double::for(ClientInterface::class),
+            \JMac\Testing\Double::for(ReaderInterface::class),
+            \JMac\Testing\Double::for(QueueInterface::class),
             $this->marshaller,
             $dataConverter,
-            $this->createMock(ExceptionInterceptorInterface::class),
+            \JMac\Testing\Double::for(ExceptionInterceptorInterface::class),
             new SimplePipelineProvider(),
             new NullLogger(),
         );
@@ -142,8 +138,6 @@ final class StartWorkflowTestCase extends AbstractUnit
             new Input(),
             EncodedValues::empty(),
         );
-
-        parent::setUp();
     }
 
     private function createIdentifiable(string $id): Identifiable

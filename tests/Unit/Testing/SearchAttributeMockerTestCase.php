@@ -14,62 +14,67 @@ final class SearchAttributeMockerTestCase extends TestCase
     private InMemorySearchAttributeInvocationCache $cache;
     private SearchAttributeMocker $mocker;
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->cache = new InMemorySearchAttributeInvocationCache();
         $this->mocker = new SearchAttributeMocker($this->cache);
-
-        parent::setUp();
     }
 
+    #[\Testo\Test]
     public function testAssertUpsertedAndValue(): void
     {
         $this->cache->recordUpsert('CustomKeyword', ['operation' => 'set', 'type' => 'keyword', 'value' => 'CustomValue']);
 
         $this->mocker->assertUpserted('CustomKeyword');
         $this->mocker->assertUpsertedValue('CustomKeyword', 'CustomValue');
-        self::assertTrue($this->mocker->wasUpserted('CustomKeyword'));
-        self::assertSame('CustomValue', $this->mocker->getUpserted('CustomKeyword'));
+        \Testo\Assert::true($this->mocker->wasUpserted('CustomKeyword'));
+        \Testo\Assert::same($this->mocker->getUpserted('CustomKeyword'), 'CustomValue');
     }
 
+    #[\Testo\Test]
     public function testAssertUpsertedValueIsStrict(): void
     {
         $this->cache->recordUpsert('CustomInt', ['operation' => 'set', 'type' => 'int64', 'value' => 42]);
 
         $this->mocker->assertUpsertedValue('CustomInt', 42);
 
-        $this->expectException(ExpectationFailedException::class);
+        \Testo\Expect::exception(ExpectationFailedException::class);
         $this->mocker->assertUpsertedValue('CustomInt', '42');
     }
 
+    #[\Testo\Test]
     public function testGetUpsertedReturnsRawValue(): void
     {
         $when = new \DateTimeImmutable('2026-07-28T12:00:00.500000+00:00');
         $this->cache->recordUpsert('When', ['operation' => 'set', 'type' => 'datetime', 'value' => $when]);
 
-        self::assertSame($when, $this->mocker->getUpserted('When'));
+        \Testo\Assert::same($this->mocker->getUpserted('When'), $when);
         $this->mocker->assertUpsertedValue('When', $when);
     }
 
+    #[\Testo\Test]
     public function testAssertUpsertedValueComparesDatetimeByValue(): void
     {
         $stored = new \DateTimeImmutable('2026-07-28T12:00:00.500000+00:00');
         $this->cache->recordUpsert('When', ['operation' => 'set', 'type' => 'datetime', 'value' => $stored]);
 
         $expected = new \DateTimeImmutable('2026-07-28T12:00:00.500000+00:00');
-        self::assertNotSame($stored, $expected);
+        \Testo\Assert::notSame($expected, $stored);
         $this->mocker->assertUpsertedValue('When', $expected);
     }
 
+    #[\Testo\Test]
     public function testAssertUnset(): void
     {
         $this->cache->recordUpsert('Removed', ['operation' => 'unset', 'type' => 'keyword']);
 
         $this->mocker->assertUnset('Removed');
-        self::assertTrue($this->mocker->wasUpserted('Removed'));
-        self::assertNull($this->mocker->getUpserted('Removed'));
+        \Testo\Assert::true($this->mocker->wasUpserted('Removed'));
+        \Testo\Assert::null($this->mocker->getUpserted('Removed'));
     }
 
+    #[\Testo\Test]
     public function testCollisionAndNumericNames(): void
     {
         $this->cache->recordUpsert('index', ['operation' => 'set', 'type' => 'keyword', 'value' => 'idx']);
@@ -78,13 +83,14 @@ final class SearchAttributeMockerTestCase extends TestCase
 
         $this->mocker->assertUpsertedValue('index', 'idx');
         $this->mocker->assertUpsertedValue('2024', 'year');
-        self::assertTrue($this->mocker->wasUpserted('index'));
+        \Testo\Assert::true($this->mocker->wasUpserted('index'));
 
         $all = $this->mocker->getUpsertedAttributes();
-        self::assertArrayHasKey('index', $all);
-        self::assertCount(3, $all);
+        \Testo\Assert::array($all)->hasKeys('index');
+        \Testo\Assert::count($all, 3);
     }
 
+    #[\Testo\Test]
     public function testAssertNotUpsertedAndEscapeHatch(): void
     {
         $this->cache->recordUpsert('CustomInt', ['operation' => 'set', 'type' => 'int64', 'value' => 42]);
@@ -92,17 +98,18 @@ final class SearchAttributeMockerTestCase extends TestCase
         $this->mocker->assertNotUpserted('Missing');
 
         $all = $this->mocker->getUpsertedAttributes();
-        self::assertArrayHasKey('CustomInt', $all);
-        self::assertSame(42, $all['CustomInt']['value']);
+        \Testo\Assert::array($all)->hasKeys('CustomInt');
+        \Testo\Assert::same($all['CustomInt']['value'], 42);
     }
 
+    #[\Testo\Test]
     public function testClear(): void
     {
         $this->cache->recordUpsert('CustomKeyword', ['operation' => 'set', 'type' => 'keyword', 'value' => 'v']);
 
         $this->mocker->clear();
 
-        self::assertFalse($this->mocker->wasUpserted('CustomKeyword'));
-        self::assertSame([], $this->mocker->getUpsertedAttributes());
+        \Testo\Assert::false($this->mocker->wasUpserted('CustomKeyword'));
+        \Testo\Assert::same($this->mocker->getUpsertedAttributes(), []);
     }
 }

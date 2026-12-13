@@ -26,15 +26,15 @@ final class MockChildWorkflowInterceptorTestCase extends TestCase
     private WorkflowMocker $mocker;
     private MockChildWorkflowInterceptor $interceptor;
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->cache = new InMemoryChildWorkflowInvocationCache();
         $this->mocker = new WorkflowMocker($this->cache);
         $this->interceptor = new MockChildWorkflowInterceptor($this->cache);
-
-        parent::setUp();
     }
 
+    #[\Testo\Test]
     public function testMockedChildWorkflowResolvesWithoutCallingNext(): void
     {
         $this->mocker->expectCompletion('SimpleWorkflow', 'mocked-result');
@@ -50,20 +50,21 @@ final class MockChildWorkflowInterceptorTestCase extends TestCase
             },
         );
 
-        self::assertFalse($nextCalled);
+        \Testo\Assert::false($nextCalled);
 
         $decoded = null;
         EncodedValues::decodePromise($result, 'string')->then(static function ($value) use (&$decoded): void {
             $decoded = $value;
         });
 
-        self::assertSame('mocked-result', $decoded);
+        \Testo\Assert::same($decoded, 'mocked-result');
     }
 
+    #[\Testo\Test]
     public function testAppliedMockIsRecordedForAssertInvoked(): void
     {
         $this->mocker->expectCompletion('SimpleWorkflow', 'mocked-result');
-        self::assertFalse($this->mocker->wasInvoked('SimpleWorkflow'));
+        \Testo\Assert::false($this->mocker->wasInvoked('SimpleWorkflow'));
 
         $this->interceptor->handleOutboundRequest(
             $this->executeChildRequest('SimpleWorkflow'),
@@ -74,6 +75,7 @@ final class MockChildWorkflowInterceptorTestCase extends TestCase
         $this->mocker->assertNotInvoked('OtherWorkflow');
     }
 
+    #[\Testo\Test]
     public function testGetChildWorkflowExecutionResolvesFakeExecutionForMockedChild(): void
     {
         $this->mocker->expectCompletion('SimpleWorkflow', 'mocked-result');
@@ -81,7 +83,7 @@ final class MockChildWorkflowInterceptorTestCase extends TestCase
         $executeRequest = $this->executeChildRequest('SimpleWorkflow');
         $this->interceptor->handleOutboundRequest(
             $executeRequest,
-            static fn() => self::fail('next should not be called for mocked child'),
+            static fn() => \Testo\Assert::fail('next should not be called for mocked child'),
         );
 
         $getRequest = new GetChildWorkflowExecution($executeRequest);
@@ -95,16 +97,17 @@ final class MockChildWorkflowInterceptorTestCase extends TestCase
             },
         );
 
-        self::assertFalse($nextCalled);
+        \Testo\Assert::false($nextCalled);
 
         $execution = null;
         $started->then(static function (EncodedValues $values) use (&$execution): void {
             $execution = $values->getValue(0, WorkflowExecution::class);
         });
 
-        self::assertInstanceOf(WorkflowExecution::class, $execution);
+        \Testo\Assert::instanceOf($execution, WorkflowExecution::class);
     }
 
+    #[\Testo\Test]
     public function testUnmockedChildWorkflowPassesThrough(): void
     {
         $this->mocker->expectCompletion('MockedWorkflow', 'mocked');
@@ -117,7 +120,7 @@ final class MockChildWorkflowInterceptorTestCase extends TestCase
                 return resolve(EncodedValues::empty());
             },
         );
-        self::assertTrue($executeNextCalled);
+        \Testo\Assert::true($executeNextCalled);
 
         $getRequest = new GetChildWorkflowExecution($this->executeChildRequest('UnmockedWorkflow'));
         $getNextCalled = false;
@@ -128,38 +131,40 @@ final class MockChildWorkflowInterceptorTestCase extends TestCase
                 return resolve(EncodedValues::fromValues([new WorkflowExecution()]));
             },
         );
-        self::assertTrue($getNextCalled);
+        \Testo\Assert::true($getNextCalled);
     }
 
+    #[\Testo\Test]
     public function testMockedFailureRejectsResult(): void
     {
         $this->mocker->expectFailure('SimpleWorkflow', new \RuntimeException('child boom'));
 
         $result = $this->interceptor->handleOutboundRequest(
             $this->executeChildRequest('SimpleWorkflow'),
-            static fn() => self::fail('next should not be called for mocked child'),
+            static fn() => \Testo\Assert::fail('next should not be called for mocked child'),
         );
 
         $caught = null;
         $result->then(
-            static fn() => self::fail('mocked failure must reject'),
+            static fn() => \Testo\Assert::fail('mocked failure must reject'),
             static function (\Throwable $error) use (&$caught): void {
                 $caught = $error;
             },
         );
 
-        self::assertInstanceOf(ChildWorkflowFailure::class, $caught);
+        \Testo\Assert::instanceOf($caught, ChildWorkflowFailure::class);
 
         $execution = $caught->getExecution();
-        self::assertStringStartsWith('mocked-child-', $execution->getID());
-        self::assertStringStartsWith('mocked-run-', (string) $execution->getRunID());
+        \Testo\Assert::string($execution->getID())->startsWith('mocked-child-');
+        \Testo\Assert::string((string) $execution->getRunID())->startsWith('mocked-run-');
 
         $cause = $caught->getPrevious();
-        self::assertInstanceOf(ApplicationFailure::class, $cause);
-        self::assertSame('RuntimeException', $cause->getType());
-        self::assertSame('child boom', $cause->getOriginalMessage());
+        \Testo\Assert::instanceOf($cause, ApplicationFailure::class);
+        \Testo\Assert::same($cause->getType(), 'RuntimeException');
+        \Testo\Assert::same($cause->getOriginalMessage(), 'child boom');
     }
 
+    #[\Testo\Test]
     public function testInvocationResultSurvivesSerializationRoundTrip(): void
     {
         $dataConverter = DataConverter::createDefault();
@@ -167,19 +172,21 @@ final class MockChildWorkflowInterceptorTestCase extends TestCase
 
         $restored = \unserialize(\serialize($result));
 
-        self::assertInstanceOf(InvocationResult::class, $restored);
-        self::assertSame('payload-value', $restored->toValue('string', $dataConverter));
+        \Testo\Assert::instanceOf($restored, InvocationResult::class);
+        \Testo\Assert::same($restored->toValue('string', $dataConverter), 'payload-value');
     }
 
+    #[\Testo\Test]
     public function testArgMatchedChildResolvesMatchingCase(): void
     {
         $this->mocker->expectCompletionWhen('SimpleWorkflow', ['A'], 'result-A');
         $this->mocker->expectCompletionWhen('SimpleWorkflow', ['B'], 'result-B');
 
-        self::assertSame('result-A', $this->resolveChild('SimpleWorkflow', ['A']));
-        self::assertSame('result-B', $this->resolveChild('SimpleWorkflow', ['B']));
+        \Testo\Assert::same($this->resolveChild('SimpleWorkflow', ['A']), 'result-A');
+        \Testo\Assert::same($this->resolveChild('SimpleWorkflow', ['B']), 'result-B');
     }
 
+    #[\Testo\Test]
     public function testArgMatchedChildFallsThroughOnNoMatch(): void
     {
         $this->mocker->expectCompletionWhen('SimpleWorkflow', ['A'], 'result-A');
@@ -193,14 +200,14 @@ final class MockChildWorkflowInterceptorTestCase extends TestCase
             },
         );
 
-        self::assertTrue($nextCalled);
+        \Testo\Assert::true($nextCalled);
     }
 
     private function resolveChild(string $workflowType, array $input): mixed
     {
         $result = $this->interceptor->handleOutboundRequest(
             $this->executeChildRequest($workflowType, $input),
-            static fn() => self::fail('next should not be called for matched child'),
+            static fn() => \Testo\Assert::fail('next should not be called for matched child'),
         );
 
         $decoded = null;

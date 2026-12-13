@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Promise;
 
-use PHPUnit\Framework\MockObject\MockObject;
-use PHPUnit\Framework\TestCase;
+use JMac\Testing\DoubleInterface;
 use React\Promise\CancellablePromiseInterface;
 use React\Promise\PromiseInterface;
 
@@ -14,14 +13,12 @@ use React\Promise\PromiseInterface;
  * @link https://github.com/reactphp/promise/blob/f913fb8cceba1e6644b7b90c4bfb678ed8a3ef38/tests/TestCase.php
  * @license MIT
  */
-abstract class BaseFunction extends TestCase
+abstract class BaseFunction
 {
     protected function expectCallableExactly($amount)
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->exactly($amount))
-            ->method('__invoke');
+        $mock->expects('__invoke')->times($amount);
 
         return $mock;
     }
@@ -29,9 +26,7 @@ abstract class BaseFunction extends TestCase
     protected function expectCallableOnce()
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->once())
-            ->method('__invoke');
+        $mock->expects('__invoke')->times(1);
 
         return $mock;
     }
@@ -39,37 +34,31 @@ abstract class BaseFunction extends TestCase
     protected function expectCallableNever(): callable
     {
         $mock = $this->createCallableMock();
-        $mock
-            ->expects($this->never())
-            ->method('__invoke');
+        $mock->expects('__invoke')->never();
 
         return $mock;
     }
 
     protected function createCallableMock()
     {
-        return $this->getMockBuilder('stdClass')->addMethods(array('__invoke'))->getMock();
+        return \JMac\Testing\Double::for(InvokableStub::class);
     }
 
     protected function setExpectedException($exception, $exceptionMessage = '', $exceptionCode = null)
     {
-        $this->expectException($exception);
+        $expectation = \Testo\Expect::exception($exception);
         if ($exceptionMessage !== '') {
-            $this->expectExceptionMessage($exceptionMessage);
+            $expectation->withMessageContaining($exceptionMessage);
         }
         if ($exceptionCode !== null) {
-            $this->expectExceptionCode($exceptionCode);
+            $expectation->withCode($exceptionCode);
         }
     }
 
-    protected function creteCancellableMock(): MockObject
+    protected function creteCancellableMock(): DoubleInterface
     {
         return \interface_exists(CancellablePromiseInterface::class)
-            ? $this
-                ->getMockBuilder(CancellablePromiseInterface::class)
-                ->getMock()
-            : $this
-                ->getMockBuilder(PromiseInterface::class)
-                ->getMock();
+            ? \JMac\Testing\Double::for(CancellablePromiseInterface::class)
+            : \JMac\Testing\Double::for(PromiseInterface::class);
     }
 }

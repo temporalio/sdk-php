@@ -4,19 +4,16 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Interceptor\PipelineProvider;
 use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Internal\Interceptor\Interceptor;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Plugin\CompositePipelineProvider;
 
-/**
- * @group unit
- * @group plugin
- */
-class CompositePipelineProviderTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'plugin')]
+class CompositePipelineProviderTestCase
 {
+    #[\Testo\Test]
     public function testNoPluginInterceptorsUsesBaseProvider(): void
     {
         $interceptor = new TestInvokeInterceptor('A');
@@ -28,9 +25,10 @@ class CompositePipelineProviderTestCase extends TestCase
         /** @see TestInvokeInterceptor::__invoke() */
         $result = $pipeline->with(static fn(string $s) => $s, '__invoke')('_');
 
-        self::assertSame('_A', $result);
+        \Testo\Assert::same($result, '_A');
     }
 
+    #[\Testo\Test]
     public function testPluginInterceptorsPrependedToSimpleProvider(): void
     {
         $first = new TestOrderInterceptor('1');
@@ -44,9 +42,10 @@ class CompositePipelineProviderTestCase extends TestCase
         $result = $pipeline->with(static fn(string $s) => $s, 'handle')('_');
 
         // Plugin interceptor ($first) runs before base ($second)
-        self::assertSame('_12', $result);
+        \Testo\Assert::same($result, '_12');
     }
 
+    #[\Testo\Test]
     public function testPipelineCaching(): void
     {
         $composite = new CompositePipelineProvider([], new SimplePipelineProvider());
@@ -54,9 +53,10 @@ class CompositePipelineProviderTestCase extends TestCase
         $pipeline1 = $composite->getPipeline(TestOrderInterceptor::class);
         $pipeline2 = $composite->getPipeline(TestOrderInterceptor::class);
 
-        self::assertSame($pipeline1, $pipeline2);
+        \Testo\Assert::same($pipeline2, $pipeline1);
     }
 
+    #[\Testo\Test]
     public function testCustomPipelineProviderWithPluginInterceptors(): void
     {
         // Custom provider that doesn't extend SimplePipelineProvider
@@ -75,9 +75,10 @@ class CompositePipelineProviderTestCase extends TestCase
         $result = $pipeline->with(static fn(string $s) => $s, 'handle')('_');
 
         // Plugin interceptor (P) runs before base provider interceptor (B)
-        self::assertSame('_PB', $result);
+        \Testo\Assert::same($result, '_PB');
     }
 
+    #[\Testo\Test]
     public function testCustomProviderInterceptorsNotLostWhenPluginsPresent(): void
     {
         // Regression: custom provider's interceptors must NOT be silently dropped
@@ -101,9 +102,10 @@ class CompositePipelineProviderTestCase extends TestCase
         $result = $pipeline->with(static fn(string $s) => $s, 'handle')('_');
 
         // All four interceptors must run: plugin first (P1, P2), then custom (C1, C2)
-        self::assertSame('_P1P2C1C2', $result);
+        \Testo\Assert::same($result, '_P1P2C1C2');
     }
 
+    #[\Testo\Test]
     public function testEmptyPluginInterceptorsWithCustomProvider(): void
     {
         $customProvider = new class implements PipelineProvider {
@@ -118,7 +120,7 @@ class CompositePipelineProviderTestCase extends TestCase
         /** @see TestOrderInterceptor::handle() */
         $result = $pipeline->with(static fn(string $s) => $s, 'handle')('_');
 
-        self::assertSame('_X', $result);
+        \Testo\Assert::same($result, '_X');
     }
 }
 

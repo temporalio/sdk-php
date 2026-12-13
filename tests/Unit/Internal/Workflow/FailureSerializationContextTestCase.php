@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Workflow;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use React\Promise\Deferred;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
@@ -29,13 +27,14 @@ use Temporal\Worker\Transport\Command\Server\TickInfo;
 use Temporal\Workflow;
 use Temporal\Workflow\WorkflowExecution;
 
-#[CoversClass(InvokeQuery::class)]
-#[CoversClass(WorkflowContext::class)]
-final class FailureSerializationContextTestCase extends TestCase
+#[\Testo\Codecov\Covers(InvokeQuery::class)]
+#[\Testo\Codecov\Covers(WorkflowContext::class)]
+final class FailureSerializationContextTestCase
 {
     private WorkerFactoryMock $factory;
     private ServiceContainer $services;
 
+    #[\Testo\Test]
     public function testQueryFailureBehindPlainExceptionIsBoundToTheWorkflowContext(): void
     {
         $this->startProcess();
@@ -58,16 +57,14 @@ final class FailureSerializationContextTestCase extends TestCase
         );
         $this->factory->tick();
 
-        self::assertInstanceOf(\RuntimeException::class, $error);
-        self::assertSame('query wrapper', $error->getMessage());
+        \Testo\Assert::instanceOf($error, \RuntimeException::class);
+        \Testo\Assert::same($error->getMessage(), 'query wrapper');
         $failure = $error->getPrevious();
-        self::assertInstanceOf(ApplicationFailure::class, $failure);
-        self::assertEquals(
-            new WorkflowSerializationContext('default', 'workflow-id'),
-            $failure->getDetails()->getSerializationContext(),
-        );
+        \Testo\Assert::instanceOf($failure, ApplicationFailure::class);
+        \Testo\Assert::equals($failure->getDetails()->getSerializationContext(), new WorkflowSerializationContext('default', 'workflow-id'));
     }
 
+    #[\Testo\Test]
     public function testPanicFailureBehindPlainExceptionIsBoundToTheWorkflowContext(): void
     {
         $this->factory = new WorkerFactoryMock(DataConverter::createDefault());
@@ -76,7 +73,7 @@ final class FailureSerializationContextTestCase extends TestCase
         $input->info->execution = new WorkflowExecution('workflow-id', 'run-id');
         $context = new WorkflowContext(
             $this->services,
-            $this->createMock(ClientInterface::class),
+            \JMac\Testing\Double::for(ClientInterface::class),
             $this->createInstance(),
             $input,
         );
@@ -85,17 +82,13 @@ final class FailureSerializationContextTestCase extends TestCase
 
         $context->panic(new \RuntimeException('panic wrapper', 0, $failure));
 
-        self::assertEquals(
-            new WorkflowSerializationContext('default', 'workflow-id'),
-            $failure->getDetails()->getSerializationContext(),
-        );
+        \Testo\Assert::equals($failure->getDetails()->getSerializationContext(), new WorkflowSerializationContext('default', 'workflow-id'));
     }
 
+    #[\Testo\Lifecycle\AfterTest]
     protected function tearDown(): void
     {
         Workflow::setCurrentContext(null);
-
-        parent::tearDown();
     }
 
     private function startProcess(): void

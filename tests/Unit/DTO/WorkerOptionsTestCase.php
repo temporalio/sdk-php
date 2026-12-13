@@ -22,6 +22,7 @@ class WorkerOptionsTestCase extends AbstractDTOMarshalling
     /**
      * @throws \ReflectionException
      */
+    #[\Testo\Test]
     public function testMarshalling(): void
     {
         $dto = new WorkerOptions();
@@ -59,14 +60,16 @@ class WorkerOptionsTestCase extends AbstractDTOMarshalling
             'UseBuildIDForVersioning' => false,
         ];
 
-        $this->assertEquals($expected, $this->marshal($dto));
+        \Testo\Assert::equals($this->marshal($dto), $expected);
     }
 
+    #[\Testo\Test]
     public function testDeploymentOptionsDefaultsToNull(): void
     {
-        self::assertNull(WorkerOptions::new()->deploymentOptions);
+        \Testo\Assert::null(WorkerOptions::new()->deploymentOptions);
     }
 
+    #[\Testo\Test]
     public function testDeploymentOptionsNoUse(): void
     {
         $dto = new WorkerOptions();
@@ -75,14 +78,15 @@ class WorkerOptionsTestCase extends AbstractDTOMarshalling
                 ->withUseVersioning(false),
         );
 
-        self::assertNotSame($dto, $result);
+        \Testo\Assert::notSame($result, $dto);
         $options = $this->marshal($result)['DeploymentOptions'];
 
-        self::assertFalse($options['UseVersioning']);
-        self::assertSame(VersioningBehavior::Unspecified->value, $options['DefaultVersioningBehavior']);
-        self::assertNull($options['Version']);
+        \Testo\Assert::false($options['UseVersioning']);
+        \Testo\Assert::same($options['DefaultVersioningBehavior'], VersioningBehavior::Unspecified->value);
+        \Testo\Assert::null($options['Version']);
     }
 
+    #[\Testo\Test]
     public function testDeploymentOptionsUseVersion(): void
     {
         $dto = new WorkerOptions();
@@ -93,314 +97,341 @@ class WorkerOptionsTestCase extends AbstractDTOMarshalling
                 ->withDefaultVersioningBehavior(VersioningBehavior::AutoUpgrade),
         );
 
-        self::assertNotSame($dto, $result);
+        \Testo\Assert::notSame($result, $dto);
         $options = $this->marshal($result)['DeploymentOptions'];
 
-        self::assertTrue($options['UseVersioning']);
-        self::assertSame(VersioningBehavior::AutoUpgrade->value, $options['DefaultVersioningBehavior']);
-        self::assertSame(['DeploymentName' => 'foo', 'BuildId' => 'bar'], $options['Version']);
+        \Testo\Assert::true($options['UseVersioning']);
+        \Testo\Assert::same($options['DefaultVersioningBehavior'], VersioningBehavior::AutoUpgrade->value);
+        \Testo\Assert::same($options['Version'], ['DeploymentName' => 'foo', 'BuildId' => 'bar']);
     }
 
+    #[\Testo\Test]
     public function testMaxConcurrentActivityExecutionSize(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withMaxConcurrentActivityExecutionSize(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(0, $dto->maxConcurrentActivityExecutionSize);
-        self::assertSame(10, $result->maxConcurrentActivityExecutionSize);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->maxConcurrentActivityExecutionSize, 0);
+        \Testo\Assert::same($result->maxConcurrentActivityExecutionSize, 10);
     }
 
+    #[\Testo\Test]
     public function testWorkerActivitiesPerSecond(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withWorkerActivitiesPerSecond(10.0);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(0.0, $dto->workerActivitiesPerSecond);
-        self::assertSame(10.0, $result->workerActivitiesPerSecond);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->workerActivitiesPerSecond, 0.0);
+        \Testo\Assert::same($result->workerActivitiesPerSecond, 10.0);
     }
 
+    #[\Testo\Test]
     public function testMaxConcurrentLocalActivityExecutionSize(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withMaxConcurrentLocalActivityExecutionSize(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(0, $dto->maxConcurrentLocalActivityExecutionSize);
-        self::assertSame(10, $result->maxConcurrentLocalActivityExecutionSize);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->maxConcurrentLocalActivityExecutionSize, 0);
+        \Testo\Assert::same($result->maxConcurrentLocalActivityExecutionSize, 10);
     }
 
+    #[\Testo\Test]
     public function testWorkerLocalActivitiesPerSecond(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withWorkerLocalActivitiesPerSecond(10.0);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(0.0, $dto->workerLocalActivitiesPerSecond);
-        self::assertSame(10.0, $result->workerLocalActivitiesPerSecond);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->workerLocalActivitiesPerSecond, 0.0);
+        \Testo\Assert::same($result->workerLocalActivitiesPerSecond, 10.0);
     }
 
+    #[\Testo\Test]
     public function testTaskQueueActivitiesPerSecond(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withTaskQueueActivitiesPerSecond(10.0);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(0.0, $dto->taskQueueActivitiesPerSecond);
-        self::assertSame(10.0, $result->taskQueueActivitiesPerSecond);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->taskQueueActivitiesPerSecond, 0.0);
+        \Testo\Assert::same($result->taskQueueActivitiesPerSecond, 10.0);
     }
 
+    #[\Testo\Test]
     public function testMaxConcurrentActivityTaskPollers(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withMaxConcurrentActivityTaskPollers(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(0, $dto->maxConcurrentActivityTaskPollers);
-        self::assertSame(10, $result->maxConcurrentActivityTaskPollers);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->maxConcurrentActivityTaskPollers, 0);
+        \Testo\Assert::same($result->maxConcurrentActivityTaskPollers, 10);
     }
 
+    #[\Testo\Test]
     public function testMaxConcurrentWorkflowTaskExecutionSize(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withMaxConcurrentWorkflowTaskExecutionSize(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(0, $dto->maxConcurrentWorkflowTaskExecutionSize);
-        self::assertSame(10, $result->maxConcurrentWorkflowTaskExecutionSize);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->maxConcurrentWorkflowTaskExecutionSize, 0);
+        \Testo\Assert::same($result->maxConcurrentWorkflowTaskExecutionSize, 10);
     }
 
+    #[\Testo\Test]
     public function testMaxConcurrentWorkflowTaskPollers(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withMaxConcurrentWorkflowTaskPollers(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(0, $dto->maxConcurrentWorkflowTaskPollers);
-        self::assertSame(10, $result->maxConcurrentWorkflowTaskPollers);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->maxConcurrentWorkflowTaskPollers, 0);
+        \Testo\Assert::same($result->maxConcurrentWorkflowTaskPollers, 10);
     }
 
+    #[\Testo\Test]
     public function testMaxConcurrentNexusTaskExecutionSize(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withMaxConcurrentNexusTaskExecutionSize(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(0, $dto->maxConcurrentNexusTaskExecutionSize);
-        self::assertSame(10, $result->maxConcurrentNexusTaskExecutionSize);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->maxConcurrentNexusTaskExecutionSize, 0);
+        \Testo\Assert::same($result->maxConcurrentNexusTaskExecutionSize, 10);
     }
 
+    #[\Testo\Test]
     public function testMaxConcurrentNexusTaskPollers(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withMaxConcurrentNexusTaskPollers(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(0, $dto->maxConcurrentNexusTaskPollers);
-        self::assertSame(10, $result->maxConcurrentNexusTaskPollers);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->maxConcurrentNexusTaskPollers, 0);
+        \Testo\Assert::same($result->maxConcurrentNexusTaskPollers, 10);
     }
 
+    #[\Testo\Test]
     public function testEnableLoggingInReplay(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withEnableLoggingInReplay(true);
 
-        self::assertNotSame($dto, $result);
-        self::assertFalse($dto->enableLoggingInReplay);
-        self::assertTrue($result->enableLoggingInReplay);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::false($dto->enableLoggingInReplay);
+        \Testo\Assert::true($result->enableLoggingInReplay);
     }
 
+    #[\Testo\Test]
     public function testStickyScheduleToStartTimeout(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withStickyScheduleToStartTimeout(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertNull($dto->stickyScheduleToStartTimeout);
-        self::assertSame(10, $result->stickyScheduleToStartTimeout->seconds);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::null($dto->stickyScheduleToStartTimeout);
+        \Testo\Assert::same($result->stickyScheduleToStartTimeout->seconds, 10);
     }
 
+    #[\Testo\Test]
     public function testWorkflowPanicPolicy(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withWorkflowPanicPolicy(WorkflowPanicPolicy::FailWorkflow);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(WorkflowPanicPolicy::BlockWorkflow, $dto->workflowPanicPolicy);
-        self::assertSame(WorkflowPanicPolicy::FailWorkflow, $result->workflowPanicPolicy);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->workflowPanicPolicy, WorkflowPanicPolicy::BlockWorkflow);
+        \Testo\Assert::same($result->workflowPanicPolicy, WorkflowPanicPolicy::FailWorkflow);
     }
 
+    #[\Testo\Test]
     public function testWorkerStopTimeout(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withWorkerStopTimeout(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertNull($dto->workerStopTimeout);
-        self::assertSame(10, $result->workerStopTimeout->seconds);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::null($dto->workerStopTimeout);
+        \Testo\Assert::same($result->workerStopTimeout->seconds, 10);
     }
 
+    #[\Testo\Test]
     public function testEnableSessionWorker(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withEnableSessionWorker(true);
 
-        self::assertNotSame($dto, $result);
-        self::assertFalse($dto->enableSessionWorker);
-        self::assertTrue($result->enableSessionWorker);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::false($dto->enableSessionWorker);
+        \Testo\Assert::true($result->enableSessionWorker);
     }
 
+    #[\Testo\Test]
     public function testSessionResourceID(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withSessionResourceID('test');
 
-        self::assertNotSame($dto, $result);
-        self::assertNull($dto->sessionResourceId);
-        self::assertSame('test', $result->sessionResourceId);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::null($dto->sessionResourceId);
+        \Testo\Assert::same($result->sessionResourceId, 'test');
     }
 
+    #[\Testo\Test]
     public function testMaxConcurrentSessionExecutionSize(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withMaxConcurrentSessionExecutionSize(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(1000, $dto->maxConcurrentSessionExecutionSize);
-        self::assertSame(10, $result->maxConcurrentSessionExecutionSize);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->maxConcurrentSessionExecutionSize, 1000);
+        \Testo\Assert::same($result->maxConcurrentSessionExecutionSize, 10);
     }
 
+    #[\Testo\Test]
     public function testDisableWorkflowWorker(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withDisableWorkflowWorker(true);
 
-        self::assertNotSame($dto, $result);
-        self::assertFalse($dto->disableWorkflowWorker);
-        self::assertTrue($result->disableWorkflowWorker);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::false($dto->disableWorkflowWorker);
+        \Testo\Assert::true($result->disableWorkflowWorker);
     }
 
+    #[\Testo\Test]
     public function testLocalActivityWorkerOnly(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withLocalActivityWorkerOnly(true);
 
-        self::assertNotSame($dto, $result);
-        self::assertFalse($dto->localActivityWorkerOnly);
-        self::assertTrue($result->localActivityWorkerOnly);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::false($dto->localActivityWorkerOnly);
+        \Testo\Assert::true($result->localActivityWorkerOnly);
     }
 
+    #[\Testo\Test]
     public function testIdentity(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withIdentity('test');
 
-        self::assertNotSame($dto, $result);
-        self::assertSame('', $dto->identity);
-        self::assertSame('test', $result->identity);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->identity, '');
+        \Testo\Assert::same($result->identity, 'test');
     }
 
+    #[\Testo\Test]
     public function testDeadlockDetectionTimeout(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withDeadlockDetectionTimeout(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertNull($dto->deadlockDetectionTimeout);
-        self::assertSame(10, $result->deadlockDetectionTimeout->seconds);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::null($dto->deadlockDetectionTimeout);
+        \Testo\Assert::same($result->deadlockDetectionTimeout->seconds, 10);
     }
 
+    #[\Testo\Test]
     public function testMaxHeartbeatThrottleInterval(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withMaxHeartbeatThrottleInterval(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertNull($dto->maxHeartbeatThrottleInterval);
-        self::assertSame(10, $result->maxHeartbeatThrottleInterval->seconds);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::null($dto->maxHeartbeatThrottleInterval);
+        \Testo\Assert::same($result->maxHeartbeatThrottleInterval->seconds, 10);
     }
 
+    #[\Testo\Test]
     public function testDisableEagerActivities(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withDisableEagerActivities(true);
 
-        self::assertNotSame($dto, $result);
-        self::assertFalse($dto->disableEagerActivities);
-        self::assertTrue($result->disableEagerActivities);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::false($dto->disableEagerActivities);
+        \Testo\Assert::true($result->disableEagerActivities);
     }
 
+    #[\Testo\Test]
     public function testMaxConcurrentEagerActivityExecutionSize(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withMaxConcurrentEagerActivityExecutionSize(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertSame(0, $dto->maxConcurrentEagerActivityExecutionSize);
-        self::assertSame(10, $result->maxConcurrentEagerActivityExecutionSize);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->maxConcurrentEagerActivityExecutionSize, 0);
+        \Testo\Assert::same($result->maxConcurrentEagerActivityExecutionSize, 10);
     }
 
+    #[\Testo\Test]
     public function testMaxEagerActivityReservationsPerWorkflowTask(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withMaxEagerActivityReservationsPerWorkflowTask(10);
 
-        self::assertNotSame($dto, $result);
-        self::assertNull($dto->maxEagerActivityReservationsPerWorkflowTask);
-        self::assertSame(10, $result->maxEagerActivityReservationsPerWorkflowTask);
-        self::assertSame(10, $this->marshal($result)['MaxEagerActivityReservationsPerWorkflowTask']);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::null($dto->maxEagerActivityReservationsPerWorkflowTask);
+        \Testo\Assert::same($result->maxEagerActivityReservationsPerWorkflowTask, 10);
+        \Testo\Assert::same($this->marshal($result)['MaxEagerActivityReservationsPerWorkflowTask'], 10);
     }
 
+    #[\Testo\Test]
     public function testMaxEagerActivityReservationsPerWorkflowTaskRejectsNonPositive(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage(
-            'MaxEagerActivityReservationsPerWorkflowTask must be positive; '
-            . 'use withDisableEagerActivities() to disable eager activity execution.',
-        );
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('MaxEagerActivityReservationsPerWorkflowTask must be positive; '
+        . 'use withDisableEagerActivities() to disable eager activity execution.');
 
         (new WorkerOptions())->withMaxEagerActivityReservationsPerWorkflowTask(0);
     }
 
+    #[\Testo\Test]
     public function testDisablePayloadErrorLimit(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withDisablePayloadErrorLimit();
 
-        self::assertNotSame($dto, $result);
-        self::assertFalse($dto->disablePayloadErrorLimit);
-        self::assertTrue($result->disablePayloadErrorLimit);
-        self::assertTrue($this->marshal($result)['DisablePayloadErrorLimit']);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::false($dto->disablePayloadErrorLimit);
+        \Testo\Assert::true($result->disablePayloadErrorLimit);
+        \Testo\Assert::true($this->marshal($result)['DisablePayloadErrorLimit']);
     }
 
+    #[\Testo\Test]
     public function testDisableRegistrationAliasing(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withDisableRegistrationAliasing(true);
 
-        self::assertNotSame($dto, $result);
-        self::assertFalse($dto->disableRegistrationAliasing);
-        self::assertTrue($result->disableRegistrationAliasing);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::false($dto->disableRegistrationAliasing);
+        \Testo\Assert::true($result->disableRegistrationAliasing);
     }
 
+    #[\Testo\Test]
     public function testBuildID(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withBuildID('test');
 
-        self::assertNotSame($dto, $result);
-        self::assertSame('', $dto->buildID);
-        self::assertSame('test', $result->buildID);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::same($dto->buildID, '');
+        \Testo\Assert::same($result->buildID, 'test');
     }
 
+    #[\Testo\Test]
     public function testUseBuildIDForVersioning(): void
     {
         $dto = new WorkerOptions();
         $result = $dto->withUseBuildIDForVersioning(true);
 
-        self::assertNotSame($dto, $result);
-        self::assertFalse($dto->useBuildIDForVersioning);
-        self::assertTrue($result->useBuildIDForVersioning);
+        \Testo\Assert::notSame($result, $dto);
+        \Testo\Assert::false($dto->useBuildIDForVersioning);
+        \Testo\Assert::true($result->useBuildIDForVersioning);
     }
 }

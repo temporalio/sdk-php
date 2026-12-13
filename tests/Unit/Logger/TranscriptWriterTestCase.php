@@ -4,9 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Logger;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\UsesClass;
-use PHPUnit\Framework\TestCase;
 use RoadRunner\Temporal\DTO\V1\Frame;
 use RoadRunner\Temporal\DTO\V1\Message;
 use Temporal\Api\Common\V1\Header;
@@ -20,16 +17,13 @@ use Temporal\Testing\Transcript\TranscriptSection;
 use Temporal\Testing\Transcript\TranscriptWriter;
 use Temporal\Testing\Transcript\WireFrameDecoder;
 
-#[CoversClass(TranscriptWriter::class)]
-#[CoversClass(WireFrameDecoder::class)]
-#[UsesClass(TranscriptSection::class)]
-#[UsesClass(TranscriptReader::class)]
-#[UsesClass(TranscriptLine::class)]
-#[UsesClass(MalformedTranscriptException::class)]
-final class TranscriptWriterTestCase extends TestCase
+#[\Testo\Codecov\Covers(TranscriptWriter::class)]
+#[\Testo\Codecov\Covers(WireFrameDecoder::class)]
+final class TranscriptWriterTestCase
 {
     use TranscriptTestSupport;
 
+    #[\Testo\Test]
     public function testWriteLogProducesParseableLine(): void
     {
         $writer = new TranscriptWriter($this->directory . '/log.log');
@@ -38,12 +32,13 @@ final class TranscriptWriterTestCase extends TestCase
 
         $reader = new TranscriptReader($this->directory);
         $logs = $reader->findBySection(TranscriptSection::LOG);
-        self::assertCount(1, $logs);
-        self::assertSame('info', $logs[0]->attributes['level']);
-        self::assertSame('hello world', $logs[0]->attributes['message']);
-        self::assertSame(['key' => 'value'], $logs[0]->payload);
+        \Testo\Assert::count($logs, 1);
+        \Testo\Assert::same($logs[0]->attributes['level'], 'info');
+        \Testo\Assert::same($logs[0]->attributes['message'], 'hello world');
+        \Testo\Assert::same($logs[0]->payload, ['key' => 'value']);
     }
 
+    #[\Testo\Test]
     public function testMultiLineContextIsEscapedOnOneLine(): void
     {
         $writer = new TranscriptWriter($this->directory . '/log.log');
@@ -59,11 +54,11 @@ final class TranscriptWriterTestCase extends TestCase
                 break;
             }
         }
-        self::assertNotNull($logLine);
-        self::assertStringNotContainsString("\n", $logLine);
-        self::assertStringContainsString('line1\\nline2\\rline3', $logLine);
+        \Testo\Assert::notNull($logLine);
+        \Testo\Assert::string($logLine)->notContains("\n")->contains('line1\\nline2\\rline3');
     }
 
+    #[\Testo\Test]
     public function testWriteWireRoundTripsFrameBytes(): void
     {
         $writer = new TranscriptWriter($this->directory . '/wire.log');
@@ -76,19 +71,20 @@ final class TranscriptWriterTestCase extends TestCase
         $reader = new TranscriptReader($this->directory);
         $inbound = $reader->findBySection(TranscriptSection::WIRE_INBOUND);
         $outbound = $reader->findBySection(TranscriptSection::WIRE_OUTBOUND);
-        self::assertCount(1, $inbound);
-        self::assertCount(2, $outbound);
-        self::assertSame(42, $inbound[0]->attributes['inbound_batch_id']);
-        self::assertSame(\strlen($frame), $inbound[0]->attributes['bytes']);
-        self::assertSame(['tickTime' => '2026-05-13'], $inbound[0]->payload['headers']);
-        self::assertSame(42, $outbound[0]->attributes['inbound_batch_id']);
-        self::assertSame(1, $outbound[0]->attributes['outbound_seq']);
-        self::assertSame(2, $outbound[1]->attributes['outbound_seq']);
+        \Testo\Assert::count($inbound, 1);
+        \Testo\Assert::count($outbound, 2);
+        \Testo\Assert::same($inbound[0]->attributes['inbound_batch_id'], 42);
+        \Testo\Assert::same($inbound[0]->attributes['bytes'], \strlen($frame));
+        \Testo\Assert::same($inbound[0]->payload['headers'], ['tickTime' => '2026-05-13']);
+        \Testo\Assert::same($outbound[0]->attributes['inbound_batch_id'], 42);
+        \Testo\Assert::same($outbound[0]->attributes['outbound_seq'], 1);
+        \Testo\Assert::same($outbound[1]->attributes['outbound_seq'], 2);
         $decoded = $inbound[0]->payload['body']['value'] ?? null;
-        self::assertIsArray($decoded);
-        self::assertSame('InvokeActivity', $decoded['command']);
+        \Testo\Assert::array($decoded);
+        \Testo\Assert::same($decoded['command'], 'InvokeActivity');
     }
 
+    #[\Testo\Test]
     public function testWriteWireDecodesTemporalProtobufFrame(): void
     {
         $jsonPayload = (new Payload())
@@ -121,30 +117,31 @@ final class TranscriptWriterTestCase extends TestCase
 
         $reader = new TranscriptReader($this->directory);
         $inbound = $reader->findBySection(TranscriptSection::WIRE_INBOUND);
-        self::assertCount(1, $inbound);
-        self::assertSame(\strlen($frame), $inbound[0]->attributes['bytes']);
+        \Testo\Assert::count($inbound, 1);
+        \Testo\Assert::same($inbound[0]->attributes['bytes'], \strlen($frame));
 
         $body = $inbound[0]->payload['body'];
-        self::assertSame('temporal-frame', $body['encoding']);
-        self::assertCount(1, $body['messages']);
+        \Testo\Assert::same($body['encoding'], 'temporal-frame');
+        \Testo\Assert::count($body['messages'], 1);
         $decoded = $body['messages'][0];
 
-        self::assertSame('42', $decoded['id']);
-        self::assertSame('StartWorkflow', $decoded['command']);
-        self::assertSame(['name' => 'Demo', 'attempt' => 1], $decoded['options']);
-        self::assertSame('3', $decoded['history_length']);
-        self::assertSame('375', $decoded['history_size']);
-        self::assertSame('run-1', $decoded['run_id']);
-        self::assertSame('default', $decoded['task_queue']);
-        self::assertTrue($decoded['replay']);
+        \Testo\Assert::same($decoded['id'], '42');
+        \Testo\Assert::same($decoded['command'], 'StartWorkflow');
+        \Testo\Assert::same($decoded['options'], ['name' => 'Demo', 'attempt' => 1]);
+        \Testo\Assert::same($decoded['history_length'], '3');
+        \Testo\Assert::same($decoded['history_size'], '375');
+        \Testo\Assert::same($decoded['run_id'], 'run-1');
+        \Testo\Assert::same($decoded['task_queue'], 'default');
+        \Testo\Assert::true($decoded['replay']);
 
-        self::assertCount(2, $decoded['payloads']);
-        self::assertSame(['hello' => 'world', 'n' => 7], $decoded['payloads'][0]);
-        self::assertNull($decoded['payloads'][1]);
+        \Testo\Assert::count($decoded['payloads'], 2);
+        \Testo\Assert::same($decoded['payloads'][0], ['hello' => 'world', 'n' => 7]);
+        \Testo\Assert::null($decoded['payloads'][1]);
 
-        self::assertSame(['traceId' => 'trace-id'], $decoded['header']);
+        \Testo\Assert::same($decoded['header'], ['traceId' => 'trace-id']);
     }
 
+    #[\Testo\Test]
     public function testWriteWireDecodesFailureAndPreservesNonUtf8Payload(): void
     {
         $cause = (new Failure())
@@ -174,24 +171,24 @@ final class TranscriptWriterTestCase extends TestCase
 
         $reader = new TranscriptReader($this->directory);
         $outbound = $reader->findBySection(TranscriptSection::WIRE_OUTBOUND);
-        self::assertCount(1, $outbound);
+        \Testo\Assert::count($outbound, 1);
 
         $decoded = $outbound[0]->payload['body']['messages'][0];
-        self::assertSame('CompleteWorkflow', $decoded['command']);
-        self::assertSame('Should not be called', $decoded['failure']['message']);
-        self::assertSame('PHP_SDK', $decoded['failure']['source']);
-        self::assertSame('#0 outer', $decoded['failure']['stack_trace']);
-        self::assertSame('inner', $decoded['failure']['cause']['message']);
-        self::assertArrayNotHasKey('cause', $decoded['failure']['cause']);
-        self::assertArrayNotHasKey('id', $decoded);
-        self::assertArrayNotHasKey('replay', $decoded);
+        \Testo\Assert::same($decoded['command'], 'CompleteWorkflow');
+        \Testo\Assert::same($decoded['failure']['message'], 'Should not be called');
+        \Testo\Assert::same($decoded['failure']['source'], 'PHP_SDK');
+        \Testo\Assert::same($decoded['failure']['stack_trace'], '#0 outer');
+        \Testo\Assert::same($decoded['failure']['cause']['message'], 'inner');
+        \Testo\Assert::array($decoded['failure']['cause'])->doesNotHaveKeys('cause');
+        \Testo\Assert::array($decoded)->doesNotHaveKeys('id')->doesNotHaveKeys('replay');
 
         $fallback = $decoded['payloads'][0];
-        self::assertSame(['encoding' => 'binary/plain'], $fallback['metadata']);
-        self::assertSame('base64', $fallback['data']['encoding']);
-        self::assertSame("\x00\xff\x01\x02non-utf8", \base64_decode($fallback['data']['value']));
+        \Testo\Assert::same($fallback['metadata'], ['encoding' => 'binary/plain']);
+        \Testo\Assert::same($fallback['data']['encoding'], 'base64');
+        \Testo\Assert::same(\base64_decode($fallback['data']['value']), "\x00\xff\x01\x02non-utf8");
     }
 
+    #[\Testo\Test]
     public function testWriteWireFallsBackToBase64ForUnparseableBinaryFrame(): void
     {
         $frame = "\x00\xff\x01\xfa\xfb\xfc";
@@ -201,12 +198,13 @@ final class TranscriptWriterTestCase extends TestCase
 
         $reader = new TranscriptReader($this->directory);
         $inbound = $reader->findBySection(TranscriptSection::WIRE_INBOUND);
-        self::assertCount(1, $inbound);
+        \Testo\Assert::count($inbound, 1);
         $body = $inbound[0]->payload['body'];
-        self::assertSame('raw', $body['encoding']);
-        self::assertSame($frame, \base64_decode($body['preview_base64']));
+        \Testo\Assert::same($body['encoding'], 'raw');
+        \Testo\Assert::same(\base64_decode($body['preview_base64']), $frame);
     }
 
+    #[\Testo\Test]
     public function testWriteExceptionCarriesClassAndTrace(): void
     {
         $writer = new TranscriptWriter($this->directory . '/exc.log');
@@ -215,14 +213,15 @@ final class TranscriptWriterTestCase extends TestCase
 
         $reader = new TranscriptReader($this->directory);
         $exceptions = $reader->findBySection(TranscriptSection::EXCEPTION);
-        self::assertCount(1, $exceptions);
-        self::assertSame('activity_throw', $exceptions[0]->attributes['phase']);
-        self::assertSame(2, $exceptions[0]->attributes['attempt']);
-        self::assertSame(\RuntimeException::class, $exceptions[0]->payload['class']);
-        self::assertSame('boom', $exceptions[0]->payload['message']);
-        self::assertNotSame('', $exceptions[0]->payload['trace']);
+        \Testo\Assert::count($exceptions, 1);
+        \Testo\Assert::same($exceptions[0]->attributes['phase'], 'activity_throw');
+        \Testo\Assert::same($exceptions[0]->attributes['attempt'], 2);
+        \Testo\Assert::same($exceptions[0]->payload['class'], \RuntimeException::class);
+        \Testo\Assert::same($exceptions[0]->payload['message'], 'boom');
+        \Testo\Assert::notSame($exceptions[0]->payload['trace'], '');
     }
 
+    #[\Testo\Test]
     public function testWriteFatalCarriesThrowableMetadata(): void
     {
         $writer = new TranscriptWriter($this->directory . '/fatal.log');
@@ -231,11 +230,12 @@ final class TranscriptWriterTestCase extends TestCase
 
         $reader = new TranscriptReader($this->directory);
         $fatal = $reader->findBySection(TranscriptSection::FATAL);
-        self::assertCount(1, $fatal);
-        self::assertSame(\Error::class, $fatal[0]->attributes['class']);
-        self::assertSame('boom', $fatal[0]->payload['message']);
+        \Testo\Assert::count($fatal, 1);
+        \Testo\Assert::same($fatal[0]->attributes['class'], \Error::class);
+        \Testo\Assert::same($fatal[0]->payload['message'], 'boom');
     }
 
+    #[\Testo\Test]
     public function testWriteHistoryEventSerializesProtoJson(): void
     {
         $writer = new TranscriptWriter($this->directory . '/history.log');
@@ -244,13 +244,14 @@ final class TranscriptWriterTestCase extends TestCase
 
         $reader = new TranscriptReader($this->directory);
         $history = $reader->findBySection(TranscriptSection::HISTORY);
-        self::assertCount(1, $history);
-        self::assertSame('wf-1', $history[0]->attributes['workflow_id']);
-        self::assertSame(5, $history[0]->attributes['event_id']);
-        self::assertSame('ActivityTaskScheduled', $history[0]->attributes['event_type']);
-        self::assertSame('{"event":"abc"}', $history[0]->payload['attrs']);
+        \Testo\Assert::count($history, 1);
+        \Testo\Assert::same($history[0]->attributes['workflow_id'], 'wf-1');
+        \Testo\Assert::same($history[0]->attributes['event_id'], 5);
+        \Testo\Assert::same($history[0]->attributes['event_type'], 'ActivityTaskScheduled');
+        \Testo\Assert::same($history[0]->payload['attrs'], '{"event":"abc"}');
     }
 
+    #[\Testo\Test]
     public function testEveryLineCarriesPidAndIsoTimestamp(): void
     {
         $writer = new TranscriptWriter($this->directory . '/all.log');
@@ -260,14 +261,15 @@ final class TranscriptWriterTestCase extends TestCase
 
         $reader = new TranscriptReader($this->directory);
         $lines = $reader->getLines();
-        self::assertGreaterThanOrEqual(2, \count($lines));
+        \Testo\Assert::numeric(\count($lines))->greaterThanOrEqual(2);
         $processId = \getmypid();
         foreach ($lines as $line) {
-            self::assertSame($processId, $line->processId);
-            self::assertNotNull($line->timestamp);
+            \Testo\Assert::same($line->processId, $processId);
+            \Testo\Assert::notNull($line->timestamp);
         }
     }
 
+    #[\Testo\Test]
     public function testConcurrentWritersUnderLockExProduceWellFormedLines(): void
     {
         $path = $this->directory . '/concurrent.log';
@@ -296,7 +298,7 @@ final class TranscriptWriterTestCase extends TestCase
                 2 => ['pipe', 'w'],
             ], $pipes);
             if (!\is_resource($process)) {
-                self::fail("proc_open failed for child {$i}");
+                \Testo\Assert::fail("proc_open failed for child {$i}");
             }
             \fclose($pipes[0]);
             \fclose($pipes[1]);
@@ -307,7 +309,7 @@ final class TranscriptWriterTestCase extends TestCase
             \fclose($entry['stderr']);
             $exitCode = \proc_close($entry['process']);
             if ($exitCode !== 0) {
-                self::fail(\sprintf(
+                \Testo\Assert::fail(\sprintf(
                     "child %d exited with %d; stderr:\n%s",
                     $entry['index'],
                     $exitCode,
@@ -320,22 +322,24 @@ final class TranscriptWriterTestCase extends TestCase
         }
         $reader = new TranscriptReader($this->directory);
         $logs = $reader->findBySection(TranscriptSection::LOG);
-        self::assertSame($childCount * $writesPerChild, \count($logs));
+        \Testo\Assert::same(\count($logs), $childCount * $writesPerChild);
         foreach ($logs as $line) {
-            self::assertStringStartsWith('child-', (string) $line->attributes['message']);
+            \Testo\Assert::string((string) $line->attributes['message'])->startsWith('child-');
         }
     }
 
+    #[\Testo\Test]
     public function testReaderRejectsMalformedLine(): void
     {
         $path = $this->directory . '/bad.log';
         \file_put_contents($path, "this line does not match the schema\n");
         $reader = new TranscriptReader($this->directory);
 
-        $this->expectException(MalformedTranscriptException::class);
+        \Testo\Expect::exception(MalformedTranscriptException::class);
         $reader->getLines();
     }
 
+    #[\Testo\Test]
     public function testReaderIncludesRotatedLogFiles(): void
     {
         $writer = new TranscriptWriter($this->directory . '/rotated.log');
@@ -352,7 +356,7 @@ final class TranscriptWriterTestCase extends TestCase
             static fn($line): string => (string) $line->attributes['message'],
             $reader->findBySection(TranscriptSection::LOG),
         );
-        self::assertContains('pre-rotation', $messages);
-        self::assertContains('post-rotation', $messages);
+        \Testo\Assert::contains($messages, 'pre-rotation');
+        \Testo\Assert::contains($messages, 'post-rotation');
     }
 }

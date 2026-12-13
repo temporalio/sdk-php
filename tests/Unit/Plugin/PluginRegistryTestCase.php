@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Plugin;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Plugin\AbstractPlugin;
 use Temporal\Plugin\ClientPluginContext;
 use Temporal\Plugin\ClientPluginInterface;
@@ -13,12 +12,10 @@ use Temporal\Plugin\ScheduleClientPluginInterface;
 use Temporal\Plugin\WorkerPluginInterface;
 use Temporal\Plugin\WorkerPluginTrait;
 
-/**
- * @group unit
- * @group plugin
- */
-class PluginRegistryTestCase extends TestCase
+#[\Testo\Filter\Group('unit', 'plugin')]
+class PluginRegistryTestCase
 {
+    #[\Testo\Test]
     public function testAddAndRetrievePlugins(): void
     {
         $plugin1 = $this->createPlugin('plugin-1');
@@ -29,33 +26,34 @@ class PluginRegistryTestCase extends TestCase
         // AbstractPlugin implements all three interfaces (via TemporalPluginInterface),
         // so we can retrieve both via any of them
         $plugins = $registry->getPlugins(ClientPluginInterface::class);
-        self::assertCount(2, $plugins);
-        self::assertSame($plugin1, $plugins[0]);
-        self::assertSame($plugin2, $plugins[1]);
+        \Testo\Assert::count($plugins, 2);
+        \Testo\Assert::same($plugins[0], $plugin1);
+        \Testo\Assert::same($plugins[1], $plugin2);
     }
 
+    #[\Testo\Test]
     public function testDuplicateThrowsException(): void
     {
         $plugin1 = $this->createPlugin('my-plugin');
         $plugin2 = $this->createPlugin('my-plugin');
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Duplicate plugin "my-plugin"');
+        \Testo\Expect::exception(\RuntimeException::class)->withMessageContaining('Duplicate plugin "my-plugin"');
 
         new PluginRegistry([$plugin1, $plugin2]);
     }
 
+    #[\Testo\Test]
     public function testDuplicateViaAddThrowsException(): void
     {
         $registry = new PluginRegistry();
         $registry->add($this->createPlugin('dup-plugin'));
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Duplicate plugin "dup-plugin"');
+        \Testo\Expect::exception(\RuntimeException::class)->withMessageContaining('Duplicate plugin "dup-plugin"');
 
         $registry->add($this->createPlugin('dup-plugin'));
     }
 
+    #[\Testo\Test]
     public function testMergeThrowsOnDuplicates(): void
     {
         $plugin1 = $this->createPlugin('plugin-a');
@@ -64,12 +62,12 @@ class PluginRegistryTestCase extends TestCase
 
         $registry = new PluginRegistry([$plugin1]);
 
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('Duplicate plugin "plugin-a"');
+        \Testo\Expect::exception(\RuntimeException::class)->withMessageContaining('Duplicate plugin "plugin-a"');
 
         $registry->merge([$plugin2, $plugin3]);
     }
 
+    #[\Testo\Test]
     public function testGetPluginsByInterface(): void
     {
         $clientPlugin = new class implements ClientPluginInterface {
@@ -95,25 +93,26 @@ class PluginRegistryTestCase extends TestCase
         $registry = new PluginRegistry([$clientPlugin, $workerPlugin, $bothPlugin]);
 
         $clientPlugins = $registry->getPlugins(ClientPluginInterface::class);
-        self::assertCount(2, $clientPlugins);
-        self::assertSame($clientPlugin, $clientPlugins[0]);
-        self::assertSame($bothPlugin, $clientPlugins[1]);
+        \Testo\Assert::count($clientPlugins, 2);
+        \Testo\Assert::same($clientPlugins[0], $clientPlugin);
+        \Testo\Assert::same($clientPlugins[1], $bothPlugin);
 
         $workerPlugins = $registry->getPlugins(WorkerPluginInterface::class);
-        self::assertCount(2, $workerPlugins);
-        self::assertSame($workerPlugin, $workerPlugins[0]);
-        self::assertSame($bothPlugin, $workerPlugins[1]);
+        \Testo\Assert::count($workerPlugins, 2);
+        \Testo\Assert::same($workerPlugins[0], $workerPlugin);
+        \Testo\Assert::same($workerPlugins[1], $bothPlugin);
 
         $schedulePlugins = $registry->getPlugins(ScheduleClientPluginInterface::class);
-        self::assertCount(1, $schedulePlugins);
-        self::assertSame($bothPlugin, $schedulePlugins[0]);
+        \Testo\Assert::count($schedulePlugins, 1);
+        \Testo\Assert::same($schedulePlugins[0], $bothPlugin);
     }
 
+    #[\Testo\Test]
     public function testEmptyRegistry(): void
     {
         $registry = new PluginRegistry();
 
-        self::assertSame([], $registry->getPlugins(ClientPluginInterface::class));
+        \Testo\Assert::same($registry->getPlugins(ClientPluginInterface::class), []);
     }
 
     private function createPlugin(string $name): AbstractPlugin

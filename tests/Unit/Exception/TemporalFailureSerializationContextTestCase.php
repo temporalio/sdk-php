@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Exception;
 
-use PHPUnit\Framework\Attributes\CoversClass;
 use Temporal\Api\Enums\V1\TimeoutType;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
@@ -16,22 +15,24 @@ use Temporal\Exception\Failure\TemporalFailure;
 use Temporal\Exception\Failure\TimeoutFailure;
 use Temporal\Tests\Unit\AbstractUnit;
 
-#[CoversClass(TemporalFailure::class)]
-#[CoversClass(ApplicationFailure::class)]
-#[CoversClass(CanceledFailure::class)]
-#[CoversClass(TimeoutFailure::class)]
+#[\Testo\Codecov\Covers(TemporalFailure::class)]
+#[\Testo\Codecov\Covers(ApplicationFailure::class)]
+#[\Testo\Codecov\Covers(CanceledFailure::class)]
+#[\Testo\Codecov\Covers(TimeoutFailure::class)]
 final class TemporalFailureSerializationContextTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testApplicationFailureBindsDetails(): void
     {
         $context = new WorkflowSerializationContext('ns', 'workflow-id');
         $failure = new ApplicationFailure('boom', 'Boom', true, EncodedValues::fromValues(['detail']));
 
         $failure->setSerializationContext($context);
-        self::assertEquals($context, $failure->getDetails()->getSerializationContext());
-        self::assertSame(['detail'], $failure->getDetails()->getValues());
+        \Testo\Assert::equals($failure->getDetails()->getSerializationContext(), $context);
+        \Testo\Assert::same($failure->getDetails()->getValues(), ['detail']);
     }
 
+    #[\Testo\Test]
     public function testCanceledFailureBindsDetails(): void
     {
         $context = new WorkflowSerializationContext('ns', 'workflow-id');
@@ -39,9 +40,10 @@ final class TemporalFailureSerializationContextTestCase extends AbstractUnit
 
         $failure->setSerializationContext($context);
 
-        self::assertEquals($context, $failure->getDetails()->getSerializationContext());
+        \Testo\Assert::equals($failure->getDetails()->getSerializationContext(), $context);
     }
 
+    #[\Testo\Test]
     public function testTimeoutFailureBindsLastHeartbeatDetails(): void
     {
         $context = new WorkflowSerializationContext('ns', 'workflow-id');
@@ -49,9 +51,10 @@ final class TemporalFailureSerializationContextTestCase extends AbstractUnit
 
         $failure->setSerializationContext($context);
 
-        self::assertEquals($context, $failure->getLastHeartbeatDetails()->getSerializationContext());
+        \Testo\Assert::equals($failure->getLastHeartbeatDetails()->getSerializationContext(), $context);
     }
 
+    #[\Testo\Test]
     public function testContextReachesCauseThroughWrappingFailure(): void
     {
         $context = new WorkflowSerializationContext('ns', 'workflow-id');
@@ -60,9 +63,10 @@ final class TemporalFailureSerializationContextTestCase extends AbstractUnit
 
         $failure->setSerializationContext($context);
 
-        self::assertEquals($context, $cause->getDetails()->getSerializationContext());
+        \Testo\Assert::equals($cause->getDetails()->getSerializationContext(), $context);
     }
 
+    #[\Testo\Test]
     public function testContextReachesFailureBehindPlainException(): void
     {
         $context = new WorkflowSerializationContext('ns', 'workflow-id');
@@ -71,9 +75,10 @@ final class TemporalFailureSerializationContextTestCase extends AbstractUnit
 
         $failure->setSerializationContext($context);
 
-        self::assertEquals($context, $cause->getDetails()->getSerializationContext());
+        \Testo\Assert::equals($cause->getDetails()->getSerializationContext(), $context);
     }
 
+    #[\Testo\Test]
     public function testAlreadyBoundDetailsKeepTheirContext(): void
     {
         $activityContext = new WorkflowSerializationContext('ns', 'activity-side');
@@ -82,19 +87,21 @@ final class TemporalFailureSerializationContextTestCase extends AbstractUnit
 
         $failure->setSerializationContext(new WorkflowSerializationContext('ns', 'workflow-side'));
 
-        self::assertSame($activityContext, $failure->getDetails()->getSerializationContext());
+        \Testo\Assert::same($failure->getDetails()->getSerializationContext(), $activityContext);
     }
 
+    #[\Testo\Test]
     public function testCustomDetailsWithoutContextSupportAreKept(): void
     {
-        $details = $this->createMock(ValuesInterface::class);
+        $details = \JMac\Testing\Double::for(ValuesInterface::class);
         $failure = new ApplicationFailure('boom', 'Boom', true, $details);
 
         $failure->setSerializationContext(new WorkflowSerializationContext('ns', 'workflow-id'));
 
-        self::assertSame($details, $failure->getDetails());
+        \Testo\Assert::same($failure->getDetails(), $details);
     }
 
+    #[\Testo\Test]
     public function testBindSerializationContextFindsFailureBehindPlainException(): void
     {
         $context = new WorkflowSerializationContext('ns', 'workflow-id');
@@ -102,6 +109,6 @@ final class TemporalFailureSerializationContextTestCase extends AbstractUnit
 
         TemporalFailure::bindSerializationContext(new \RuntimeException('plain', 0, $failure), $context);
 
-        self::assertEquals($context, $failure->getDetails()->getSerializationContext());
+        \Testo\Assert::equals($failure->getDetails()->getSerializationContext(), $context);
     }
 }

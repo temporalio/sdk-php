@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Interceptor;
 
-use PHPUnit\Framework\Attributes\DataProvider;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Interceptor\ActivityInboundInterceptor;
@@ -29,54 +28,57 @@ use Temporal\Tests\Unit\AbstractUnit;
 
 /**
  * Check that interceptor traits cover all interfaces methods.
- *
- * @group unit
- * @group interceptor
  */
+#[\Testo\Filter\Group('unit', 'interceptor')]
 class TraitsTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testActivityInboundInterceptor(): void
     {
         new class implements ActivityInboundInterceptor {
             use ActivityInboundInterceptorTrait;
         };
 
-        self::assertTrue(true);
+        \Testo\Assert::true(true);
     }
 
+    #[\Testo\Test]
     public function testWorkflowClientCallsInterceptor(): void
     {
         new class implements WorkflowClientCallsInterceptor {
             use WorkflowClientCallsInterceptorTrait;
         };
 
-        self::assertTrue(true);
+        \Testo\Assert::true(true);
     }
 
+    #[\Testo\Test]
     public function testWorkflowInboundCallsInterceptor(): void
     {
         new class implements WorkflowInboundCallsInterceptor {
             use WorkflowInboundCallsInterceptorTrait;
         };
 
-        self::assertTrue(true);
+        \Testo\Assert::true(true);
     }
 
+    #[\Testo\Test]
     public function testWorkflowOutboundCallsInterceptor(): void
     {
         new class implements WorkflowOutboundCallsInterceptor {
             use WorkflowOutboundCallsInterceptorTrait;
         };
 
-        self::assertTrue(true);
+        \Testo\Assert::true(true);
     }
 
+    #[\Testo\Test]
     public function testWorkflowOutboundRequestInterceptor(): void
     {
         new class implements WorkflowOutboundRequestInterceptor {
             use WorkflowOutboundRequestInterceptorTrait;
         };
 
-        self::assertTrue(true);
+        \Testo\Assert::true(true);
     }
 }

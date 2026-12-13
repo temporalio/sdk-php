@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Testing;
 
-use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\Console\Style\SymfonyStyle;
@@ -15,20 +14,22 @@ use Temporal\Testing\Downloader;
 use Temporal\Testing\Environment;
 use Temporal\Testing\SystemInfo;
 
-final class EnvironmentReadinessTestCase extends TestCase
+final class EnvironmentReadinessTestCase
 {
     private string $dir;
 
+    #[\Testo\Test]
     public function testASlowTemporalHealthCheckIsRetriedInsteadOfAbortingTheStart(): void
     {
         $environment = $this->environment($this->cliStub());
 
         $environment->startTemporalServer(commandTimeout: 20);
 
-        self::assertTrue($environment->isTemporalRunning());
+        \Testo\Assert::true($environment->isTemporalRunning());
         $environment->stop();
     }
 
+    #[\Testo\Test]
     public function testASlowRoadRunnerCheckIsRetriedInsteadOfAbortingTheStart(): void
     {
         $environment = $this->environment($this->cliStub(), $this->cliStub('rr'));
@@ -36,10 +37,11 @@ final class EnvironmentReadinessTestCase extends TestCase
         $environment->startTemporalServer(commandTimeout: 20);
         $environment->startRoadRunner([$this->dir . '/rr', 'serve'], commandTimeout: 20);
 
-        self::assertTrue($environment->isRoadRunnerRunning());
+        \Testo\Assert::true($environment->isRoadRunnerRunning());
         $environment->stop();
     }
 
+    #[\Testo\Test]
     public function testASilentRoadRunnerIsReadyWhenItAnswersTheWorkersCheck(): void
     {
         $rr = $this->stub('rr', <<<'SH'
@@ -51,17 +53,18 @@ final class EnvironmentReadinessTestCase extends TestCase
         $environment->startTemporalServer(commandTimeout: 20);
         $environment->startRoadRunner([$rr, 'serve', '-s'], commandTimeout: 1);
 
-        self::assertTrue($environment->isRoadRunnerRunning());
+        \Testo\Assert::true($environment->isRoadRunnerRunning());
         $environment->stop();
     }
 
+    #[\Testo\Test]
     public function testARoadRunnerThatNeverBecomesReadyAbortsTheStart(): void
     {
         $rr = $this->stub('rr', '*"serve"*) exec sleep 60 ;;');
         $environment = $this->environment($this->cliStub(), $rr);
         $environment->startTemporalServer(commandTimeout: 20);
 
-        $this->expectExceptionMessage('Failed to start until RoadRunner is ready');
+        \Testo\Expect::exception(\Throwable::class)->withMessageContaining('Failed to start until RoadRunner is ready');
 
         try {
             $environment->startRoadRunner([$rr, 'serve'], commandTimeout: 1);
@@ -70,11 +73,12 @@ final class EnvironmentReadinessTestCase extends TestCase
         }
     }
 
+    #[\Testo\Test]
     public function testATemporalServerThatNeverBecomesReadyAbortsTheStart(): void
     {
         $environment = $this->environment($this->stub('temporal', '*"start-dev"*) exec sleep 60 ;;'));
 
-        $this->expectExceptionMessage('Health check failed');
+        \Testo\Expect::exception(\Throwable::class)->withMessageContaining('Health check failed');
 
         try {
             $environment->startTemporalServer(commandTimeout: 1);
@@ -83,15 +87,17 @@ final class EnvironmentReadinessTestCase extends TestCase
         }
     }
 
+    #[\Testo\Test]
     public function testATemporalServerThatDiesBeforeTheCheckAbortsTheStart(): void
     {
         $environment = $this->environment($this->stub('temporal', '*"start-dev"*) echo boom >&2; exit 1 ;;'));
 
-        $this->expectExceptionMessage('boom');
+        \Testo\Expect::exception(\Throwable::class)->withMessageContaining('boom');
 
         $environment->startTemporalServer(commandTimeout: 5);
     }
 
+    #[\Testo\Test]
     public function testATemporalServerThatDiesAfterAGoodCheckAbortsTheStart(): void
     {
         $environment = $this->environment($this->stub('temporal', <<<'SH'
@@ -99,17 +105,19 @@ final class EnvironmentReadinessTestCase extends TestCase
             *) sleep 0.5; echo SERVING ;;
             SH));
 
-        $this->expectExceptionMessage('boom');
+        \Testo\Expect::exception(\Throwable::class)->withMessageContaining('boom');
 
         $environment->startTemporalServer(commandTimeout: 5);
     }
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->dir = \sys_get_temp_dir() . '/temporal-readiness-' . \bin2hex(\random_bytes(4));
         \mkdir($this->dir);
     }
 
+    #[\Testo\Lifecycle\AfterTest]
     protected function tearDown(): void
     {
         foreach (\glob($this->dir . '/*') ?: [] as $file) {

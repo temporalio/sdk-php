@@ -4,38 +4,40 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Workflow;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\Workflow\Mutex;
 
-final class MutexTestCase extends TestCase
+final class MutexTestCase
 {
+    #[\Testo\Test]
     public function testIsLockedLockUnlock(): void
     {
         $mutex = new Mutex();
 
-        $this->assertFalse($mutex->isLocked());
+        \Testo\Assert::false($mutex->isLocked());
         $mutex->lock();
-        $this->assertTrue($mutex->isLocked());
+        \Testo\Assert::true($mutex->isLocked());
         $mutex->unlock();
-        $this->assertFalse($mutex->isLocked());
+        \Testo\Assert::false($mutex->isLocked());
     }
 
+    #[\Testo\Test]
     public function testTryLock(): void
     {
         $mutex = new Mutex();
 
-        $this->assertTrue($mutex->tryLock());
-        $this->assertFalse($mutex->tryLock());
+        \Testo\Assert::true($mutex->tryLock());
+        \Testo\Assert::false($mutex->tryLock());
         $mutex->unlock();
-        $this->assertTrue($mutex->tryLock());
+        \Testo\Assert::true($mutex->tryLock());
     }
 
+    #[\Testo\Test]
     public function testLock(): void
     {
         $result = [false, false, false];
 
         $mutex = new Mutex();
-        $this->assertTrue($mutex->tryLock());
+        \Testo\Assert::true($mutex->tryLock());
 
         $mutex->lock()->then(function (Mutex $mutex) use (&$result) {
             $result[0] = true;
@@ -49,12 +51,12 @@ final class MutexTestCase extends TestCase
         });
 
 
-        $this->assertSame([false, false, false], $result);
+        \Testo\Assert::same($result, [false, false, false]);
 
         $mutex->unlock();
-        $this->assertSame([true, true, false], $result);
+        \Testo\Assert::same($result, [true, true, false]);
 
         $mutex->unlock();
-        $this->assertSame([true, true, true], $result);
+        \Testo\Assert::same($result, [true, true, true]);
     }
 }

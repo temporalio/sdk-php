@@ -11,14 +11,14 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Exception\Failure;
 
-use PHPUnit\Framework\TestCase;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\WorkflowSerializationContext;
 use Temporal\Exception\Failure\ApplicationFailure;
 
-final class TemporalFailureSerializationContextTestCase extends TestCase
+final class TemporalFailureSerializationContextTestCase
 {
+    #[\Testo\Test]
     public function testContextPropagatesToDetailsAndDirectCause(): void
     {
         $cause = new ApplicationFailure('cause', 'T', true, EncodedValues::fromValues(['cause']));
@@ -27,17 +27,18 @@ final class TemporalFailureSerializationContextTestCase extends TestCase
         $context = new WorkflowSerializationContext('default', 'wf-1');
         $outer->setSerializationContext($context);
 
-        self::assertSame($context, $outer->getSerializationContext());
-        self::assertSame($context, $cause->getSerializationContext());
+        \Testo\Assert::same($outer->getSerializationContext(), $context);
+        \Testo\Assert::same($cause->getSerializationContext(), $context);
 
         $converter = DataConverter::createDefault();
         $outer->setDataConverter($converter);
         $cause->setDataConverter($converter);
 
-        self::assertSame($context, self::contextOfDetails($outer));
-        self::assertSame($context, self::contextOfDetails($cause));
+        \Testo\Assert::same(self::contextOfDetails($outer), $context);
+        \Testo\Assert::same(self::contextOfDetails($cause), $context);
     }
 
+    #[\Testo\Test]
     public function testContextWalksPastNonTemporalCause(): void
     {
         $cause = new ApplicationFailure('cause', 'T', true, EncodedValues::fromValues(['cause']));
@@ -48,17 +49,18 @@ final class TemporalFailureSerializationContextTestCase extends TestCase
         $context = new WorkflowSerializationContext('default', 'wf-1');
         $outer->setSerializationContext($context);
 
-        self::assertSame($context, $outer->getSerializationContext());
-        self::assertSame($context, $cause->getSerializationContext());
+        \Testo\Assert::same($outer->getSerializationContext(), $context);
+        \Testo\Assert::same($cause->getSerializationContext(), $context);
 
         $converter = DataConverter::createDefault();
         $outer->setDataConverter($converter);
         $cause->setDataConverter($converter);
 
-        self::assertSame($context, self::contextOfDetails($outer));
-        self::assertSame($context, self::contextOfDetails($cause));
+        \Testo\Assert::same(self::contextOfDetails($outer), $context);
+        \Testo\Assert::same(self::contextOfDetails($cause), $context);
     }
 
+    #[\Testo\Test]
     public function testContextThenConverterLeavesDetailsWithContext(): void
     {
         $failure = new ApplicationFailure('e', 'T', true, EncodedValues::fromValues(['x']));
@@ -67,9 +69,10 @@ final class TemporalFailureSerializationContextTestCase extends TestCase
         $failure->setSerializationContext($context);
         $failure->setDataConverter(DataConverter::createDefault());
 
-        self::assertSame($context, self::contextOfDetails($failure));
+        \Testo\Assert::same(self::contextOfDetails($failure), $context);
     }
 
+    #[\Testo\Test]
     public function testConverterThenContextLeavesDetailsWithContext(): void
     {
         $failure = new ApplicationFailure('e', 'T', true, EncodedValues::fromValues(['x']));
@@ -78,13 +81,13 @@ final class TemporalFailureSerializationContextTestCase extends TestCase
         $failure->setDataConverter(DataConverter::createDefault());
         $failure->setSerializationContext($context);
 
-        self::assertSame($context, self::contextOfDetails($failure));
+        \Testo\Assert::same(self::contextOfDetails($failure), $context);
     }
 
     private static function contextOfDetails(ApplicationFailure $failure): ?WorkflowSerializationContext
     {
         $context = $failure->getDetails()->getSerializationContext();
-        self::assertInstanceOf(WorkflowSerializationContext::class, $context);
+        \Testo\Assert::instanceOf($context, WorkflowSerializationContext::class);
 
         return $context;
     }

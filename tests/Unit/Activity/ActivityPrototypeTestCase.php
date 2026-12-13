@@ -14,14 +14,16 @@ final class ActivityPrototypeTestCase extends AbstractUnit
 {
     private ActivityReader $activityReader;
 
+    #[\Testo\Test]
     public function testNoMagicMethods(): void
     {
         $protos = $this->activityReader->fromClass(MagicActivity::class);
 
-        self::assertCount(1, $protos);
-        self::assertSame('MagicActivity.Do', $protos[0]->getID());
+        \Testo\Assert::count($protos, 1);
+        \Testo\Assert::same($protos[0]->getID(), 'MagicActivity.Do');
     }
 
+    #[\Testo\Test]
     public function testInstanceLeaks(): void
     {
         $instance = new DummyActivity();
@@ -36,13 +38,14 @@ final class ActivityPrototypeTestCase extends AbstractUnit
 
         unset($proto, $instance);
 
-        $this->assertNull($refInstanceHandler->get());
-        $this->assertNull($refActivity->get());
-        $this->assertNull($refProto->get());
-        $this->assertNull($refHandler->get());
-        $this->assertNull($refInstance->get());
+        \Testo\Assert::null($refInstanceHandler->get());
+        \Testo\Assert::null($refActivity->get());
+        \Testo\Assert::null($refProto->get());
+        \Testo\Assert::null($refHandler->get());
+        \Testo\Assert::null($refInstance->get());
     }
 
+    #[\Testo\Test]
     public function testProtoWithInstanceImmutabilityAndLeaks(): void
     {
         $instance = new DummyActivity();
@@ -54,77 +57,84 @@ final class ActivityPrototypeTestCase extends AbstractUnit
         $refNewProto = \WeakReference::create($newProto);
 
         // New object is result of clone operation
-        $this->assertNotSame($proto, $newProto);
+        \Testo\Assert::notSame($newProto, $proto);
 
         // There is no leaks after scope destroying
         unset($proto, $newProto);
-        $this->assertNull($refProto->get());
-        $this->assertNull($refNewProto->get());
+        \Testo\Assert::null($refProto->get());
+        \Testo\Assert::null($refNewProto->get());
     }
 
+    #[\Testo\Test]
     public function testGetInstanceFromObject(): void
     {
         $instance = new DummyActivity();
         $proto = $this->activityReader->fromClass(DummyActivity::class)[0];
         $proto = $proto->withInstance($instance);
 
-        self::assertSame($instance, $proto->getInstance()->getContext());
+        \Testo\Assert::same($proto->getInstance()->getContext(), $instance);
     }
 
+    #[\Testo\Test]
     public function testGetInstanceFromClass(): void
     {
         $proto = $this->activityReader->fromClass(DummyActivity::class)[0];
 
-        self::assertInstanceOf(DummyActivity::class, $proto->getInstance()->getContext());
+        \Testo\Assert::instanceOf($proto->getInstance()->getContext(), DummyActivity::class);
     }
 
+    #[\Testo\Test]
     public function testGetInstanceFromFactory(): void
     {
         $proto = $this->activityReader->fromClass(DummyActivity::class)[0];
         $protoWithFactory = $proto->withFactory(static fn() => new DummyActivity());
 
-        $this->assertInstanceOf(DummyActivity::class, $protoWithFactory->getInstance()->getContext());
+        \Testo\Assert::instanceOf($protoWithFactory->getInstance()->getContext(), DummyActivity::class);
     }
 
+    #[\Testo\Test]
     public function testLocalActivityFlag(): void
     {
         $proto = $this->activityReader->fromClass(DummyActivity::class)[0];
-        self::assertFalse($proto->isLocalActivity());
+        \Testo\Assert::false($proto->isLocalActivity());
 
         $proto = $this->activityReader->fromClass(DummyLocalActivity::class)[0];
-        self::assertTrue($proto->isLocalActivity());
+        \Testo\Assert::true($proto->isLocalActivity());
     }
 
+    #[\Testo\Test]
     public function testFactoryCreatesNewInstances(): void
     {
         $proto = $this->activityReader->fromClass(DummyActivity::class)[0];
         $protoWithFactory = $proto->withFactory(static fn() => new DummyActivity());
 
-        $this->assertEquals($protoWithFactory->getInstance()->getContext(), $protoWithFactory->getInstance()->getContext());
-        $this->assertNotSame($protoWithFactory->getInstance()->getContext(), $protoWithFactory->getInstance()->getContext());
+        \Testo\Assert::equals($protoWithFactory->getInstance()->getContext(), $protoWithFactory->getInstance()->getContext());
+        \Testo\Assert::notSame($protoWithFactory->getInstance()->getContext(), $protoWithFactory->getInstance()->getContext());
     }
 
+    #[\Testo\Test]
     public function testFactoryAcceptsReflectionClassOfActivity(): void
     {
         $proto = $this->activityReader->fromClass(DummyActivity::class)[0];
         $protoWithFactory = $proto->withFactory(static fn(\ReflectionClass $reflectionClass) => $reflectionClass->newInstance());
 
-        $this->assertEquals($protoWithFactory->getInstance()->getContext(), $protoWithFactory->getInstance()->getContext());
-        $this->assertNotSame($protoWithFactory->getInstance()->getContext(), $protoWithFactory->getInstance()->getContext());
+        \Testo\Assert::equals($protoWithFactory->getInstance()->getContext(), $protoWithFactory->getInstance()->getContext());
+        \Testo\Assert::notSame($protoWithFactory->getInstance()->getContext(), $protoWithFactory->getInstance()->getContext());
     }
 
+    #[\Testo\Test]
     public function testGetFactory(): void
     {
         $proto = $this->activityReader->fromClass(DummyActivity::class)[0];
         $protoWithFactory = $proto->withFactory(static fn(\ReflectionClass $reflectionClass) => $reflectionClass->newInstance());
 
-        $this->assertNull($proto->getFactory());
-        $this->assertNotNull($protoWithFactory->getFactory());
+        \Testo\Assert::null($proto->getFactory());
+        \Testo\Assert::notNull($protoWithFactory->getFactory());
     }
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
         $this->activityReader = new ActivityReader(new SelectiveReader([new AnnotationReader(), new AttributeReader()]));
-        parent::setUp();
     }
 }

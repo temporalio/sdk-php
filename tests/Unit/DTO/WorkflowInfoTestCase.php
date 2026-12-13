@@ -18,6 +18,7 @@ class WorkflowInfoTestCase extends AbstractDTOMarshalling
     /**
      * @throws \ReflectionException
      */
+    #[\Testo\Test]
     public function testMarshalling(): void
     {
         $dto = new WorkflowInfo();
@@ -58,6 +59,6 @@ class WorkflowInfoTestCase extends AbstractDTOMarshalling
             'RetryPolicy' => null,
         ];
 
-        $this->assertSame($expected, $this->marshal($dto));
+        \Testo\Assert::same($this->marshal($dto), $expected);
     }
 }

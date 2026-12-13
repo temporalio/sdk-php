@@ -27,6 +27,7 @@ class WorkflowOptionsTestCase extends AbstractDTOMarshalling
     /**
      * @throws \ReflectionException
      */
+    #[\Testo\Test]
     public function testMarshalling(): void
     {
         $dto = new WorkflowOptions();
@@ -60,168 +61,188 @@ class WorkflowOptionsTestCase extends AbstractDTOMarshalling
         $result = $this->marshal($dto);
         unset($result['typedSearchAttributes']);
 
-        $this->assertSame($expected, $result);
+        \Testo\Assert::same($result, $expected);
     }
 
+    #[\Testo\Test]
     public function testWorkflowIdChangesNotMutateState(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withWorkflowId(Uuid::v4()));
+        \Testo\Assert::notSame($dto->withWorkflowId(Uuid::v4()), $dto);
     }
 
+    #[\Testo\Test]
     public function testTaskQueueChangesNotMutateState(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withTaskQueue(Uuid::v4()));
+        \Testo\Assert::notSame($dto->withTaskQueue(Uuid::v4()), $dto);
     }
 
+    #[\Testo\Test]
     public function testEagerStateNotMutateState(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $newDto = $dto->withEagerStart());
-        $this->assertFalse($dto->eagerStart);
-        $this->assertTrue($newDto->eagerStart);
+        \Testo\Assert::notSame($newDto = $dto->withEagerStart(), $dto);
+        \Testo\Assert::false($dto->eagerStart);
+        \Testo\Assert::true($newDto->eagerStart);
     }
 
+    #[\Testo\Test]
     public function testWorkflowExecutionTimeoutChangesNotMutateState(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withWorkflowExecutionTimeout(
+        \Testo\Assert::notSame($dto->withWorkflowExecutionTimeout(
             CarbonInterval::days(42)
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testWorkflowRunTimeoutChangesNotMutateState(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withWorkflowRunTimeout(
+        \Testo\Assert::notSame($dto->withWorkflowRunTimeout(
             CarbonInterval::days(42)
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testWorkflowTaskTimeoutChangesNotMutateState(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withWorkflowTaskTimeout(
+        \Testo\Assert::notSame($dto->withWorkflowTaskTimeout(
             CarbonInterval::seconds(10)
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testWorkflowStartDelayChangesNotMutateState(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withWorkflowStartDelay(
+        \Testo\Assert::notSame($dto->withWorkflowStartDelay(
             CarbonInterval::seconds(10)
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testWorkflowIdReusePolicyChangesNotMutateStateUsingConstant(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withWorkflowIdReusePolicy(
+        \Testo\Assert::notSame($dto->withWorkflowIdReusePolicy(
             IdReusePolicy::POLICY_ALLOW_DUPLICATE
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testWorkflowIdReusePolicyChangesNotMutateStateUsingEnum(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withWorkflowIdReusePolicy(
+        \Testo\Assert::notSame($dto->withWorkflowIdReusePolicy(
             IdReusePolicy::AllowDuplicateFailedOnly
-        ));
-        $this->assertSame(IdReusePolicy::AllowDuplicateFailedOnly->value, $dto->workflowIdReusePolicy);
+        ), $dto);
+        \Testo\Assert::same($dto->workflowIdReusePolicy, IdReusePolicy::AllowDuplicateFailedOnly->value);
     }
 
+    #[\Testo\Test]
     public function testWorkflowIdConflictPolicy(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $newDto = $dto->withWorkflowIdConflictPolicy(
+        \Testo\Assert::notSame($newDto = $dto->withWorkflowIdConflictPolicy(
             WorkflowIdConflictPolicy::Fail
-        ));
-        $this->assertSame(WorkflowIdConflictPolicy::Unspecified, $dto->workflowIdConflictPolicy);
-        $this->assertSame(WorkflowIdConflictPolicy::Fail, $newDto->workflowIdConflictPolicy);
+        ), $dto);
+        \Testo\Assert::same($dto->workflowIdConflictPolicy, WorkflowIdConflictPolicy::Unspecified);
+        \Testo\Assert::same($newDto->workflowIdConflictPolicy, WorkflowIdConflictPolicy::Fail);
     }
 
+    #[\Testo\Test]
     public function testRetryOptionsChangesNotMutateState(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withRetryOptions(
+        \Testo\Assert::notSame($dto->withRetryOptions(
             RetryOptions::new()
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testCronScheduleChangesNotMutateState(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withCronSchedule('* * * * *'));
+        \Testo\Assert::notSame($dto->withCronSchedule('* * * * *'), $dto);
     }
 
+    #[\Testo\Test]
     public function testMemoChangesNotMutateState(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withMemo([1, 2, 3]));
+        \Testo\Assert::notSame($dto->withMemo([1, 2, 3]), $dto);
     }
 
+    #[\Testo\Test]
     public function testSearchAttributesChangesNotMutateState(): void
     {
         $dto = new WorkflowOptions();
 
-        $this->assertNotSame($dto, $dto->withSearchAttributes([1, 2, 3]));
+        \Testo\Assert::notSame($dto->withSearchAttributes([1, 2, 3]), $dto);
     }
 
+    #[\Testo\Test]
     public function testEmptyMemoCasting(): void
     {
         $dto = new WorkflowOptions();
-        $this->assertNull($dto->toMemo(DataConverter::createDefault()));
+        \Testo\Assert::null($dto->toMemo(DataConverter::createDefault()));
     }
 
+    #[\Testo\Test]
     public function testDoNotSetEmptyMemo(): void
     {
         $dto = WorkflowOptions::new()
             ->withMemo([]);
 
-        $this->assertNull($dto->toMemo(DataConverter::createDefault()));
+        \Testo\Assert::null($dto->toMemo(DataConverter::createDefault()));
     }
 
+    #[\Testo\Test]
     public function testCantSetTypedSAIfUntypedExist(): void
     {
         $dto = WorkflowOptions::new()->withSearchAttributes([]);
 
-        $this->expectException(\LogicException::class);
+        \Testo\Expect::exception(\LogicException::class);
 
         $dto->withTypedSearchAttributes(TypedSearchAttributes::empty());
     }
 
+    #[\Testo\Test]
     public function testCantSetUntypedSAIfTypedExist(): void
     {
         $dto = WorkflowOptions::new()->withTypedSearchAttributes(TypedSearchAttributes::empty());
 
-        $this->expectException(\LogicException::class);
+        \Testo\Expect::exception(\LogicException::class);
 
         $dto->withSearchAttributes([]);
     }
 
+    #[\Testo\Test]
     public function testEmptySearchAttributesCasting(): void
     {
         $dto = new WorkflowOptions();
-        $this->assertNull($dto->toSearchAttributes(
+        \Testo\Assert::null($dto->toSearchAttributes(
             DataConverter::createDefault()
         ));
     }
 
+    #[\Testo\Test]
     public function testSetUntypedSearchAttributesCasting(): void
     {
         $dto = WorkflowOptions::new()
@@ -229,10 +250,11 @@ class WorkflowOptionsTestCase extends AbstractDTOMarshalling
 
         $result = $dto->toSearchAttributes(DataConverter::createDefault());
 
-        $this->assertInstanceOf(SearchAttributes::class, $result);
-        $this->assertCount(1, $result->getIndexedFields());
+        \Testo\Assert::instanceOf($result, SearchAttributes::class);
+        \Testo\Assert::count($result->getIndexedFields(), 1);
     }
 
+    #[\Testo\Test]
     public function testSetTypedSearchAttributesCasting(): void
     {
         $dto = WorkflowOptions::new()
@@ -240,27 +262,30 @@ class WorkflowOptionsTestCase extends AbstractDTOMarshalling
 
         $result = $dto->toSearchAttributes(DataConverter::createDefault());
 
-        $this->assertInstanceOf(SearchAttributes::class, $result);
-        $this->assertCount(1, $result->getIndexedFields());
+        \Testo\Assert::instanceOf($result, SearchAttributes::class);
+        \Testo\Assert::count($result->getIndexedFields(), 1);
     }
 
+    #[\Testo\Test]
     public function testMergeWithMethodRetryFillsDefaultRetryOptions(): void
     {
         $dto = WorkflowOptions::new()
             ->withRetryOptions(RetryOptions::new())
             ->mergeWith(new MethodRetry(maximumAttempts: 5));
 
-        $this->assertSame(5, $dto->retryOptions->maximumAttempts);
+        \Testo\Assert::same($dto->retryOptions->maximumAttempts, 5);
     }
 
+    #[\Testo\Test]
     public function testMergeWithMethodRetryCreatesRetryOptionsWhenNull(): void
     {
         $dto = WorkflowOptions::new()->mergeWith(new MethodRetry(maximumAttempts: 5));
 
-        $this->assertNotNull($dto->retryOptions);
-        $this->assertSame(5, $dto->retryOptions->maximumAttempts);
+        \Testo\Assert::notNull($dto->retryOptions);
+        \Testo\Assert::same($dto->retryOptions->maximumAttempts, 5);
     }
 
+    #[\Testo\Test]
     public function testMergeWithMethodRetryKeepsUserDefinedFields(): void
     {
         $methodRetry = new MethodRetry(maximumAttempts: 5, maximumInterval: 30);
@@ -268,7 +293,7 @@ class WorkflowOptionsTestCase extends AbstractDTOMarshalling
             ->withRetryOptions(RetryOptions::new()->withMaximumAttempts(1))
             ->mergeWith($methodRetry);
 
-        $this->assertSame(1, $dto->retryOptions->maximumAttempts);
-        $this->assertSame($methodRetry->maximumInterval, $dto->retryOptions->maximumInterval);
+        \Testo\Assert::same($dto->retryOptions->maximumAttempts, 1);
+        \Testo\Assert::same($dto->retryOptions->maximumInterval, $methodRetry->maximumInterval);
     }
 }

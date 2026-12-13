@@ -20,6 +20,7 @@ class WorkflowExecutionTestCase extends AbstractDTOMarshalling
     /**
      * @throws \ReflectionException
      */
+    #[\Testo\Test]
     public function testMarshalling(): void
     {
         $dto = new WorkflowExecution();
@@ -29,9 +30,10 @@ class WorkflowExecutionTestCase extends AbstractDTOMarshalling
             'RunID' => null
         ];
 
-        $this->assertSame($expected, $this->marshal($dto));
+        \Testo\Assert::same($this->marshal($dto), $expected);
     }
 
+    #[\Testo\Test]
     public function testUnmarshalFromProto(): void
     {
         $converter = DataConverter::createDefault();
@@ -44,7 +46,7 @@ class WorkflowExecutionTestCase extends AbstractDTOMarshalling
 
         $result = $this->marshaller->unmarshal($values, $dto);
 
-        $this->assertSame('489-wf-id-test', $result->getID());
-        $this->assertSame('wf-run-id-test', $result->getRunID());
+        \Testo\Assert::same($result->getID(), '489-wf-id-test');
+        \Testo\Assert::same($result->getRunID(), 'wf-run-id-test');
     }
 }

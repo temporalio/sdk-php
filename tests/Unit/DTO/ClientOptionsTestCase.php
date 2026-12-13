@@ -17,29 +17,32 @@ use Temporal\Common\Uuid;
 
 class ClientOptionsTestCase extends AbstractDTOMarshalling
 {
+    #[\Testo\Test]
     public function testNamespaceChangesNotMutateState(): void
     {
         $dto = new ClientOptions();
 
-        $this->assertNotSame($dto, $dto->withNamespace(
+        \Testo\Assert::notSame($dto->withNamespace(
             Uuid::v4()
-        ));
+        ), $dto);
     }
 
+    #[\Testo\Test]
     public function testIdentityChangesNotMutateState(): void
     {
         $dto = new ClientOptions();
 
-        $this->assertNotSame($dto, $dto->withIdentity(
+        \Testo\Assert::notSame($dto->withIdentity(
             Uuid::v4()
-        ));
+        ), $dto);
     }
+    #[\Testo\Test]
     public function testQueryRejectionConditionChangesNotMutateState(): void
     {
         $dto = new ClientOptions();
 
-        $this->assertNotSame($dto, $dto->withQueryRejectionCondition(
+        \Testo\Assert::notSame($dto->withQueryRejectionCondition(
             QueryRejectCondition::QUERY_REJECT_CONDITION_NOT_COMPLETED_CLEANLY
-        ));
+        ), $dto);
     }
 }

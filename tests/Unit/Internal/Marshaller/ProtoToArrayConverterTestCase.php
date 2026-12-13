@@ -6,9 +6,6 @@ namespace Temporal\Tests\Unit\Internal\Marshaller;
 
 use Google\Protobuf\Duration;
 use Google\Protobuf\Timestamp;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\SearchAttributes;
 use Temporal\Api\Schedule\V1\Range;
@@ -23,19 +20,21 @@ use Temporal\Internal\Support\DateInterval;
 /**
  * @internal
  */
-#[CoversClass(ProtoToArrayConverter::class)]
-final class ProtoToArrayConverterTestCase extends TestCase
+#[\Testo\Codecov\Covers(ProtoToArrayConverter::class)]
+final class ProtoToArrayConverterTestCase
 {
+    #[\Testo\Test]
     public function testRepeatedFieldIsConvertedToArray(): void
     {
         $spec = (new ScheduleSpec())->setStructuredCalendar([$this->structuredCalendar()]);
 
         $result = $this->converter()->convert($spec);
 
-        $this->assertIsArray($result['structured_calendar']);
-        $this->assertCount(1, $result['structured_calendar']);
+        \Testo\Assert::array($result['structured_calendar']);
+        \Testo\Assert::count($result['structured_calendar'], 1);
     }
 
+    #[\Testo\Test]
     public function testNestedRepeatedFieldIsConvertedToArray(): void
     {
         $response = (new DescribeScheduleResponse())->setSchedule(
@@ -46,9 +45,10 @@ final class ProtoToArrayConverterTestCase extends TestCase
 
         $result = $this->converter()->convert($response);
 
-        $this->assertIsArray($result['schedule']['spec']['structured_calendar']);
+        \Testo\Assert::array($result['schedule']['spec']['structured_calendar']);
     }
 
+    #[\Testo\Test]
     public function testRepeatedFieldOfMessagesIsConvertedElementWise(): void
     {
         $spec = (new StructuredCalendarSpec())->setSecond([
@@ -57,25 +57,27 @@ final class ProtoToArrayConverterTestCase extends TestCase
 
         $result = $this->converter()->convert($spec);
 
-        $this->assertSame(1, $result['second'][0]['start']);
-        $this->assertSame(2, $result['second'][0]['end']);
-        $this->assertSame(3, $result['second'][0]['step']);
+        \Testo\Assert::same($result['second'][0]['start'], 1);
+        \Testo\Assert::same($result['second'][0]['end'], 2);
+        \Testo\Assert::same($result['second'][0]['step'], 3);
     }
 
+    #[\Testo\Test]
     public function testEmptyRepeatedFieldIsConvertedToEmptyArray(): void
     {
         $result = $this->converter()->convert(new ScheduleSpec());
 
-        $this->assertSame([], $result['structured_calendar']);
+        \Testo\Assert::same($result['structured_calendar'], []);
     }
 
+    #[\Testo\Test]
     public function testTimestampKeepsLeadingZerosOfMicroseconds(): void
     {
         $timestamp = (new Timestamp())->setSeconds(1700000000)->setNanos(5_000_000);
 
         $result = $this->converter()->convert($timestamp);
 
-        $this->assertSame('1700000000.005000', $result->format('U.u'));
+        \Testo\Assert::same($result->format('U.u'), '1700000000.005000');
     }
 
     public static function provideDurations(): iterable
@@ -85,16 +87,18 @@ final class ProtoToArrayConverterTestCase extends TestCase
         yield 'one day with fraction' => [90061, 500_000_000];
     }
 
-    #[DataProvider('provideDurations')]
+    #[\Testo\Data\DataProvider('provideDurations')]
+    #[\Testo\Test]
     public function testDurationConvertsBackToTheSameDuration(int $seconds, int $nanos): void
     {
         $duration = (new Duration())->setSeconds($seconds)->setNanos($nanos);
 
         $result = DateInterval::toDuration($this->converter()->convert($duration));
 
-        $this->assertSame([$seconds, $nanos], [(int) $result->getSeconds(), $result->getNanos()]);
+        \Testo\Assert::same([(int) $result->getSeconds(), $result->getNanos()], [$seconds, $nanos]);
     }
 
+    #[\Testo\Test]
     public function testMapFieldIsConvertedToArray(): void
     {
         $attributes = new SearchAttributes();
@@ -104,7 +108,7 @@ final class ProtoToArrayConverterTestCase extends TestCase
 
         $result = $this->converter()->convert($attributes);
 
-        $this->assertSame('bar', $result->getValue('foo'));
+        \Testo\Assert::same($result->getValue('foo'), 'bar');
     }
 
     private function structuredCalendar(): StructuredCalendarSpec

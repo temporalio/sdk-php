@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Client\GRPC;
 
 use Carbon\CarbonInterval;
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Workflowservice\V1\GetSystemInfoRequest;
 use Temporal\Api\Workflowservice\V1\GetSystemInfoResponse;
 use Temporal\Api\Workflowservice\V1\GetSystemInfoResponse\Capabilities;
@@ -21,8 +20,9 @@ use Temporal\Exception\Client\TimeoutException;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Support\DateInterval;
 
-class BaseClientTestCase extends TestCase
+class BaseClientTestCase
 {
+    #[\Testo\Test]
     public function testGetCapabilitiesUsesCache(): void
     {
         $client = $this->createClientMock();
@@ -30,10 +30,11 @@ class BaseClientTestCase extends TestCase
         $capabilities0 = $client->getServerCapabilities();
         $capabilities1 = $client->getServerCapabilities();
 
-        $this->assertTrue($capabilities0->supportsSchedules);
-        $this->assertSame($capabilities0, $capabilities1);
+        \Testo\Assert::true($capabilities0->supportsSchedules);
+        \Testo\Assert::same($capabilities1, $capabilities0);
     }
 
+    #[\Testo\Test]
     public function testGetCapabilitiesClearsCache(): void
     {
         $client = $this->createClientMock();
@@ -42,10 +43,11 @@ class BaseClientTestCase extends TestCase
         $client->getConnection()->disconnect();
         $capabilities1 = $client->getServerCapabilities();
 
-        $this->assertTrue($capabilities0->supportsSchedules);
-        $this->assertNotSame($capabilities0, $capabilities1);
+        \Testo\Assert::true($capabilities0->supportsSchedules);
+        \Testo\Assert::notSame($capabilities1, $capabilities0);
     }
 
+    #[\Testo\Test]
     public function testClose(): void
     {
         $client = $this->createClientMock(static fn() => new class extends WorkflowServiceClient {
@@ -60,17 +62,19 @@ class BaseClientTestCase extends TestCase
         });
         $client->close();
 
-        $this->assertFalse($client->getConnection()->isConnected());
+        \Testo\Assert::false($client->getConnection()->isConnected());
     }
 
+    #[\Testo\Test]
     public function testGetContext(): void
     {
         $client = $this->createClientMock();
         $context = $client->getContext();
 
-        $this->assertSame($context, $client->getContext());
+        \Testo\Assert::same($client->getContext(), $context);
     }
 
+    #[\Testo\Test]
     public function testWithContext(): void
     {
         $client = $this->createClientMock();
@@ -78,35 +82,39 @@ class BaseClientTestCase extends TestCase
         $context2 = $context->withTimeout(1.234);
         $client2 = $client->withContext($context2);
 
-        $this->assertSame($context, $client->getContext());
-        $this->assertSame($context2, $client2->getContext());
-        $this->assertNotSame($client, $client2);
+        \Testo\Assert::same($client->getContext(), $context);
+        \Testo\Assert::same($client2->getContext(), $context2);
+        \Testo\Assert::notSame($client2, $client);
     }
 
+    #[\Testo\Test]
     public function testWithTimeoutDynamicDeadline(): void
     {
         $client = $this->createClientMock();
         $context = $client->getContext()->withTimeout(1.234);
 
-        $this->assertNotSame($context->getDeadline(), $context->getDeadline());
+        \Testo\Assert::notSame($context->getDeadline(), $context->getDeadline());
     }
 
+    #[\Testo\Test]
     public function testContextGetDeadlineWithoutDeadline(): void
     {
         $client = $this->createClientMock();
         $context = $client->getContext();
 
-        $this->assertNull($context->getDeadline());
+        \Testo\Assert::null($context->getDeadline());
     }
 
+    #[\Testo\Test]
     public function testContextGetDeadlineWithStaticDeadline(): void
     {
         $client = $this->createClientMock();
         $context = $client->getContext()->withDeadline(new \DateTimeImmutable('+1 second'));
 
-        $this->assertSame($context->getDeadline(), $context->getDeadline());
+        \Testo\Assert::same($context->getDeadline(), $context->getDeadline());
     }
 
+    #[\Testo\Test]
     public function testWithAuthKey(): void
     {
         $client = $this->createClientMock();
@@ -114,25 +122,26 @@ class BaseClientTestCase extends TestCase
         $client2 = $client->withAuthKey('test-key');
 
         // Client immutability
-        $this->assertNotSame($client, $client2);
+        \Testo\Assert::notSame($client2, $client);
         // Old context was not modified
-        $this->assertSame($context, $client->getContext());
+        \Testo\Assert::same($client->getContext(), $context);
         // New context is the same as the old one
         // because the auth key is added to the context before API method call
-        $this->assertSame($context, $client2->getContext());
+        \Testo\Assert::same($client2->getContext(), $context);
 
         $ctx1 = $client->testCall()->ctx;
-        self::assertInstanceOf(ContextInterface::class, $ctx1);
-        $this->assertArrayNotHasKey('Authorization', $ctx1->getMetadata());
+        \Testo\Assert::instanceOf($ctx1, ContextInterface::class);
+        \Testo\Assert::array($ctx1->getMetadata())->doesNotHaveKeys('Authorization');
         $keysBefore = \count($ctx1->getMetadata());
 
         $ctx2 = $client2->testCall()->ctx;
-        self::assertInstanceOf(ContextInterface::class, $ctx2);
-        $this->assertArrayHasKey('Authorization', $ctx2->getMetadata());
-        $this->assertSame(['Bearer test-key'], $ctx2->getMetadata()['Authorization']);
-        $this->assertSame($keysBefore + 1, \count($ctx2->getMetadata()), 'API Key doesnt affect other metadata');
+        \Testo\Assert::instanceOf($ctx2, ContextInterface::class);
+        \Testo\Assert::array($ctx2->getMetadata())->hasKeys('Authorization');
+        \Testo\Assert::same($ctx2->getMetadata()['Authorization'], ['Bearer test-key']);
+        \Testo\Assert::same(\count($ctx2->getMetadata()), $keysBefore + 1, 'API Key doesnt affect other metadata');
     }
 
+    #[\Testo\Test]
     public function testWithDynamicAuthKey(): void
     {
         $client = $this->createClientMock()->withAuthKey(new class implements \Stringable {
@@ -145,16 +154,17 @@ class BaseClientTestCase extends TestCase
         });
 
         $ctx = $client->testCall()->ctx;
-        self::assertInstanceOf(ContextInterface::class, $ctx);
-        $this->assertArrayHasKey('Authorization', $ctx->getMetadata());
-        $this->assertSame(['Bearer test-key-1'], $ctx->getMetadata()['Authorization']);
+        \Testo\Assert::instanceOf($ctx, ContextInterface::class);
+        \Testo\Assert::array($ctx->getMetadata())->hasKeys('Authorization');
+        \Testo\Assert::same($ctx->getMetadata()['Authorization'], ['Bearer test-key-1']);
 
         $ctx2 = $client->testCall()->ctx;
-        self::assertInstanceOf(ContextInterface::class, $ctx2);
-        $this->assertArrayHasKey('Authorization', $ctx2->getMetadata());
-        $this->assertSame(['Bearer test-key-2'], $ctx2->getMetadata()['Authorization']);
+        \Testo\Assert::instanceOf($ctx2, ContextInterface::class);
+        \Testo\Assert::array($ctx2->getMetadata())->hasKeys('Authorization');
+        \Testo\Assert::same($ctx2->getMetadata()['Authorization'], ['Bearer test-key-2']);
     }
 
+    #[\Testo\Test]
     public function testServiceClientCallDeadlineReached(): void
     {
         $timeouts = new \ArrayObject();
@@ -178,15 +188,16 @@ class BaseClientTestCase extends TestCase
                 ->withRetryOptions(RpcRetryOptions::new()->withMaximumAttempts(2)), // stop if deadline doesn't work
         );
 
-        self::expectException(TimeoutException::class);
+        \Testo\Expect::exception(TimeoutException::class);
 
         try {
             $client->testCall();
         } finally {
-            self::assertSame([0], $timeouts->getArrayCopy());
+            \Testo\Assert::same($timeouts->getArrayCopy(), [0]);
         }
     }
 
+    #[\Testo\Test]
     public function testServiceClientCallTimeoutCoversAllRetries(): void
     {
         $timeouts = new \ArrayObject();
@@ -215,16 +226,17 @@ class BaseClientTestCase extends TestCase
                 ),
         );
 
-        self::expectException(TimeoutException::class);
+        \Testo\Expect::exception(TimeoutException::class);
 
         try {
             $client->testCall();
         } finally {
-            self::assertGreaterThan(0, $timeouts[0]);
-            self::assertLessThan(15_000, $timeouts[1] ?? 0);
+            \Testo\Assert::numeric($timeouts[0])->greaterThan(0);
+            \Testo\Assert::numeric($timeouts[1] ?? 0)->lessThan(15_000);
         }
     }
 
+    #[\Testo\Test]
     public function testServiceClientCallTimeoutDoesNotSleepPastTheDeadline(): void
     {
         $client = $this->createClientMock(static fn() => new class extends WorkflowServiceClient {
@@ -252,13 +264,14 @@ class BaseClientTestCase extends TestCase
 
         try {
             $client->testCall();
-            self::fail('The call must time out.');
+            \Testo\Assert::fail('The call must time out.');
         } catch (TimeoutException $e) {
-            self::assertLessThan(1.0, \microtime(true) - $start);
-            self::assertInstanceOf(ServiceClientException::class, $e->getPrevious());
+            \Testo\Assert::numeric(\microtime(true) - $start)->lessThan(1.0);
+            \Testo\Assert::instanceOf($e->getPrevious(), ServiceClientException::class);
         }
     }
 
+    #[\Testo\Test]
     public function testServiceClientCallCustomException(): void
     {
         $client = $this->createClientMock(static fn() => new class extends WorkflowServiceClient {
@@ -278,8 +291,7 @@ class BaseClientTestCase extends TestCase
                 ->withRetryOptions(RpcRetryOptions::new()->withMaximumAttempts(2)), // stop if deadline doesn't work
         );
 
-        self::expectException(\RuntimeException::class);
-        self::expectExceptionMessage('foo');
+        \Testo\Expect::exception(\RuntimeException::class)->withMessageContaining('foo');
 
         $client->testCall();
     }
@@ -287,6 +299,7 @@ class BaseClientTestCase extends TestCase
     /**
      * After attempts are exhausted, the last error is thrown.
      */
+    #[\Testo\Test]
     public function testServiceClientCallMaximumAttemptsReached(): void
     {
         $client = $this->createClientMock(fn() => new class extends WorkflowServiceClient {
@@ -319,10 +332,10 @@ class BaseClientTestCase extends TestCase
 
         try {
             $client->testCall();
-            self::fail('Expected exception');
+            \Testo\Assert::fail('Expected exception');
         } catch (ServiceClientException $e) {
-            self::assertTrue($e->isTestError());
-            self::assertSame(3, $e->attempt);
+            \Testo\Assert::true($e->isTestError());
+            \Testo\Assert::same($e->attempt, 3);
         }
     }
 

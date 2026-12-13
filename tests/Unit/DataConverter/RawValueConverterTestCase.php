@@ -18,12 +18,10 @@ use Temporal\DataConverter\EncodingKeys;
 use Temporal\DataConverter\RawValue;
 use Temporal\Tests\Unit\AbstractUnit;
 
-/**
- * @group unit
- * @group data-converter
- */
+#[\Testo\Filter\Group('unit', 'data-converter')]
 class RawValueConverterTestCase extends AbstractUnit
 {
+    #[\Testo\Test]
     public function testRawPayloadEncoding(): void
     {
         // A raw value is passed through verbatim, metadata included.
@@ -35,10 +33,11 @@ class RawValueConverterTestCase extends AbstractUnit
 
         $payload = DataConverter::createDefault()->toPayload($message);
 
-        self::assertSame($innerPayload, $payload);
-        self::assertSame(EncodingKeys::METADATA_ENCODING_RAW_VALUE, $payload->getMetadata()[EncodingKeys::METADATA_ENCODING_KEY]);
+        \Testo\Assert::same($payload, $innerPayload);
+        \Testo\Assert::same($payload->getMetadata()[EncodingKeys::METADATA_ENCODING_KEY], EncodingKeys::METADATA_ENCODING_RAW_VALUE);
     }
 
+    #[\Testo\Test]
     public function testRawPayloadDecoding(): void
     {
         $innerPayload = new Payload(['data' => 1]);
@@ -47,8 +46,8 @@ class RawValueConverterTestCase extends AbstractUnit
         $encoded = DataConverter::createDefault()->toPayload($message);
         $decoded = DataConverter::createDefault()->fromPayload($encoded, RawValue::class);
 
-        self::assertInstanceOf(RawValue::class, $decoded);
-        self::assertSame($decoded->getPayload(), $encoded);
+        \Testo\Assert::instanceOf($decoded, RawValue::class);
+        \Testo\Assert::same($encoded, $decoded->getPayload());
     }
 
     protected function create(): DataConverterInterface

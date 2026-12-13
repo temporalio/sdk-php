@@ -4,45 +4,48 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Marshaller\Type;
 
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Marshaller\Type\CronType;
 
-#[CoversClass(CronType::class)]
-final class CronTypeTestCase extends TestCase
+#[\Testo\Codecov\Covers(CronType::class)]
+final class CronTypeTestCase
 {
     private CronType $type;
 
+    #[\Testo\Lifecycle\BeforeTest]
     protected function setUp(): void
     {
-        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller = \JMac\Testing\Double::for(MarshallerInterface::class);
         $this->type = new CronType($marshaller);
     }
 
+    #[\Testo\Test]
     public function testParseEmptyStringReturnsNull(): void
     {
-        $this->assertNull($this->type->parse('', null));
+        \Testo\Assert::null($this->type->parse('', null));
     }
 
+    #[\Testo\Test]
     public function testParseValidCronString(): void
     {
-        $this->assertSame('*/5 * * * *', $this->type->parse('*/5 * * * *', null));
+        \Testo\Assert::same($this->type->parse('*/5 * * * *', null), '*/5 * * * *');
     }
 
+    #[\Testo\Test]
     public function testParseNonStringThrows(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('cron-like string');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('cron-like string');
 
         $this->type->parse(42, null);
     }
 
+    #[\Testo\Test]
     public function testSerializeString(): void
     {
-        $this->assertSame('*/5 * * * *', $this->type->serialize('*/5 * * * *'));
+        \Testo\Assert::same($this->type->serialize('*/5 * * * *'), '*/5 * * * *');
     }
 
+    #[\Testo\Test]
     public function testSerializeStringable(): void
     {
         $stringable = new class implements \Stringable {
@@ -52,13 +55,13 @@ final class CronTypeTestCase extends TestCase
             }
         };
 
-        $this->assertSame('0 0 * * *', $this->type->serialize($stringable));
+        \Testo\Assert::same($this->type->serialize($stringable), '0 0 * * *');
     }
 
+    #[\Testo\Test]
     public function testSerializeInvalidTypeThrows(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        $this->expectExceptionMessage('cron-like string');
+        \Testo\Expect::exception(\InvalidArgumentException::class)->withMessageContaining('cron-like string');
 
         $this->type->serialize(42);
     }

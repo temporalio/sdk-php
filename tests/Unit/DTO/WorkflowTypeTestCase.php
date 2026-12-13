@@ -18,6 +18,7 @@ class WorkflowTypeTestCase extends AbstractDTOMarshalling
     /**
      * @throws \ReflectionException
      */
+    #[\Testo\Test]
     public function testMarshalling(): void
     {
         $dto = new WorkflowType();
@@ -26,6 +27,6 @@ class WorkflowTypeTestCase extends AbstractDTOMarshalling
             'Name' => ''
         ];
 
-        $this->assertSame($expected, $this->marshal($dto));
+        \Testo\Assert::same($this->marshal($dto), $expected);
     }
 }

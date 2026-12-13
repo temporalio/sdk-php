@@ -6,7 +6,6 @@ namespace Temporal\Tests\Unit\Client\Mapper;
 
 use Google\Protobuf\Duration;
 use Google\Protobuf\Timestamp;
-use PHPUnit\Framework\TestCase;
 use Temporal\Api\Activity\V1\ActivityOptions as ActivityOptionsMessage;
 use Temporal\Api\Common\V1\ActivityType;
 use Temporal\Api\Common\V1\Priority as PriorityMessage;
@@ -32,8 +31,9 @@ use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Internal\Mapper\PendingActivityInfoMapper;
 use Temporal\Workflow\PendingActivityState;
 
-final class PendingActivityInfoMapperTestCase extends TestCase
+final class PendingActivityInfoMapperTestCase
 {
+    #[\Testo\Test]
     public function testFromMessageFullyPopulated(): void
     {
         $converter = DataConverter::createDefault();
@@ -86,85 +86,87 @@ final class PendingActivityInfoMapperTestCase extends TestCase
             ]),
         );
 
-        self::assertSame('act-1', $info->activityId);
-        self::assertSame('MyActivity', $info->activityType->name);
-        self::assertSame(PendingActivityState::Paused, $info->state);
-        self::assertSame(['hb-progress'], $info->heartbeatDetails->getValues());
-        self::assertSame('2021-01-01T00:00:00.000000Z', $info->lastHeartbeatTime->format('Y-m-d\TH:i:s.u\Z'));
-        self::assertSame('2021-01-02T00:00:00.000000Z', $info->lastStartedTime->format('Y-m-d\TH:i:s.u\Z'));
-        self::assertSame(3, $info->attempt);
-        self::assertSame(7, $info->maximumAttempts);
-        self::assertSame('2021-01-03T00:00:00.000000Z', $info->scheduledTime->format('Y-m-d\TH:i:s.u\Z'));
-        self::assertSame('2021-01-04T00:00:00.000000Z', $info->expirationTime->format('Y-m-d\TH:i:s.u\Z'));
+        \Testo\Assert::same($info->activityId, 'act-1');
+        \Testo\Assert::same($info->activityType->name, 'MyActivity');
+        \Testo\Assert::same($info->state, PendingActivityState::Paused);
+        \Testo\Assert::same($info->heartbeatDetails->getValues(), ['hb-progress']);
+        \Testo\Assert::same($info->lastHeartbeatTime->format('Y-m-d\TH:i:s.u\Z'), '2021-01-01T00:00:00.000000Z');
+        \Testo\Assert::same($info->lastStartedTime->format('Y-m-d\TH:i:s.u\Z'), '2021-01-02T00:00:00.000000Z');
+        \Testo\Assert::same($info->attempt, 3);
+        \Testo\Assert::same($info->maximumAttempts, 7);
+        \Testo\Assert::same($info->scheduledTime->format('Y-m-d\TH:i:s.u\Z'), '2021-01-03T00:00:00.000000Z');
+        \Testo\Assert::same($info->expirationTime->format('Y-m-d\TH:i:s.u\Z'), '2021-01-04T00:00:00.000000Z');
 
-        self::assertInstanceOf(ApplicationFailure::class, $info->lastFailure);
-        self::assertSame('MyError', $info->lastFailure->getType());
+        \Testo\Assert::instanceOf($info->lastFailure, ApplicationFailure::class);
+        \Testo\Assert::same($info->lastFailure->getType(), 'MyError');
 
-        self::assertSame('worker-42', $info->lastWorkerIdentity);
-        self::assertSame(5, $info->currentRetryInterval->s);
-        self::assertSame('2021-01-05T00:00:00.000000Z', $info->lastAttemptCompleteTime->format('Y-m-d\TH:i:s.u\Z'));
-        self::assertSame('2021-01-06T00:00:00.000000Z', $info->nextAttemptScheduleTime->format('Y-m-d\TH:i:s.u\Z'));
-        self::assertTrue($info->paused);
+        \Testo\Assert::same($info->lastWorkerIdentity, 'worker-42');
+        \Testo\Assert::same($info->currentRetryInterval->s, 5);
+        \Testo\Assert::same($info->lastAttemptCompleteTime->format('Y-m-d\TH:i:s.u\Z'), '2021-01-05T00:00:00.000000Z');
+        \Testo\Assert::same($info->nextAttemptScheduleTime->format('Y-m-d\TH:i:s.u\Z'), '2021-01-06T00:00:00.000000Z');
+        \Testo\Assert::true($info->paused);
 
-        self::assertNotNull($info->lastDeploymentVersion);
-        self::assertSame('dep', $info->lastDeploymentVersion->deploymentName);
-        self::assertSame('bid', $info->lastDeploymentVersion->buildId);
+        \Testo\Assert::notNull($info->lastDeploymentVersion);
+        \Testo\Assert::same($info->lastDeploymentVersion->deploymentName, 'dep');
+        \Testo\Assert::same($info->lastDeploymentVersion->buildId, 'bid');
 
-        self::assertNotNull($info->priority);
-        self::assertSame(3, $info->priority->priorityKey);
-        self::assertSame('tenant', $info->priority->fairnessKey);
-        self::assertSame(0.5, $info->priority->fairnessWeight);
+        \Testo\Assert::notNull($info->priority);
+        \Testo\Assert::same($info->priority->priorityKey, 3);
+        \Testo\Assert::same($info->priority->fairnessKey, 'tenant');
+        \Testo\Assert::same($info->priority->fairnessWeight, 0.5);
 
-        self::assertNotNull($info->pauseInfo);
-        self::assertSame('2021-01-07T00:00:00.000000Z', $info->pauseInfo->pauseTime->format('Y-m-d\TH:i:s.u\Z'));
-        self::assertNotNull($info->pauseInfo->manual);
-        self::assertSame('admin', $info->pauseInfo->manual->identity);
-        self::assertSame('maintenance', $info->pauseInfo->manual->reason);
-        self::assertNull($info->pauseInfo->rule);
+        \Testo\Assert::notNull($info->pauseInfo);
+        \Testo\Assert::same($info->pauseInfo->pauseTime->format('Y-m-d\TH:i:s.u\Z'), '2021-01-07T00:00:00.000000Z');
+        \Testo\Assert::notNull($info->pauseInfo->manual);
+        \Testo\Assert::same($info->pauseInfo->manual->identity, 'admin');
+        \Testo\Assert::same($info->pauseInfo->manual->reason, 'maintenance');
+        \Testo\Assert::null($info->pauseInfo->rule);
 
-        self::assertNotNull($info->activityOptions);
-        self::assertSame('my-tq', $info->activityOptions->taskQueue);
-        self::assertSame(10, $info->activityOptions->scheduleToCloseTimeout->s);
-        self::assertSame(2, $info->activityOptions->scheduleToStartTimeout->s);
-        self::assertSame(8, $info->activityOptions->startToCloseTimeout->s);
-        self::assertSame(1, $info->activityOptions->heartbeatTimeout->s);
+        \Testo\Assert::notNull($info->activityOptions);
+        \Testo\Assert::same($info->activityOptions->taskQueue, 'my-tq');
+        \Testo\Assert::same($info->activityOptions->scheduleToCloseTimeout->s, 10);
+        \Testo\Assert::same($info->activityOptions->scheduleToStartTimeout->s, 2);
+        \Testo\Assert::same($info->activityOptions->startToCloseTimeout->s, 8);
+        \Testo\Assert::same($info->activityOptions->heartbeatTimeout->s, 1);
 
-        self::assertNotNull($info->activityOptions->retryPolicy);
-        self::assertSame(1, $info->activityOptions->retryPolicy->initialInterval->s);
-        self::assertSame(2.0, $info->activityOptions->retryPolicy->backoffCoefficient);
-        self::assertSame(50, $info->activityOptions->retryPolicy->maximumInterval->s);
-        self::assertSame(5, $info->activityOptions->retryPolicy->maximumAttempts);
-        self::assertSame(['TypeA', 'TypeB'], $info->activityOptions->retryPolicy->nonRetryableErrorTypes);
+        \Testo\Assert::notNull($info->activityOptions->retryPolicy);
+        \Testo\Assert::same($info->activityOptions->retryPolicy->initialInterval->s, 1);
+        \Testo\Assert::same($info->activityOptions->retryPolicy->backoffCoefficient, 2.0);
+        \Testo\Assert::same($info->activityOptions->retryPolicy->maximumInterval->s, 50);
+        \Testo\Assert::same($info->activityOptions->retryPolicy->maximumAttempts, 5);
+        \Testo\Assert::same($info->activityOptions->retryPolicy->nonRetryableErrorTypes, ['TypeA', 'TypeB']);
     }
 
+    #[\Testo\Test]
     public function testFromMessageMinimal(): void
     {
         $mapper = new PendingActivityInfoMapper(DataConverter::createDefault(), 'default', 'wf-1');
 
         $info = $mapper->fromMessage(new PendingActivityInfo());
 
-        self::assertSame('', $info->activityId);
-        self::assertSame('', $info->activityType->name);
-        self::assertSame(PendingActivityState::Unspecified, $info->state);
-        self::assertSame([], $info->heartbeatDetails->getValues());
-        self::assertNull($info->lastHeartbeatTime);
-        self::assertNull($info->lastStartedTime);
-        self::assertSame(0, $info->attempt);
-        self::assertSame(0, $info->maximumAttempts);
-        self::assertNull($info->scheduledTime);
-        self::assertNull($info->expirationTime);
-        self::assertNull($info->lastFailure);
-        self::assertSame('', $info->lastWorkerIdentity);
-        self::assertNull($info->currentRetryInterval);
-        self::assertNull($info->lastAttemptCompleteTime);
-        self::assertNull($info->nextAttemptScheduleTime);
-        self::assertFalse($info->paused);
-        self::assertNull($info->lastDeploymentVersion);
-        self::assertNull($info->priority);
-        self::assertNull($info->pauseInfo);
-        self::assertNull($info->activityOptions);
+        \Testo\Assert::same($info->activityId, '');
+        \Testo\Assert::same($info->activityType->name, '');
+        \Testo\Assert::same($info->state, PendingActivityState::Unspecified);
+        \Testo\Assert::same($info->heartbeatDetails->getValues(), []);
+        \Testo\Assert::null($info->lastHeartbeatTime);
+        \Testo\Assert::null($info->lastStartedTime);
+        \Testo\Assert::same($info->attempt, 0);
+        \Testo\Assert::same($info->maximumAttempts, 0);
+        \Testo\Assert::null($info->scheduledTime);
+        \Testo\Assert::null($info->expirationTime);
+        \Testo\Assert::null($info->lastFailure);
+        \Testo\Assert::same($info->lastWorkerIdentity, '');
+        \Testo\Assert::null($info->currentRetryInterval);
+        \Testo\Assert::null($info->lastAttemptCompleteTime);
+        \Testo\Assert::null($info->nextAttemptScheduleTime);
+        \Testo\Assert::false($info->paused);
+        \Testo\Assert::null($info->lastDeploymentVersion);
+        \Testo\Assert::null($info->priority);
+        \Testo\Assert::null($info->pauseInfo);
+        \Testo\Assert::null($info->activityOptions);
     }
 
+    #[\Testo\Test]
     public function testPauseInfoByRule(): void
     {
         $mapper = new PendingActivityInfoMapper(DataConverter::createDefault(), 'default', 'wf-1');
@@ -181,15 +183,16 @@ final class PendingActivityInfoMapperTestCase extends TestCase
             ]),
         );
 
-        self::assertNotNull($info->pauseInfo);
-        self::assertNull($info->pauseInfo->pauseTime);
-        self::assertNull($info->pauseInfo->manual);
-        self::assertNotNull($info->pauseInfo->rule);
-        self::assertSame('rule-1', $info->pauseInfo->rule->ruleId);
-        self::assertSame('system', $info->pauseInfo->rule->identity);
-        self::assertSame('flaky activity', $info->pauseInfo->rule->reason);
+        \Testo\Assert::notNull($info->pauseInfo);
+        \Testo\Assert::null($info->pauseInfo->pauseTime);
+        \Testo\Assert::null($info->pauseInfo->manual);
+        \Testo\Assert::notNull($info->pauseInfo->rule);
+        \Testo\Assert::same($info->pauseInfo->rule->ruleId, 'rule-1');
+        \Testo\Assert::same($info->pauseInfo->rule->identity, 'system');
+        \Testo\Assert::same($info->pauseInfo->rule->reason, 'flaky activity');
     }
 
+    #[\Testo\Test]
     public function testHeartbeatDetailsDecodeWithActivityContext(): void
     {
         $converter = new DataConverter(new ActivityContextSigningConverter());
@@ -210,13 +213,14 @@ final class PendingActivityInfoMapperTestCase extends TestCase
             'heartbeat_details' => $signed->toPayloads(),
         ]));
 
-        self::assertSame('hb-progress', $info->heartbeatDetails->getValue(0, Type::TYPE_STRING));
+        \Testo\Assert::same($info->heartbeatDetails->getValue(0, Type::TYPE_STRING), 'hb-progress');
     }
 
     /**
      * The activity worker encodes heartbeat details with the full activity context, which
      * includes the workflow type; describe() must decode them under the very same context.
      */
+    #[\Testo\Test]
     public function testHeartbeatDetailsDecodeWithWorkflowTypeInActivityContext(): void
     {
         $converter = new DataConverter(new ActivityContextSigningConverter());
@@ -239,13 +243,14 @@ final class PendingActivityInfoMapperTestCase extends TestCase
             'heartbeat_details' => $signed->toPayloads(),
         ]));
 
-        self::assertSame('hb-progress', $info->heartbeatDetails->getValue(0, Type::TYPE_STRING));
+        \Testo\Assert::same($info->heartbeatDetails->getValue(0, Type::TYPE_STRING), 'hb-progress');
     }
 
     /**
      * The last activity failure is converted with the same activity context as the heartbeat
      * details, so its details payloads must decode under the workflow type as well.
      */
+    #[\Testo\Test]
     public function testLastFailureDetailsDecodeWithWorkflowTypeInActivityContext(): void
     {
         $converter = new DataConverter(new ActivityContextSigningConverter());
@@ -271,8 +276,8 @@ final class PendingActivityInfoMapperTestCase extends TestCase
                 ),
         ]));
 
-        self::assertInstanceOf(ApplicationFailure::class, $info->lastFailure);
-        self::assertSame('failure-detail', $info->lastFailure->getDetails()->getValue(0, Type::TYPE_STRING));
+        \Testo\Assert::instanceOf($info->lastFailure, ApplicationFailure::class);
+        \Testo\Assert::same($info->lastFailure->getDetails()->getValue(0, Type::TYPE_STRING), 'failure-detail');
     }
 }
 

@@ -12,8 +12,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Declaration;
 
 use Carbon\CarbonInterval;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\Attributes\TestDox;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Common\CronSchedule;
 use Temporal\Internal\Declaration\Instantiator\WorkflowInstantiator;
@@ -35,44 +33,41 @@ use Temporal\Tests\Unit\Declaration\Fixture\WorkflowWithSignals;
 use Temporal\Tests\Unit\Declaration\Fixture\WorkflowWithWorkflowInit;
 use Temporal\Tests\Workflow\AggregatedWorkflowImpl;
 
-/**
- * @group unit
- * @group declaration
- */
+#[\Testo\Filter\Group('unit', 'declaration')]
 class WorkflowDeclarationTestCase extends AbstractDeclaration
 {
     /**
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading workflow without handler")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithoutHandler(WorkflowReader $reader): void
     {
         $prototype = $reader->fromClass(WorkflowWithoutHandler::class);
 
-        $this->assertNull($prototype->getHandler());
+        \Testo\Assert::null($prototype->getHandler());
     }
 
     /** @throws \ReflectionException */
-    #[TestDox("Reading a dynamic (catch-all) workflow sets the dynamic flag")]
+    #[\Testo\Test]
     public function testDynamicWorkflow(): void
     {
         $reader = new WorkflowReader(new AttributeReader());
 
-        $this->assertTrue($reader->fromClass(WorkflowWithDynamic::class)->isDynamic());
-        $this->assertFalse($reader->fromClass(SimpleWorkflow::class)->isDynamic());
+        \Testo\Assert::true($reader->fromClass(WorkflowWithDynamic::class)->isDynamic());
+        \Testo\Assert::false($reader->fromClass(SimpleWorkflow::class)->isDynamic());
     }
 
     /** @throws \ReflectionException */
-    #[TestDox("At most one dynamic workflow may be registered per worker")]
+    #[\Testo\Test]
     public function testMultipleDynamicWorkflowsAreRejected(): void
     {
         $reader = new WorkflowReader(new AttributeReader());
         $collection = new WorkflowCollection();
         $collection->add($reader->fromClass(WorkflowWithDynamic::class));
 
-        $this->expectException(\LogicException::class);
+        \Testo\Expect::exception(\LogicException::class);
         $collection->add($reader->fromClass(WorkflowWithAnotherDynamic::class));
     }
 
@@ -80,72 +75,70 @@ class WorkflowDeclarationTestCase extends AbstractDeclaration
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading workflow without cron attribute (cron prototype value should be null)")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithoutCron(WorkflowReader $reader): void
     {
         $prototype = $reader->fromClass(SimpleWorkflow::class);
 
-        $this->assertNull($prototype->getCronSchedule());
+        \Testo\Assert::null($prototype->getCronSchedule());
     }
 
     /**
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading workflow with cron attribute (cron prototype value should not be null)")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithCron(WorkflowReader $reader): void
     {
         $prototype = $reader->fromClass(WorkflowWithCron::class);
 
-        $this->assertNotNull($prototype->getCronSchedule());
-        $this->assertEquals(new CronSchedule('@daily'), $prototype->getCronSchedule());
+        \Testo\Assert::notNull($prototype->getCronSchedule());
+        \Testo\Assert::equals($prototype->getCronSchedule(), new CronSchedule('@daily'));
     }
 
     /**
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading workflow without method retry attribute (method retry prototype value should be null)")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithoutRetry(WorkflowReader $reader): void
     {
         $prototype = $reader->fromClass(SimpleWorkflow::class);
 
-        $this->assertNull($prototype->getMethodRetry());
+        \Testo\Assert::null($prototype->getMethodRetry());
     }
 
     /**
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading workflow with method retry attribute (method retry prototype value should not be null)")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithRetry(WorkflowReader $reader): void
     {
         $prototype = $reader->fromClass(WorkflowWithRetry::class);
 
-        $this->assertNotNull($prototype->getMethodRetry());
-        $this->assertEquals(CarbonInterval::microsecond(42)->f,
-            $prototype->getMethodRetry()->initialInterval->f
-        );
+        \Testo\Assert::notNull($prototype->getMethodRetry());
+        \Testo\Assert::equals($prototype->getMethodRetry()->initialInterval->f, CarbonInterval::microsecond(42)->f);
     }
 
     /**
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading workflow with method retry and cron attributes (prototypes value should not be null)")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithCronAndRetry(WorkflowReader $reader): void
     {
         $prototype = $reader->fromClass(WorkflowWithCronAndRetry::class);
 
-        $this->assertNotNull($prototype->getCronSchedule());
-        $this->assertNotNull($prototype->getMethodRetry());
+        \Testo\Assert::notNull($prototype->getCronSchedule());
+        \Testo\Assert::notNull($prototype->getMethodRetry());
 
-        $this->assertEquals(new CronSchedule('@monthly'), $prototype->getCronSchedule());
+        \Testo\Assert::equals($prototype->getCronSchedule(), new CronSchedule('@monthly'));
         $this->assertEqualIntervals(CarbonInterval::microsecond(42), $prototype->getMethodRetry()->initialInterval);
     }
 
@@ -153,95 +146,96 @@ class WorkflowDeclarationTestCase extends AbstractDeclaration
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading workflow without query methods (query methods count equals 0)")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithoutQueries(WorkflowReader $reader): void
     {
         $prototype = $reader->fromClass(SimpleWorkflow::class);
 
-        $this->assertCount(0, $prototype->getQueryHandlers());
+        \Testo\Assert::count($prototype->getQueryHandlers(), 0);
     }
 
     /**
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading workflow with query methods (query methods count not equals 0)")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithQueries(WorkflowReader $reader): void
     {
         $prototype = $reader->fromClass(WorkflowWithQueries::class);
 
         $queries = \array_keys($prototype->getQueryHandlers());
-        $this->assertSame(['a', 'b'], $queries);
+        \Testo\Assert::same($queries, ['a', 'b']);
     }
 
     /**
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading workflow without signal methods (signal methods count equals 0)")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithoutSignals(WorkflowReader $reader): void
     {
         $prototype = $reader->fromClass(SimpleWorkflow::class);
 
-        $this->assertCount(0, $prototype->getSignalHandlers());
+        \Testo\Assert::count($prototype->getSignalHandlers(), 0);
     }
 
     /**
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading workflow with signal methods (signal methods count not equals 0)")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithSignals(WorkflowReader $reader): void
     {
         $prototype = $reader->fromClass(WorkflowWithSignals::class);
 
         $signals = \array_keys($prototype->getSignalHandlers());
 
-        $this->assertSame(['a', 'b'], $signals);
+        \Testo\Assert::same($signals, ['a', 'b']);
     }
 
     /**
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Workflow should be named same as method name")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowHandlerDefaultNaming(WorkflowReader $reader): void
     {
         $withoutName = $reader->fromClass(SimpleWorkflow::class);
 
-        $this->assertSame('SimpleWorkflow', $withoutName->getID());
+        \Testo\Assert::same($withoutName->getID(), 'SimpleWorkflow');
     }
 
     /**
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Workflow should be named same as the name specified in the workflow method attribute")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowHandlerWithName(WorkflowReader $reader): void
     {
         $prototype = $reader->fromClass(WorkflowWithCustomName::class);
 
-        $this->assertSame('ExampleWorkflowName', $prototype->getID());
+        \Testo\Assert::same($prototype->getID(), 'ExampleWorkflowName');
     }
 
     /**
      * @param WorkflowReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading workflow with WorkflowInit attribute")]
-    #[DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Data\DataProvider('workflowReaderDataProvider')]
+    #[\Testo\Test]
     public function testWorkflowWithInitConstructor(WorkflowReader $reader): void
     {
-        $this->assertTrue($reader->fromClass(WorkflowWithWorkflowInit::class)->hasInitializer());
-        $this->assertFalse($reader->fromClass(WorkflowWithConstructor::class)->hasInitializer());
+        \Testo\Assert::true($reader->fromClass(WorkflowWithWorkflowInit::class)->hasInitializer());
+        \Testo\Assert::false($reader->fromClass(WorkflowWithConstructor::class)->hasInitializer());
     }
 
+    #[\Testo\Test]
     public function testHierarchicalWorkflow(): void
     {
         $instantiator = new WorkflowInstantiator();
@@ -254,18 +248,20 @@ class WorkflowDeclarationTestCase extends AbstractDeclaration
             ),
         );
 
-        $this->assertInstanceOf(ExtendingWorkflow::class, $instance->getContext());
+        \Testo\Assert::instanceOf($instance->getContext(), ExtendingWorkflow::class);
     }
 
+    #[\Testo\Test]
     public function testWorkflowWithInterface(): void
     {
         $reader = new WorkflowReader(new AttributeReader());
 
         $result = $reader->fromClass(AggregatedWorkflowImpl::class);
 
-        $this->assertSame('AggregatedWorkflow', $result->getID());
+        \Testo\Assert::same($result->getID(), 'AggregatedWorkflow');
     }
 
+    #[\Testo\Test]
     public function testInstantiateWorkflowWithInterface(): void
     {
         $instantiator = new WorkflowInstantiator();
@@ -274,7 +270,7 @@ class WorkflowDeclarationTestCase extends AbstractDeclaration
 
         $instance = $instantiator->instantiate($prototype);
 
-        $this->assertInstanceOf(AggregatedWorkflowImpl::class, $instance->getContext());
-        $this->assertSame('AggregatedWorkflow', $prototype->getID());
+        \Testo\Assert::instanceOf($instance->getContext(), AggregatedWorkflowImpl::class);
+        \Testo\Assert::same($prototype->getID(), 'AggregatedWorkflow');
     }
 }
