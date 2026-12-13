@@ -1,6 +1,6 @@
 version: "3"
 rpc:
-    listen: tcp://127.0.0.1:6001
+    listen: tcp://127.0.0.1:${PARITY_RR_RPC_PORT:-6091}
 
 server:
     command: "php worker.php"
@@ -14,6 +14,6 @@ temporal:
     debug_level: 2
 
 logs:
-    level: debug
+    level: warn
     output: stderr
     err_output: stderr

@@ -99,12 +99,21 @@ try {
     exit(3);
 }
 
+require $phpDir . '/scenario.php';
+
+$dataConverterFn = null;
+foreach (\get_defined_functions()['user'] ?? [] as $fn) {
+    if ($fn === 'parity_php_data_converter' || \str_ends_with($fn, '\\parity_php_data_converter')) {
+        $dataConverterFn = $fn;
+        break;
+    }
+}
+
 $workflowClient = WorkflowClient::create(
     serviceClient: $serviceClient,
     options: (new ClientOptions())->withNamespace($namespace),
+    converter: $dataConverterFn === null ? null : $dataConverterFn(),
 )->withTimeout(30);
-
-require $phpDir . '/scenario.php';
 
 $runFn = null;
 foreach (\get_defined_functions()['user'] ?? [] as $fn) {

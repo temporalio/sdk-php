@@ -26,7 +26,6 @@ final class PhpSdkNormalizer extends AbstractSdkNormalizer
     protected function dropEventTypes(): array
     {
         return [
-            'EVENT_TYPE_TIMER_CANCELED',
             'EVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES',
         ];
     }

@@ -47,12 +47,20 @@ if ($registerFn === null) {
     exit(1);
 }
 
+$dataConverterFn = null;
+foreach (\get_defined_functions()['user'] ?? [] as $fn) {
+    if ($fn === 'parity_php_data_converter' || \str_ends_with($fn, '\\parity_php_data_converter')) {
+        $dataConverterFn = $fn;
+        break;
+    }
+}
+
 $taskQueue = $phpTaskQueue;
 $logger->info("starting parity worker", ['task_queue' => $taskQueue, 'scenario_dir' => $scenarioDir]);
 
 try {
     $command = Command::fromCommandLine($argv);
-    $factory = WorkerFactory::create();
+    $factory = WorkerFactory::create($dataConverterFn === null ? null : $dataConverterFn());
     $worker = $factory->newWorker($taskQueue);
 
     $registerFn($worker);

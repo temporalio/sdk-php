@@ -5,6 +5,8 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowClientOptions;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
+import io.temporal.common.converter.DataConverter;
+import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.worker.Worker;
@@ -42,6 +44,12 @@ public final class ParityRunner {
 
     private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(15);
     private static final Duration WORKER_SHUTDOWN_BUDGET = Duration.ofSeconds(30);
+
+    private static DataConverter dataConverter = DefaultDataConverter.STANDARD_INSTANCE;
+
+    public static void useDataConverter(DataConverter converter) {
+        dataConverter = converter;
+    }
 
     public static <T> void run(
         String[] args,
@@ -106,7 +114,7 @@ public final class ParityRunner {
         );
         WorkflowClient client = WorkflowClient.newInstance(
             serviceStubs,
-            WorkflowClientOptions.newBuilder().setNamespace(parsed.namespace).build()
+            WorkflowClientOptions.newBuilder().setNamespace(parsed.namespace).setDataConverter(dataConverter).build()
         );
         WorkerFactory factory = WorkerFactory.newInstance(client);
         Worker worker = factory.newWorker(parsed.taskQueue);
@@ -152,7 +160,7 @@ public final class ParityRunner {
         );
         WorkflowClient client = WorkflowClient.newInstance(
             serviceStubs,
-            WorkflowClientOptions.newBuilder().setNamespace(parsed.namespace).build()
+            WorkflowClientOptions.newBuilder().setNamespace(parsed.namespace).setDataConverter(dataConverter).build()
         );
 
         String workflowId = "parity-" + slug + "-java-" + UUID.randomUUID();
@@ -205,7 +213,7 @@ public final class ParityRunner {
         );
         WorkflowClient client = WorkflowClient.newInstance(
             serviceStubs,
-            WorkflowClientOptions.newBuilder().setNamespace(parsed.namespace).build()
+            WorkflowClientOptions.newBuilder().setNamespace(parsed.namespace).setDataConverter(dataConverter).build()
         );
 
         String workflowId = "parity-" + slug + "-java-" + UUID.randomUUID();

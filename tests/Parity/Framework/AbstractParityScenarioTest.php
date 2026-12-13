@@ -11,6 +11,8 @@ use Temporal\Worker\Logger\StderrLogger;
 
 abstract class AbstractParityScenarioTest extends TestCase
 {
+    private const TIMER_DELAY_TOLERANCE_SECONDS = 0.5;
+
     abstract protected function fixtureJava(): string;
 
     abstract protected function fixturePhp(): string;
@@ -91,6 +93,34 @@ abstract class AbstractParityScenarioTest extends TestCase
             . 'to identify the field that still varies, then either add a Go-specific rule in '
             . 'GoSdkNormalizer or treat the divergence as a real upstream gap.',
         );
+    }
+
+    #[Test]
+    public function timerDelaysMatchAcrossSdks(): void
+    {
+        $php = TimerTimings::fromHistory(HistoryLoader::loadJson($this->fixturePhp(), Source::PHP));
+        $others = [Source::JAVA->value => [$this->fixtureJava(), Source::JAVA]];
+        if ($this->fixtureGo() !== null) {
+            $others[Source::GO->value] = [$this->fixtureGo(), Source::GO];
+        }
+
+        foreach ($php as $timing) {
+            self::assertGreaterThanOrEqual($timing->duration, $timing->elapsed, "PHP timer of {$this->scenarioLabel()} fired early.");
+        }
+        foreach ($others as $label => [$fixture, $source]) {
+            $timings = TimerTimings::fromHistory(HistoryLoader::loadJson($fixture, $source));
+            self::assertCount(\count($php), $timings, "{$label} and PHP fired a different number of timers in {$this->scenarioLabel()}.");
+            foreach ($timings as $index => $timing) {
+                self::assertSame($php[$index]->duration, $timing->duration, "{$label} timer #{$index} duration differs from PHP.");
+                self::assertGreaterThanOrEqual($timing->duration, $timing->elapsed, "{$label} timer #{$index} fired early.");
+                self::assertEqualsWithDelta(
+                    $php[$index]->elapsed,
+                    $timing->elapsed,
+                    self::TIMER_DELAY_TOLERANCE_SECONDS,
+                    "{$label} timer #{$index} delay differs from PHP.",
+                );
+            }
+        }
     }
 
     private function maybeLogger(): ?LoggerInterface

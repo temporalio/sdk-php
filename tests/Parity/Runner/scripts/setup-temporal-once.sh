@@ -43,7 +43,7 @@ if lsof -nP -iTCP:"${port}" -sTCP:LISTEN >/dev/null 2>&1; then
 else
     mkdir -p "${PARITY_TEMPORAL_DIR}"
     parity_log "starting temporal dev server in background"
-    "${TEMPORAL_BIN}" server start-dev --http-port 7243 --log-level warn \
+    "${TEMPORAL_BIN}" server start-dev --port "${port}" --http-port "$((port + 10))" --log-level warn \
         > "${PARITY_TEMPORAL_DIR}/server.log" 2>&1 &
     server_pid=$!
     echo "${server_pid}" > "${PARITY_TEMPORAL_PID}"

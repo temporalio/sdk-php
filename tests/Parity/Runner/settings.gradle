@@ -18,3 +18,30 @@ include 'java-runner'
     include path
     project(path).projectDir = file("../Scenarios/${name}/java")
 }
+
+include ':Scenarios:ResultInt:java'
+project(':Scenarios:ResultInt:java').projectDir = file('../Scenarios/ResultInt/java')
+
+include ':Scenarios:ResultString:java'
+project(':Scenarios:ResultString:java').projectDir = file('../Scenarios/ResultString/java')
+
+include ':Scenarios:ResultArray:java'
+project(':Scenarios:ResultArray:java').projectDir = file('../Scenarios/ResultArray/java')
+
+include ':Scenarios:ResultObject:java'
+project(':Scenarios:ResultObject:java').projectDir = file('../Scenarios/ResultObject/java')
+
+include ':Scenarios:Update:java'
+project(':Scenarios:Update:java').projectDir = file('../Scenarios/Update/java')
+
+include ':Scenarios:TimerCancel:java'
+project(':Scenarios:TimerCancel:java').projectDir = file('../Scenarios/TimerCancel/java')
+
+include ':Scenarios:UpsertMemo:java'
+project(':Scenarios:UpsertMemo:java').projectDir = file('../Scenarios/UpsertMemo/java')
+
+include ':Scenarios:WorkflowCancel:java'
+project(':Scenarios:WorkflowCancel:java').projectDir = file('../Scenarios/WorkflowCancel/java')
+
+include ':Scenarios:CodecSharedKey:java'
+project(':Scenarios:CodecSharedKey:java').projectDir = file('../Scenarios/CodecSharedKey/java')

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 )
@@ -34,6 +35,7 @@ type RunArgs struct {
 	Timeout          time.Duration
 	Driver           Driver
 	Expected         any
+	DataConverter    converter.DataConverter
 }
 
 type RunCapturingFirstRunArgs struct {
@@ -57,7 +59,7 @@ func Run(args RunArgs) {
 	parsed := ParseArgs(os.Args[1:], args.DefaultNamespace, args.DefaultTaskQueue)
 	switch parsed.Mode {
 	case ModeWorker:
-		runWorker(parsed, args.Workflows, args.Activities)
+		runWorker(parsed, args.Workflows, args.Activities, args.DataConverter)
 	case ModeStarter:
 		runStarter(parsed, args)
 	}
@@ -67,16 +69,17 @@ func RunCapturingFirstRun(args RunCapturingFirstRunArgs) {
 	parsed := ParseArgs(os.Args[1:], args.DefaultNamespace, args.DefaultTaskQueue)
 	switch parsed.Mode {
 	case ModeWorker:
-		runWorker(parsed, args.Workflows, args.Activities)
+		runWorker(parsed, args.Workflows, args.Activities, nil)
 	case ModeStarter:
 		runStarterCapturingFirstRun(parsed, args)
 	}
 }
 
-func runWorker(parsed Args, workflows, activities []Registration) {
+func runWorker(parsed Args, workflows, activities []Registration, dataConverter converter.DataConverter) {
 	c, err := client.Dial(client.Options{
-		HostPort:  parsed.Address,
-		Namespace: parsed.Namespace,
+		HostPort:      parsed.Address,
+		Namespace:     parsed.Namespace,
+		DataConverter: dataConverter,
 	})
 	if err != nil {
 		fail("client.Dial: %v", err)
@@ -104,8 +107,9 @@ func runWorker(parsed Args, workflows, activities []Registration) {
 
 func runStarter(parsed Args, args RunArgs) {
 	c, err := client.Dial(client.Options{
-		HostPort:  parsed.Address,
-		Namespace: parsed.Namespace,
+		HostPort:      parsed.Address,
+		Namespace:     parsed.Namespace,
+		DataConverter: args.DataConverter,
 	})
 	if err != nil {
 		fail("client.Dial: %v", err)
