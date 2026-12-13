@@ -26,6 +26,7 @@ use Temporal\Tests\Acceptance\App\TestCase;
 use Temporal\Workflow;
 use Temporal\Workflow\ChildWorkflowCancellationType;
 use Temporal\Workflow\ChildWorkflowOptions;
+use Temporal\Workflow\SignalMethod;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
@@ -154,6 +155,7 @@ class WithoutRequestWorkflow
 class ActivityParentWorkflow
 {
     private ?array $result = null;
+    private bool $activityStarted = false;
 
     #[WorkflowMethod(name: 'Extra_Workflow_CancelDetailsActivityParent')]
     public function handle()
@@ -174,21 +176,37 @@ class ActivityParentWorkflow
                 $this->result = describeCanceledFailure($e);
             }
         });
-        yield Workflow::timer(1);
+        yield Workflow::await(fn(): bool => $this->activityStarted);
         $scope->cancel();
 
         yield Workflow::await(fn(): bool => $this->result !== null);
 
         return $this->result;
     }
+
+    #[SignalMethod('activityStarted')]
+    public function activityStarted(): void
+    {
+        $this->activityStarted = true;
+    }
 }
 
 #[ActivityInterface]
 class CancelableActivity
 {
+    public function __construct(
+        private readonly WorkflowClientInterface $client,
+    ) {
+    }
+
     #[ActivityMethod('Extra_Workflow_CancelDetails_cancelWithDetails')]
     public function cancelWithDetails(): void
     {
+        $execution = Activity::getInfo()->workflowExecution;
+        $this->client
+            ->newUntypedRunningWorkflowStub($execution->getID(), $execution->getRunID())
+            ->signal('activityStarted');
+
         try {
             while (true) {
                 \usleep(100_000);
