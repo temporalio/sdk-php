@@ -114,38 +114,30 @@ impl TpbWorker {
         &self,
         detached: bool,
     ) -> Option<impl Future<Output = Result<(), String>> + Send + 'static> {
-        if self.finalize_claimed.load(Ordering::Acquire)
-            || self.initiate_shutdown() != CALL_OK
-            || self.finalize_claimed.swap(true, Ordering::AcqRel)
+        if self.initiate_shutdown() != CALL_OK || self.finalize_claimed.swap(true, Ordering::AcqRel)
         {
             return None;
         }
         let activities_polled = self.activities_polled.load(Ordering::Acquire);
         let worker = self.worker.clone();
         Some(async move {
-            let mut shutdown = Ok(());
-            if !detached {
-                let draining = worker.read().await;
-                if let Some(core) = draining.as_ref() {
-                    if !activities_polled {
-                        drain_unpolled_activities(core, false).await;
-                    }
-                    shutdown = shutdown_result(core).await;
-                }
-            }
-            let core = worker
-                .write()
+            let registration = worker.read().await.as_ref().and_then(|core| {
+                core.get_client_connection()
+                    .map(|connection| (connection.workers(), core.worker_instance_key()))
+            });
+            let finalized = AssertUnwindSafe(finalize_worker(&worker, detached, activities_polled))
+                .catch_unwind()
                 .await
-                .take()
-                .ok_or_else(|| FINALIZED.to_owned())?;
-            if detached {
-                tokio::join!(
-                    drain_detached_workflows(&core),
-                    drain_unpolled_activities(&core, true)
-                );
-                shutdown = shutdown_result(&core).await;
+                .unwrap_or_else(|panic| Err(panic_message(panic)));
+            if finalized.is_err() {
+                let remaining = worker.write().await.take();
+                if let Some((workers, key)) = registration {
+                    let _ = workers.unregister_slot_provider(key);
+                    let _ = workers.finalize_unregister(key);
+                }
+                drop(remaining);
             }
-            cleaned_up(shutdown, core).await
+            finalized
         })
     }
 
@@ -219,6 +211,36 @@ impl Drop for TpbWorker {
             }
         });
     }
+}
+
+async fn finalize_worker(
+    worker: &RwLock<Option<Worker>>,
+    detached: bool,
+    activities_polled: bool,
+) -> Result<(), String> {
+    let mut shutdown = Ok(());
+    if !detached {
+        let draining = worker.read().await;
+        if let Some(core) = draining.as_ref() {
+            if !activities_polled {
+                drain_unpolled_activities(core, false).await;
+            }
+            shutdown = shutdown_result(core).await;
+        }
+    }
+    let core = worker
+        .write()
+        .await
+        .take()
+        .ok_or_else(|| FINALIZED.to_owned())?;
+    if detached {
+        tokio::join!(
+            drain_detached_workflows(&core),
+            drain_unpolled_activities(&core, true)
+        );
+        shutdown = shutdown_result(&core).await;
+    }
+    cleaned_up(shutdown, core).await
 }
 
 async fn shutdown_result(core: &Worker) -> Result<(), String> {

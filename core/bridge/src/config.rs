@@ -372,6 +372,14 @@ impl WorkerJson {
                 return Err("Invalid resource-based slot bounds".into());
             }
         }
+        if self.remote_activities
+            && tuner.activity_slots.min_slots == 0
+            && tuner.target_memory_usage == 0.0
+        {
+            return Err(
+                "Remote activities require a positive memory target or a minimum slot".into(),
+            );
+        }
         if self.local_activities && self.max_outstanding_local_activities == 0 {
             return Err("Local activities require at least one slot".into());
         }
@@ -870,6 +878,25 @@ mod tests {
             Err("Fixed slot count exceeds the semaphore limit".to_owned())
         );
         assert_eq!(tuned(slots(1, 5), 1), Ok(()));
+
+        let activity_tuner = |remote: bool, memory: f64, min_slots: usize| {
+            let mut json = worker();
+            json["remote_activities"] = remote.into();
+            json["tuner"] = json!({
+                "target_memory_usage": memory,
+                "target_cpu_usage": 0.8,
+                "workflow_slots": {"min_slots": 1, "max_slots": 4, "ramp_throttle_ms": 0},
+                "activity_slots": {"min_slots": min_slots, "max_slots": 100, "ramp_throttle_ms": 50},
+            });
+            worker_config(&json).map(|_| ())
+        };
+        assert_eq!(
+            activity_tuner(true, 0.0, 0),
+            Err("Remote activities require a positive memory target or a minimum slot".to_owned())
+        );
+        assert_eq!(activity_tuner(true, 0.0, 1), Ok(()));
+        assert_eq!(activity_tuner(true, 0.8, 0), Ok(()));
+        assert_eq!(activity_tuner(false, 0.0, 0), Ok(()));
 
         for (memory, cpu) in [(-0.1, 0.5), (0.5, 1.1), (80.0, 0.5)] {
             let mut json = worker();

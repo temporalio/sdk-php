@@ -308,12 +308,15 @@ async fn call(
 
 const CONNECTION_TIMEOUT: &str = "Connection timeout expired";
 
-pub(crate) async fn before<T>(deadline: Instant, future: impl Future<Output = T>) -> Option<T> {
+pub(crate) async fn before<T, E>(
+    deadline: Instant,
+    future: impl Future<Output = Result<T, E>>,
+) -> Option<Result<T, E>> {
     if deadline <= Instant::now() {
         return None;
     }
     let result = tokio::time::timeout_at(deadline, future).await.ok()?;
-    (Instant::now() < deadline).then_some(result)
+    (result.is_err() || Instant::now() < deadline).then_some(result)
 }
 
 async fn connect(target: Target, deadline: Instant) -> Result<Channel, Status> {
@@ -332,14 +335,15 @@ async fn with_deadline(
     before(deadline, call)
         .await
         .ok_or_else(|| Status::deadline_exceeded(DEADLINE_EXCEEDED))?
-        .map_err(client_status)
+        .map_err(|status| client_status(status, Instant::now() >= deadline))
 }
 
-fn client_status(status: Status) -> Status {
+fn client_status(status: Status, expired: bool) -> Status {
     if timed_out(&status) {
         return Status::deadline_exceeded(DEADLINE_EXCEEDED);
     }
     match (status.code(), std::error::Error::source(&status)) {
+        (Code::Cancelled, Some(_)) if expired => Status::deadline_exceeded(DEADLINE_EXCEEDED),
         (Code::Cancelled | Code::Unknown, Some(_)) => Status::unavailable(status.message()),
         _ => status,
     }
@@ -834,6 +838,30 @@ mod tests {
     }
 
     #[test]
+    fn a_late_server_error_keeps_its_code_and_details() -> Checked {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?;
+        let late = rt.block_on(with_deadline(
+            async {
+                std::thread::sleep(Duration::from_millis(30));
+                Err(Status::with_details(
+                    Code::PermissionDenied,
+                    "denied",
+                    vec![9, 8].into(),
+                ))
+            },
+            Instant::now() + Duration::from_millis(10),
+        ));
+        let status = late.err().ok_or("expected a failure")?;
+        assert_eq!(
+            (status.code(), status.message(), status.details()),
+            (Code::PermissionDenied, "denied", &[9, 8][..])
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_success_after_the_deadline_is_deadline_exceeded() -> Checked {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_time()
@@ -912,14 +940,18 @@ mod tests {
 
     #[test]
     fn transport_failures_are_unavailable_and_server_statuses_are_kept() {
-        let transport =
-            |error: std::io::Error| client_status(Status::from_error(Box::new(error))).code();
+        let transport = |error: std::io::Error| {
+            client_status(Status::from_error(Box::new(error)), false).code()
+        };
         let reset = std::io::Error::other("connection reset");
         assert_eq!(transport(reset), Code::Unavailable);
         let canceled = std::io::Error::other(Status::cancelled("operation was canceled"));
         assert_eq!(transport(canceled), Code::Unavailable);
         for code in [Code::Cancelled, Code::Unknown, Code::Internal] {
-            assert_eq!(client_status(Status::new(code, "server")).code(), code);
+            assert_eq!(
+                client_status(Status::new(code, "server"), true).code(),
+                code
+            );
         }
     }
 
