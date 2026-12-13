@@ -14,6 +14,12 @@ The SDK uses these components from other repositories.
 - **PHP extensions.** The Client needs `ext-grpc`. `ext-protobuf` is optional and makes serialization faster. Without it, `google/protobuf` uses its PHP implementation.
 - **Test servers.** The Acceptance suite uses the `temporal` CLI dev server. The Functional suite uses `temporal-test-server` from `temporalio/sdk-java`. This server supports time skipping.
 
+## Related repositories
+
+- **`temporalio/sdk-php-interceptors-opentelemetry`** is the `temporal/open-telemetry-interceptors` package. It adds OpenTelemetry tracing to the SDK through the interceptors.
+- **`temporalio/samples-php`** contains the samples of the SDK. Each sample is in `app/src/<Sample>`.
+- **`temporalio/features`** contains the behavior tests for all Temporal SDKs. A PHP test is in `features/<group>/<name>/feature.php`. The PHP harness is in `harness/php`.
+
 ## Namespaces
 
 - `Temporal\` is in `src`. `Temporal\Internal\` is not public API.
