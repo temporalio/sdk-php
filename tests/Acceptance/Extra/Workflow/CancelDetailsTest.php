@@ -18,6 +18,7 @@ use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\Client\ActivityCanceledException;
 use Temporal\Exception\Client\WorkflowFailedException;
 use Temporal\Exception\Failure\ActivityFailure;
+use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\ChildWorkflowFailure;
 use Temporal\Tests\Acceptance\App\Attribute\Stub;
@@ -87,6 +88,22 @@ class CancelDetailsTest extends TestCase
     ): void {
         $this->assertSame(
             [ChildWorkflowFailure::class, CanceledFailure::class, 'cleanup finished', 123],
+            $stub->getResult('array', timeout: 30),
+        );
+    }
+
+    #[Test]
+    public function activityCancelWithoutRequestFails(
+        #[Stub('Extra_Workflow_CancelDetailsUnexpectedActivityCancel')] WorkflowStubInterface $stub,
+    ): void {
+        $this->assertSame(
+            [
+                ActivityFailure::class,
+                ApplicationFailure::class,
+                'unexpected activity cancel error: not requested',
+                CanceledFailure::class,
+                'not requested',
+            ],
             $stub->getResult('array', timeout: 30),
         );
     }
@@ -196,6 +213,41 @@ class CancelableActivity
             }
         } catch (ActivityCanceledException) {
             throw new CanceledFailure('activity cleanup', EncodedValues::fromValues(['activity cleanup', 7]));
+        }
+    }
+
+    #[ActivityMethod('Extra_Workflow_CancelDetails_cancelWithoutRequest')]
+    public function cancelWithoutRequest(): void
+    {
+        throw new CanceledFailure('not requested', EncodedValues::fromValues(['not requested']));
+    }
+}
+
+#[WorkflowInterface]
+class UnexpectedActivityCancelWorkflow
+{
+    #[WorkflowMethod(name: 'Extra_Workflow_CancelDetailsUnexpectedActivityCancel')]
+    public function handle()
+    {
+        $activity = Workflow::newActivityStub(
+            CancelableActivity::class,
+            ActivityOptions::new()
+                ->withScheduleToCloseTimeout('1 minute')
+                ->withRetryOptions(RetryOptions::new()->withMaximumAttempts(1)),
+        );
+
+        try {
+            yield $activity->cancelWithoutRequest();
+        } catch (ActivityFailure $e) {
+            $application = $e->getPrevious();
+            $canceled = $application->getPrevious();
+            return [
+                $e::class,
+                $application::class,
+                $application->getOriginalMessage(),
+                $canceled::class,
+                $canceled->getDetails()->getValue(0, 'string'),
+            ];
         }
     }
 }
