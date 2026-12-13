@@ -9,7 +9,7 @@ use crate::runtime::TpbRuntime;
 use futures_util::{FutureExt, future::BoxFuture};
 use prost::Message;
 use std::{
-    collections::{HashMap, hash_map::Entry},
+    collections::HashMap,
     ffi::c_char,
     fmt::Display,
     future::Future,
@@ -38,6 +38,7 @@ pub struct TpbWorker {
     worker: Arc<RwLock<Option<Worker>>>,
     shutdown_initiated: AtomicBool,
     finalize_claimed: AtomicBool,
+    activities_polled: AtomicBool,
     queue: Arc<Queue>,
 }
 
@@ -47,6 +48,7 @@ impl TpbWorker {
             worker: Arc::new(RwLock::new(Some(worker))),
             shutdown_initiated: AtomicBool::new(false),
             finalize_claimed: AtomicBool::new(false),
+            activities_polled: AtomicBool::new(false),
             queue,
         }
     }
@@ -57,15 +59,12 @@ impl TpbWorker {
     }
 
     fn core(&self, tag: u64, kind: i32) -> Option<Core> {
-        let core = match self.finalize_claimed.load(Ordering::Acquire) {
-            true => None,
-            false => self
-                .worker
-                .clone()
-                .try_read_owned()
-                .ok()
-                .and_then(|worker| OwnedRwLockReadGuard::try_map(worker, Option::as_ref).ok()),
-        };
+        let core = self
+            .worker
+            .clone()
+            .try_read_owned()
+            .ok()
+            .and_then(|worker| OwnedRwLockReadGuard::try_map(worker, Option::as_ref).ok());
         if core.is_none() {
             self.push_failure(tag, kind, FINALIZED.into());
         }
@@ -80,9 +79,6 @@ impl TpbWorker {
     }
 
     fn call(&self, body: impl FnOnce(&Worker)) -> i32 {
-        if self.finalize_claimed.load(Ordering::Acquire) {
-            return CALL_FAILED;
-        }
         self.with_core(body).map_or(CALL_FAILED, |()| CALL_OK)
     }
 
@@ -115,8 +111,17 @@ impl TpbWorker {
             return None;
         }
         self.initiate_shutdown();
+        let activities_polled = self.activities_polled.load(Ordering::Acquire);
         let worker = self.worker.clone();
         Some(async move {
+            let draining = worker.read().await;
+            if let Some(core) = draining.as_ref() {
+                if !activities_polled {
+                    drain_unpolled_activities(core).await;
+                }
+                core.shutdown().await;
+            }
+            drop(draining);
             let Some(core) = worker.write().await.take() else {
                 return false;
             };
@@ -185,6 +190,12 @@ impl Drop for TpbWorker {
     }
 }
 
+async fn drain_unpolled_activities(core: &Worker) {
+    if core.get_config().task_types.enable_remote_activities {
+        while core.poll_activity_task().await.is_ok() {}
+    }
+}
+
 fn poll_workflow_activation(core: &Worker) -> Polled<'_, WorkflowActivation> {
     core.poll_workflow_activation().boxed()
 }
@@ -236,20 +247,26 @@ fn new_worker(rt: &TpbRuntime, config: &[u8]) -> Result<TpbWorker, String> {
     let worker_config = config.worker_config()?;
     let options = connection.options(rt.core.telemetry().get_temporal_metric_meter())?;
     let worker = rt.queue.handle.block_on(async {
-        let connection = match rt.connections.lock().await.entry(connection_key) {
-            Entry::Occupied(cached) => cached.get().clone(),
-            Entry::Vacant(entry) => entry
-                .insert(
-                    Connection::connect(options)
-                        .await
-                        .map_err(|e| format!("Connection failed: {e}"))?,
-                )
-                .clone(),
+        let cached = rt.connections.lock().await.get(&connection_key).cloned();
+        let connection = match cached {
+            Some(connection) => connection,
+            None => {
+                let connected = Connection::connect(options)
+                    .await
+                    .map_err(|e| format!("Connection failed: {e}"))?;
+                rt.connections
+                    .lock()
+                    .await
+                    .entry(connection_key)
+                    .or_insert(connected)
+                    .clone()
+            }
         };
         let worker = temporalio_sdk_core::init_worker(&rt.core, worker_config, connection)
             .map_err(|e| format!("Worker start failed: {e}"))?;
         if let Err(e) = worker.validate().await {
             worker.initiate_shutdown();
+            drain_unpolled_activities(&worker).await;
             worker.finalize_shutdown().await;
             return Err(format!("Worker validation failed: {e}"));
         }
@@ -286,6 +303,7 @@ pub unsafe extern "C" fn tpb_poll_workflow_activation(w: *mut TpbWorker, tag: u6
 pub unsafe extern "C" fn tpb_poll_activity_task(w: *mut TpbWorker, tag: u64) {
     unsafe {
         submit(w, tag, KIND_ACTIVITY_TASK, |w| {
+            w.activities_polled.store(true, Ordering::Release);
             w.poll(tag, KIND_ACTIVITY_TASK, poll_activity_task)
         })
     }
@@ -737,6 +755,7 @@ mod tests {
             worker: Arc::new(RwLock::new(None)),
             shutdown_initiated: AtomicBool::new(false),
             finalize_claimed: AtomicBool::new(false),
+            activities_polled: AtomicBool::new(false),
             queue: queue.clone(),
         }));
         unsafe {
@@ -773,5 +792,101 @@ mod tests {
             tpb_worker_free(w);
             release(rt);
         }
+    }
+
+    #[test]
+    fn finalize_accepts_the_completion_of_an_outstanding_activation() -> Checked {
+        let rt = runtime();
+        let w = replayer(rt, true)?;
+        unsafe { tpb_poll_workflow_activation(w, 1) };
+        let [(_, kind, status, activation)] = only(events(rt, 1))?;
+        assert_eq!((kind, status), (KIND_WORKFLOW_ACTIVATION, STATUS_OK));
+
+        unsafe { tpb_worker_finalize_shutdown(w, 2) };
+        assert_eq!(pending_events(rt), 0);
+
+        let mut next = activation;
+        let mut tag = 3;
+        loop {
+            let completion = WorkflowActivationCompletion {
+                run_id: WorkflowActivation::decode(&next[..])?.run_id,
+                status: Some(Status::Successful(Success::default())),
+                ..Default::default()
+            }
+            .encode_to_vec();
+            unsafe {
+                tpb_complete_workflow_activation(
+                    w,
+                    tag,
+                    completion.as_ptr().cast(),
+                    completion.len(),
+                );
+                tpb_poll_workflow_activation(w, tag + 1);
+            }
+            let [(polled, kind, status, data)] = only(events(rt, 1))?;
+            assert_eq!((polled, kind), (tag + 1, KIND_WORKFLOW_ACTIVATION));
+            if status == STATUS_SHUTDOWN {
+                break;
+            }
+            assert_eq!(status, STATUS_OK);
+            next = data;
+            tag += 2;
+        }
+        assert_eq!(
+            events(rt, 1),
+            vec![(2, KIND_SHUTDOWN_FINALIZED, STATUS_OK, vec![])]
+        );
+        unsafe {
+            tpb_worker_free(w);
+            release(rt);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn failed_validation_of_an_activity_worker_returns_the_error() -> Checked {
+        let rt = runtime();
+        let server = grpc_server_with(|path| match path.ends_with("/DescribeNamespace") {
+            true => GRPC_NOT_FOUND,
+            false => GRPC_OK,
+        })?;
+        let mut json = worker_json(&server);
+        json["remote_activities"] = true.into();
+        let runtime_address = rt as usize;
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(start_worker(runtime_address as *mut TpbRuntime, &json).err());
+        });
+
+        let error = receiver.recv_timeout(Duration::from_secs(10))?;
+
+        assert!(
+            error
+                .as_deref()
+                .is_some_and(|e| e.starts_with("Worker validation failed: ")),
+            "{error:?}"
+        );
+        release(rt);
+        Ok(())
+    }
+
+    #[test]
+    fn finalize_of_an_activity_worker_that_was_never_polled_completes() -> Checked {
+        let rt = runtime();
+        let mut json = worker_json(&grpc_server()?);
+        json["remote_activities"] = true.into();
+        let w = start_worker(rt, &json)?;
+
+        unsafe { tpb_worker_finalize_shutdown(w, 1) };
+
+        assert_eq!(
+            events(rt, 1),
+            vec![(1, KIND_SHUTDOWN_FINALIZED, STATUS_OK, vec![])]
+        );
+        unsafe {
+            tpb_worker_free(w);
+            release(rt);
+        }
+        Ok(())
     }
 }
