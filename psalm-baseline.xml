@@ -811,9 +811,6 @@
     <MissingClosureParamType>
       <code><![CDATA[$_]]></code>
     </MissingClosureParamType>
-    <PropertyTypeCoercion>
-      <code><![CDATA[$reflection->getName()]]></code>
-    </PropertyTypeCoercion>
   </file>
   <file src="src/Internal/Support/Inheritance.php">
     <PossiblyFalseArgument>
