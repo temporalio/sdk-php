@@ -870,6 +870,10 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             // Wrap Mutex into callable
             $condition instanceof Mutex and $condition = static fn(): bool => !$condition->isLocked();
 
+            if (\is_callable($condition)) {
+                $condition = $condition(...);
+            }
+
             if ($condition instanceof \Closure) {
                 $callableResult = $this->runReadOnly(
                     static fn(): mixed => $condition($conditionGroupId),
