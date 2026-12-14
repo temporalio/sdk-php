@@ -77,4 +77,15 @@ class AutowiringTestCase extends AbstractWorker
 
         $this->assertSame(0xDEAD_BEEF, $handler->dispatch($this, []));
     }
+
+    public function testStaticClosureReturningNullIsCalledOnce(): void
+    {
+        $calls = 0;
+        $handler = new AutowiredPayloads(new \ReflectionFunction(static function () use (&$calls): void {
+            ++$calls;
+        }));
+
+        $this->assertNull($handler->dispatch($this, []));
+        $this->assertSame(1, $calls);
+    }
 }
