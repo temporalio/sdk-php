@@ -12,6 +12,11 @@ use Temporal\Client\Common\ServerCapabilities;
  */
 final class Connection implements ConnectionInterface
 {
+    /**
+     * How long a single wait for the channel lasts at most, in seconds.
+     */
+    private const WAIT_INTERVAL = 0.05;
+
     private ?ServerCapabilities $capabilities = null;
     private BaseStub $client;
 
@@ -52,20 +57,25 @@ final class Connection implements ConnectionInterface
         $this->getState(true);
         $isFiber = \Fiber::getCurrent() !== null;
         do {
-            // Wait a bit
+            // Wait a bit, but not past the deadline
             if ($isFiber) {
                 \Fiber::suspend();
             } else {
-                $this->client->waitForReady(50);
+                $this->waitForReady(min(self::WAIT_INTERVAL, max(0.0, $deadline - \microtime(true))));
             }
 
-            $alive = \microtime(true) < $deadline;
             $state = $this->getState();
-        } while ($alive && $state === ConnectionState::Connecting);
 
-        if ($state === ConnectionState::Ready) {
-            return;
-        }
+            // The channel may become ready while waiting, so check it before the deadline
+            if ($state === ConnectionState::Ready) {
+                return;
+            }
+
+            // A fiber can be resumed long after the deadline, so recheck it after every wait
+            $alive = \microtime(true) < $deadline;
+
+            // TransientFailure is not terminal: the channel reconnects on its own with a backoff
+        } while ($alive && ($state === ConnectionState::Connecting || $state === ConnectionState::TransientFailure));
 
         $alive or throw new \RuntimeException('Failed to connect to Temporal service. Timeout exceeded.');
         $state === ConnectionState::Idle and throw new \RuntimeException(
