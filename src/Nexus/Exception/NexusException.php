@@ -12,8 +12,8 @@ declare(strict_types=1);
 namespace Temporal\Nexus\Exception;
 
 /**
- * Root exception for all errors thrown by the Nexus RPC SDK.
+ * Root exception for the errors of the Nexus RPC SDK, except {@see HandlerException}.
  *
- * Catch this to intercept any SDK-originated error without coupling to specific subclasses.
+ * HandlerException extends TemporalFailure, because the caller receives it as a decoded failure.
  */
 class NexusException extends \RuntimeException {}
