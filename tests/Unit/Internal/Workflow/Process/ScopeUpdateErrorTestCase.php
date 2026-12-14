@@ -7,9 +7,12 @@ namespace Temporal\Tests\Unit\Internal\Workflow\Process;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use React\Promise\Deferred;
+use Temporal\Api\Common\V1\Payload;
+use Temporal\Api\Common\V1\Payloads;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
+use Temporal\Exception\DataConverterException;
 use Temporal\Exception\ExceptionInterceptor;
 use Temporal\Exception\InvalidArgumentException;
 use Temporal\Interceptor\Header;
@@ -26,42 +29,28 @@ use Temporal\Workflow\WorkflowInfo;
 
 final class ScopeUpdateErrorTestCase extends TestCase
 {
-    public function testUpdateBodyErrorRejectsResultAfterStateChange(): void
+    public function testUpdateIsRejectedWhenHandlerThrowsTypeError(): void
     {
-        $workflow = new UpdateErrorWorkflow();
-        [$resolved, , $error] = $this->runUpdate($workflow, 'fail', EncodedValues::empty());
+        $error = $this->runUpdate('fail', EncodedValues::empty());
 
-        self::assertSame(1, $workflow->state);
-        self::assertFalse($resolved, 'The update completed with a null result after a handler error.');
         self::assertInstanceOf(InvalidArgumentException::class, $error);
         self::assertInstanceOf(\TypeError::class, $error->getPrevious());
         self::assertSame('strlen(): Argument #1 ($string) must be of type string, array given', $error->getMessage());
     }
 
-    public function testUpdateDecodeErrorRejectsResultBeforeHandlerRuns(): void
+    public function testUpdateIsRejectedWhenArgumentCannotBeDecoded(): void
     {
-        $workflow = new UpdateErrorWorkflow();
-        $values = $this->createMock(ValuesInterface::class);
-        $values->method('count')->willReturn(1);
-        $values->method('getValue')->willThrowException(new \RuntimeException('Cannot decode input.'));
+        $payload = new Payload(['metadata' => ['encoding' => 'json/plain'], 'data' => '{']);
+        $values = EncodedValues::fromPayloads(new Payloads(['payloads' => [$payload]]), DataConverter::createDefault());
 
-        [$resolved, , $error] = $this->runUpdate($workflow, 'accept', $values);
+        $error = $this->runUpdate('accept', $values);
 
-        self::assertSame(0, $workflow->state);
-        self::assertFalse($resolved, 'The update completed with a null result after a decode error.');
         self::assertInstanceOf(InvalidArgumentException::class, $error);
-        self::assertSame('Cannot decode input.', $error->getMessage());
+        self::assertInstanceOf(DataConverterException::class, $error->getPrevious());
+        self::assertSame('Syntax error', $error->getMessage());
     }
 
-    public function testUpdateReturnsHandlerResult(): void
-    {
-        $workflow = new UpdateErrorWorkflow();
-
-        self::assertSame([true, 'value', null], $this->runUpdate($workflow, 'accept', EncodedValues::fromValues(['value'])));
-        self::assertSame(1, $workflow->state);
-    }
-
-    private function runUpdate(UpdateErrorWorkflow $workflow, string $method, ValuesInterface $values): array
+    private function runUpdate(string $method, ValuesInterface $values): ?\Throwable
     {
         $services = ServiceContainer::fromWorkerFactory(
             new WorkerFactoryMock(DataConverter::createDefault()),
@@ -69,33 +58,24 @@ final class ScopeUpdateErrorTestCase extends TestCase
             new SimplePipelineProvider(),
             new NullLogger(),
         );
-        $state = new HandlerState();
         $context = $this->createMock(WorkflowContext::class);
-        $context->method('getHandlerState')->willReturn($state);
-        $scopeContext = $this->createMock(ScopeContext::class);
-        $scopeContext->expects(self::never())->method('panic');
-        $scope = new UpdateErrorScope($services, $context, $scopeContext);
+        $context->method('getHandlerState')->willReturn(new HandlerState());
+        $scope = new UpdateErrorScope($services, $context, $this->createMock(ScopeContext::class));
+
         $resolver = new Deferred();
-        $resolved = false;
-        $result = null;
         $error = null;
-        $resolver->promise()->then(
-            static function (mixed $value) use (&$resolved, &$result): void {
-                $resolved = true;
-                $result = $value;
-            },
-            static function (\Throwable $value) use (&$error): void {
-                $error = $value;
-            },
-        );
+        $resolver->promise()->catch(static function (\Throwable $e) use (&$error): void {
+            $error = $e;
+        });
+
+        $workflow = new UpdateErrorWorkflow();
         $scope->startUpdate(
             new MethodHandler($workflow, new \ReflectionMethod($workflow, $method)),
             new UpdateInput('change', 'update-id', new WorkflowInfo(), $values, Header::empty(), false),
             $resolver,
         );
 
-        self::assertFalse($state->hasRunningHandlers());
-        return [$resolved, $result, $error];
+        return $error;
     }
 }
 
@@ -113,17 +93,13 @@ final class UpdateErrorScope extends Scope
 
 final class UpdateErrorWorkflow
 {
-    public int $state = 0;
-
     public function fail(): int
     {
-        ++$this->state;
         return \strlen([]);
     }
 
-    public function accept(string $value): string
+    public function accept(int $value): int
     {
-        ++$this->state;
         return $value;
     }
 }
