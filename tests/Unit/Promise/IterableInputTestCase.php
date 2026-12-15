@@ -9,19 +9,9 @@ use PHPUnit\Framework\TestCase;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
 use Temporal\Promise;
-use Temporal\Tests\Unit\Framework\RestoresFeatureFlags;
-use Temporal\Worker\FeatureFlags;
 
 final class IterableInputTestCase extends TestCase
 {
-    use RestoresFeatureFlags;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        FeatureFlags::$aggregateNonArrayIterables = true;
-    }
-
     public static function operations(): iterable
     {
         foreach (['all', 'map', 'some', 'reduce'] as $operation) {
@@ -66,10 +56,10 @@ final class IterableInputTestCase extends TestCase
 
         self::assertNull($error);
         self::assertSame(match ($operation) {
-            'map' => ['first' => 4, 7 => 6],
-            'some' => [7 => 3, 'first' => 2],
+            'map' => ['first' => 4, 0 => 6],
+            'some' => [0 => 3, 'first' => 2],
             'reduce' => 6,
-            default => ['first' => 2, 7 => 3],
+            default => ['first' => 2, 0 => 3],
         }, $result);
     }
 
@@ -101,16 +91,16 @@ final class IterableInputTestCase extends TestCase
     }
 
     #[DataProvider('operations')]
-    public function testKeepOldBehaviorWhenFlagIsDisabled(string $operation, bool $generator): void
+    public function testWaitForPromisesWithRepeatedKeys(string $operation, bool $generator): void
     {
-        FeatureFlags::$aggregateNonArrayIterables = false;
-        $started = false;
-        $input = (static function () use (&$started): \Generator {
-            $started = true;
-            yield Promise::resolve(2);
+        $first = new Deferred();
+        $second = new Deferred();
+        $input = (static function () use ($first, $second): \Generator {
+            yield from [$first->promise()];
+            yield from [$second->promise()];
         })();
         if (!$generator) {
-            $input = new \ArrayIterator([(new Deferred())->promise()]);
+            $input = new \IteratorIterator($input);
         }
         $result = null;
 
@@ -118,8 +108,16 @@ final class IterableInputTestCase extends TestCase
             $result = $value;
         });
 
-        self::assertFalse($started);
-        self::assertSame($operation === 'reduce' ? 1 : [], $result);
+        $second->resolve(3);
+        self::assertNull($result);
+        $first->resolve(2);
+
+        self::assertSame(match ($operation) {
+            'map' => [4, 6],
+            'some' => [1 => 3, 0 => 2],
+            'reduce' => 6,
+            default => [2, 3],
+        }, $result);
     }
 
     private static function aggregate(string $operation, iterable $input): PromiseInterface

@@ -16,7 +16,6 @@ use React\Promise\PromiseInterface;
 use Temporal\Internal\Promise\CancellationQueue;
 use Temporal\Internal\Promise\Reasons;
 use Temporal\Internal\Promise\RejectedValue;
-use Temporal\Worker\FeatureFlags;
 
 use function React\Promise\race;
 use function React\Promise\reject;
@@ -313,12 +312,11 @@ final class Promise
         return race([...$promisesOrValues]);
     }
 
-    private static function collect(iterable $promises): iterable
+    /**
+     * @param iterable<array-key, mixed> $promises
+     */
+    private static function collect(iterable $promises): array
     {
-        if (FeatureFlags::$aggregateNonArrayIterables && !\is_array($promises)) {
-            return \iterator_to_array($promises);
-        }
-
-        return $promises;
+        return \is_array($promises) ? $promises : [...$promises];
     }
 }
