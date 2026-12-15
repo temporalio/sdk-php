@@ -466,7 +466,13 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
     ): ChildWorkflowStubInterface {
         $options ??= new ChildWorkflowOptions();
 
-        return new ChildWorkflowStub($this->services->marshaller, $type, $options, $this->getHeader());
+        return new ChildWorkflowStub(
+            $this->services->marshaller,
+            $type,
+            $options,
+            $this->getHeader(),
+            $this->callsInterceptor,
+        );
     }
 
     public function newChildWorkflowStub(
@@ -895,6 +901,10 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
         foreach ($conditions as $condition) {
             // Wrap Mutex into callable
             $condition instanceof Mutex and $condition = static fn(): bool => !$condition->isLocked();
+
+            if (\is_callable($condition)) {
+                $condition = $condition(...);
+            }
 
             if ($condition instanceof \Closure) {
                 $callableResult = $this->runReadOnly(

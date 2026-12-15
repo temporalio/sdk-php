@@ -44,6 +44,8 @@ final class Stub
          * @see WorkflowOptions::withRetryOptions()
          */
         ?RetryOptions $retryOptions = null,
+        public ?string $runTimeout = null,
+        public ?string $cronSchedule = null,
     ) {
         $this->retryOptions = $retryOptions?->toRetryOptions();
     }

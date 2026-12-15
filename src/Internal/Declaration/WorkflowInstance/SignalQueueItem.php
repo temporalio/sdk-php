@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Temporal\Internal\Declaration\WorkflowInstance;
 
 use Temporal\DataConverter\ValuesInterface;
+use Temporal\Interceptor\HeaderInterface;
 
 final class SignalQueueItem
 {
@@ -19,5 +20,6 @@ final class SignalQueueItem
         /** @var non-empty-string */
         public readonly string $name,
         public readonly ValuesInterface $values,
+        public readonly HeaderInterface $header,
     ) {}
 }
