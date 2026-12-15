@@ -20,6 +20,15 @@ use Temporal\Exception\InvalidArgumentException;
  */
 class AutowiredPayloads extends Dispatcher
 {
+    private readonly ?\ReflectionType $variadicType;
+
+    public function __construct(\ReflectionFunctionAbstract $fun)
+    {
+        parent::__construct($fun);
+        $types = $this->getArgumentTypes();
+        $this->variadicType = $fun->isVariadic() ? $types[\count($types) - 1] : null;
+    }
+
     public function dispatch(object $ctx, array $arguments): mixed
     {
         try {
@@ -33,8 +42,10 @@ class AutowiredPayloads extends Dispatcher
     {
         $arguments = [];
         try {
+            $types = $this->getArgumentTypes();
+            $declared = \count($types);
             for ($i = 0, $count = $values->count(); $i < $count; $i++) {
-                $arguments[] = $values->getValue($i, $this->getArgumentTypes()[$i] ?? null);
+                $arguments[] = $values->getValue($i, $i < $declared ? $types[$i] : $this->variadicType);
             }
         } catch (\Throwable $e) {
             throw new InvalidArgumentException($e->getMessage(), $e->getCode(), $e);
