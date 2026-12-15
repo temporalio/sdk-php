@@ -7,7 +7,11 @@ namespace Temporal\Tests\Unit\Exception;
 use Carbon\CarbonInterval;
 use Exception;
 use Google\Protobuf\Duration;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Temporal\Api\Failure\V1\ApplicationFailureInfo;
 use Temporal\Api\Failure\V1\Failure;
+use Temporal\Api\Failure\V1\NexusHandlerFailureInfo;
+use Temporal\Api\Failure\V1\NexusOperationFailureInfo;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\Failure\ApplicationErrorCategory;
@@ -197,5 +201,70 @@ final class FailureConverterTestCase extends AbstractUnit
 
         self::assertInstanceOf(ApplicationFailure::class, $newException);
         $this->assertSame(ApplicationErrorCategory::Benign, $newException->getApplicationErrorCategory());
+    }
+
+    public static function provideFailuresWithoutKnownInfo(): iterable
+    {
+        yield 'no info' => [new Failure()];
+        yield 'nexus operation info' => [
+            (new Failure())->setNexusOperationExecutionFailureInfo(new NexusOperationFailureInfo()),
+        ];
+        yield 'nexus handler info' => [
+            (new Failure())->setNexusHandlerFailureInfo(new NexusHandlerFailureInfo()),
+        ];
+    }
+
+    #[DataProvider('provideFailuresWithoutKnownInfo')]
+    public function testFailureWithoutKnownInfoMapsToRetryableApplicationFailure(Failure $failure): void
+    {
+        $failure->setMessage('failure message');
+
+        $exception = FailureConverter::mapFailureToException($failure, DataConverter::createDefault());
+
+        self::assertInstanceOf(ApplicationFailure::class, $exception);
+        self::assertSame('failure message', $exception->getOriginalMessage());
+        self::assertSame('UnknownFailure: failure message', $exception->getMessage());
+        self::assertSame('UnknownFailure', $exception->getType());
+        self::assertFalse($exception->isNonRetryable());
+        self::assertNull($exception->getPrevious());
+    }
+
+    #[DataProvider('provideFailuresWithoutKnownInfo')]
+    public function testFailureWithoutKnownInfoKeepsItsCause(Failure $failure): void
+    {
+        $failure->setCause(
+            (new Failure())
+                ->setMessage('cause message')
+                ->setApplicationFailureInfo((new ApplicationFailureInfo())->setType('CauseType')),
+        );
+
+        $previous = FailureConverter::mapFailureToException($failure, DataConverter::createDefault())->getPrevious();
+
+        self::assertInstanceOf(ApplicationFailure::class, $previous);
+        self::assertSame('cause message', $previous->getOriginalMessage());
+        self::assertSame('CauseType: cause message', $previous->getMessage());
+        self::assertSame('CauseType', $previous->getType());
+    }
+
+    #[DataProvider('provideFailuresWithoutKnownInfo')]
+    public function testApplicationFailureKeepsCauseWithoutKnownInfo(Failure $cause): void
+    {
+        $cause->setMessage('cause message');
+        $failure = (new Failure())
+            ->setMessage('failure message')
+            ->setApplicationFailureInfo((new ApplicationFailureInfo())->setType('OriginalType'))
+            ->setCause($cause);
+
+        $exception = FailureConverter::mapFailureToException($failure, DataConverter::createDefault());
+        $previous = $exception->getPrevious();
+
+        self::assertInstanceOf(ApplicationFailure::class, $exception);
+        self::assertSame('failure message', $exception->getOriginalMessage());
+        self::assertSame('OriginalType: failure message', $exception->getMessage());
+        self::assertSame('OriginalType', $exception->getType());
+        self::assertInstanceOf(ApplicationFailure::class, $previous);
+        self::assertSame('cause message', $previous->getOriginalMessage());
+        self::assertSame('UnknownFailure: cause message', $previous->getMessage());
+        self::assertSame('UnknownFailure', $previous->getType());
     }
 }
