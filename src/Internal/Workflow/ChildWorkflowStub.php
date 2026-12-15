@@ -97,7 +97,12 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
 
                     return $execution;
                 },
-            );
+            )
+            ->catch(function (\Throwable $failure): never {
+                $this->execution->reject($failure);
+
+                throw $failure;
+            });
 
         return EncodedValues::decodePromise($started);
     }
