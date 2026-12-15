@@ -13,10 +13,12 @@ use Google\Protobuf\RepeatedField;
 use Google\Protobuf\Timestamp;
 use Temporal\Api\Common\V1\Header;
 use Temporal\Api\Common\V1\Memo;
+use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\Payloads;
 use Temporal\Api\Common\V1\SearchAttributes;
 use Temporal\Api\Schedule\V1\ScheduleAction;
 use Temporal\Api\Sdk\V1\UserMetadata;
+use Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodedCollection;
 use Temporal\DataConverter\EncodedValues;
@@ -74,14 +76,13 @@ final class ProtoToArrayConverter
                 'start_workflow' => $this->convert($scheduleAction->getStartWorkflow()),
             ],
 
+            NewWorkflowExecutionInfo::class => fn(NewWorkflowExecutionInfo $info): array => [
+                'user_metadata' => $this->convert($info->getUserMetadata() ?? new UserMetadata()),
+            ] + $this->toArray($info),
+
             UserMetadata::class => fn(UserMetadata $metadata) => [
-                // Both payloads are optional: other clients may set only one of them
-                'summary' => $metadata->hasSummary()
-                    ? $this->converter->fromPayload($metadata->getSummary(), 'string')
-                    : '',
-                'details' => $metadata->hasDetails()
-                    ? $this->converter->fromPayload($metadata->getDetails(), 'string')
-                    : '',
+                'summary' => $this->decodeString($metadata->getSummary()),
+                'details' => $this->decodeString($metadata->getDetails()),
             ],
 
             default => null,
@@ -94,6 +95,11 @@ final class ProtoToArrayConverter
 
         // Default mapper
         return $this->toArray(...);
+    }
+
+    private function decodeString(?Payload $payload): string
+    {
+        return $payload === null ? '' : $this->converter->fromPayload($payload, 'string');
     }
 
     private function toArray(Message $input): array

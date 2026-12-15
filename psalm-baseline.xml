@@ -656,10 +656,6 @@
     <NullableReturnStatement>
       <code><![CDATA[$mapper]]></code>
     </NullableReturnStatement>
-    <PossiblyNullArgument>
-      <code><![CDATA[$metadata->getDetails()]]></code>
-      <code><![CDATA[$metadata->getSummary()]]></code>
-    </PossiblyNullArgument>
     <TypeDoesNotContainNull>
       <code><![CDATA[parse]]></code>
     </TypeDoesNotContainNull>
