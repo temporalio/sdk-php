@@ -12,6 +12,7 @@ use React\Promise\PromiseInterface;
 use Spiral\Attributes\AttributeReader;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\Failure\ApplicationFailure;
+use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Marshaller\Mapper\AttributeMapperFactory;
 use Temporal\Internal\Marshaller\Marshaller;
 use Temporal\Internal\Transport\Request\GetChildWorkflowExecution;
@@ -95,6 +96,7 @@ final class ChildWorkflowStubTestCase extends TestCase
             'ChildWorkflow',
             ChildWorkflowOptions::new()->withWorkflowId('child')->withNamespace('default'),
             [],
+            Pipeline::prepare([]),
         );
     }
 }
