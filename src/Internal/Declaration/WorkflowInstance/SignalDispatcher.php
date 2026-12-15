@@ -14,13 +14,14 @@ namespace Temporal\Internal\Declaration\WorkflowInstance;
 use Internal\Destroy\Destroyable;
 use Temporal\Api\Sdk\V1\WorkflowInteractionDefinition;
 use Temporal\DataConverter\ValuesInterface;
+use Temporal\Interceptor\HeaderInterface;
 use Temporal\Internal\Declaration\MethodHandler;
 use Temporal\Internal\Declaration\Prototype\SignalDefinition;
 use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
 
 /**
  * @psalm-type Consumer = callable(ValuesInterface): mixed
- * @psalm-type OnSignalCallable = \Closure(non-empty-string $name, Consumer $handler, ValuesInterface $arguments): void
+ * @psalm-type OnSignalCallable = \Closure(non-empty-string $name, Consumer $handler, ValuesInterface $arguments, HeaderInterface $header): void
  *
  * @internal
  */
@@ -73,11 +74,11 @@ final class SignalDispatcher implements Destroyable
 
     /**
      * @param non-empty-string $name
-     * @return \Closure(ValuesInterface): void
+     * @return \Closure(ValuesInterface, HeaderInterface): void
      */
     public function getSignalHandler(string $name): \Closure
     {
-        return fn(ValuesInterface $values) => $this->push($name, $values);
+        return fn(ValuesInterface $values, HeaderInterface $header) => $this->push(new SignalQueueItem($name, $values, $header));
     }
 
     /**
@@ -122,7 +123,7 @@ final class SignalDispatcher implements Destroyable
             }
 
             unset($this->queue[$k]);
-            $this->consumeFallback($item->name, $item->values);
+            $this->consumeFallback($item);
         }
     }
 
@@ -169,22 +170,19 @@ final class SignalDispatcher implements Destroyable
         $this->signalHandlers = [];
     }
 
-    /**
-     * @param non-empty-string $signal
-     */
-    private function push(string $signal, ValuesInterface $values): void
+    private function push(SignalQueueItem $item): void
     {
-        if (isset($this->consumers[$signal])) {
-            $this->consume($signal, $values, $this->consumers[$signal]);
+        if (isset($this->consumers[$item->name])) {
+            $this->consume($item, $this->consumers[$item->name]);
             return;
         }
 
         if ($this->dynamicConsumer !== null) {
-            $this->consumeFallback($signal, $values);
+            $this->consumeFallback($item);
             return;
         }
 
-        $this->queue[] = new SignalQueueItem($signal, $values);
+        $this->queue[] = $item;
     }
 
     /**
@@ -198,30 +196,27 @@ final class SignalDispatcher implements Destroyable
         foreach ($this->queue as $k => $item) {
             if ($item->name === $signal) {
                 unset($this->queue[$k]);
-                $this->consume($signal, $item->values, $consumer);
+                $this->consume($item, $consumer);
             }
         }
     }
 
     /**
-     * @param non-empty-string $signal
      * @param Consumer $consumer
      */
-    private function consume(string $signal, ValuesInterface $values, callable $consumer): void
+    private function consume(SignalQueueItem $item, callable $consumer): void
     {
-        ($this->onSignal)($signal, $consumer, $values);
+        ($this->onSignal)($item->name, $consumer, $item->values, $item->header);
     }
 
-    /**
-     * @param non-empty-string $signal
-     */
-    private function consumeFallback(string $signal, ValuesInterface $values): void
+    private function consumeFallback(SignalQueueItem $item): void
     {
         $handler = $this->dynamicConsumer;
         \assert($handler !== null);
 
         // Wrap the fallback consumer to call interceptors
+        $signal = $item->name;
         $consumer = static fn(ValuesInterface $values): mixed => $handler($signal, $values);
-        ($this->onSignal)($signal, $consumer, $values);
+        ($this->onSignal)($signal, $consumer, $item->values, $item->header);
     }
 }

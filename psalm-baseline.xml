@@ -376,11 +376,6 @@
     </PossiblyNullReference>
   </file>
   <file src="src/Internal/Client/WorkflowStub.php">
-    <ArgumentTypeCoercion>
-      <code><![CDATA[$closeEvent
-                        ->getWorkflowExecutionContinuedAsNewEventAttributes()
-                        ->getNewExecutionRunId()]]></code>
-    </ArgumentTypeCoercion>
     <PossiblyInvalidArgument>
       <code><![CDATA[$closeEvent->getTaskId()]]></code>
     </PossiblyInvalidArgument>
@@ -400,6 +395,9 @@
     </PossiblyNullArgument>
     <PossiblyNullReference>
       <code><![CDATA[getFailure]]></code>
+      <code><![CDATA[getNewExecutionRunId]]></code>
+      <code><![CDATA[getNewExecutionRunId]]></code>
+      <code><![CDATA[getNewExecutionRunId]]></code>
       <code><![CDATA[getNewExecutionRunId]]></code>
       <code><![CDATA[getReason]]></code>
       <code><![CDATA[getRetryState]]></code>
@@ -523,7 +521,7 @@
   </file>
   <file src="src/Internal/Declaration/WorkflowInstance/SignalDispatcher.php">
     <InvalidReturnStatement>
-      <code><![CDATA[$this->push($name, $values)]]></code>
+      <code><![CDATA[$this->push(new SignalQueueItem($name, $values, $header))]]></code>
     </InvalidReturnStatement>
     <PropertyNotSetInConstructor>
       <code><![CDATA[$onSignal]]></code>
@@ -927,17 +925,29 @@
     </ArgumentTypeCoercion>
     <LessSpecificReturnStatement>
       <code><![CDATA[$this->execution->promise()->then(
-            function (WorkflowExecution $execution) use ($name, $args) {
-                return $this->request(
-                    new SignalExternalWorkflow(
-                        $this->resolveNamespace(),
-                        $execution->getID(),
-                        null,
-                        $name,
-                        EncodedValues::fromValues($args),
-                        true,
+            function (WorkflowExecution $execution) use ($name, $args): PromiseInterface {
+                return $this->callsInterceptor->with(
+                    fn(SignalExternalWorkflowInput $input): PromiseInterface => $this->request(
+                        new SignalExternalWorkflow(
+                            $input->namespace,
+                            $input->workflowId,
+                            $input->runId,
+                            $input->signal,
+                            $input->input,
+                            $input->childWorkflowOnly,
+                            $input->header,
+                        ),
                     ),
-                );
+                    'signalExternalWorkflow',
+                )(new SignalExternalWorkflowInput(
+                    $this->resolveNamespace(),
+                    $execution->getID(),
+                    null,
+                    $name,
+                    EncodedValues::fromValues($args),
+                    true,
+                    Header::empty(),
+                ));
             },
         )]]></code>
       <code><![CDATA[$this->start(...$args)->then(fn() => $this->getResult($returnType))]]></code>
