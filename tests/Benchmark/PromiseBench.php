@@ -12,8 +12,8 @@ use React\Promise\Deferred;
 use Temporal\Promise;
 
 #[ParamProviders('provideCounts')]
-#[Revs(1000)]
-#[Iterations(10)]
+#[Revs(200)]
+#[Iterations(50)]
 #[Warmup(1)]
 final class PromiseBench
 {
