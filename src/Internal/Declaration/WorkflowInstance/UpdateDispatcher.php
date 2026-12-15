@@ -117,9 +117,10 @@ final class UpdateDispatcher implements Destroyable
                 UpdateInput $input,
                 Deferred $deferred,
             ): PromiseInterface => ($this->updateExecutor)($input, $handler, $deferred),
-            validator: $validator === null
-                ? null
-                : fn(UpdateInput $input): mixed => ($this->updateValidator)($input, $validator),
+            validator: fn(UpdateInput $input): mixed => ($this->updateValidator)(
+                $input,
+                $validator ?? $handler->resolveArguments(...),
+            ),
             description: $description,
         );
     }
@@ -138,9 +139,10 @@ final class UpdateDispatcher implements Destroyable
                 UpdateInput $input,
                 Deferred $deferred,
             ): PromiseInterface => ($this->updateExecutor)($input, $handler, $deferred),
-            validator: $validator === null
-                ? null
-                : fn(UpdateInput $input): mixed => ($this->updateValidator)($input, $validator),
+            validator: fn(UpdateInput $input): mixed => ($this->updateValidator)(
+                $input,
+                $validator ?? $handler->resolveArguments(...),
+            ),
             description: $definition->description,
         );
     }
