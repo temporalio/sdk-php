@@ -44,7 +44,7 @@ final class ConfigProfile
 
     /**
      * gRPC metadata headers to send with requests.
-     * Keys are normalized to lowercase.
+     * Keys are normalized to lowercase with underscores replaced by hyphens.
      *
      * @var array<non-empty-lowercase-string, list<string>>
      */
@@ -82,10 +82,10 @@ final class ConfigProfile
         // If TLS config not provided, create default if API key is set
         $this->tlsConfig = $tlsConfig ?? ($this->apiKey === null ? null : new ConfigTls());
 
-        // Normalize gRPC metadata keys to lowercase per gRPC spec
+        // Normalize gRPC metadata keys to lowercase and replace underscores with hyphens
         $meta = [];
         foreach ($grpcMeta as $key => $value) {
-            $meta[\strtolower($key)] = \is_array($value) ? $value : [$value];
+            $meta[self::normalizeGrpcMetaKey($key)] = \is_array($value) ? $value : [$value];
         }
         $this->grpcMeta = $meta;
 
@@ -190,10 +190,10 @@ final class ConfigProfile
     }
 
     /**
-     * Merge two gRPC metadata arrays with lowercase key normalization.
+     * Merge two gRPC metadata arrays with key normalization.
      *
-     * Keys are normalized to lowercase per gRPC specification. Values from the second array
-     * replace values from the first array for duplicate keys (case-insensitive).
+     * Keys are normalized to lowercase with underscores replaced by hyphens. Values from the second
+     * array replace values from the first array for duplicate keys.
      *
      * @param array<non-empty-string, list<string>> $to Base metadata
      * @param array<non-empty-string, list<string>> $from Metadata to merge (overrides base)
@@ -203,14 +203,26 @@ final class ConfigProfile
     {
         $merged = [];
         foreach ($to as $key => $values) {
-            $merged[\strtolower($key)] = $values;
+            $merged[self::normalizeGrpcMetaKey($key)] = $values;
         }
 
         foreach ($from as $key => $values) {
-            $merged[\strtolower($key)] = $values;
+            $merged[self::normalizeGrpcMetaKey($key)] = $values;
         }
 
         return $merged;
+    }
+
+    /**
+     * Normalize a gRPC metadata key to lowercase with underscores replaced by hyphens.
+     *
+     * @param non-empty-string $key
+     * @return non-empty-lowercase-string
+     */
+    private static function normalizeGrpcMetaKey(string $key): string
+    {
+        /** @var non-empty-lowercase-string */
+        return \strtolower(\str_replace('_', '-', $key));
     }
 
     /**

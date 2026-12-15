@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Temporal\Interceptor\WorkflowClient;
 
 use Temporal\DataConverter\ValuesInterface;
+use Temporal\Interceptor\HeaderInterface;
 use Temporal\Workflow\WorkflowExecution;
 
 /**
@@ -28,17 +29,20 @@ class SignalInput
         public readonly ?string $workflowType,
         public readonly string $signalName,
         public readonly ValuesInterface $arguments,
+        public readonly HeaderInterface $header,
     ) {}
 
     public function with(
         ?string $signalName = null,
         ?ValuesInterface $arguments = null,
+        ?HeaderInterface $header = null,
     ): self {
         return new self(
             $this->workflowExecution,
             $this->workflowType,
             $signalName ?? $this->signalName,
             $arguments ?? $this->arguments,
+            $header ?? $this->header,
         );
     }
 }
