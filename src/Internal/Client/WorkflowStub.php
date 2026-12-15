@@ -151,13 +151,23 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
         $signalArguments = EncodedValues::fromValues($args, $this->converter);
         $signalArguments->setSerializationContext($this->getSerializationContext());
 
+        $converter = $this->converter;
         $this->interceptors->with(
-            static function (SignalInput $input) use ($request, $serviceClient): void {
+            static function (SignalInput $input) use ($request, $serviceClient, $converter): void {
                 $request->setWorkflowExecution($input->workflowExecution->toProtoWorkflowExecution());
                 $request->setSignalName($input->signalName);
 
                 if (!$input->arguments->isEmpty()) {
                     $request->setInput($input->arguments->toPayloads());
+                }
+
+                $header = $input->header;
+                \assert($header instanceof Header);
+                if ($header->getDataConverter() === null) {
+                    $header->setDataConverter($converter);
+                }
+                if (!$header->isEmpty()) {
+                    $request->setHeader($header->toHeader());
                 }
 
                 try {
@@ -181,6 +191,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             $this->workflowType,
             $name,
             $signalArguments,
+            Header::empty(),
         ));
     }
 
