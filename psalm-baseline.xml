@@ -544,9 +544,6 @@
     </PropertyNotSetInConstructor>
   </file>
   <file src="src/Internal/Mapper/ScheduleMapper.php">
-    <PossiblyNullArgument>
-      <code><![CDATA[$dto->action]]></code>
-    </PossiblyNullArgument>
     <UndefinedInterfaceMethod>
       <code><![CDATA[setDataConverter]]></code>
     </UndefinedInterfaceMethod>
