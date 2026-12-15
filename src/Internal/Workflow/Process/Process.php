@@ -18,6 +18,8 @@ use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\DestructMemorizedInstanceException;
 use Temporal\Exception\Failure\CanceledFailure;
+use Temporal\Interceptor\Header;
+use Temporal\Interceptor\HeaderInterface;
 use Temporal\Interceptor\WorkflowInbound\QueryInput;
 use Temporal\Interceptor\WorkflowInbound\SignalInput;
 use Temporal\Interceptor\WorkflowInbound\UpdateInput;
@@ -128,16 +130,16 @@ class Process extends Scope implements ProcessInterface
 
         // Configure signal handler
         $workflowInstance->getSignalDispatcher()->onSignal(
-            function (string $name, callable $handler, ValuesInterface $arguments) use ($inboundPipeline): void {
+            function (string $name, callable $handler, ValuesInterface $arguments, HeaderInterface $header) use ($inboundPipeline): void {
                 // Define Context for interceptors Pipeline
-                Facade::usingContext($this->scopeContext, function () use ($inboundPipeline, $handler, $name, $arguments): void {
+                Facade::usingContext($this->scopeContext, function () use ($inboundPipeline, $handler, $name, $arguments, $header): void {
                     $inboundPipeline->with(
                         function (SignalInput $input) use ($handler): void {
                             $this->createScope(
                                 true,
                                 LoopInterface::ON_SIGNAL,
                                 $this->context->withInput(
-                                    new Input($input->info, $input->arguments, $input->header),
+                                    new Input($input->info, $input->arguments, $this->withWorkflowHeader($input->header)),
                                 ),
                             )->onClose(
                                 function (?\Throwable $error): void {
@@ -158,7 +160,7 @@ class Process extends Scope implements ProcessInterface
                         $name,
                         $this->scopeContext->getInfo(),
                         $arguments,
-                        $this->scopeContext->getHeader(),
+                        $header,
                         $this->scopeContext->isReplaying(),
                     ));
                 });
@@ -292,6 +294,26 @@ class Process extends Scope implements ProcessInterface
 
         $this->logRunningHandlers();
         $this->scopeContext->complete($result);
+    }
+
+    private function withWorkflowHeader(HeaderInterface $header): HeaderInterface
+    {
+        \assert($header instanceof Header);
+        if ($header->getDataConverter() === null) {
+            $header->setDataConverter($this->services->dataConverter);
+        }
+
+        $merged = $this->scopeContext->getHeader();
+        foreach ($header->toPayloadArray() as $name => $payload) {
+            $merged = $merged->withValue($name, $payload);
+        }
+
+        \assert($merged instanceof Header);
+        if ($merged->getDataConverter() === null) {
+            $merged->setDataConverter($this->services->dataConverter);
+        }
+
+        return $merged;
     }
 
     /**
