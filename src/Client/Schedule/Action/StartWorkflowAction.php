@@ -88,7 +88,7 @@ final class StartWorkflowAction extends ScheduleAction
      * The retry policy for the workflow. Will never exceed {@see self::$workflowExecutionTimeout}.
      */
     #[Marshal(name: 'retry_policy')]
-    public readonly RetryOptions $retryPolicy;
+    public readonly ?RetryOptions $retryPolicy;
 
     /**
      * Memo
