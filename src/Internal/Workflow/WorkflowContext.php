@@ -453,7 +453,13 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
     ): ChildWorkflowStubInterface {
         $options ??= new ChildWorkflowOptions();
 
-        return new ChildWorkflowStub($this->services->marshaller, $type, $options, $this->getHeader());
+        return new ChildWorkflowStub(
+            $this->services->marshaller,
+            $type,
+            $options,
+            $this->getHeader(),
+            $this->callsInterceptor,
+        );
     }
 
     public function newChildWorkflowStub(
