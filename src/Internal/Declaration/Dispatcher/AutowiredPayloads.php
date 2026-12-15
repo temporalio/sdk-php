@@ -13,6 +13,7 @@ namespace Temporal\Internal\Declaration\Dispatcher;
 
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\InvalidArgumentException;
+use Temporal\Internal\Support\Reflection;
 
 /**
  * @psalm-type FunctionExecutor = \Closure(object|null, array): mixed
@@ -22,20 +23,12 @@ class AutowiredPayloads extends Dispatcher
 {
     private readonly ?\ReflectionType $variadicType;
 
-    public function __construct(\ReflectionFunctionAbstract $fun)
-    {
-        parent::__construct($fun);
+    public function __construct(
+        private readonly \ReflectionFunctionAbstract $function,
+    ) {
+        parent::__construct($function);
         $types = $this->getArgumentTypes();
-        $this->variadicType = $fun->isVariadic() ? $types[\count($types) - 1] : null;
-    }
-
-    public function dispatch(object $ctx, array $arguments): mixed
-    {
-        try {
-            return parent::dispatch($ctx, $arguments);
-        } catch (\TypeError $e) {
-            throw new InvalidArgumentException($e->getMessage(), $e->getCode(), $e);
-        }
+        $this->variadicType = $function->isVariadic() ? $types[\count($types) - 1] : null;
     }
 
     public function resolveArguments(ValuesInterface $values): array
@@ -50,6 +43,9 @@ class AutowiredPayloads extends Dispatcher
         } catch (\Throwable $e) {
             throw new InvalidArgumentException($e->getMessage(), $e->getCode(), $e);
         }
+
+        Reflection::assertArguments($this->function, $arguments);
+
         return $arguments;
     }
 }

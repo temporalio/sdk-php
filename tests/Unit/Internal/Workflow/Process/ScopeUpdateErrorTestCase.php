@@ -29,13 +29,13 @@ use Temporal\Workflow\WorkflowInfo;
 
 final class ScopeUpdateErrorTestCase extends TestCase
 {
-    public function testUpdateIsRejectedWhenHandlerThrowsTypeError(): void
+    public function testUpdateIsRejectedWhenArgumentIsMissing(): void
     {
-        $error = $this->runUpdate('fail', EncodedValues::empty());
+        $error = $this->runUpdate('accept', EncodedValues::empty());
 
         self::assertInstanceOf(InvalidArgumentException::class, $error);
-        self::assertInstanceOf(\TypeError::class, $error->getPrevious());
-        self::assertSame('strlen(): Argument #1 ($string) must be of type string, array given', $error->getMessage());
+        self::assertNull($error->getPrevious());
+        self::assertSame('Too few arguments to function ' . UpdateErrorWorkflow::class . '::accept(), 0 passed and exactly 1 expected', $error->getMessage());
     }
 
     public function testUpdateIsRejectedWhenArgumentCannotBeDecoded(): void
@@ -93,11 +93,6 @@ final class UpdateErrorScope extends Scope
 
 final class UpdateErrorWorkflow
 {
-    public function fail(): int
-    {
-        return \strlen([]);
-    }
-
     public function accept(int $value): int
     {
         return $value;

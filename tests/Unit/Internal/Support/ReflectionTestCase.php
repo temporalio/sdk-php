@@ -161,7 +161,69 @@ final class ReflectionTestCase extends TestCase
         );
     }
 
+    public function testAssertArgumentsRejectsArgumentOfWrongType(): void
+    {
+        $error = $this->assertArgumentsError(new \ReflectionMethod($this, 'publicTestFunction'), [1, 'two']);
+
+        self::assertSame(self::class . '::publicTestFunction(): Argument #2 ($bar) must be of type int, string given', $error->getMessage());
+    }
+
+    public function testAssertArgumentsRejectsArgumentOfWrongTypeOfClosure(): void
+    {
+        $function = new \ReflectionFunction(static fn(int $value): int => $value);
+
+        $error = $this->assertArgumentsError($function, ['1']);
+
+        self::assertSame($function->name . '(): Argument #1 ($value) must be of type int, string given', $error->getMessage());
+    }
+
+    public function testAssertArgumentsRejectsMissingArgument(): void
+    {
+        $error = $this->assertArgumentsError(new \ReflectionMethod($this, 'publicTestFunction'), [1]);
+
+        self::assertSame('Too few arguments to function ' . self::class . '::publicTestFunction(), 1 passed and exactly 2 expected', $error->getMessage());
+    }
+
+    public function testAssertArgumentsRejectsMissingArgumentBeforeOptional(): void
+    {
+        $error = $this->assertArgumentsError(new \ReflectionMethod($this, 'optionalTestFunction'), []);
+
+        self::assertSame('Too few arguments to function ' . self::class . '::optionalTestFunction(), 0 passed and at least 1 expected', $error->getMessage());
+    }
+
+    public function testAssertArgumentsRejectsVariadicArgumentOfWrongType(): void
+    {
+        $error = $this->assertArgumentsError(new \ReflectionMethod($this, 'variadicTestFunction'), [1, 'two']);
+
+        self::assertSame(self::class . '::variadicTestFunction(): Argument #2 must be of type int, string given', $error->getMessage());
+    }
+
+    public function testAssertArgumentsAcceptsMatchingArguments(): void
+    {
+        Reflection::assertArguments(new \ReflectionMethod($this, 'matchingTestFunction'), [1, null, 'text', $this, 'extra']);
+
+        $this->addToAssertionCount(1);
+    }
+
     public function publicTestFunction(int $foo, int $bar): void
     {
+    }
+
+    public function optionalTestFunction(string $value, int $count = 1): void {}
+
+    public function variadicTestFunction(int ...$values): void {}
+
+    public function matchingTestFunction(float $number, ?string $nullable, int|string $union, self $self): void {}
+
+    private function assertArgumentsError(\ReflectionFunctionAbstract $function, array $args): InvalidArgumentException
+    {
+        try {
+            Reflection::assertArguments($function, $args);
+        } catch (InvalidArgumentException $e) {
+            self::assertSame(InvalidArgumentException::class, $e::class);
+            return $e;
+        }
+
+        self::fail('The arguments were accepted.');
     }
 }

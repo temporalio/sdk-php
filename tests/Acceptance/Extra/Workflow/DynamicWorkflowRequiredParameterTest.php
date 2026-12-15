@@ -22,7 +22,7 @@ class DynamicWorkflowRequiredParameterTest extends DynamicWorkflowFailureTestCas
         WorkflowStubInterface $stub,
         WorkflowClientInterface $client,
     ): void {
-        $this->assertHandlerFailure($stub, $client, 'Extra_Workflow_Dynamic_RequiredParameter_Probe', 'Too few arguments to function ' . TestWorkflow::class . '::handle(), 1 passed and exactly 2 expected', \ArgumentCountError::class);
+        $this->assertHandlerFailure($stub, $client, 'Extra_Workflow_Dynamic_RequiredParameter_Probe', 'Too few arguments to function ' . TestWorkflow::class . '::handle(), 1 passed and exactly 2 expected');
     }
 }
 

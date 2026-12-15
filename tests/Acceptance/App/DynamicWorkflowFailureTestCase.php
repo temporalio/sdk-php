@@ -20,7 +20,6 @@ abstract class DynamicWorkflowFailureTestCase extends TestCase
         WorkflowClientInterface $client,
         string $probeType,
         string $message,
-        string $cause = \TypeError::class,
     ): void {
         try {
             $stub->getResult(timeout: 5);
@@ -30,8 +29,7 @@ abstract class DynamicWorkflowFailureTestCase extends TestCase
             self::assertInstanceOf(ApplicationFailure::class, $failure);
             self::assertSame(InvalidArgumentException::class, $failure->getType());
             self::assertSame($message, $failure->getOriginalMessage());
-            self::assertInstanceOf(ApplicationFailure::class, $failure->getPrevious());
-            self::assertSame($cause, $failure->getPrevious()->getType());
+            self::assertNull($failure->getPrevious());
         }
 
         $starts = \array_values(\array_filter(
