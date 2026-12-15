@@ -160,19 +160,11 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                     $request->setInput($input->arguments->toPayloads());
                 }
 
-                try {
-                    $serviceClient->SignalWorkflowExecution($request);
-                } catch (ServiceClientException $e) {
-                    if ($e->getCode() === StatusCode::NOT_FOUND) {
-                        throw WorkflowNotFoundException::withoutMessage(
-                            $input->workflowExecution,
-                            $input->workflowType,
-                            $e,
-                        );
-                    }
-
-                    throw WorkflowServiceException::withoutMessage($input->workflowExecution, $input->workflowType, $e);
-                }
+                self::call(
+                    static fn() => $serviceClient->SignalWorkflowExecution($request),
+                    $input->workflowExecution,
+                    $input->workflowType,
+                );
             },
             /** @see WorkflowClientCallsInterceptor::signal() */
             'signal',
@@ -392,9 +384,10 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
 
         $serviceClient = $this->serviceClient;
         $clientOptions = $this->clientOptions;
+        $workflowType = $this->workflowType;
 
         $this->interceptors->with(
-            static function (CancelInput $input) use ($serviceClient, $clientOptions): void {
+            static function (CancelInput $input) use ($serviceClient, $clientOptions, $workflowType): void {
                 $request = new RequestCancelWorkflowExecutionRequest();
                 $request->setRequestId(Uuid::v4());
                 $request->setIdentity($clientOptions->identity);
@@ -404,7 +397,11 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                     $request->setReason($input->reason);
                 }
 
-                $serviceClient->RequestCancelWorkflowExecution($request);
+                self::call(
+                    static fn() => $serviceClient->RequestCancelWorkflowExecution($request),
+                    $input->workflowExecution,
+                    $workflowType,
+                );
             },
             /** @see WorkflowClientCallsInterceptor::cancel() */
             'cancel',
@@ -422,11 +419,12 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
         $clientOptions = $this->clientOptions;
         $converter = $this->converter;
         $context = $this->getSerializationContext();
+        $workflowType = $this->workflowType;
 
         $this->interceptors->with(
             static function (
                 TerminateInput $input,
-            ) use ($serviceClient, $clientOptions, $details, $converter, $context): void {
+            ) use ($serviceClient, $clientOptions, $details, $converter, $context, $workflowType): void {
                 $request = new TerminateWorkflowExecutionRequest();
                 $request->setNamespace($clientOptions->namespace);
                 $request->setIdentity($clientOptions->identity);
@@ -439,7 +437,11 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                     $request->setDetails($values->toPayloads());
                 }
 
-                $serviceClient->TerminateWorkflowExecution($request);
+                self::call(
+                    static fn() => $serviceClient->TerminateWorkflowExecution($request),
+                    $input->workflowExecution,
+                    $workflowType,
+                );
             },
             /** @see WorkflowClientCallsInterceptor::terminate() */
             'terminate',
@@ -492,7 +494,11 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                 $request->setNamespace($input->namespace);
                 $request->setExecution($input->workflowExecution->toProtoWorkflowExecution());
 
-                $response = $this->serviceClient->DescribeWorkflowExecution($request);
+                $response = self::call(
+                    fn() => $this->serviceClient->DescribeWorkflowExecution($request),
+                    $input->workflowExecution,
+                    $this->workflowType,
+                );
 
                 $activityMapper = new PendingActivityInfoMapper(
                     $this->converter,
@@ -521,6 +527,24 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             $this->execution,
             $this->clientOptions->namespace,
         ));
+    }
+
+    /**
+     * @template T
+     * @param \Closure(): T $call
+     * @return T
+     */
+    private static function call(\Closure $call, WorkflowExecution $execution, ?string $workflowType): mixed
+    {
+        try {
+            return $call();
+        } catch (ServiceClientException $e) {
+            if ($e->getCode() === StatusCode::NOT_FOUND) {
+                throw WorkflowNotFoundException::withoutMessage($execution, $workflowType, $e);
+            }
+
+            throw WorkflowServiceException::withoutMessage($execution, $workflowType, $e);
+        }
     }
 
     private function getSerializationContext(): WorkflowSerializationContext
