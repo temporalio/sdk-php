@@ -33,7 +33,7 @@ use Temporal\Worker\Transport\Command\Server\TickInfo;
 #[Service(name: 'RouteHeaderService')]
 interface RouteHeaderService
 {
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function op(): RouteHeaderOpHandler;
 }
 

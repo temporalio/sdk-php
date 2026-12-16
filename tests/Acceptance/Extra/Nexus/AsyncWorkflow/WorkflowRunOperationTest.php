@@ -58,7 +58,7 @@ class WorkflowRunOperationTest extends TestCase
 #[Service(name: 'AsyncWorkflowService')]
 class AsyncWorkflowService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function hello(string $input): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(

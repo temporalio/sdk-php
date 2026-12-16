@@ -30,13 +30,13 @@ final class AsyncOperation
 {
     /**
      * @param string $name Operation name as exposed over the wire. Empty means "use the method name".
-     * @param string $output Wire output type the async operation eventually produces. Empty means "void".
+     * @param string $resultType Wire result type the async operation eventually produces. Empty means "void".
      * @param string $input Wire input type; used only for {@see OperationHandlerInterface} factories,
      *        whose zero-parameter signature cannot carry it. Empty means "mixed".
      */
     public function __construct(
         public readonly string $name = '',
-        public readonly string $output = '',
+        public readonly string $resultType = '',
         public readonly string $input = '',
     ) {}
 }

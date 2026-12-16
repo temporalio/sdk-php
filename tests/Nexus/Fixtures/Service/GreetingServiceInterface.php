@@ -22,6 +22,6 @@ interface GreetingServiceInterface
     #[Operation]
     public function sayHello1(string $name): string;
 
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function sayHello2(string $name): WorkflowHandle;
 }

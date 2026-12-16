@@ -162,7 +162,7 @@ class ReplaySyncService
 #[Service(name: 'ReplayAsyncService')]
 class ReplayAsyncService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function waitForSignal(string $handlerWorkflowId): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(
@@ -228,7 +228,7 @@ class ReplayAsyncCallerWorkflow
 #[Service(name: 'ReplayCancelService')]
 class ReplayCancelService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function longRunning(string $input): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(

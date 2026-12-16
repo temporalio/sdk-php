@@ -67,7 +67,7 @@ class CancelPropagationTest extends TestCase
 #[Service(name: 'CancelPropagationService')]
 class CancelPropagationService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function longRunning(string $input): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(

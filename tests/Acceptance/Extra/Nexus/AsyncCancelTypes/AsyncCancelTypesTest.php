@@ -119,7 +119,7 @@ class AsyncCancelTypesTest extends TestCase
 #[Service(name: 'CancelTypesService')]
 class CancelTypesService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function longRunning(string $input): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(
@@ -148,7 +148,7 @@ class LongRunningHandlerWorkflow
 #[Service(name: 'AbandonService')]
 class AbandonService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function run(string $input): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(

@@ -63,7 +63,7 @@ class ReverseLinkTest extends TestCase
 #[Service(name: 'ReverseLinkService')]
 class ReverseLinkService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function backedByWorkflow(string $handlerWorkflowId): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(

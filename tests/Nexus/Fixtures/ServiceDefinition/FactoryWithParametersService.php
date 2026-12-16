@@ -18,6 +18,6 @@ use Temporal\Nexus\Handler\OperationHandlerInterface;
 #[Service(name: 'factory-with-parameters-service')]
 interface FactoryWithParametersService
 {
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function badFactory(string $input): OperationHandlerInterface;
 }

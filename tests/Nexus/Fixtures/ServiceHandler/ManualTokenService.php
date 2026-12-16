@@ -24,19 +24,19 @@ final class ManualTokenService
         $this->externalJobHandler = new ExternalJobHandler();
     }
 
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function startExternal(): ExternalJobHandler
     {
         return $this->externalJobHandler;
     }
 
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function startUncancellable(): UncancellableJobHandler
     {
         return new UncancellableJobHandler();
     }
 
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function startAlreadyFinished(): FinishedJobHandler
     {
         return new FinishedJobHandler();

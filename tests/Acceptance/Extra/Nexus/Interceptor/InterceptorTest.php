@@ -259,7 +259,7 @@ class OutboundEchoService
 #[Service(name: 'InterceptorCancelService')]
 class InterceptorCancelService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function longRunning(string $handlerWorkflowId): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(

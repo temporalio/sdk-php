@@ -70,7 +70,7 @@ class RequestIdIdempotencyTest extends TestCase
 #[Service(name: 'IdempotentWorkflowService')]
 class IdempotentWorkflowService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function longRun(string $input): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(

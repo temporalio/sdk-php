@@ -119,13 +119,13 @@ class ManualTokenTest extends TestCase
 #[Service(name: 'ManualTokenAcceptanceService')]
 class ManualTokenAcceptanceService
 {
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function startCancellable(): CancellableExternalHandler
     {
         return new CancellableExternalHandler();
     }
 
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function startUncancellable(): UncancellableExternalHandler
     {
         return new UncancellableExternalHandler();

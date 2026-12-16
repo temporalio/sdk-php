@@ -44,7 +44,7 @@ final class FacadeProbeService
         return 'unreachable';
     }
 
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function startJob(): FacadeJobHandler
     {
         return new FacadeJobHandler($this);

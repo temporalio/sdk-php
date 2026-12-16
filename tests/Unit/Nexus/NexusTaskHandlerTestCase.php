@@ -48,13 +48,13 @@ interface TestGreetingService
     #[Operation]
     public function sayHello(string $name): string;
 
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function asyncOp(): GreetingAsyncOpHandler;
 
     #[Operation]
     public function richCauseFailingOp(string $input): string;
 
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function cancelableOp(): GreetingCancelableOpHandler;
 
     #[Operation]

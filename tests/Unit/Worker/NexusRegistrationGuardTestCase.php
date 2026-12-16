@@ -38,7 +38,7 @@ class GuardSyncOnlyServiceImpl implements GuardSyncOnlyService
 #[Service]
 interface GuardAsyncService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function runAsync(string $input): WorkflowHandle;
 }
 
@@ -56,7 +56,7 @@ class GuardAsyncServiceImpl implements GuardAsyncService
 #[Service]
 interface GuardManualService
 {
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function manualOp(): GuardManualHandler;
 }
 

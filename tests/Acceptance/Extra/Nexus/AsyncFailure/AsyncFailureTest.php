@@ -89,7 +89,7 @@ class AsyncFailureTest extends TestCase
 #[Service(name: 'AsyncFailureService')]
 class AsyncFailureService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function fail(string $input): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(
@@ -99,7 +99,7 @@ class AsyncFailureService
         );
     }
 
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function block(string $input): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(

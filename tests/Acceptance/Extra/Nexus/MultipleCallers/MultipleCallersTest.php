@@ -69,7 +69,7 @@ class MultipleCallersTest extends TestCase
 #[Service(name: 'SharedAsyncService')]
 class SharedAsyncService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function run(string $handlerWorkflowId): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(

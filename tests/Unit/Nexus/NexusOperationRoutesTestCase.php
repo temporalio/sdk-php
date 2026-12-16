@@ -46,16 +46,16 @@ interface EchoServiceInterface
     #[Operation]
     public function echo(string $input): string;
 
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function asyncEcho(): EchoAsyncHandler;
 
     #[Operation]
     public function failOp(string $input): string;
 
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function cancelOp(): EchoCancelRecordingHandler;
 
-    #[AsyncOperation(output: 'string', input: 'string')]
+    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function cancelThrowsOp(): EchoCancelThrowsHandler;
 
     #[Operation]

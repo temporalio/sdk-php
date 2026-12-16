@@ -51,7 +51,7 @@ class CancelAfterCompleteTest extends TestCase
 #[Service(name: 'CancelAfterCompleteService')]
 class CancelAfterCompleteService
 {
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function quick(string $input): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(

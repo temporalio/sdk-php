@@ -74,7 +74,7 @@ class MixedSyncAsyncService
         return 'ok-' . $tag;
     }
 
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function asyncOp(string $handlerWorkflowId): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(

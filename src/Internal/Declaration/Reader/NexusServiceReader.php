@@ -241,7 +241,7 @@ class NexusServiceReader extends Reader
         if ($async !== null) {
             $this->assertAsyncReturnType($method);
             $operationName = $async->name !== '' ? $async->name : $method->getName();
-            $outputType = Type::create($async->output !== '' ? $async->output : Type::TYPE_VOID);
+            $outputType = Type::create($async->resultType !== '' ? $async->resultType : Type::TYPE_VOID);
 
             if (self::returnsOperationHandler($method)) {
                 if ($method->getNumberOfParameters() !== 0) {

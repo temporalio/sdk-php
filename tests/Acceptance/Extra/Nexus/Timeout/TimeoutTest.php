@@ -77,7 +77,7 @@ class TimeoutService
         throw HandlerException::create(ErrorType::Internal, 'retryable-internal-error');
     }
 
-    #[AsyncOperation(output: 'string')]
+    #[AsyncOperation(resultType: 'string')]
     public function slowAsync(string $input): WorkflowHandle
     {
         return WorkflowHandle::fromWorkflowMethod(
