@@ -1,5 +1,12 @@
 <?php
 
+/**
+ * This file is part of Temporal package.
+ *
+ * For the full copyright and license information, please view the LICENSE
+ * file that was distributed with this source code.
+ */
+
 declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\Internal\Client;
@@ -24,12 +31,12 @@ final class OnConflictOptionsTestCase extends TestCase
     {
         $options = new OnConflictOptions(
             attachRequestId: false,
-            attachCompletionCallbacks: true,
+            attachCompletionCallbacks: false,
             attachLinks: false,
         );
 
         self::assertFalse($options->attachRequestId);
-        self::assertTrue($options->attachCompletionCallbacks);
+        self::assertFalse($options->attachCompletionCallbacks);
         self::assertFalse($options->attachLinks);
     }
 }

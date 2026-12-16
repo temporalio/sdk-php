@@ -7,7 +7,6 @@ namespace Temporal\Tests\Unit\Internal\Client;
 use Google\Protobuf\Any;
 use Google\Rpc\Status as RpcStatus;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Temporal\Api\Errordetails\V1\WorkflowExecutionAlreadyStartedFailure;
 use Temporal\Api\Workflowservice\V1\StartWorkflowExecutionRequest;
@@ -17,12 +16,12 @@ use Temporal\Client\GRPC\StatusCode;
 use Temporal\Client\WorkflowOptions;
 use Temporal\Common\WorkflowIdConflictPolicy;
 use Temporal\DataConverter\DataConverter;
-use Temporal\Exception\Client\ServiceClientException;
 use Temporal\Exception\Client\WorkflowExecutionAlreadyStartedException;
+use Temporal\Exception\Client\ServiceClientException;
+use Temporal\Internal\Client\OnConflictOptions;
 use Temporal\Internal\Client\WorkflowStarter;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Nexus\NexusLinkConverter;
-use Temporal\Internal\Client\OnConflictOptions;
 use Temporal\Internal\Support\DateInterval;
 use Temporal\Nexus\Link as NexusLink;
 use Temporal\Workflow\CompletionCallback;
@@ -82,37 +81,43 @@ final class WorkflowStarterTestCase extends TestCase
         self::assertSame(42000, $request->getWorkflowStartDelay()->getNanos());
     }
 
-    public static function onConflictOptions(): iterable
+    public function testOnConflictOptionsAbsentByDefault(): void
     {
-        yield 'absent' => [null, null];
-        yield 'all flags' => [new OnConflictOptions(), [true, true, true]];
-        yield 'mixed flags' => [
-            new OnConflictOptions(attachRequestId: false, attachCompletionCallbacks: true, attachLinks: false),
-            [false, true, false],
-        ];
+        $request = $this->startRequest('test-workflow', new WorkflowOptions());
+
+        self::assertNull($request->getOnConflictOptions());
     }
 
-    /**
-     * @param list<bool>|null $flags
-     */
-    #[DataProvider('onConflictOptions')]
-    public function testOnConflictOptionsSerializedToProto(?OnConflictOptions $onConflict, ?array $flags): void
+    public function testOnConflictOptionsSerializedToProtoWithAllFlags(): void
     {
-        $options = new WorkflowOptions();
-        if ($onConflict !== null) {
-            $options = $options->withOnConflictOptionsInternal($onConflict);
-        }
+        $options = (new WorkflowOptions())
+            ->withOnConflictOptionsInternal(new OnConflictOptions());
 
-        $proto = $this->startRequest('test-workflow', $options)->getOnConflictOptions();
+        $request = $this->startRequest('test-workflow', $options);
 
-        if ($flags === null) {
-            self::assertNull($proto);
-            return;
-        }
-        self::assertSame(
-            $flags,
-            [$proto->getAttachRequestId(), $proto->getAttachCompletionCallbacks(), $proto->getAttachLinks()],
-        );
+        $proto = $request->getOnConflictOptions();
+        self::assertNotNull($proto);
+        self::assertTrue($proto->getAttachRequestId());
+        self::assertTrue($proto->getAttachCompletionCallbacks());
+        self::assertTrue($proto->getAttachLinks());
+    }
+
+    public function testOnConflictOptionsSerializedToProtoWithMixedFlags(): void
+    {
+        $options = (new WorkflowOptions())
+            ->withOnConflictOptionsInternal(new OnConflictOptions(
+                attachRequestId: false,
+                attachCompletionCallbacks: true,
+                attachLinks: false,
+            ));
+
+        $request = $this->startRequest('test-workflow', $options);
+
+        $proto = $request->getOnConflictOptions();
+        self::assertNotNull($proto);
+        self::assertFalse($proto->getAttachRequestId());
+        self::assertTrue($proto->getAttachCompletionCallbacks());
+        self::assertFalse($proto->getAttachLinks());
     }
 
     public function testWorkflowIdConflictPolicyUseExistingFlowsToProto(): void
@@ -188,6 +193,22 @@ final class WorkflowStarterTestCase extends TestCase
         self::assertSame('w', $links[0]->getWorkflowEvent()->getWorkflowId());
     }
 
+    private function alreadyStartedException(string $runId): ServiceClientException
+    {
+        $any = new Any();
+        $any->pack((new WorkflowExecutionAlreadyStartedFailure())->setRunId($runId));
+
+        $rpcStatus = (new RpcStatus())->setCode(StatusCode::ALREADY_EXISTS);
+        $rpcStatus->setDetails([$any]);
+
+        $status = new \stdClass();
+        $status->code = StatusCode::ALREADY_EXISTS;
+        $status->details = 'workflow execution already started';
+        $status->metadata = ['grpc-status-details-bin' => [$rpcStatus->serializeToString()]];
+
+        return new ServiceClientException($status);
+    }
+
     private function startRequest(
         string $workflowType,
         WorkflowOptions $options,
@@ -226,21 +247,5 @@ final class WorkflowStarterTestCase extends TestCase
         }
 
         return $result;
-    }
-
-    private function alreadyStartedException(string $runId): ServiceClientException
-    {
-        $any = new Any();
-        $any->pack((new WorkflowExecutionAlreadyStartedFailure())->setRunId($runId));
-
-        $rpcStatus = (new RpcStatus())->setCode(StatusCode::ALREADY_EXISTS);
-        $rpcStatus->setDetails([$any]);
-
-        $status = new \stdClass();
-        $status->code = StatusCode::ALREADY_EXISTS;
-        $status->details = 'workflow execution already started';
-        $status->metadata = ['grpc-status-details-bin' => [$rpcStatus->serializeToString()]];
-
-        return new ServiceClientException($status);
     }
 }
