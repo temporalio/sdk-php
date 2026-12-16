@@ -83,8 +83,8 @@ final class ServiceDispatcherTest extends TestCase
         ));
 
         self::assertSame(
-            'Nexus::getWorkflowClient() requires a WorkflowClient. Async Nexus operations'
-            . ' need cluster access; provide a WorkflowClient to the WorkerFactory.',
+            'Nexus::getWorkflowClient() requires a WorkflowClient. '
+            . 'Pass it to the worker factory: WorkerFactory::create(client: $workflowClient).',
             $e->getMessage(),
         );
     }

@@ -13,8 +13,6 @@ namespace Temporal\Worker;
 
 use React\Promise\PromiseInterface;
 use Temporal\Internal\Declaration\EntityNameValidator;
-use Temporal\Internal\Declaration\Prototype\NexusServicePrototype;
-use Temporal\Internal\Declaration\Reader\NexusServiceReader;
 use Temporal\Internal\Events\EventEmitterTrait;
 use Temporal\Internal\Events\EventListenerInterface;
 use Temporal\Internal\Repository\RepositoryInterface;
@@ -122,10 +120,6 @@ class Worker implements WorkerInterface, EventListenerInterface, DispatcherInter
         foreach ($services as $service) {
             $prototype = $this->services->nexusServicesReader->fromHandler($service::class);
 
-            if ($this->services->workflowClient === null) {
-                $this->assertNoNexusClient($prototype);
-            }
-
             $this->services->nexusServices->add($prototype->withInstance($service), false);
         }
 
@@ -166,21 +160,5 @@ class Worker implements WorkerInterface, EventListenerInterface, DispatcherInter
         ));
 
         return $router;
-    }
-
-    private function assertNoNexusClient(NexusServicePrototype $prototype): void
-    {
-        foreach ($prototype->getOperations() as $operation) {
-            foreach ($operation->handler->getParameters() as $parameter) {
-                if (NexusServiceReader::acceptsNexusClient($parameter)) {
-                    throw new \LogicException(\sprintf(
-                        'Nexus service %s starts workflows in operation "%s", which needs cluster access. '
-                        . 'Pass a WorkflowClient to the worker: WorkerFactory::create(client: $workflowClient).',
-                        $prototype->getClass()->getName(),
-                        $operation->name,
-                    ));
-                }
-            }
-        }
     }
 }
