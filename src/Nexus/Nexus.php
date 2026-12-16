@@ -12,7 +12,6 @@ declare(strict_types=1);
 namespace Temporal\Nexus;
 
 use Temporal\Client\WorkflowClientInterface;
-use Temporal\Interceptor\NexusOperationOutbound\GetInfoInput;
 use Temporal\Internal\Nexus\NexusContext;
 use Temporal\Internal\Support\Facade;
 use Temporal\Nexus\Handler\OperationCancelDetails;
@@ -42,13 +41,13 @@ final class Nexus extends Facade
 
     /**
      * Handler-side {@see OperationContext} for the current dispatch (links, headers,
-     * deadline, service definition). Guarded accessor for {@see NexusContext::$current}.
+     * deadline, service definition).
      *
      * @throws \LogicException when called outside a Nexus operation dispatch.
      */
     public static function getCurrentOperationContext(): OperationContext
     {
-        return self::getCurrentContext()->current;
+        return self::getCurrentContext()->getCurrentOperationContext();
     }
 
     /**
@@ -58,24 +57,7 @@ final class Nexus extends Facade
      */
     public static function getInfo(): NexusOperationInfo
     {
-        $dispatch = self::getCurrentContext();
-        $info = $dispatch->operation ?? throw new \LogicException(
-            'Temporal operation context is not available for this dispatch.',
-        );
-
-        $pipeline = $dispatch->outboundPipeline;
-        if ($pipeline === null) {
-            return $info;
-        }
-
-        return $pipeline->with(
-            /**
-             * @psalm-suppress UnusedClosureParam The terminal call ignores the empty input DTO.
-             * @see \Temporal\Interceptor\NexusOperationOutboundCallsInterceptor::getInfo()
-             */
-            static fn(GetInfoInput $input): NexusOperationInfo => $info,
-            'getInfo',
-        )(new GetInfoInput());
+        return self::getCurrentContext()->getInfo();
     }
 
     /**
@@ -85,9 +67,7 @@ final class Nexus extends Facade
      */
     public static function getStartDetails(): OperationStartDetails
     {
-        return self::getCurrentContext()->startDetails ?? throw new \LogicException(
-            'Nexus::getStartDetails() called outside a start-operation dispatch.',
-        );
+        return self::getCurrentContext()->getStartDetails();
     }
 
     /**
@@ -95,9 +75,7 @@ final class Nexus extends Facade
      */
     public static function getCancelDetails(): OperationCancelDetails
     {
-        return self::getCurrentContext()->cancelDetails ?? throw new \LogicException(
-            'Nexus::getCancelDetails() called outside a cancel-operation dispatch.',
-        );
+        return self::getCurrentContext()->getCancelDetails();
     }
 
     /**
@@ -107,8 +85,6 @@ final class Nexus extends Facade
      */
     public static function getWorkflowClient(): WorkflowClientInterface
     {
-        return self::getCurrentContext()->workflowClient ?? throw new \LogicException(
-            'Nexus::getWorkflowClient() requires a WorkflowClient. Pass it to the worker factory: WorkerFactory::create(client: $workflowClient).',
-        );
+        return self::getCurrentContext()->getWorkflowClient();
     }
 }

@@ -83,9 +83,11 @@ class TestGreetingServiceImpl
         $context = Nexus::getCurrentOperationContext();
         self::$capturedStartHeaders = $context->headers->all();
         self::$capturedStartDeadline = $context->deadline;
-        if (Nexus::getCurrentContext()->operation !== null) {
-            self::$capturedStartNamespace = Nexus::getInfo()->namespace;
-            self::$capturedStartTaskQueue = Nexus::getInfo()->taskQueue;
+        try {
+            $info = Nexus::getInfo();
+            self::$capturedStartNamespace = $info->namespace;
+            self::$capturedStartTaskQueue = $info->taskQueue;
+        } catch (\LogicException) {
         }
         return "Hello, {$name}!";
     }
