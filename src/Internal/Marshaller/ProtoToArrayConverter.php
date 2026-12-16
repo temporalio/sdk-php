@@ -16,9 +16,20 @@ use Temporal\Api\Common\V1\Memo;
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\Payloads;
 use Temporal\Api\Common\V1\SearchAttributes;
+use Temporal\Api\Common\V1\WorkflowExecution;
+use Temporal\Api\Schedule\V1\Schedule;
 use Temporal\Api\Schedule\V1\ScheduleAction;
+use Temporal\Api\Schedule\V1\ScheduleActionResult;
+use Temporal\Api\Schedule\V1\ScheduleInfo;
+use Temporal\Api\Schedule\V1\ScheduleListEntry;
+use Temporal\Api\Schedule\V1\ScheduleListInfo;
+use Temporal\Api\Schedule\V1\SchedulePolicies;
+use Temporal\Api\Schedule\V1\ScheduleSpec;
+use Temporal\Api\Schedule\V1\ScheduleState;
 use Temporal\Api\Sdk\V1\UserMetadata;
+use Temporal\Api\Taskqueue\V1\TaskQueue;
 use Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo;
+use Temporal\Api\Workflowservice\V1\DescribeScheduleResponse;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodedCollection;
 use Temporal\DataConverter\EncodedValues;
@@ -76,7 +87,36 @@ final class ProtoToArrayConverter
                 'start_workflow' => $this->convert($scheduleAction->getStartWorkflow()),
             ],
 
+            DescribeScheduleResponse::class => fn(DescribeScheduleResponse $response): array => [
+                'info' => $this->convert($response->getInfo() ?? new ScheduleInfo()),
+            ] + $this->toArray($response),
+
+            Schedule::class => fn(Schedule $schedule): array => [
+                'spec' => $this->convert($schedule->getSpec() ?? new ScheduleSpec()),
+                'policies' => $this->convert($schedule->getPolicies() ?? new SchedulePolicies()),
+                'state' => $this->convert($schedule->getState() ?? new ScheduleState()),
+            ] + $this->toArray($schedule),
+
+            ScheduleInfo::class => fn(ScheduleInfo $info): array => [
+                'create_time' => $this->convert($info->getCreateTime() ?? new Timestamp()),
+            ] + $this->toArray($info),
+
+            ScheduleActionResult::class => fn(ScheduleActionResult $result): array => [
+                'schedule_time' => $this->convert($result->getScheduleTime() ?? new Timestamp()),
+                'actual_time' => $this->convert($result->getActualTime() ?? new Timestamp()),
+                'start_workflow_result' => $this->convert($result->getStartWorkflowResult() ?? new WorkflowExecution()),
+            ] + $this->toArray($result),
+
+            ScheduleListEntry::class => fn(ScheduleListEntry $entry): array => [
+                'info' => $this->convert($entry->getInfo() ?? new ScheduleListInfo()),
+            ] + $this->toArray($entry),
+
+            ScheduleListInfo::class => fn(ScheduleListInfo $info): array => [
+                'spec' => $this->convert($info->getSpec() ?? new ScheduleSpec()),
+            ] + $this->toArray($info),
+
             NewWorkflowExecutionInfo::class => fn(NewWorkflowExecutionInfo $info): array => [
+                'task_queue' => $this->convert($info->getTaskQueue() ?? new TaskQueue()),
                 'user_metadata' => $this->convert($info->getUserMetadata() ?? new UserMetadata()),
             ] + $this->toArray($info),
 
