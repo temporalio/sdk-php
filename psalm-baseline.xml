@@ -654,10 +654,6 @@
     <NullableReturnStatement>
       <code><![CDATA[$mapper]]></code>
     </NullableReturnStatement>
-    <PossiblyNullArgument>
-      <code><![CDATA[$metadata->getDetails()]]></code>
-      <code><![CDATA[$metadata->getSummary()]]></code>
-    </PossiblyNullArgument>
     <TypeDoesNotContainNull>
       <code><![CDATA[parse]]></code>
     </TypeDoesNotContainNull>
@@ -1181,7 +1177,6 @@
   <file src="src/Worker/Transport/Codec/ProtoCodec/Encoder.php">
     <PossiblyFalseArgument>
       <code><![CDATA[\json_encode($cmd->getOptions(), JSON_INVALID_UTF8_IGNORE | JSON_UNESCAPED_UNICODE)]]></code>
-      <code><![CDATA[\json_encode($options)]]></code>
     </PossiblyFalseArgument>
     <PossiblyNullArgument>
       <code><![CDATA[$cmd->getFailure()]]></code>
