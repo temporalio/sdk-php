@@ -19,8 +19,6 @@ use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationHandlerInterface;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
-use Temporal\Nexus\OperationInfo;
-use Temporal\Nexus\OperationState;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -148,7 +146,7 @@ final class CancellableExternalHandler implements OperationHandlerInterface
         OperationStartDetails $details,
         mixed $param,
     ): OperationStartResult {
-        return OperationStartResult::async(new OperationInfo("external-{$param}", OperationState::Running));
+        return OperationStartResult::async("external-{$param}");
     }
 
     public function cancel(
@@ -164,7 +162,7 @@ final class UncancellableExternalHandler implements OperationHandlerInterface
         OperationStartDetails $details,
         mixed $param,
     ): OperationStartResult {
-        return OperationStartResult::async(new OperationInfo("external-{$param}", OperationState::Running));
+        return OperationStartResult::async("external-{$param}");
     }
 
     public function cancel(

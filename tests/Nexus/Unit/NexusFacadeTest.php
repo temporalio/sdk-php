@@ -22,8 +22,6 @@ use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Nexus;
 use Temporal\Nexus\NexusOperationContext;
-use Temporal\Nexus\OperationInfo;
-use Temporal\Nexus\OperationState;
 use Temporal\Tests\Nexus\Support\BindNexusService;
 use Temporal\Tests\Nexus\Support\EncodesValues;
 use Temporal\Tests\Nexus\Support\ExceptionAssertions;
@@ -70,7 +68,7 @@ final class FacadeJobHandler implements OperationHandlerInterface
         OperationStartDetails $details,
         mixed $param,
     ): OperationStartResult {
-        return OperationStartResult::async(new OperationInfo("job-{$param}", OperationState::Running));
+        return OperationStartResult::async("job-{$param}");
     }
 
     public function cancel(

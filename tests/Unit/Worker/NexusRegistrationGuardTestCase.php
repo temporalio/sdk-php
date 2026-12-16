@@ -15,8 +15,6 @@ use Temporal\Nexus\Handler\OperationHandlerInterface;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\NexusClient;
-use Temporal\Nexus\OperationInfo;
-use Temporal\Nexus\OperationState;
 use Temporal\Tests\Unit\AbstractUnit;
 use Temporal\WorkerFactory;
 
@@ -69,7 +67,7 @@ final class GuardManualHandler implements OperationHandlerInterface
         OperationStartDetails $details,
         mixed $param,
     ): OperationStartResult {
-        return OperationStartResult::async(new OperationInfo('guard-token', OperationState::Running));
+        return OperationStartResult::async('guard-token');
     }
 
     public function cancel(

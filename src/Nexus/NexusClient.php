@@ -101,7 +101,7 @@ final class NexusClient
 
         $this->started = true;
 
-        return OperationStartResult::async(new OperationInfo($token, OperationState::Running));
+        return OperationStartResult::async($token);
     }
 
     private static function buildStartedEventSelfLink(string $namespace, WorkflowExecution $execution): Link

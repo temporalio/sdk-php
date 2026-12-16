@@ -77,7 +77,7 @@ final class ServiceDispatcherTest extends TestCase
         );
 
         $expectedToken = WorkflowRunOperationToken::generate(self::NS, GreetingService::WORKFLOW_ID);
-        self::assertSame($expectedToken, $result->info->token);
+        self::assertSame($expectedToken, $result->token);
     }
 
     public function testAsyncHandlerWithoutWorkflowClientSurfacesLogicException(): void

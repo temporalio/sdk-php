@@ -24,8 +24,6 @@ use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Link;
 use Temporal\Nexus\Nexus;
-use Temporal\Nexus\OperationInfo;
-use Temporal\Nexus\OperationState;
 use React\Promise\Deferred;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
@@ -78,7 +76,7 @@ final class EchoAsyncHandler implements OperationHandlerInterface
         OperationStartDetails $details,
         mixed $param,
     ): OperationStartResult {
-        return OperationStartResult::async(new OperationInfo('async-token-' . $param, OperationState::Running));
+        return OperationStartResult::async('async-token-' . $param);
     }
 
     public function cancel(
@@ -98,7 +96,7 @@ final class EchoCancelRecordingHandler implements OperationHandlerInterface
         OperationStartDetails $details,
         mixed $param,
     ): OperationStartResult {
-        return OperationStartResult::async(new OperationInfo('cancel-token-' . $param, OperationState::Running));
+        return OperationStartResult::async('cancel-token-' . $param);
     }
 
     public function cancel(
@@ -116,7 +114,7 @@ final class EchoCancelThrowsHandler implements OperationHandlerInterface
         OperationStartDetails $details,
         mixed $param,
     ): OperationStartResult {
-        return OperationStartResult::async(new OperationInfo('cancel-throws-token-' . $param, OperationState::Running));
+        return OperationStartResult::async('cancel-throws-token-' . $param);
     }
 
     public function cancel(

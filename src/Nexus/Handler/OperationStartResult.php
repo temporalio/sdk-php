@@ -11,8 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Nexus\Handler;
 
-use Temporal\Nexus\OperationInfo;
-
 /**
  * Sealed: every instance is {@see SyncOperationStartResult} or
  * {@see AsyncOperationStartResult}. Use {@see self::sync()} / {@see self::async()}.
@@ -36,8 +34,8 @@ abstract readonly class OperationStartResult
         return new SyncOperationStartResult($value);
     }
 
-    public static function async(OperationInfo $info): AsyncOperationStartResult
+    public static function async(string $token): AsyncOperationStartResult
     {
-        return new AsyncOperationStartResult($info);
+        return new AsyncOperationStartResult($token);
     }
 }

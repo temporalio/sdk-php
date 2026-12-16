@@ -32,9 +32,4 @@ final class ManualTokenServiceHandler
     {
         return new UncancellableJobHandler();
     }
-
-    public function startAlreadyFinished(): FinishedJobHandler
-    {
-        return new FinishedJobHandler();
-    }
 }

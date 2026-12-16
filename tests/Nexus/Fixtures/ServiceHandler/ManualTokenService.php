@@ -22,7 +22,4 @@ interface ManualTokenService
 
     #[Operation]
     public function startUncancellable(string $input): string;
-
-    #[Operation]
-    public function startAlreadyFinished(string $input): string;
 }

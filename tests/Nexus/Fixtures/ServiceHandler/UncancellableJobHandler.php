@@ -18,8 +18,6 @@ use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationHandlerInterface;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
-use Temporal\Nexus\OperationInfo;
-use Temporal\Nexus\OperationState;
 
 final class UncancellableJobHandler implements OperationHandlerInterface
 {
@@ -28,7 +26,7 @@ final class UncancellableJobHandler implements OperationHandlerInterface
         OperationStartDetails $details,
         mixed $param,
     ): OperationStartResult {
-        return OperationStartResult::async(new OperationInfo('ext-fixed-' . $param, OperationState::Running));
+        return OperationStartResult::async('ext-fixed-' . $param);
     }
 
     public function cancel(

@@ -15,7 +15,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
-use Temporal\Nexus\Exception\InvalidArgumentException;
 use Temporal\Nexus\Handler\Internal\ServiceDispatcher;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
@@ -53,7 +52,7 @@ final class ManualTokenOperationTest extends TestCase
             new NexusOperationContext(),
         );
 
-        self::assertSame('ext-job-42', $result->info->token);
+        self::assertSame('ext-job-42', $result->token);
     }
 
     public function testCancelRoutesToHandlerCancelMethod(): void
@@ -81,20 +80,6 @@ final class ManualTokenOperationTest extends TestCase
         ));
 
         self::assertSame(ErrorType::NotImplemented, $e->errorType);
-    }
-
-    public function testStartRejectsNonRunningOperationInfo(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Async operation start must report a running operation, got state "succeeded".');
-
-        $this->handler()->startOperation(
-            $this->context('startAlreadyFinished'),
-            new OperationStartDetails(requestId: 'r2'),
-            self::encode('job-43'),
-            null,
-            new NexusOperationContext(),
-        );
     }
 
     private function handler(?ManualTokenServiceHandler $service = null): ServiceDispatcher

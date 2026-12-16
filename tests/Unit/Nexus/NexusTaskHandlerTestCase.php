@@ -26,8 +26,6 @@ use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Link;
 use Temporal\Nexus\Nexus;
-use Temporal\Nexus\OperationInfo;
-use Temporal\Nexus\OperationState;
 use Temporal\Api\Nexus\V1\CancelOperationRequest;
 use Temporal\Api\Nexus\V1\Link as ProtoLink;
 use Temporal\Api\Nexus\V1\Request;
@@ -148,7 +146,7 @@ final class GreetingAsyncOpHandler implements OperationHandlerInterface
         Nexus::getCurrentOperationContext()->links->add(
             new Link('http://example.com/workflow/123', 'temporal.workflow'),
         );
-        return OperationStartResult::async(new OperationInfo('op-token-123', OperationState::Running));
+        return OperationStartResult::async('op-token-123');
     }
 
     public function cancel(
@@ -164,7 +162,7 @@ final class GreetingCancelableOpHandler implements OperationHandlerInterface
         OperationStartDetails $details,
         mixed $param,
     ): OperationStartResult {
-        return OperationStartResult::async(new OperationInfo('cancel-token-456', OperationState::Running));
+        return OperationStartResult::async('cancel-token-456');
     }
 
     public function cancel(

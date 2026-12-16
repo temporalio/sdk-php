@@ -223,7 +223,7 @@ final class ServiceDispatcherInterceptorTest extends TestCase
             new NexusOperationContext(self::NS, self::TQ),
         );
 
-        $token = $started->info->token;
+        $token = $started->token;
         self::assertNotNull($token);
 
         $handler->cancelOperation(

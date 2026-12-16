@@ -150,8 +150,8 @@ final class NexusTaskHandler
                 \assert($result instanceof AsyncOperationStartResult);
                 $asyncResponse = new StartOperationResponse\Async();
                 /** @psalm-suppress DeprecatedMethod */
-                $asyncResponse->setOperationId($result->info->token);
-                $asyncResponse->setOperationToken($result->info->token);
+                $asyncResponse->setOperationId($result->token);
+                $asyncResponse->setOperationToken($result->token);
 
                 $contextLinks = $context->links->all();
                 if ($contextLinks !== []) {

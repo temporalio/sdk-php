@@ -12,7 +12,6 @@ use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Handler\Internal\MethodOperationHandler;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationStartDetails;
-use Temporal\Nexus\OperationState;
 use PHPUnit\Framework\MockObject\MockObject;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
@@ -74,15 +73,14 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
             links: [],
         ));
 
-        $info = $client->startWorkflow(
+        $result = $client->startWorkflow(
             FakeWorkflow::class,
             WorkflowOptions::new()->withWorkflowId(self::WID),
             42,
-        )->info;
+        );
 
         $expectedToken = WorkflowRunOperationToken::generate(self::NS, self::WID);
-        self::assertSame(OperationState::Running, $info->state);
-        self::assertSame($expectedToken, $info->token);
+        self::assertSame($expectedToken, $result->token);
         self::assertSame(self::WID, $this->startOptions->workflowId);
         self::assertSame('req-1', $this->startOptions->requestId);
         self::assertCount(1, $this->startOptions->completionCallbacks);

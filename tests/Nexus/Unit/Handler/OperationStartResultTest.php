@@ -11,11 +11,10 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Nexus\Unit\Handler;
 
+use Temporal\Nexus\Exception\InvalidArgumentException;
 use Temporal\Nexus\Handler\AsyncOperationStartResult;
 use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Handler\SyncOperationStartResult;
-use Temporal\Nexus\OperationInfo;
-use Temporal\Nexus\OperationState;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -34,10 +33,16 @@ final class OperationStartResultTest extends TestCase
 
     public function testAsyncFactoryReturnsAsyncSubclass(): void
     {
-        $info = new OperationInfo('token-123', OperationState::Running);
-        $result = OperationStartResult::async($info);
+        $result = OperationStartResult::async('token-123');
 
         self::assertInstanceOf(AsyncOperationStartResult::class, $result);
-        self::assertSame($info, $result->info);
+        self::assertSame('token-123', $result->token);
+    }
+
+    public function testAsyncRejectsInvalidToken(): void
+    {
+        $this->expectExceptionObject(new InvalidArgumentException('Operation Token must not be empty'));
+
+        OperationStartResult::async('');
     }
 }
