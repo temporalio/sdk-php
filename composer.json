@@ -120,7 +120,8 @@
     "config": {
         "sort-packages": true,
         "allow-plugins": {
-            "cweagans/composer-patches": true
+            "cweagans/composer-patches": true,
+            "llm/skills": true
         }
     },
     "extra": {
