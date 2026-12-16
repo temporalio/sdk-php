@@ -18,18 +18,11 @@ use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
 use Temporal\Tests\Acceptance\Extra\Nexus\NexusEndpoints;
-use Temporal\Worker\WorkerOptions;
+use Temporal\Tests\Acceptance\Extra\Nexus\NexusWorkerOptions;
 
-#[Worker(options: [NexusOnlyWorkerTest::class, 'workerOptions'])]
+#[Worker(options: [NexusWorkerOptions::class, 'nexusOnly'])]
 class NexusOnlyWorkerTest extends TestCase
 {
-    public static function workerOptions(): WorkerOptions
-    {
-        return WorkerOptions::new()
-            ->withDisableWorkflowWorker()
-            ->withLocalActivityWorkerOnly();
-    }
-
     #[Test]
     public function servesAnOperationWithoutWorkflowAndActivityWorkers(
         State $state,

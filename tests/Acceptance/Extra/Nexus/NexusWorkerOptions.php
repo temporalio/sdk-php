@@ -17,4 +17,11 @@ final class NexusWorkerOptions
             ->withMaxConcurrentNexusTaskExecutionSize(10)
             ->withMaxConcurrentNexusTaskPollers(2);
     }
+
+    public static function nexusOnly(): WorkerOptions
+    {
+        return WorkerOptions::new()
+            ->withDisableWorkflowWorker()
+            ->withLocalActivityWorkerOnly();
+    }
 }
