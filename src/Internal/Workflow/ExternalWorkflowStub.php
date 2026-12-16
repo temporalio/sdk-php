@@ -13,6 +13,7 @@ namespace Temporal\Internal\Workflow;
 
 use React\Promise\PromiseInterface;
 use Temporal\DataConverter\EncodedValues;
+use Temporal\Interceptor\Header;
 use Temporal\Interceptor\WorkflowOutboundCalls\CancelExternalWorkflowInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\SignalExternalWorkflowInput;
 use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
@@ -51,6 +52,7 @@ final class ExternalWorkflowStub implements ExternalWorkflowStubInterface
                         $input->signal,
                         $input->input,
                         $input->childWorkflowOnly,
+                        $input->header,
                     ),
                 );
             },
@@ -62,6 +64,8 @@ final class ExternalWorkflowStub implements ExternalWorkflowStubInterface
             $this->execution->getRunID(),
             $name,
             EncodedValues::fromValues($args),
+            false,
+            Header::empty(),
         ));
     }
 
