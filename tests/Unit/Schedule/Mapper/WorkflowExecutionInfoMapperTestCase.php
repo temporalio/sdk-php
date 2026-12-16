@@ -232,10 +232,45 @@ final class WorkflowExecutionInfoMapperTestCase extends TestCase
         $this->assertEmpty($state->getNotes());
     }
 
+    public function testToMessageSkipsEmptyUserMetadata(): void
+    {
+        $startWorkflow = $this->mapAction(Schedule\Action\StartWorkflowAction::new('PingSite'));
+
+        $this->assertNull($startWorkflow->getUserMetadata());
+    }
+
+    public function testToMessageSendsOnlySummary(): void
+    {
+        $startWorkflow = $this->mapAction(
+            Schedule\Action\StartWorkflowAction::new('PingSite')->withStaticSummary('test summary'),
+        );
+
+        $this->assertSame('"test summary"', $startWorkflow->getUserMetadata()->getSummary()->getData());
+        $this->assertNull($startWorkflow->getUserMetadata()->getDetails());
+    }
+
+    public function testToMessageSendsOnlyDetails(): void
+    {
+        $startWorkflow = $this->mapAction(
+            Schedule\Action\StartWorkflowAction::new('PingSite')->withStaticDetails('test details'),
+        );
+
+        $this->assertNull($startWorkflow->getUserMetadata()->getSummary());
+        $this->assertSame('"test details"', $startWorkflow->getUserMetadata()->getDetails()->getData());
+    }
+
     protected function setUp(): void
     {
         $this->dataConverter = DataConverter::createDefault();
         parent::setUp();
+    }
+
+    private function mapAction(Schedule\Action\StartWorkflowAction $action): NewWorkflowExecutionInfo
+    {
+        return $this->createMapper()
+            ->toMessage(Schedule\Schedule::new()->withAction($action))
+            ->getAction()
+            ->getStartWorkflow();
     }
 
     private function createMapper(): ScheduleMapper
