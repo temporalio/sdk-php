@@ -37,8 +37,13 @@ final class InvokeSignal extends WorkflowProcessAwareRoute
         $info = $context->getInfo();
         $request->getTickInfo()->applyTo($info);
 
-        $handler($request->getPayloads());
+        $payloads = $request->getPayloads();
+        $context->applySerializationContext($payloads);
 
-        $resolver->resolve(EncodedValues::fromValues([null]));
+        $handler($payloads, $request->getHeader());
+
+        $response = EncodedValues::fromValues([null]);
+        $context->applySerializationContext($response);
+        $resolver->resolve($response);
     }
 }

@@ -6,6 +6,7 @@ namespace Temporal\Client\Schedule\Policy;
 
 use Google\Protobuf\Duration;
 use Temporal\Internal\Marshaller\Meta\Marshal;
+use Temporal\Internal\Marshaller\Type\EnumValueType;
 use Temporal\Internal\Support\DateInterval;
 use Temporal\Internal\Traits\CloneWith;
 
@@ -26,7 +27,7 @@ final class SchedulePolicies
      * and some changes might produce unintuitive results. In general, the later
      * policy overrides the earlier policy.
      */
-    #[Marshal(name: 'overlap_policy')]
+    #[Marshal(name: 'overlap_policy', type: EnumValueType::class, of: ScheduleOverlapPolicy::class)]
     public readonly ScheduleOverlapPolicy $overlapPolicy;
 
     /**

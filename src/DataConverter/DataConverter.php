@@ -13,16 +13,19 @@ namespace Temporal\DataConverter;
 
 use Temporal\Api\Common\V1\Payload;
 use Temporal\Exception\DataConverterException;
+use Temporal\Internal\ExternalStorage\ReferencePayload;
 
 /**
  * @psalm-import-type TType from Type
  */
-final class DataConverter implements DataConverterInterface
+final class DataConverter implements DataConverterInterface, SerializationContextAwareInterface
 {
     /**
      * @var array<PayloadConverterInterface>
      */
     private array $converters = [];
+
+    private ?SerializationContext $serializationContext = null;
 
     public function __construct(PayloadConverterInterface ...$converter)
     {
@@ -42,6 +45,29 @@ final class DataConverter implements DataConverterInterface
         );
     }
 
+    public function getSerializationContext(): ?SerializationContext
+    {
+        return $this->serializationContext;
+    }
+
+    public function withSerializationContext(?SerializationContext $context): static
+    {
+        if ($context === $this->serializationContext) {
+            return $this;
+        }
+
+        $clone = clone $this;
+        $clone->serializationContext = $context;
+
+        foreach ($this->converters as $encoding => $converter) {
+            if ($converter instanceof SerializationContextAwareInterface) {
+                $clone->converters[$encoding] = $converter->withSerializationContext($context);
+            }
+        }
+
+        return $clone;
+    }
+
     /**
      * @param TType $type
      */
@@ -51,6 +77,14 @@ final class DataConverter implements DataConverterInterface
 
         if ($type->isClass() && $type->getName() === RawValue::class) {
             return new RawValue($payload);
+        }
+
+        if (ReferencePayload::isReference($payload)) {
+            throw new DataConverterException(
+                '[TMPRL1105] Externally stored payload encountered but no external storage is configured. '
+                . 'Configure ClientOptions::withExternalStorage() for a client, '
+                . 'or the temporal.external_storage section of RoadRunner for a worker.',
+            );
         }
 
         /** @var \ArrayAccess $meta */

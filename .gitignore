@@ -22,3 +22,10 @@ temporal
 temporal-test-server
 .ai
 .context
+
+# PHPBench
+.phpbench
+
+# Agent skills installed by llm/skills
+.agents/skills/
+.claude/skills

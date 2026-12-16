@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Temporal\Internal\Transport\Request;
 
 use Temporal\DataConverter\ValuesInterface;
+use Temporal\Interceptor\HeaderInterface;
 use Temporal\Worker\Transport\Command\Client\Request;
 
 /**
@@ -21,6 +22,9 @@ final class SignalExternalWorkflow extends Request
 {
     public const NAME = 'SignalExternalWorkflow';
 
+    private string $namespace;
+    private string $workflowId;
+
     public function __construct(
         string $namespace,
         string $workflowId,
@@ -28,7 +32,10 @@ final class SignalExternalWorkflow extends Request
         string $signal,
         ?ValuesInterface $input = null,
         bool $childWorkflowOnly = false,
+        ?HeaderInterface $header = null,
     ) {
+        $this->namespace = $namespace;
+        $this->workflowId = $workflowId;
         $options = [
             'namespace' => $namespace,
             'workflowID' => $workflowId,
@@ -37,6 +44,16 @@ final class SignalExternalWorkflow extends Request
             'childWorkflowOnly' => $childWorkflowOnly,
         ];
 
-        parent::__construct(self::NAME, $options, $input);
+        parent::__construct(self::NAME, $options, $input, $header);
+    }
+
+    public function getNamespace(): string
+    {
+        return $this->namespace;
+    }
+
+    public function getWorkflowId(): string
+    {
+        return $this->workflowId;
     }
 }

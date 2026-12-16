@@ -59,11 +59,16 @@ class DateIntervalType extends Type implements DetectableTypeInterface, RuleFact
                 $value instanceof \DateInterval => DateInterval::toDuration($value),
                 \is_int($value) => (new Duration())->setSeconds($value),
                 \is_string($value) => (new Duration())->setSeconds((int) $value),
-                \is_float($value) => (new Duration())
-                    ->setSeconds((int) $value)
-                    ->setNanos(($value * 1000000000) % 1000000000),
+                \is_float($value) => DateInterval::secondsToDuration($value),
                 default => throw new \InvalidArgumentException('Invalid value type.'),
             };
+        }
+
+        if ($this->format === DateInterval::FORMAT_NANOSECONDS && $value instanceof \DateInterval) {
+            $micros = DateInterval::timeOnlyMicroseconds($value);
+            if ($micros !== null) {
+                return (int) \round((float) $micros * 1000.0);
+            }
         }
 
         $interval = DateInterval::parse($value, $this->format);

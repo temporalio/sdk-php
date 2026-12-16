@@ -8,19 +8,23 @@ use Google\Protobuf\Duration;
 use Google\Protobuf\Internal\MapField;
 use Google\Protobuf\Internal\Message;
 use Google\Protobuf\Internal\OneofField;
+use Google\Protobuf\Internal\RepeatedField as InternalRepeatedField;
 use Google\Protobuf\RepeatedField;
 use Google\Protobuf\Timestamp;
 use Temporal\Api\Common\V1\Header;
 use Temporal\Api\Common\V1\Memo;
+use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\Payloads;
 use Temporal\Api\Common\V1\SearchAttributes;
 use Temporal\Api\Schedule\V1\ScheduleAction;
 use Temporal\Api\Sdk\V1\UserMetadata;
+use Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodedCollection;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Interceptor\HeaderInterface;
+use Temporal\Internal\Support\DateInterval;
 
 /**
  * @internal
@@ -47,18 +51,9 @@ final class ProtoToArrayConverter
     private function getMapper(Message $message): \Closure
     {
         $mapper = match ($message::class) {
-            Timestamp::class => static fn(Timestamp $input): \DateTimeImmutable => \DateTimeImmutable::createFromFormat(
-                'U.u',
-                \sprintf('%d.%d', $input->getSeconds(), $input->getNanos() / 1000),
-            ),
-            Duration::class => static function (Duration $input): \DateInterval {
-                $now = new \DateTimeImmutable('@0');
-                return $now->diff(
-                    $now->modify(
-                        \sprintf('+%d seconds +%d microseconds', $input->getSeconds(), $input->getNanos() / 1000),
-                    ),
-                );
-            },
+            Timestamp::class => static fn(Timestamp $input): \DateTimeImmutable =>
+                \DateTimeImmutable::createFromMutable($input->toDateTime()),
+            Duration::class => static fn(Duration $input): \DateInterval => DateInterval::parse($input),
             SearchAttributes::class => fn(SearchAttributes $input): EncodedCollection =>
                 EncodedCollection::fromPayloadCollection(
                     $input->getIndexedFields(),
@@ -81,9 +76,13 @@ final class ProtoToArrayConverter
                 'start_workflow' => $this->convert($scheduleAction->getStartWorkflow()),
             ],
 
+            NewWorkflowExecutionInfo::class => fn(NewWorkflowExecutionInfo $info): array => [
+                'user_metadata' => $this->convert($info->getUserMetadata() ?? new UserMetadata()),
+            ] + $this->toArray($info),
+
             UserMetadata::class => fn(UserMetadata $metadata) => [
-                'summary' => $this->converter->fromPayload($metadata->getSummary(), 'string'),
-                'details' => $this->converter->fromPayload($metadata->getDetails(), 'string'),
+                'summary' => $this->decodeString($metadata->getSummary()),
+                'details' => $this->decodeString($metadata->getDetails()),
             ],
 
             default => null,
@@ -96,6 +95,11 @@ final class ProtoToArrayConverter
 
         // Default mapper
         return $this->toArray(...);
+    }
+
+    private function decodeString(?Payload $payload): string
+    {
+        return $payload === null ? '' : $this->converter->fromPayload($payload, 'string');
     }
 
     private function toArray(Message $input): array
@@ -115,7 +119,11 @@ final class ProtoToArrayConverter
                 continue;
             }
 
-            if ($value instanceof RepeatedField || $value instanceof MapField) {
+            /** @psalm-suppress UndefinedClass, PossibleRawObjectIteration */
+            if ($value instanceof RepeatedField
+                || $value instanceof InternalRepeatedField
+                || $value instanceof MapField
+            ) {
                 $result[$name] = [];
                 foreach ($value as $key => $item) {
                     $result[$name][$key] = $this->convert($item);

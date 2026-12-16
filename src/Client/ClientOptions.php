@@ -14,6 +14,8 @@ namespace Temporal\Client;
 use JetBrains\PhpStorm\ExpectedValues;
 use JetBrains\PhpStorm\Pure;
 use Temporal\Api\Enums\V1\QueryRejectCondition;
+use Temporal\Common\PayloadLimitOptions;
+use Temporal\DataConverter\ExternalStorage\ExternalStorageOptions;
 use Temporal\Internal\Assert;
 
 /**
@@ -37,11 +39,47 @@ class ClientOptions
     public int $queryRejectionCondition = QueryRejectCondition::QUERY_REJECT_CONDITION_NONE;
 
     /**
+     * @experimental This API is experimental and may change in the future.
+     */
+    public ?PayloadLimitOptions $payloadLimits = null;
+
+    /**
+     * @experimental This API is experimental and may change in the future.
+     */
+    public ?ExternalStorageOptions $externalStorage = null;
+
+    /**
      * ClientOptions constructor.
      */
     public function __construct()
     {
         $this->identity = \sprintf('%d@%s', (string) \getmypid(), (string) \gethostname());
+    }
+
+    /**
+     * @experimental This API is experimental and may change in the future.
+     */
+    #[Pure]
+    public function withPayloadLimits(?PayloadLimitOptions $options): self
+    {
+        $self = clone $this;
+
+        $self->payloadLimits = $options;
+
+        return $self;
+    }
+
+    /**
+     * @experimental This API is experimental and may change in the future.
+     */
+    #[Pure]
+    public function withExternalStorage(?ExternalStorageOptions $options): self
+    {
+        $self = clone $this;
+
+        $self->externalStorage = $options;
+
+        return $self;
     }
 
     /**

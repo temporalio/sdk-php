@@ -66,6 +66,18 @@ If you are using the SDK without integrations, the following sections of the doc
 - [How to connect a Temporal Client to a Temporal Service](https://docs.temporal.io/develop/php/temporal-clients#connect-to-a-dev-cluster)
 - [How to start a Workflow Execution](https://docs.temporal.io/develop/php/temporal-clients#start-workflow-execution)
 
+Administrative operator APIs are available through [`Temporal\Client\GRPC\OperatorClient`](https://php.temporal.io/):
+
+```php
+use Temporal\Api\Operatorservice\V1\DeleteNamespaceRequest;
+use Temporal\Client\GRPC\OperatorClient;
+
+$operatorClient = OperatorClient::create('127.0.0.1:7233');
+$response = $operatorClient->DeleteNamespace(
+    (new DeleteNamespaceRequest())->setNamespace('example-namespace'),
+);
+```
+
 > [!NOTE]
 > Check out [the repository with examples](https://github.com/temporalio/samples-php) of using the PHP SDK.
 
@@ -141,6 +153,16 @@ Web UI will be available at `http://localhost:8000`.
 
 For advanced autocomplete while coding in PHPStorm, use [Meta Storm plugin](https://github.com/xepozz/meta-storm-idea-plugin).
 The plugin provides better autocomplete and links Workflow and Activity when writing and debugging code.
+
+### AI Agent Skills
+
+The SDK declares the [Temporal developer skill](https://github.com/temporalio/skill-temporal-developer) for AI coding agents.
+Install the [`llm/skills`](https://github.com/roxblnfk/skills) Composer plugin,
+and it copies the skill into `.agents/skills/` on each `composer install` and `composer update`:
+
+```bash
+composer require --dev llm/skills
+```
 
 ## Contibuting
 

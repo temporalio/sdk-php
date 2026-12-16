@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Activity;
 
-use Carbon\CarbonInterval;
 use JetBrains\PhpStorm\Pure;
 use Temporal\Common\MethodRetry;
 use Temporal\Common\RetryOptions;
@@ -69,8 +68,6 @@ class LocalActivityOptions extends Options implements ActivityOptionsInterface
 
     /**
      * Optional summary of the activity.
-     *
-     * @experimental This API is experimental and may change in the future.
      */
     #[Marshal(name: 'Summary')]
     public string $summary = '';
@@ -80,8 +77,8 @@ class LocalActivityOptions extends Options implements ActivityOptionsInterface
      */
     public function __construct()
     {
-        $this->scheduleToCloseTimeout = CarbonInterval::seconds(0);
-        $this->startToCloseTimeout = CarbonInterval::seconds(0);
+        $this->scheduleToCloseTimeout = new \DateInterval('PT0S');
+        $this->startToCloseTimeout = new \DateInterval('PT0S');
 
         parent::__construct();
     }
@@ -93,8 +90,8 @@ class LocalActivityOptions extends Options implements ActivityOptionsInterface
     {
         $self = clone $this;
 
-        if ($retry !== null && $this->diff->isPresent($self, 'retryOptions')) {
-            $self->retryOptions = $this->retryOptions?->mergeWith($retry);
+        if ($retry !== null) {
+            $self->retryOptions = ($self->retryOptions ?? RetryOptions::new())->mergeWith($retry);
         }
 
         return $self;
@@ -166,8 +163,6 @@ class LocalActivityOptions extends Options implements ActivityOptionsInterface
      *
      * Single-line fixed summary for this activity that will appear in UI/CLI.
      * This can be in single-line Temporal Markdown format.
-     *
-     * @experimental This API is experimental and may change in the future.
      *
      * @return $this
      */

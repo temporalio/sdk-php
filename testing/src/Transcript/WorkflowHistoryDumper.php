@@ -66,7 +66,7 @@ final class WorkflowHistoryDumper
                 $eventTime = $event->getEventTime();
                 if ($eventTime !== null) {
                     $sec = $eventTime->getSeconds() + \round($eventTime->getNanos() / 1_000_000_000, 6);
-                    $eventAttributes['event_time'] = $eventTime->getSeconds() . '.' . $eventTime->getNanos();
+                    $eventAttributes['event_time'] = \sprintf('%d.%09d', $eventTime->getSeconds(), $eventTime->getNanos());
                     $startSec ??= $sec;
                     $eventAttributes['delta_ms'] = (int) \round(($sec - $startSec) * 1000);
                 }

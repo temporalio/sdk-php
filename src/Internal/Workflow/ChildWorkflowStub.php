@@ -18,6 +18,9 @@ use Temporal\DataConverter\Type;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Interceptor\Header;
 use Temporal\Interceptor\HeaderInterface;
+use Temporal\Interceptor\WorkflowOutboundCalls\SignalExternalWorkflowInput;
+use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
+use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Transport\Request\ExecuteChildWorkflow;
 use Temporal\Internal\Transport\Request\GetChildWorkflowExecution;
@@ -42,12 +45,14 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
 
     /**
      * @param MarshallerInterface<array> $marshaller
+     * @param Pipeline<WorkflowOutboundCallsInterceptor, PromiseInterface> $callsInterceptor
      */
     public function __construct(
         private readonly MarshallerInterface $marshaller,
         private readonly string $workflow,
         private readonly ChildWorkflowOptions $options,
         HeaderInterface|array $header,
+        private readonly Pipeline $callsInterceptor,
     ) {
         $this->execution = new Deferred();
         $this->header = \is_array($header) ? Header::fromValues($header) : $header;
@@ -69,11 +74,19 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
             throw new \LogicException('Child workflow already has been executed');
         }
 
+        $options = $this->options->workflowId === null
+            ? $this->options->withWorkflowId($this->generateChildWorkflowId())
+            : $this->options;
+
+        $arguments = EncodedValues::fromValues($args);
+
         $this->request = new ExecuteChildWorkflow(
             $this->workflow,
-            EncodedValues::fromValues($args),
-            $this->getOptionArray(),
+            $arguments,
+            $this->marshaller->marshal($options),
             $this->header,
+            $this->resolveNamespace(),
+            $options->workflowId,
         );
 
         $cancellable = FeatureFlags::$cancelAbandonedChildWorkflows
@@ -89,7 +102,12 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
 
                     return $execution;
                 },
-            );
+            )
+            ->catch(function (\Throwable $failure): never {
+                $this->execution->reject($failure);
+
+                throw $failure;
+            });
 
         return EncodedValues::decodePromise($started);
     }
@@ -112,17 +130,29 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
     public function signal(string $name, array $args = []): PromiseInterface
     {
         return $this->execution->promise()->then(
-            function (WorkflowExecution $execution) use ($name, $args) {
-                $request = new SignalExternalWorkflow(
-                    $this->getOptions()->namespace,
+            function (WorkflowExecution $execution) use ($name, $args): PromiseInterface {
+                return $this->callsInterceptor->with(
+                    fn(SignalExternalWorkflowInput $input): PromiseInterface => $this->request(
+                        new SignalExternalWorkflow(
+                            $input->namespace,
+                            $input->workflowId,
+                            $input->runId,
+                            $input->signal,
+                            $input->input,
+                            $input->childWorkflowOnly,
+                            $input->header,
+                        ),
+                    ),
+                    'signalExternalWorkflow',
+                )(new SignalExternalWorkflowInput(
+                    $this->resolveNamespace(),
                     $execution->getID(),
                     null,
                     $name,
                     EncodedValues::fromValues($args),
                     true,
-                );
-
-                return $this->request($request);
+                    Header::empty(),
+                ));
             },
         );
     }
@@ -132,8 +162,18 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
         return Workflow::getCurrentContext()->request($request, cancellable: $cancellable);
     }
 
-    private function getOptionArray(): array
+    private function generateChildWorkflowId(): string
     {
-        return $this->marshaller->marshal($this->getOptions());
+        $context = Workflow::getCurrentContext();
+        \assert($context instanceof WorkflowContext);
+
+        return $context->generateChildWorkflowId();
+    }
+
+    private function resolveNamespace(): string
+    {
+        return $this->options->namespace !== ''
+            ? $this->options->namespace
+            : Workflow::getCurrentContext()->getInfo()->namespace;
     }
 }

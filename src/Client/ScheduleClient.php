@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Client;
 
-use Google\Protobuf\Timestamp;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Api\Common\V1\Memo;
 use Temporal\Api\Common\V1\SearchAttributes;
@@ -22,6 +21,9 @@ use Temporal\Api\Workflowservice\V1\CreateScheduleRequest;
 use Temporal\Api\Workflowservice\V1\ListSchedulesRequest;
 use Temporal\Client\Common\ClientContextTrait;
 use Temporal\Client\Common\Paginator;
+use Temporal\Client\GRPC\BaseClient;
+use Temporal\Worker\Logger\StderrLogger;
+use Temporal\Common\PayloadLimitOptions;
 use Temporal\Client\GRPC\ServiceClientInterface;
 use Temporal\Client\Schedule\BackfillPeriod;
 use Temporal\Client\Schedule\Info\ScheduleListEntry;
@@ -29,9 +31,11 @@ use Temporal\Client\Schedule\Schedule;
 use Temporal\Client\Schedule\ScheduleHandle;
 use Temporal\Client\Schedule\ScheduleOptions;
 use Temporal\Common\Uuid;
+use Psr\Log\LoggerInterface;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Internal\Mapper\ScheduleMapper;
+use Temporal\Internal\ExternalStorage\ClientExternalStorage;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Plugin\ConnectionPluginInterface;
 use Temporal\Plugin\PluginRegistry;
@@ -57,6 +61,7 @@ final class ScheduleClient implements ScheduleClientInterface
         ?ClientOptions $options = null,
         ?DataConverterInterface $converter = null,
         ?PluginRegistry $pluginRegistry = null,
+        ?LoggerInterface $logger = null,
     ) {
         $this->clientOptions = $options ?? new ClientOptions();
         $this->converter = $converter ?? DataConverter::createDefault();
@@ -83,10 +88,23 @@ final class ScheduleClient implements ScheduleClientInterface
             $this->converter = $pluginConverter;
         }
 
+        [$this->converter, $serviceClient] = ClientExternalStorage::apply(
+            $this->clientOptions,
+            $this->converter,
+            $serviceClient,
+        );
+
         $this->marshaller = new Marshaller(
             new AttributeMapperFactory(new AttributeReader()),
         );
         $this->protoConverter = new ProtoToArrayConverter($this->converter);
+
+        if ($serviceClient instanceof BaseClient) {
+            $serviceClient = $serviceClient->withDefaultPayloadLimits(
+                $this->clientOptions->payloadLimits ?? PayloadLimitOptions::new(),
+                $logger ?? new StderrLogger(),
+            );
+        }
 
         // Set Temporal-Namespace metadata
         $context = $serviceClient->getContext();
@@ -102,8 +120,9 @@ final class ScheduleClient implements ScheduleClientInterface
         ?ClientOptions $options = null,
         ?DataConverterInterface $converter = null,
         ?PluginRegistry $pluginRegistry = null,
+        ?LoggerInterface $logger = null,
     ): ScheduleClientInterface {
-        return new self($serviceClient, $options, $converter, $pluginRegistry);
+        return new self($serviceClient, $options, $converter, $pluginRegistry, $logger);
     }
 
     public function createSchedule(
@@ -116,10 +135,12 @@ final class ScheduleClient implements ScheduleClientInterface
         $options->memo->setDataConverter($this->converter);
         $options->searchAttributes->setDataConverter($this->converter);
 
+        $namespace = $options->namespace ?? $this->clientOptions->namespace;
+
         $request = new CreateScheduleRequest();
         $request
             ->setRequestId(Uuid::v4())
-            ->setNamespace($options->namespace ?? $this->clientOptions->namespace)
+            ->setNamespace($namespace)
             ->setScheduleId($scheduleId)
             ->setIdentity($this->clientOptions->identity);
 
@@ -130,10 +151,7 @@ final class ScheduleClient implements ScheduleClientInterface
                 'Backfill periods must be of type BackfillPeriod.',
             );
 
-            $backfillRequests[] = (new BackfillRequest())
-                ->setOverlapPolicy($period->overlapPolicy->value)
-                ->setStartTime((new Timestamp())->setSeconds($period->startTime->getTimestamp()))
-                ->setEndTime((new Timestamp())->setSeconds($period->endTime->getTimestamp()));
+            $backfillRequests[] = new BackfillRequest($this->marshaller->marshal($period));
         }
 
         $initialPatch = (new SchedulePatch())->setBackfillRequest($backfillRequests);
@@ -144,7 +162,7 @@ final class ScheduleClient implements ScheduleClientInterface
         }
 
         $mapper = new ScheduleMapper($this->converter, $this->marshaller);
-        $scheduleMessage = $mapper->toMessage($schedule);
+        $scheduleMessage = $mapper->toMessage($schedule, $namespace);
 
         $request
             ->setSchedule($scheduleMessage)
@@ -161,7 +179,7 @@ final class ScheduleClient implements ScheduleClientInterface
             $this->converter,
             $this->marshaller,
             $this->protoConverter,
-            $options->namespace ?? $this->clientOptions->namespace,
+            $namespace,
             $scheduleId,
         );
     }

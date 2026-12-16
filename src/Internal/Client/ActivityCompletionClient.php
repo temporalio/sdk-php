@@ -14,10 +14,14 @@ namespace Temporal\Internal\Client;
 use Temporal\Api\Workflowservice\V1 as Proto;
 use Temporal\Client\ActivityCompletionClientInterface;
 use Temporal\Client\ClientOptions;
+use Temporal\Client\GRPC\BaseClient;
 use Temporal\Client\GRPC\ServiceClientInterface;
 use Temporal\Client\GRPC\StatusCode;
+use Temporal\DataConverter\ActivitySerializationContext;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodedValues;
+use Temporal\DataConverter\ExternalStorage\StorageDriverActivityInfo;
+use Temporal\DataConverter\ExternalStorage\StorageDriverWorkflowInfo;
 use Temporal\Exception\Client\ActivityCanceledException;
 use Temporal\Exception\Client\ActivityCompletionFailureException;
 use Temporal\Exception\Client\ActivityNotExistsException;
@@ -29,6 +33,7 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
     private ServiceClientInterface $client;
     private ClientOptions $clientOptions;
     private DataConverterInterface $converter;
+    private ?ActivitySerializationContext $context = null;
 
     public function __construct(
         ServiceClientInterface $client,
@@ -38,6 +43,14 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
         $this->client = $client;
         $this->clientOptions = $clientOptions;
         $this->converter = $converter;
+    }
+
+    public function withContext(ActivitySerializationContext $context): self
+    {
+        $clone = clone $this;
+        $clone->context = $context;
+
+        return $clone;
     }
 
     public function complete(string $workflowId, ?string $runId, string $activityId, $result = null): void
@@ -50,13 +63,13 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
             ->setRunId($runId ?? '')
             ->setActivityId($activityId);
 
-        $input = EncodedValues::fromValues(\array_slice(\func_get_args(), 3), $this->converter);
+        $input = $this->encode(\array_slice(\func_get_args(), 3));
         if (!$input->isEmpty()) {
             $r->setResult($input->toPayloads());
         }
 
         try {
-            $this->client->RespondActivityTaskCompletedById($r);
+            $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskCompletedById($r);
         } catch (ServiceClientException $e) {
             if ($e->getCode() === StatusCode::NOT_FOUND) {
                 throw ActivityNotExistsException::fromPreviousWithActivityId($activityId, $e);
@@ -75,13 +88,13 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
             ->setNamespace($this->clientOptions->namespace)
             ->setTaskToken($taskToken);
 
-        $input = EncodedValues::fromValues(\array_slice(\func_get_args(), 1), $this->converter);
+        $input = $this->encode(\array_slice(\func_get_args(), 1));
         if (!$input->isEmpty()) {
             $r->setResult($input->toPayloads());
         }
 
         try {
-            $this->client->RespondActivityTaskCompleted($r);
+            $this->targetedClient()->RespondActivityTaskCompleted($r);
         } catch (ServiceClientException $e) {
             if ($e->getCode() === StatusCode::NOT_FOUND) {
                 throw ActivityNotExistsException::fromPrevious($e);
@@ -103,11 +116,12 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
             ->setNamespace($this->clientOptions->namespace)
             ->setWorkflowId($workflowId)
             ->setRunId($runId ?? '')
-            ->setActivityId($activityId)
-            ->setFailure(FailureConverter::mapExceptionToFailure($error, $this->converter));
+            ->setActivityId($activityId);
+
+        $r->setFailure(FailureConverter::mapExceptionToFailure($error, $this->converter, $this->context));
 
         try {
-            $this->client->RespondActivityTaskFailedById($r);
+            $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskFailedById($r);
         } catch (ServiceClientException $e) {
             if ($e->getCode() === StatusCode::NOT_FOUND) {
                 throw ActivityNotExistsException::fromPreviousWithActivityId($activityId, $e);
@@ -123,11 +137,12 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
         $r
             ->setIdentity($this->clientOptions->identity)
             ->setNamespace($this->clientOptions->namespace)
-            ->setTaskToken($taskToken)
-            ->setFailure(FailureConverter::mapExceptionToFailure($error, $this->converter));
+            ->setTaskToken($taskToken);
+
+        $r->setFailure(FailureConverter::mapExceptionToFailure($error, $this->converter, $this->context));
 
         try {
-            $this->client->RespondActivityTaskFailed($r);
+            $this->targetedClient()->RespondActivityTaskFailed($r);
         } catch (ServiceClientException $e) {
             if ($e->getCode() === StatusCode::NOT_FOUND) {
                 throw ActivityNotExistsException::fromPrevious($e);
@@ -148,11 +163,12 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
             ->setActivityId($activityId);
 
         if (\func_num_args() == 4) {
-            $r->setDetails(EncodedValues::fromValues([$details], $this->converter)->toPayloads());
+            $input = $this->encode([$details]);
+            $r->setDetails($input->toPayloads());
         }
 
         try {
-            $this->client->RespondActivityTaskCanceledById($r);
+            $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskCanceledById($r);
         } catch (ServiceClientException $e) {
             // There is nothing that can be done at this point so let's just ignore.
         }
@@ -167,11 +183,12 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
             ->setTaskToken($taskToken);
 
         if (\func_num_args() == 2) {
-            $r->setDetails(EncodedValues::fromValues([$details], $this->converter)->toPayloads());
+            $input = $this->encode([$details]);
+            $r->setDetails($input->toPayloads());
         }
 
         try {
-            $this->client->RespondActivityTaskCanceled($r);
+            $this->targetedClient()->RespondActivityTaskCanceled($r);
         } catch (ServiceClientException $e) {
             // There is nothing that can be done at this point so let's just ignore.
         }
@@ -188,11 +205,12 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
             ->setActivityId($activityId);
 
         if (\func_num_args() == 4) {
-            $r->setDetails(EncodedValues::fromValues([$details], $this->converter)->toPayloads());
+            $input = $this->encode([$details]);
+            $r->setDetails($input->toPayloads());
         }
 
         try {
-            $response = $this->client->RecordActivityTaskHeartbeatById($r);
+            $response = $this->targetedClient($workflowId, $runId, $activityId)->RecordActivityTaskHeartbeatById($r);
             if ($response->getCancelRequested()) {
                 throw new ActivityCanceledException();
             }
@@ -214,11 +232,12 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
             ->setTaskToken($taskToken);
 
         if (\func_num_args() == 2) {
-            $r->setDetails(EncodedValues::fromValues([$details], $this->converter)->toPayloads());
+            $input = $this->encode([$details]);
+            $r->setDetails($input->toPayloads());
         }
 
         try {
-            $response = $this->client->RecordActivityTaskHeartbeat($r);
+            $response = $this->targetedClient()->RecordActivityTaskHeartbeat($r);
             if ($response->getCancelRequested()) {
                 throw new ActivityCanceledException();
             }
@@ -229,5 +248,37 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
 
             throw ActivityCompletionFailureException::fromPrevious($e);
         }
+    }
+
+    private function encode(array $values): EncodedValues
+    {
+        return EncodedValues::fromValues($values, $this->converter)->withSerializationContext($this->context);
+    }
+
+    private function targetedClient(?string $workflowId = null, ?string $runId = null, ?string $activityId = null): ServiceClientInterface
+    {
+        if ($this->context === null || !$this->client instanceof BaseClient) {
+            return $this->client;
+        }
+
+        if ($workflowId === null || $workflowId === '') {
+            $workflowId = $this->context->workflowId;
+        }
+
+        if ($workflowId !== null && $workflowId !== '') {
+            return $this->client->withStorageTarget(new StorageDriverWorkflowInfo(
+                namespace: $this->context->namespace,
+                workflowId: $workflowId,
+                runId: $runId ?? '',
+                workflowType: $this->context->workflowType ?? '',
+            ));
+        }
+
+        return $this->client->withStorageTarget(new StorageDriverActivityInfo(
+            namespace: $this->context->namespace,
+            activityId: $activityId ?? '',
+            runId: $runId ?? '',
+            activityType: $this->context->activityType,
+        ));
     }
 }

@@ -12,21 +12,24 @@ declare(strict_types=1);
 namespace Temporal\Client\GRPC;
 
 use Carbon\CarbonInterval;
+use Grpc\BaseStub;
 use Grpc\UnaryCall;
-use Temporal\Api\Workflowservice\V1\GetSystemInfoRequest;
-use Temporal\Api\Workflowservice\V1\WorkflowServiceClient;
+use Psr\Log\LoggerInterface;
 use Temporal\Client\Common\BackoffThrottler;
 use Temporal\Client\Common\RpcRetryOptions;
-use Temporal\Client\Common\ServerCapabilities;
 use Temporal\Client\GRPC\Connection\Connection;
 use Temporal\Client\GRPC\Connection\ConnectionInterface;
+use Temporal\Common\PayloadLimitOptions;
+use Temporal\DataConverter\ExternalStorage\StorageDriverTargetInfoInterface;
 use Temporal\Exception\Client\CanceledException;
 use Temporal\Exception\Client\ServiceClientException;
 use Temporal\Exception\Client\TimeoutException;
 use Temporal\Interceptor\GrpcClientInterceptor;
+use Temporal\Internal\Client\PayloadSizeChecker;
+use Temporal\Internal\ExternalStorage\ExternalStorageRunner;
 use Temporal\Internal\Interceptor\Pipeline;
 
-abstract class BaseClient implements ServiceClientInterface
+abstract class BaseClient implements GrpcClientInterface
 {
     public const RETRYABLE_ERRORS = [
         StatusCode::RESOURCE_EXHAUSTED,
@@ -40,25 +43,29 @@ abstract class BaseClient implements ServiceClientInterface
     private Connection $connection;
     private ContextInterface $context;
     private \Stringable|string $apiKey = '';
+    private ?PayloadSizeChecker $payloadSizeChecker = null;
+    private bool $payloadLimitsConfigured = false;
+    private ?ExternalStorageRunner $externalStorage = null;
+    private ?StorageDriverTargetInfoInterface $storageTarget = null;
 
     /**
-     * @param WorkflowServiceClient|\Closure(): WorkflowServiceClient $workflowService Service Client or its factory
+     * @param BaseStub|\Closure(): BaseStub $serviceClient Service Client or its factory
      *
      * @private Use static factory methods instead
      * @see self::create()
      * @see self::createSSL()
      */
-    final public function __construct(WorkflowServiceClient|\Closure $workflowService)
+    final public function __construct(BaseStub|\Closure $serviceClient)
     {
-        if ($workflowService instanceof WorkflowServiceClient) {
+        if ($serviceClient instanceof BaseStub) {
             \trigger_error(
-                'Creating a ServiceClient instance via constructor is deprecated. Use static factory methods instead.',
+                'Creating a gRPC client instance via constructor is deprecated. Use static factory methods instead.',
                 \E_USER_DEPRECATED,
             );
-            $workflowService = static fn(): WorkflowServiceClient => $workflowService;
+            $serviceClient = static fn(): BaseStub => $serviceClient;
         }
 
-        $this->connection = new Connection($workflowService);
+        $this->connection = new Connection($serviceClient);
         $this->context = Context::default();
     }
 
@@ -72,10 +79,12 @@ abstract class BaseClient implements ServiceClientInterface
             throw new \RuntimeException('The gRPC extension is required to use Temporal Client.');
         }
 
-        return new static(static fn(): WorkflowServiceClient => new WorkflowServiceClient(
-            $address,
-            ['credentials' => \Grpc\ChannelCredentials::createInsecure()],
-        ));
+        return new static(
+            static fn(): BaseStub => static::createGrpcStub(
+                $address,
+                ['credentials' => \Grpc\ChannelCredentials::createInsecure()],
+            ),
+        );
     }
 
     /**
@@ -123,7 +132,7 @@ abstract class BaseClient implements ServiceClientInterface
             $options['grpc.ssl_target_name_override'] = $overrideServerName;
         }
 
-        return new static(static fn(): WorkflowServiceClient => new WorkflowServiceClient($address, $options));
+        return new static(static fn(): BaseStub => static::createGrpcStub($address, $options));
     }
 
     public function getContext(): ContextInterface
@@ -164,6 +173,54 @@ abstract class BaseClient implements ServiceClientInterface
     }
 
     /**
+     * @experimental This API is experimental and may change in the future.
+     */
+    final public function withPayloadLimits(PayloadLimitOptions $options, LoggerInterface $logger): static
+    {
+        $clone = clone $this;
+        $clone->payloadSizeChecker = $options->isEnabled()
+            ? new PayloadSizeChecker($options, $logger)
+            : null;
+        $clone->payloadLimitsConfigured = true;
+        return $clone;
+    }
+
+    /**
+     * @internal
+     */
+    final public function withDefaultPayloadLimits(PayloadLimitOptions $options, LoggerInterface $logger): static
+    {
+        if ($this->payloadLimitsConfigured) {
+            return $this;
+        }
+
+        $clone = $this->withPayloadLimits($options, $logger);
+        $clone->payloadLimitsConfigured = false;
+
+        return $clone;
+    }
+
+    /**
+     * @internal
+     */
+    final public function withExternalStorage(?ExternalStorageRunner $externalStorage): static
+    {
+        $clone = clone $this;
+        $clone->externalStorage = $externalStorage;
+        return $clone;
+    }
+
+    /**
+     * @internal
+     */
+    final public function withStorageTarget(?StorageDriverTargetInfoInterface $target): static
+    {
+        $clone = clone $this;
+        $clone->storageTarget = $target;
+        return $clone;
+    }
+
+    /**
      * @param null|Pipeline<GrpcClientInterceptor, object> $pipeline
      */
     final public function withInterceptorPipeline(?Pipeline $pipeline): static
@@ -175,57 +232,18 @@ abstract class BaseClient implements ServiceClientInterface
         return $clone;
     }
 
-    public function getServerCapabilities(): ?ServerCapabilities
-    {
-        if ($this->connection->capabilities !== null) {
-            return $this->connection->capabilities;
-        }
-
-        try {
-            $systemInfo = $this->getSystemInfo(new GetSystemInfoRequest());
-            $capabilities = $systemInfo->getCapabilities();
-
-            if ($capabilities === null) {
-                return null;
-            }
-
-            return $this->connection->capabilities = new ServerCapabilities(
-                signalAndQueryHeader: $capabilities->getSignalAndQueryHeader(),
-                internalErrorDifferentiation: $capabilities->getInternalErrorDifferentiation(),
-                activityFailureIncludeHeartbeat: $capabilities->getActivityFailureIncludeHeartbeat(),
-                supportsSchedules: $capabilities->getSupportsSchedules(),
-                encodedFailureAttributes: $capabilities->getEncodedFailureAttributes(),
-                buildIdBasedVersioning: $capabilities->getBuildIdBasedVersioning(),
-                upsertMemo: $capabilities->getUpsertMemo(),
-                eagerWorkflowStart: $capabilities->getEagerWorkflowStart(),
-                sdkMetadata: $capabilities->getSdkMetadata(),
-                countGroupByExecutionStatus: $capabilities->getCountGroupByExecutionStatus(),
-                nexus: $capabilities->getNexus(),
-            );
-        } catch (ServiceClientException $e) {
-            if ($e->getCode() === StatusCode::UNIMPLEMENTED) {
-                return null;
-            }
-
-            throw $e;
-        }
-    }
-
-    /**
-     * @deprecated
-     */
-    public function setServerCapabilities(ServerCapabilities $capabilities): void
-    {
-        \trigger_error(
-            'Method ' . __METHOD__ . ' is deprecated and will be removed in the next major release.',
-            \E_USER_DEPRECATED,
-        );
-    }
-
     /**
      * Note: Experimental
      */
     public function getConnection(): ConnectionInterface
+    {
+        return $this->connection;
+    }
+
+    /**
+     * @internal
+     */
+    final protected function getInternalConnection(): Connection
     {
         return $this->connection;
     }
@@ -247,10 +265,22 @@ abstract class BaseClient implements ServiceClientInterface
             ] + $ctx->getMetadata());
         }
 
+        if ($this->externalStorage !== null) {
+            $arg = $this->externalStorage->store($arg, $this->storageTarget);
+        }
+
+        $this->payloadSizeChecker?->check($method, $arg);
+
         return $this->invokePipeline !== null
             ? ($this->invokePipeline)($method, $arg, $ctx)
             : $this->call($method, $arg, $ctx);
     }
+
+    /**
+     * @param non-empty-string $address Temporal service address in format `host:port`
+     * @param array<array-key, mixed> $options
+     */
+    abstract protected static function createGrpcStub(string $address, array $options): BaseStub;
 
     /**
      * Call a gRPC method.
@@ -265,19 +295,19 @@ abstract class BaseClient implements ServiceClientInterface
         $attempt = 0;
         $retryOption = RpcRetryOptions::fromRetryOptions($ctx->getRetryOptions());
         $initialIntervalMs = $congestionInitialIntervalMs = $throttler = null;
+        $deadline = $ctx->getDeadline();
 
         do {
             ++$attempt;
             try {
                 $options = $ctx->getOptions();
-                $deadline = $ctx->getDeadline();
                 if ($deadline !== null) {
                     $diff = (new \DateTime())->diff($deadline);
-                    $options['timeout'] = CarbonInterval::instance($diff)->totalMicroseconds;
+                    $options['timeout'] = \max(0, (int) CarbonInterval::instance($diff)->totalMicroseconds);
                 }
 
                 /** @var UnaryCall $call */
-                $call = $this->connection->getWorkflowService()->{$method}($arg, $ctx->getMetadata(), $options);
+                $call = $this->connection->getClient()->{$method}($arg, $ctx->getMetadata(), $options);
                 [$result, $status] = $call->wait();
 
                 if ($status->code !== 0) {
@@ -306,11 +336,6 @@ abstract class BaseClient implements ServiceClientInterface
                     throw $e;
                 }
 
-                if ($ctx->getDeadline() !== null && new \DateTimeImmutable() > $ctx->getDeadline()) {
-                    // Deadline is reached
-                    throw new TimeoutException('Call timeout has been reached');
-                }
-
                 // Init interval values in milliseconds
                 $initialIntervalMs ??= $retryOption->initialInterval === null
                     ? (int) CarbonInterval::millisecond(50)->totalMilliseconds
@@ -333,6 +358,10 @@ abstract class BaseClient implements ServiceClientInterface
                     : $initialIntervalMs;
 
                 $wait = $throttler->calculateSleepTime(failureCount: $attempt, initialInterval: $baseInterval) * 1000;
+
+                if ($deadline !== null && new \DateTimeImmutable("+{$wait} microseconds") > $deadline) {
+                    throw new TimeoutException('Call timeout has been reached', $e->getCode(), $e);
+                }
 
                 // wait till the next call
                 $this->usleep($wait);

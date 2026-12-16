@@ -76,11 +76,12 @@ class DateTimeType extends Type implements DetectableTypeInterface, RuleFactoryI
     public function serialize($value): Timestamp|string
     {
         $datetime = DateTime::parse($value);
-        return match ($this->format) {
-            Timestamp::class => (new Timestamp())
-                ->setSeconds($datetime->getTimestamp())
-                ->setNanos((int) $datetime->format('u') * 1000),
-            default => $datetime->format($this->format),
-        };
+        if ($this->format !== Timestamp::class) {
+            return $datetime->format($this->format);
+        }
+
+        $timestamp = new Timestamp();
+        $timestamp->fromDateTime(\DateTime::createFromInterface($datetime));
+        return $timestamp;
     }
 }

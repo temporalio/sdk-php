@@ -19,7 +19,11 @@ use Temporal\Exception\Client\ServiceClientException;
 
 final class TestService
 {
+    private const NANOS_PER_SECOND = 1_000_000_000;
+    private const NANOS_PER_MILLI = 1_000_000;
+
     private TestServiceClient $testServiceClient;
+    private int $lockDelta = 0;
 
     public function __construct(TestServiceClient $testServiceClient)
     {
@@ -34,6 +38,17 @@ final class TestService
     }
 
     /**
+     * Net lock/unlock delta applied through this instance since it was created.
+     *
+     * `unlockTimeSkippingWithSleep` is balanced (it decrements and increments the server counter),
+     * so it does not change this value. A non-zero delta means a caller leaked a lock/unlock pair.
+     */
+    public function lockDelta(): int
+    {
+        return $this->lockDelta;
+    }
+
+    /**
      * Increments Time Locking Counter by one.
      *
      * If Time Locking Counter is positive, time skipping is locked (disabled).
@@ -45,6 +60,7 @@ final class TestService
     public function lockTimeSkipping(): void
     {
         $this->invoke('LockTimeSkipping', new LockTimeSkippingRequest());
+        ++$this->lockDelta;
     }
 
     /**
@@ -59,6 +75,7 @@ final class TestService
     public function unlockTimeSkipping(): void
     {
         $this->invoke('UnlockTimeSkipping', new UnlockTimeSkippingRequest());
+        --$this->lockDelta;
     }
 
     /**
@@ -77,6 +94,23 @@ final class TestService
         $duration = (new Duration())->setSeconds($seconds);
         $request = (new SleepRequest())->setDuration($duration);
         $this->invoke('UnlockTimeSkippingWithSleep', $request);
+    }
+
+    public function unlockTimeSkippingWithSleepUntil(int $timestamp): void
+    {
+        /** @var GetCurrentTimeResponse $current */
+        $current = $this->invoke('GetCurrentTime', new GPBEmpty());
+        $now = $current->getTime() ?? new Timestamp();
+        $remainingNanos = ($timestamp - (int) $now->getSeconds()) * self::NANOS_PER_SECOND - $now->getNanos();
+        if ($remainingNanos <= 0) {
+            return;
+        }
+
+        $remainingMillis = \intdiv($remainingNanos + self::NANOS_PER_MILLI - 1, self::NANOS_PER_MILLI);
+        $duration = (new Duration())
+            ->setSeconds(\intdiv($remainingMillis, 1000))
+            ->setNanos($remainingMillis % 1000 * self::NANOS_PER_MILLI);
+        $this->invoke('UnlockTimeSkippingWithSleep', (new SleepRequest())->setDuration($duration));
     }
 
     /**

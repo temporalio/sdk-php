@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Client;
 
-use Carbon\CarbonInterval;
 use JetBrains\PhpStorm\Pure;
 use Temporal\Api\Common\V1\Memo;
 use Temporal\Api\Common\V1\SearchAttributes;
@@ -26,6 +25,8 @@ use Temporal\Common\Uuid;
 use Temporal\Common\Versioning\VersioningOverride;
 use Temporal\Common\WorkflowIdConflictPolicy;
 use Temporal\DataConverter\DataConverterInterface;
+use Temporal\DataConverter\EncodedCollection;
+use Temporal\DataConverter\SerializationContext;
 use Temporal\Internal\Client\OnConflictOptions;
 use Temporal\Internal\Marshaller\Meta\Marshal;
 use Temporal\Internal\Marshaller\Type\ArrayType;
@@ -163,16 +164,12 @@ final class WorkflowOptions extends Options
 
     /**
      * General fixed details for this workflow execution that will appear in UI/CLI.
-     *
-     * @experimental This feature is not stable and may change in the future.
      */
     #[Marshal(name: 'StaticDetails')]
     public string $staticDetails = '';
 
     /**
      * Single-line fixed summary for this workflow execution that will appear in UI/CLI.
-     *
-     * @experimental This feature is not stable and may change in the future.
      */
     #[Marshal(name: 'StaticSummary')]
     public string $staticSummary = '';
@@ -203,10 +200,10 @@ final class WorkflowOptions extends Options
     public function __construct()
     {
         $this->workflowId = Uuid::v4();
-        $this->workflowExecutionTimeout = CarbonInterval::seconds(0);
-        $this->workflowRunTimeout = CarbonInterval::seconds(0);
-        $this->workflowTaskTimeout = CarbonInterval::seconds(0);
-        $this->workflowStartDelay = CarbonInterval::seconds(0);
+        $this->workflowExecutionTimeout = new \DateInterval('PT0S');
+        $this->workflowRunTimeout = new \DateInterval('PT0S');
+        $this->workflowTaskTimeout = new \DateInterval('PT0S');
+        $this->workflowStartDelay = new \DateInterval('PT0S');
         $this->priority = Priority::new();
 
         parent::__construct();
@@ -219,8 +216,8 @@ final class WorkflowOptions extends Options
     {
         $self = clone $this;
 
-        if ($retry !== null && $self->diff->isPresent($self, 'retryOptions')) {
-            $self->retryOptions = $self->retryOptions->mergeWith($retry);
+        if ($retry !== null) {
+            $self->retryOptions = ($self->retryOptions ?? RetryOptions::new())->mergeWith($retry);
         }
 
         if ($cron !== null && $self->diff->isPresent($self, 'cronSchedule')) {
@@ -508,7 +505,6 @@ final class WorkflowOptions extends Options
      *
      * @return $this
      * @since SDK 2.14.0
-     * @experimental This API might change in the future.
      */
     #[Pure]
     public function withStaticSummary(string $summary): self
@@ -526,7 +522,6 @@ final class WorkflowOptions extends Options
      *
      * @return $this
      * @since SDK 2.14.0
-     * @experimental This API might change in the future.
      */
     #[Pure]
     public function withStaticDetails(string $details): self
@@ -553,20 +548,17 @@ final class WorkflowOptions extends Options
     /**
      * @internal
      */
-    public function toMemo(DataConverterInterface $converter): ?Memo
+    public function toMemo(DataConverterInterface $converter, ?SerializationContext $context = null): ?Memo
     {
         if ($this->memo === null || $this->memo === []) {
             return null;
         }
 
-        $fields = [];
-
-        foreach ($this->memo as $key => $value) {
-            $fields[$key] = $converter->toPayload($value);
-        }
+        $collection = EncodedCollection::fromValues($this->memo, $converter);
+        $collection->setSerializationContext($context);
 
         $memo = new Memo();
-        $memo->setFields($fields);
+        $memo->setFields($collection->toPayloadArray());
 
         return $memo;
     }
@@ -606,8 +598,6 @@ final class WorkflowOptions extends Options
      * backed up in a queue.
      *
      * @return $this
-     *
-     * @internal Experimental
      */
     #[Pure]
     public function withPriority(Priority $priority): self

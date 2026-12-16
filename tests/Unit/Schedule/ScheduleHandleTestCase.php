@@ -5,8 +5,21 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Schedule;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use Google\Protobuf\Duration;
 use Spiral\Attributes\AttributeReader;
+use Temporal\Api\Common\V1\Header;
+use Temporal\Api\Common\V1\WorkflowType;
 use Temporal\Api\Schedule\V1\BackfillRequest;
+use Temporal\Api\Schedule\V1\IntervalSpec as IntervalSpecMessage;
+use Temporal\Api\Schedule\V1\Range;
+use Temporal\Api\Schedule\V1\Schedule as ScheduleMessage;
+use Temporal\Api\Schedule\V1\ScheduleAction as ScheduleActionMessage;
+use Temporal\Api\Schedule\V1\SchedulePolicies as SchedulePoliciesMessage;
+use Temporal\Api\Schedule\V1\ScheduleSpec as ScheduleSpecMessage;
+use Temporal\Api\Schedule\V1\ScheduleState as ScheduleStateMessage;
+use Temporal\Api\Schedule\V1\StructuredCalendarSpec as StructuredCalendarSpecMessage;
+use Temporal\Api\Taskqueue\V1\TaskQueue;
+use Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo;
 use Temporal\Api\Workflowservice\V1\DeleteScheduleRequest;
 use Temporal\Api\Workflowservice\V1\DeleteScheduleResponse;
 use Temporal\Api\Workflowservice\V1\DescribeScheduleRequest;
@@ -267,6 +280,39 @@ class ScheduleHandleTestCase extends TestCase
         $this->assertSame(['foo' => 'bar'], $sa);
     }
 
+    public function testUpdateKeepsDurationsOfDescribedSchedule(): void
+    {
+        $testContext = new class {
+            public UpdateScheduleRequest $request;
+        };
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn((new DescribeScheduleResponse())->setSchedule(
+                (new ScheduleMessage())
+                    ->setSpec((new ScheduleSpecMessage())->setInterval([
+                        (new IntervalSpecMessage())->setInterval((new Duration())->setSeconds(40 * 86400)),
+                    ]))
+                    ->setPolicies((new SchedulePoliciesMessage())->setCatchupWindow(
+                        (new Duration())->setSeconds(365 * 86400),
+                    ))
+                    ->setState(new ScheduleStateMessage()),
+            ));
+        $clientMock->expects($this->once())
+            ->method('UpdateSchedule')
+            ->with($this->callback(fn (UpdateScheduleRequest $request) => $testContext->request = $request or true))
+            ->willReturn(new UpdateScheduleResponse());
+        $scheduleHandle = $this->createScheduleHandle(client: $clientMock);
+
+        $scheduleHandle->update(
+            static fn(ScheduleUpdateInput $input): ScheduleUpdate => ScheduleUpdate::new($input->description->schedule),
+        );
+
+        $schedule = $testContext->request->getSchedule();
+        $this->assertSame(40 * 86400, (int) $schedule->getSpec()->getInterval()[0]->getInterval()->getSeconds());
+        $this->assertSame(365 * 86400, (int) $schedule->getPolicies()->getCatchupWindow()->getSeconds());
+    }
+
     public function testDescribe(): void
     {
         $testContext = new class {
@@ -289,6 +335,72 @@ class ScheduleHandleTestCase extends TestCase
         $this->assertSame('test-id', $testContext->request->getScheduleId());
         // Test result
         $this->assertSame('test-conflict-token', $result->conflictToken);
+    }
+
+    public function testDescribeUnwrapsStructuredCalendar(): void
+    {
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn(
+                (new DescribeScheduleResponse())->setSchedule(
+                    (new ScheduleMessage())->setSpec(
+                        (new ScheduleSpecMessage())
+                            ->setTimezoneName('Europe/Moscow')
+                            ->setStructuredCalendar([
+                                (new StructuredCalendarSpecMessage())
+                                    ->setComment('every minute')
+                                    ->setSecond([(new Range())->setStart(0)->setEnd(0)->setStep(1)]),
+                            ]),
+                    ),
+                ),
+            );
+
+        $spec = $this->createScheduleHandle(client: $clientMock)->describe()->schedule->spec;
+
+        $this->assertSame('Europe/Moscow', $spec->timezoneName);
+        $this->assertCount(1, $spec->structuredCalendarList);
+        $this->assertSame('every minute', $spec->structuredCalendarList[0]->comment);
+        $this->assertSame(0, $spec->structuredCalendarList[0]->seconds[0]->start);
+        $this->assertSame(1, $spec->structuredCalendarList[0]->seconds[0]->step);
+    }
+
+    public function testDescribeReadsMissingUserMetadataAsEmptyStrings(): void
+    {
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn($this->describeResponseWithoutUserMetadata());
+
+        $description = $this->createScheduleHandle(client: $clientMock)->describe();
+
+        $this->assertSame('', $description->schedule->action->userMetadata->summary);
+        $this->assertSame('', $description->schedule->action->userMetadata->details);
+    }
+
+    public function testUpdateUsingClosureAcceptsScheduleWithoutUserMetadata(): void
+    {
+        $testContext = new class {
+            public UpdateScheduleRequest $request;
+        };
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn($this->describeResponseWithoutUserMetadata());
+        $clientMock->expects($this->once())
+            ->method('UpdateSchedule')
+            ->willReturnCallback(static function (UpdateScheduleRequest $request) use ($testContext): UpdateScheduleResponse {
+                $testContext->request = $request;
+                return new UpdateScheduleResponse();
+            });
+
+        $this->createScheduleHandle(client: $clientMock)->update(
+            static fn(ScheduleUpdateInput $input): ScheduleUpdate => ScheduleUpdate::new($input->description->schedule),
+        );
+
+        $action = $testContext->request->getSchedule()->getAction()->getStartWorkflow();
+        $this->assertSame('""', $action->getUserMetadata()->getSummary()->getData());
+        $this->assertSame('""', $action->getUserMetadata()->getDetails()->getData());
     }
 
     public function testListScheduleMatchingTimes(): void
@@ -333,6 +445,59 @@ class ScheduleHandleTestCase extends TestCase
         $this->assertEquals($resultList, \iterator_to_array($result));
     }
 
+    public function testBackfillKeepsSubSecondTime(): void
+    {
+        $testContext = new class {
+            public PatchScheduleRequest $request;
+        };
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('PatchSchedule')
+            ->with($this->callback(fn (PatchScheduleRequest $request) => $testContext->request = $request or true))
+            ->willReturn(new PatchScheduleResponse());
+        $scheduleHandle = $this->createScheduleHandle(
+            client: $clientMock,
+        );
+
+        $scheduleHandle->backfill([
+            BackfillPeriod::new('@1700000000.005', '@1700000060.5'),
+        ]);
+
+        $backfill = $testContext->request->getPatch()->getBackfillRequest()[0];
+        $this->assertSame([1700000000, 5_000_000], [$backfill->getStartTime()->getSeconds(), $backfill->getStartTime()->getNanos()]);
+        $this->assertSame([1700000060, 500_000_000], [$backfill->getEndTime()->getSeconds(), $backfill->getEndTime()->getNanos()]);
+    }
+
+    public function testListScheduleMatchingTimesKeepsSubSecondTime(): void
+    {
+        $testContext = new class {
+            public ListSchedulesRequest $request;
+        };
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('ListScheduleMatchingTimes')
+            ->with($this->callback(fn (ListSchedulesRequest $request) => $testContext->request = $request or true))
+            ->willReturn((new ListScheduleMatchingTimesResponse())->setStartTime([
+                (new \Google\Protobuf\Timestamp())->setSeconds(1700000030)->setNanos(300_000_000),
+            ]));
+        $scheduleHandle = $this->createScheduleHandle(
+            client: $clientMock,
+        );
+
+        $result = $scheduleHandle->listScheduleMatchingTimes(
+            new \DateTimeImmutable('@1700000000.005'),
+            new \DateTimeImmutable('@1700000060.5'),
+        );
+
+        $request = $testContext->request;
+        $this->assertSame([1700000000, 5_000_000], [$request->getStartTime()->getSeconds(), $request->getStartTime()->getNanos()]);
+        $this->assertSame([1700000060, 500_000_000], [$request->getEndTime()->getSeconds(), $request->getEndTime()->getNanos()]);
+        $this->assertSame(['1700000030.300000'], \array_map(
+            static fn(\DateTimeImmutable $time): string => $time->format('U.u'),
+            \iterator_to_array($result),
+        ));
+    }
+
     public function testBackfillWithWrongArguments(): void
     {
         $scheduleHandle = $this->createScheduleHandle();
@@ -343,6 +508,23 @@ class ScheduleHandleTestCase extends TestCase
             BackfillPeriod::new('2021-01-03', '2021-01-04', ScheduleOverlapPolicy::BufferAll),
             new \stdClass(),
         ]);
+    }
+
+    private function describeResponseWithoutUserMetadata(): DescribeScheduleResponse
+    {
+        $startWorkflow = (new NewWorkflowExecutionInfo())
+            ->setWorkflowId('workflow-id')
+            ->setWorkflowType(new WorkflowType(['name' => 'workflow-type']))
+            ->setTaskQueue(new TaskQueue(['name' => 'task-queue']))
+            ->setHeader(new Header());
+
+        return (new DescribeScheduleResponse())->setSchedule(
+            (new ScheduleMessage())
+                ->setSpec(new ScheduleSpecMessage())
+                ->setAction((new ScheduleActionMessage())->setStartWorkflow($startWorkflow))
+                ->setPolicies(new SchedulePoliciesMessage())
+                ->setState(new ScheduleStateMessage()),
+        );
     }
 
     private function createScheduleHandle(

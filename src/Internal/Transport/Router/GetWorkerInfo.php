@@ -13,7 +13,9 @@ namespace Temporal\Internal\Transport\Router;
 
 use React\Promise\Deferred;
 use Temporal\Common\SdkVersion;
+use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
+use Temporal\DataConverter\RawValue;
 use Temporal\Internal\Declaration\Prototype\ActivityPrototype;
 use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
 use Temporal\Internal\Marshaller\MarshallerInterface;
@@ -35,10 +37,11 @@ final class GetWorkerInfo extends Route
 
     public function handle(ServerRequestInterface $request, array $headers, Deferred $resolver): void
     {
+        $converter = DataConverter::createDefault();
         $result = [];
 
         foreach ($this->queues as $taskQueue) {
-            $result[] = $this->workerToArray($taskQueue);
+            $result[] = new RawValue($converter->toPayload($this->workerToArray($taskQueue)));
         }
 
         $resolver->resolve(EncodedValues::fromValues($result));
@@ -51,6 +54,9 @@ final class GetWorkerInfo extends Route
             'queries' => \array_keys($workflow->getQueryHandlers()),
             'signals' => \array_keys($workflow->getSignalHandlers()),
             'versioning_behavior' => $workflow->getVersioningBehavior()->value,
+            // Advertise the dynamic (catch-all) workflow so the RoadRunner
+            // temporal plugin registers a Go dynamic-workflow proxy for it.
+            'dynamic' => $workflow->isDynamic(),
         ];
 
         $activityMap = static fn(ActivityPrototype $activity): array => [

@@ -27,7 +27,6 @@ use Temporal\Api\Workflowservice\V1\SignalWorkflowExecutionRequest;
 use Temporal\Api\Workflowservice\V1\TerminateWorkflowExecutionRequest;
 use Temporal\Api\Workflowservice\V1\UpdateWorkflowExecutionRequest;
 use Temporal\Client\ClientOptions;
-use Temporal\Client\GRPC\Context;
 use Temporal\Client\GRPC\ServiceClientInterface;
 use Temporal\Client\GRPC\StatusCode;
 use Temporal\Client\Update\LifecycleStage;
@@ -41,6 +40,7 @@ use Temporal\Common\Uuid;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
+use Temporal\DataConverter\WorkflowSerializationContext;
 use Temporal\Exception\Client\CanceledException;
 use Temporal\Exception\Client\ServiceClientException;
 use Temporal\Exception\Client\TimeoutException;
@@ -84,6 +84,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
     private const ERROR_WORKFLOW_NOT_STARTED = 'Method "%s" cannot be called because the workflow has not been started';
 
     private ?WorkflowExecution $execution = null;
+    private ?WorkflowSerializationContext $serializationContext = null;
     private HeaderInterface $header;
 
     /**
@@ -129,6 +130,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
     public function setExecution(WorkflowExecution $execution): void
     {
         $this->execution = $execution;
+        $this->serializationContext = null;
     }
 
     public function hasExecution(): bool
@@ -146,13 +148,26 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
         $request->setNamespace($this->clientOptions->namespace);
         $serviceClient = $this->serviceClient;
 
+        $signalArguments = EncodedValues::fromValues($args, $this->converter);
+        $signalArguments->setSerializationContext($this->getSerializationContext());
+
+        $converter = $this->converter;
         $this->interceptors->with(
-            static function (SignalInput $input) use ($request, $serviceClient): void {
+            static function (SignalInput $input) use ($request, $serviceClient, $converter): void {
                 $request->setWorkflowExecution($input->workflowExecution->toProtoWorkflowExecution());
                 $request->setSignalName($input->signalName);
 
                 if (!$input->arguments->isEmpty()) {
                     $request->setInput($input->arguments->toPayloads());
+                }
+
+                $header = $input->header;
+                \assert($header instanceof Header);
+                if ($header->getDataConverter() === null) {
+                    $header->setDataConverter($converter);
+                }
+                if (!$header->isEmpty()) {
+                    $request->setHeader($header->toHeader());
                 }
 
                 try {
@@ -175,7 +190,8 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             $this->getExecution(),
             $this->workflowType,
             $name,
-            EncodedValues::fromValues($args, $this->converter),
+            $signalArguments,
+            Header::empty(),
         ));
     }
 
@@ -184,11 +200,15 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
         $this->assertStarted(__FUNCTION__);
 
         $serviceClient = $this->serviceClient;
-        $converter = $this->converter;
         $clientOptions = $this->clientOptions;
+        $converter = $this->converter;
+        $context = $this->getSerializationContext();
+
+        $queryArguments = EncodedValues::fromValues($args, $converter);
+        $queryArguments->setSerializationContext($context);
 
         return $this->interceptors->with(
-            static function (QueryInput $input) use ($serviceClient, $converter, $clientOptions): ?EncodedValues {
+            static function (QueryInput $input) use ($serviceClient, $converter, $context, $clientOptions): ?EncodedValues {
                 $request = new QueryWorkflowRequest();
                 $request->setNamespace($clientOptions->namespace);
                 $request->setQueryRejectCondition($clientOptions->queryRejectionCondition);
@@ -224,7 +244,10 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                         return null;
                     }
 
-                    return EncodedValues::fromPayloads($result->getQueryResult(), $converter);
+                    $queryResult = EncodedValues::fromPayloads($result->getQueryResult(), $converter);
+                    $queryResult->setSerializationContext($context);
+
+                    return $queryResult;
                 }
 
                 throw new WorkflowQueryRejectedException(
@@ -241,7 +264,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             $this->getExecution(),
             $this->workflowType,
             $name,
-            EncodedValues::fromValues($args, $this->converter),
+            $queryArguments,
         ));
     }
 
@@ -263,7 +286,11 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
 
         $serviceClient = $this->serviceClient;
         $converter = $this->converter;
+        $context = $this->getSerializationContext();
         $clientOptions = $this->clientOptions;
+
+        $updateArguments = EncodedValues::fromValues($args, $converter);
+        $updateArguments->setSerializationContext($context);
 
         /**
          * @var StartUpdateOutput $result
@@ -272,7 +299,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
         $result = $this->interceptors->with(
             static function (
                 UpdateInput $input,
-            ) use (&$updateInput, $serviceClient, $converter, $clientOptions): StartUpdateOutput {
+            ) use (&$updateInput, $serviceClient, $converter, $context, $clientOptions): StartUpdateOutput {
                 $updateInput = $input;
                 $request = (new UpdateWorkflowExecutionRequest())
                     ->setNamespace($clientOptions->namespace)
@@ -295,8 +322,14 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                 $i = new \Temporal\Api\Update\V1\Input();
                 $i->setName($input->updateName);
                 $input->arguments->setDataConverter($converter);
+                $input->arguments->setSerializationContext($context);
                 $input->arguments->isEmpty() or $i->setArgs($input->arguments->toPayloads());
-                $input->header->isEmpty() or $i->setHeader($input->header->toHeader());
+                $header = $input->header;
+                \assert($header instanceof Header);
+                if ($header->getDataConverter() === null) {
+                    $header->setDataConverter($converter);
+                }
+                $header->isEmpty() or $i->setHeader($header->toHeader());
                 $r->setInput($i);
 
                 try {
@@ -319,6 +352,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                         $input->updateName,
                         $input->workflowType,
                         $input->workflowExecution,
+                        $clientOptions->namespace,
                     );
             },
             /** @see WorkflowClientCallsInterceptor::update() */
@@ -327,10 +361,10 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             workflowExecution: $this->getExecution(),
             workflowType: $this->workflowType,
             updateName: $nameOrOptions->updateName,
-            arguments: EncodedValues::fromValues($args, $this->converter),
+            arguments: $updateArguments,
             header: Header::empty(),
             waitPolicy: $nameOrOptions->waitPolicy,
-            updateId: $nameOrOptions->updateId ?? '',
+            updateId: $nameOrOptions->updateId ?? Uuid::v4(),
             firstExecutionRunId: $nameOrOptions->firstExecutionRunId ?? '',
             resultType: $nameOrOptions->resultType,
         ));
@@ -363,7 +397,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
         );
     }
 
-    public function cancel(): void
+    public function cancel(?string $reason = null): void
     {
         $this->assertStarted(__FUNCTION__);
 
@@ -377,6 +411,9 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                 $request->setIdentity($clientOptions->identity);
                 $request->setNamespace($clientOptions->namespace);
                 $request->setWorkflowExecution($input->workflowExecution->toProtoWorkflowExecution());
+                if ($input->reason !== null) {
+                    $request->setReason($input->reason);
+                }
 
                 $serviceClient->RequestCancelWorkflowExecution($request);
             },
@@ -384,6 +421,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             'cancel',
         )(new CancelInput(
             $this->getExecution(),
+            $reason,
         ));
     }
 
@@ -394,9 +432,12 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
         $serviceClient = $this->serviceClient;
         $clientOptions = $this->clientOptions;
         $converter = $this->converter;
+        $context = $this->getSerializationContext();
 
         $this->interceptors->with(
-            static function (TerminateInput $input) use ($serviceClient, $clientOptions, $details, $converter): void {
+            static function (
+                TerminateInput $input,
+            ) use ($serviceClient, $clientOptions, $details, $converter, $context): void {
                 $request = new TerminateWorkflowExecutionRequest();
                 $request->setNamespace($clientOptions->namespace);
                 $request->setIdentity($clientOptions->identity);
@@ -404,7 +445,9 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                 $request->setReason($input->reason);
 
                 if ($details !== []) {
-                    $request->setDetails(EncodedValues::fromValues($details, $converter)->toPayloads());
+                    $values = EncodedValues::fromValues($details, $converter);
+                    $values->setSerializationContext($context);
+                    $request->setDetails($values->toPayloads());
                 }
 
                 $serviceClient->TerminateWorkflowExecution($request);
@@ -462,7 +505,12 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
 
                 $response = $this->serviceClient->DescribeWorkflowExecution($request);
 
-                $activityMapper = new PendingActivityInfoMapper($this->converter);
+                $activityMapper = new PendingActivityInfoMapper(
+                    $this->converter,
+                    $input->namespace,
+                    $this->getExecution()->getID(),
+                    $response->getWorkflowExecutionInfo()?->getType()?->getName(),
+                );
                 $pendingActivities = [];
                 /** @psalm-suppress TooManyTemplateParams */
                 foreach ($response->getPendingActivities() as $pendingActivity) {
@@ -473,7 +521,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                 return new WorkflowExecutionDescription(
                     config: (new WorkflowExecutionConfigMapper($this->converter))
                         ->fromMessage($response->getExecutionConfig()),
-                    info: (new WorkflowExecutionInfoMapper($this->converter))
+                    info: (new WorkflowExecutionInfoMapper($this->converter, $this->getSerializationContext()))
                         ->fromMessage($response->getWorkflowExecutionInfo()),
                     pendingActivities: $pendingActivities,
                 );
@@ -484,6 +532,14 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             $this->execution,
             $this->clientOptions->namespace,
         ));
+    }
+
+    private function getSerializationContext(): WorkflowSerializationContext
+    {
+        return $this->serializationContext ??= new WorkflowSerializationContext(
+            $this->clientOptions->namespace,
+            $this->getExecution()->getID(),
+        );
     }
 
     /**
@@ -515,7 +571,10 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                     return null;
                 }
 
-                return EncodedValues::fromPayloads($attr->getResult(), $this->converter);
+                $result = EncodedValues::fromPayloads($attr->getResult(), $this->converter);
+                $result->setSerializationContext($this->getSerializationContext());
+
+                return $result;
             case EventType::EVENT_TYPE_WORKFLOW_EXECUTION_FAILED:
                 $attr = $closeEvent->getWorkflowExecutionFailedEventAttributes();
 
@@ -530,7 +589,8 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
 
                 $details = $attr->hasDetails()
                     ? EncodedValues::fromPayloads($attr->getDetails(), $this->converter)
-                    : EncodedValues::fromValues([]);
+                    : EncodedValues::fromValues([], $this->converter);
+                $details->setSerializationContext($this->getSerializationContext());
 
                 throw new WorkflowFailedException(
                     $this->execution,
@@ -588,21 +648,11 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             ->setHistoryEventFilterType(HistoryEventFilterType::HISTORY_EVENT_FILTER_TYPE_CLOSE_EVENT)
             ->setExecution($this->execution->toProtoWorkflowExecution());
 
+        $deadline = $timeout === null ? null : new \DateTimeImmutable("+{$timeout} seconds");
+        $context = $deadline === null ? null : $this->serviceClient->getContext()->withDeadline($deadline);
+
         do {
-            $start = \time();
-            $response = $this->serviceClient->GetWorkflowExecutionHistory(
-                $historyRequest,
-                $timeout === null ? null : Context::default()->withTimeout($timeout),
-            );
-            $elapsed = \time() - $start;
-
-            if ($timeout !== null) {
-                $timeout = \max(0, $timeout - $elapsed);
-
-                if ($timeout === 0) {
-                    throw new TimeoutException('Unable to wait for workflow completion, deadline reached');
-                }
-            }
+            $response = $this->serviceClient->GetWorkflowExecutionHistory($historyRequest, $context);
 
             $history = $response->getHistory();
             if ($history === null) {
@@ -618,12 +668,22 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             /** @var HistoryEvent $closeEvent */
             $closeEvent = $events->offsetGet(0);
 
-            if ($closeEvent->getEventType() === EventType::EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW) {
+            $newRunId = match ($closeEvent->getEventType()) {
+                EventType::EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED => $closeEvent
+                    ->getWorkflowExecutionCompletedEventAttributes()->getNewExecutionRunId(),
+                EventType::EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW => $closeEvent
+                    ->getWorkflowExecutionContinuedAsNewEventAttributes()->getNewExecutionRunId(),
+                EventType::EVENT_TYPE_WORKFLOW_EXECUTION_FAILED => $closeEvent
+                    ->getWorkflowExecutionFailedEventAttributes()->getNewExecutionRunId(),
+                EventType::EVENT_TYPE_WORKFLOW_EXECUTION_TIMED_OUT => $closeEvent
+                    ->getWorkflowExecutionTimedOutEventAttributes()->getNewExecutionRunId(),
+                default => '',
+            };
+
+            if ($newRunId !== '') {
                 $this->execution = new WorkflowExecution(
                     $this->execution->getID(),
-                    $closeEvent
-                        ->getWorkflowExecutionContinuedAsNewEventAttributes()
-                        ->getNewExecutionRunId(),
+                    $newRunId,
                 );
 
                 $historyRequest->setExecution($this->execution->toProtoWorkflowExecution());
@@ -631,19 +691,27 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             }
 
             return $closeEvent;
-        } while (true);
+        } while ($deadline === null || new \DateTimeImmutable() < $deadline);
+
+        throw new TimeoutException('Unable to wait for workflow completion, deadline reached');
     }
 
     private function mapWorkflowFailureToException(\Throwable $failure): \Throwable
     {
         switch (true) {
             case $failure instanceof WorkflowExecutionFailedException:
+                $cause = FailureConverter::mapFailureToException(
+                    $failure->getFailure(),
+                    $this->converter,
+                    $this->getSerializationContext(),
+                );
+
                 return new WorkflowFailedException(
                     $this->execution,
                     $this->workflowType,
                     $failure->getWorkflowTaskCompletedEventId(),
                     $failure->getRetryState(),
-                    FailureConverter::mapFailureToException($failure->getFailure(), $this->converter),
+                    $cause,
                 );
 
             case $failure instanceof ServiceClientException:

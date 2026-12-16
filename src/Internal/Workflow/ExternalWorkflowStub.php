@@ -13,6 +13,7 @@ namespace Temporal\Internal\Workflow;
 
 use React\Promise\PromiseInterface;
 use Temporal\DataConverter\EncodedValues;
+use Temporal\Interceptor\Header;
 use Temporal\Interceptor\WorkflowOutboundCalls\CancelExternalWorkflowInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\SignalExternalWorkflowInput;
 use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
@@ -42,8 +43,8 @@ final class ExternalWorkflowStub implements ExternalWorkflowStubInterface
     public function signal(string $name, array $args = []): PromiseInterface
     {
         return $this->callsInterceptor->with(
-            fn(SignalExternalWorkflowInput $input): PromiseInterface => $this
-                ->request(
+            function (SignalExternalWorkflowInput $input): PromiseInterface {
+                return $this->request(
                     new SignalExternalWorkflow(
                         $input->namespace,
                         $input->workflowId,
@@ -51,8 +52,10 @@ final class ExternalWorkflowStub implements ExternalWorkflowStubInterface
                         $input->signal,
                         $input->input,
                         $input->childWorkflowOnly,
+                        $input->header,
                     ),
-                ),
+                );
+            },
             /** @see WorkflowOutboundCallsInterceptor::signalExternalWorkflow() */
             'signalExternalWorkflow',
         )(new SignalExternalWorkflowInput(
@@ -61,17 +64,29 @@ final class ExternalWorkflowStub implements ExternalWorkflowStubInterface
             $this->execution->getRunID(),
             $name,
             EncodedValues::fromValues($args),
+            false,
+            Header::empty(),
         ));
     }
 
-    public function cancel(): PromiseInterface
+    public function cancel(?string $reason = null): PromiseInterface
     {
         return $this->callsInterceptor->with(
             fn(CancelExternalWorkflowInput $input): PromiseInterface => $this
-                ->request(new CancelExternalWorkflow($input->namespace, $input->workflowId, $input->runId)),
+                ->request(new CancelExternalWorkflow(
+                    $input->namespace,
+                    $input->workflowId,
+                    $input->runId,
+                    $input->reason,
+                )),
             /** @see WorkflowOutboundCallsInterceptor::cancelExternalWorkflow() */
             'cancelExternalWorkflow',
-        )(new CancelExternalWorkflowInput('', $this->execution->getID(), $this->execution->getRunID()));
+        )(new CancelExternalWorkflowInput(
+            '',
+            $this->execution->getID(),
+            $this->execution->getRunID(),
+            $reason,
+        ));
     }
 
     private function request(RequestInterface $request): PromiseInterface

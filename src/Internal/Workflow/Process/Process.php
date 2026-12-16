@@ -18,6 +18,8 @@ use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\DestructMemorizedInstanceException;
 use Temporal\Exception\Failure\CanceledFailure;
+use Temporal\Interceptor\Header;
+use Temporal\Interceptor\HeaderInterface;
 use Temporal\Interceptor\WorkflowInbound\QueryInput;
 use Temporal\Interceptor\WorkflowInbound\SignalInput;
 use Temporal\Interceptor\WorkflowInbound\UpdateInput;
@@ -26,6 +28,7 @@ use Temporal\Interceptor\WorkflowInboundCallsInterceptor;
 use Temporal\Internal\Declaration\WorkflowInstance;
 use Temporal\Internal\Declaration\WorkflowInstanceInterface;
 use Temporal\Internal\ServiceContainer;
+use Temporal\Internal\Support\Facade;
 use Temporal\Internal\Workflow\Input;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Worker\FeatureFlags;
@@ -54,17 +57,16 @@ class Process extends Scope implements ProcessInterface
         $workflowInstance->getQueryDispatcher()
             ->setQueryExecutor(function (QueryInput $input, callable $handler) use ($inboundPipeline): mixed {
                 try {
-                    return $inboundPipeline->with(
+                    return $this->scopeContext->runReadOnly(fn(): mixed => $inboundPipeline->with(
                         function (QueryInput $input) use ($handler): mixed {
-                            $context = $this->scopeContext
-                                ->withInput(new Input($this->scopeContext->getInfo(), $input->arguments));
-                            $context->setReadonly(true);
-                            Workflow::setCurrentContext($context);
+                            Workflow::setCurrentContext($this->scopeContext
+                                ->withInput(new Input($this->scopeContext->getInfo(), $input->arguments)));
+
                             return $handler($input->arguments);
                         },
                         /** @see WorkflowInboundCallsInterceptor::handleQuery() */
                         'handleQuery',
-                    )($input);
+                    )($input));
                 } finally {
                     Workflow::setCurrentContext(null);
                 }
@@ -75,7 +77,7 @@ class Process extends Scope implements ProcessInterface
             ->setUpdateValidator(function (UpdateInput $input, callable $handler) use ($inboundPipeline): void {
                 try {
                     Workflow::setCurrentContext($this->scopeContext);
-                    $inboundPipeline->with(
+                    $this->scopeContext->runReadOnly(fn(): mixed => $inboundPipeline->with(
                         function (UpdateInput $input) use ($handler): void {
                             Workflow::setCurrentContext($this->scopeContext->withInput(
                                 new Input(
@@ -88,7 +90,7 @@ class Process extends Scope implements ProcessInterface
                         },
                         /** @see WorkflowInboundCallsInterceptor::validateUpdate() */
                         'validateUpdate',
-                    )($input);
+                    )($input));
                 } finally {
                     Workflow::setCurrentContext(null);
                 }
@@ -128,40 +130,40 @@ class Process extends Scope implements ProcessInterface
 
         // Configure signal handler
         $workflowInstance->getSignalDispatcher()->onSignal(
-            function (string $name, callable $handler, ValuesInterface $arguments) use ($inboundPipeline): void {
+            function (string $name, callable $handler, ValuesInterface $arguments, HeaderInterface $header) use ($inboundPipeline): void {
                 // Define Context for interceptors Pipeline
-                Workflow::setCurrentContext($this->scopeContext);
-
-                $inboundPipeline->with(
-                    function (SignalInput $input) use ($handler): void {
-                        $this->createScope(
-                            true,
-                            LoopInterface::ON_SIGNAL,
-                            $this->context->withInput(
-                                new Input($input->info, $input->arguments, $input->header),
-                            ),
-                        )->onClose(
-                            function (?\Throwable $error): void {
-                                if ($error !== null) {
-                                    // Fail process when signal scope fails
-                                    $this->complete($error);
-                                }
-                            },
-                        )->startSignal(
-                            $handler,
-                            $input->arguments,
-                            $input->signalName,
-                        );
-                    },
-                    /** @see WorkflowInboundCallsInterceptor::handleSignal() */
-                    'handleSignal',
-                )(new SignalInput(
-                    $name,
-                    $this->scopeContext->getInfo(),
-                    $arguments,
-                    $this->scopeContext->getHeader(),
-                    $this->scopeContext->isReplaying(),
-                ));
+                Facade::usingContext($this->scopeContext, function () use ($inboundPipeline, $handler, $name, $arguments, $header): void {
+                    $inboundPipeline->with(
+                        function (SignalInput $input) use ($handler): void {
+                            $this->createScope(
+                                true,
+                                LoopInterface::ON_SIGNAL,
+                                $this->context->withInput(
+                                    new Input($input->info, $input->arguments, $this->withWorkflowHeader($input->header)),
+                                ),
+                            )->onClose(
+                                function (?\Throwable $error): void {
+                                    if ($error !== null) {
+                                        // Fail process when signal scope fails
+                                        $this->complete($error);
+                                    }
+                                },
+                            )->startSignal(
+                                $handler,
+                                $input->arguments,
+                                $input->signalName,
+                            );
+                        },
+                        /** @see WorkflowInboundCallsInterceptor::handleSignal() */
+                        'handleSignal',
+                    )(new SignalInput(
+                        $name,
+                        $this->scopeContext->getInfo(),
+                        $arguments,
+                        $header,
+                        $this->scopeContext->isReplaying(),
+                    ));
+                });
             },
         );
 
@@ -186,6 +188,7 @@ class Process extends Scope implements ProcessInterface
         bool $deferred,
     ): void {
         $handler = $instance->getHandler();
+        $dynamic = $instance->getPrototype()->isDynamic();
         $instance = $context->getWorkflowInstance();
         $arguments = null;
         $values = [];
@@ -195,17 +198,20 @@ class Process extends Scope implements ProcessInterface
             //
             // Resolve arguments if #[WorkflowInit] is used
             if ($instance->getPrototype()->hasInitializer()) {
-                // Resolve args
-                $values = $handler->resolveArguments($context->getInput());
-                $arguments = EncodedValues::fromValues($values);
-                /** @psalm-suppress InaccessibleProperty */
-                $context = $context->withInput(
-                    new Input(
-                        $context->getInfo(),
-                        $arguments,
-                        $context->getHeader(),
-                    ),
-                );
+                if ($dynamic) {
+                    $values = [$context->getInput()];
+                } else {
+                    $values = $handler->resolveArguments($context->getInput());
+                    $arguments = EncodedValues::fromValues($values);
+                    /** @psalm-suppress InaccessibleProperty */
+                    $context = $context->withInput(
+                        new Input(
+                            $context->getInfo(),
+                            $arguments,
+                            $context->getHeader(),
+                        ),
+                    );
+                }
             }
 
             $this->setContext($context);
@@ -220,9 +226,13 @@ class Process extends Scope implements ProcessInterface
             $this->services->interceptorProvider
                 ->getPipeline(WorkflowInboundCallsInterceptor::class)
                 ->with(
-                    function (WorkflowInput $input) use ($context, $arguments, $handler, $deferred): void {
+                    function (WorkflowInput $input) use ($context, $arguments, $handler, $deferred, $dynamic): void {
                         // Prepare typed input if values have been changed
-                        if ($arguments === null || $input->arguments !== $context->getInput()) {
+                        if ($dynamic) {
+                            // Dynamic workflows receive the untouched argument collection so
+                            // they can interpret types that are unknown at registration time.
+                            $arguments = EncodedValues::fromValues([$input->arguments]);
+                        } elseif ($arguments === null || $input->arguments !== $context->getInput()) {
                             $arguments = EncodedValues::fromValues($handler->resolveArguments($input->arguments));
                         }
 
@@ -284,6 +294,26 @@ class Process extends Scope implements ProcessInterface
 
         $this->logRunningHandlers();
         $this->scopeContext->complete($result);
+    }
+
+    private function withWorkflowHeader(HeaderInterface $header): HeaderInterface
+    {
+        \assert($header instanceof Header);
+        if ($header->getDataConverter() === null) {
+            $header->setDataConverter($this->services->dataConverter);
+        }
+
+        $merged = $this->scopeContext->getHeader();
+        foreach ($header->toPayloadArray() as $name => $payload) {
+            $merged = $merged->withValue($name, $payload);
+        }
+
+        \assert($merged instanceof Header);
+        if ($merged->getDataConverter() === null) {
+            $merged->setDataConverter($this->services->dataConverter);
+        }
+
+        return $merged;
     }
 
     /**

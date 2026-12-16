@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Temporal\Client;
 
 use Doctrine\Common\Annotations\Reader;
+use Psr\Log\LoggerInterface;
 use JetBrains\PhpStorm\Deprecated;
 use Spiral\Attributes\AnnotationReader;
 use Spiral\Attributes\AttributeReader;
@@ -23,6 +24,9 @@ use Temporal\Api\Workflowservice\V1\GetWorkflowExecutionHistoryRequest;
 use Temporal\Api\Workflowservice\V1\ListWorkflowExecutionsRequest;
 use Temporal\Client\Common\ClientContextTrait;
 use Temporal\Client\Common\Paginator;
+use Temporal\Client\GRPC\BaseClient;
+use Temporal\Worker\Logger\StderrLogger;
+use Temporal\Common\PayloadLimitOptions;
 use Temporal\Client\GRPC\ServiceClientInterface;
 use Temporal\Client\Update\LifecycleStage;
 use Temporal\Client\Update\UpdateHandle;
@@ -49,6 +53,7 @@ use Temporal\Internal\Client\WorkflowRun;
 use Temporal\Internal\Client\WorkflowStarter;
 use Temporal\Internal\Client\WorkflowStub;
 use Temporal\Internal\Declaration\Reader\WorkflowReader;
+use Temporal\Internal\ExternalStorage\ClientExternalStorage;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Mapper\WorkflowExecutionInfoMapper;
 use Temporal\Internal\Support\Reflection;
@@ -81,6 +86,7 @@ class WorkflowClient implements WorkflowClientInterface
         ?DataConverterInterface $converter = null,
         ?PipelineProvider $interceptorProvider = null,
         ?PluginRegistry $pluginRegistry = null,
+        ?LoggerInterface $logger = null,
     ) {
         $this->pluginRegistry = $pluginRegistry ?? new PluginRegistry();
         $this->clientOptions = $options ?? new ClientOptions();
@@ -107,6 +113,12 @@ class WorkflowClient implements WorkflowClientInterface
             $this->converter = $pluginConverter;
         }
 
+        [$this->converter, $serviceClient] = ClientExternalStorage::apply(
+            $this->clientOptions,
+            $this->converter,
+            $serviceClient,
+        );
+
         // Build interceptor pipeline: merge plugin-contributed interceptors with user-provided ones
         $provider = new CompositePipelineProvider(
             $pluginContext->getInterceptors(),
@@ -115,6 +127,13 @@ class WorkflowClient implements WorkflowClientInterface
 
         $this->interceptorPipeline = $provider->getPipeline(WorkflowClientCallsInterceptor::class);
         $this->reader = new WorkflowReader($this->createReader());
+
+        if ($serviceClient instanceof BaseClient) {
+            $serviceClient = $serviceClient->withDefaultPayloadLimits(
+                $this->clientOptions->payloadLimits ?? PayloadLimitOptions::new(),
+                $logger ?? new StderrLogger(),
+            );
+        }
 
         // Set Temporal-Namespace metadata
         $context = $serviceClient->getContext();
@@ -131,8 +150,9 @@ class WorkflowClient implements WorkflowClientInterface
         ?DataConverterInterface $converter = null,
         ?PipelineProvider $interceptorProvider = null,
         ?PluginRegistry $pluginRegistry = null,
+        ?LoggerInterface $logger = null,
     ): self {
-        return new self($serviceClient, $options, $converter, $interceptorProvider, $pluginRegistry);
+        return new self($serviceClient, $options, $converter, $interceptorProvider, $pluginRegistry, $logger);
     }
 
     /**
@@ -309,6 +329,10 @@ class WorkflowClient implements WorkflowClientInterface
         ?WorkflowOptions $options = null,
     ): object {
         $workflow = $this->reader->fromClass($class);
+        $options = ($options ?? WorkflowOptions::new())->mergeWith(
+            $workflow->getMethodRetry(),
+            $workflow->getCronSchedule(),
+        );
 
         return new WorkflowProxy(
             $this,

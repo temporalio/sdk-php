@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace Temporal\Client\Schedule;
 
+use Google\Protobuf\Timestamp;
 use Temporal\Api\Schedule\V1\BackfillRequest;
 use Temporal\Client\Schedule\Policy\ScheduleOverlapPolicy;
+use Temporal\Internal\Marshaller\Meta\Marshal;
+use Temporal\Internal\Marshaller\Meta\MarshalDateTime;
+use Temporal\Internal\Marshaller\Type\EnumValueType;
 use Temporal\Internal\Support\DateTime;
 use Temporal\Internal\Traits\CloneWith;
 
@@ -23,8 +27,11 @@ final class BackfillPeriod
      * @param \DateTimeInterface $endTime End of the range to evaluate schedule in.
      */
     private function __construct(
+        #[MarshalDateTime(name: 'start_time', to: Timestamp::class)]
         public readonly \DateTimeInterface $startTime,
+        #[MarshalDateTime(name: 'end_time', to: Timestamp::class)]
         public readonly \DateTimeInterface $endTime,
+        #[Marshal(name: 'overlap_policy', type: EnumValueType::class, of: ScheduleOverlapPolicy::class)]
         public readonly ScheduleOverlapPolicy $overlapPolicy = ScheduleOverlapPolicy::Unspecified,
     ) {}
 

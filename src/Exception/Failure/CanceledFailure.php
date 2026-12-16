@@ -13,6 +13,7 @@ namespace Temporal\Exception\Failure;
 
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodedValues;
+use Temporal\DataConverter\SerializationContext;
 use Temporal\DataConverter\ValuesInterface;
 
 class CanceledFailure extends TemporalFailure
@@ -21,7 +22,7 @@ class CanceledFailure extends TemporalFailure
 
     public function __construct(string $message, ?ValuesInterface $details = null, ?\Throwable $previous = null)
     {
-        parent::__construct($message, '', $previous);
+        parent::__construct($message, $message, $previous);
         $this->details = $details ?? EncodedValues::empty();
     }
 
@@ -32,6 +33,13 @@ class CanceledFailure extends TemporalFailure
 
     public function setDataConverter(DataConverterInterface $converter): void
     {
+        parent::setDataConverter($converter);
         $this->details->setDataConverter($converter);
+        $this->details->setSerializationContext($this->getSerializationContext());
+    }
+
+    protected function applySerializationContext(?SerializationContext $context): void
+    {
+        $this->details->setSerializationContext($context);
     }
 }

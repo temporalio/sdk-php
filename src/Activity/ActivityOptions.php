@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Activity;
 
-use Carbon\CarbonInterval;
 use JetBrains\PhpStorm\Pure;
 use Temporal\Common\MethodRetry;
 use Temporal\Common\Priority;
@@ -125,8 +124,6 @@ class ActivityOptions extends Options implements ActivityOptionsInterface
      * Single-line fixed summary for this activity that will appear in UI/CLI.
      * This can be in single-line Temporal Markdown format.
      *
-     * @experimental This API is experimental and may change in the future.
-     *
      * @since RoadRunner 2025.1.2
      */
     #[Marshal(name: 'Summary')]
@@ -137,10 +134,10 @@ class ActivityOptions extends Options implements ActivityOptionsInterface
      */
     public function __construct()
     {
-        $this->scheduleToStartTimeout = CarbonInterval::seconds(0);
-        $this->scheduleToCloseTimeout = CarbonInterval::seconds(0);
-        $this->startToCloseTimeout = CarbonInterval::seconds(0);
-        $this->heartbeatTimeout = CarbonInterval::seconds(0);
+        $this->scheduleToStartTimeout = new \DateInterval('PT0S');
+        $this->scheduleToCloseTimeout = new \DateInterval('PT0S');
+        $this->startToCloseTimeout = new \DateInterval('PT0S');
+        $this->heartbeatTimeout = new \DateInterval('PT0S');
         $this->priority = Priority::new();
 
         parent::__construct();
@@ -153,8 +150,8 @@ class ActivityOptions extends Options implements ActivityOptionsInterface
     {
         $self = clone $this;
 
-        if ($retry !== null && $this->diff->isPresent($self, 'retryOptions')) {
-            $self->retryOptions = $this->retryOptions?->mergeWith($retry);
+        if ($retry !== null) {
+            $self->retryOptions = ($self->retryOptions ?? RetryOptions::new())->mergeWith($retry);
         }
 
         return $self;
@@ -323,8 +320,6 @@ class ActivityOptions extends Options implements ActivityOptionsInterface
      * Defaults to inheriting priority from the workflow that scheduled the activity.
      *
      * @return $this
-     *
-     * @internal Experimental
      */
     #[Pure]
     public function withPriority(Priority $priority): self
@@ -339,8 +334,6 @@ class ActivityOptions extends Options implements ActivityOptionsInterface
      *
      * Single-line fixed summary for this activity that will appear in UI/CLI.
      * This can be in single-line Temporal Markdown format.
-     *
-     * @experimental This API is experimental and may change in the future.
      *
      * @return $this
      */

@@ -14,6 +14,7 @@ use Temporal\Api\Workflow\V1\PendingActivityInfo;
 use Temporal\Api\Workflow\V1\PendingActivityInfo\PauseInfo;
 use Temporal\Common\Priority as PriorityDto;
 use Temporal\Common\Versioning\WorkerDeploymentVersion;
+use Temporal\DataConverter\ActivitySerializationContext;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
@@ -32,6 +33,9 @@ final class PendingActivityInfoMapper
 {
     public function __construct(
         private readonly DataConverterInterface $converter,
+        private readonly string $namespace,
+        private readonly ?string $workflowId = null,
+        private readonly ?string $workflowType = null,
     ) {}
 
     /**
@@ -46,18 +50,26 @@ final class PendingActivityInfoMapper
         $retryInterval = $message->getCurrentRetryInterval();
         $retryInterval === null or $retryInterval = DateInterval::parse($retryInterval);
 
+        $serializationContext = new ActivitySerializationContext(
+            namespace: $this->namespace,
+            workflowId: $this->workflowId,
+            workflowType: $this->workflowType,
+            activityType: $message->getActivityType()?->getName() ?? '',
+            taskQueue: $message->getActivityOptions()?->getTaskQueue()?->getName() ?? '',
+        );
+
         return new PendingActivityInfoDto(
             activityId: $message->getActivityId(),
             activityType: $activityType,
             state: PendingActivityState::from($message->getState()),
-            heartbeatDetails: $this->prepareHeartbeatDetails($message),
+            heartbeatDetails: $this->prepareHeartbeatDetails($message, $serializationContext),
             lastHeartbeatTime: $message->getLastHeartbeatTime()?->toDateTime(),
             lastStartedTime: $message->getLastStartedTime()?->toDateTime(),
             attempt: $message->getAttempt(),
             maximumAttempts: $message->getMaximumAttempts(),
             scheduledTime: $message->getScheduledTime()?->toDateTime(),
             expirationTime: $message->getExpirationTime()?->toDateTime(),
-            lastFailure: $this->prepareFailure($message->getLastFailure()),
+            lastFailure: $this->prepareFailure($message->getLastFailure(), $serializationContext),
             lastWorkerIdentity: $message->getLastWorkerIdentity(),
             currentRetryInterval: $retryInterval,
             lastAttemptCompleteTime: $message->getLastAttemptCompleteTime()?->toDateTime(),
@@ -70,33 +82,17 @@ final class PendingActivityInfoMapper
         );
     }
 
-    private function prepareHeartbeatDetails(PendingActivityInfo $message): ValuesInterface
-    {
-        $details = $message->getHeartbeatDetails();
-
-        return $details === null
-            ? EncodedValues::empty()
-            : EncodedValues::fromPayloads($details, $this->converter);
-    }
-
-    private function prepareFailure(?Failure $failure): ?TemporalFailure
-    {
-        return $failure === null
-            ? null
-            : FailureConverter::mapFailureToException($failure, $this->converter);
-    }
-
     /**
      * @psalm-suppress ArgumentTypeCoercion
      */
-    private function prepareDeploymentVersion(?WorkerDeploymentVersionMessage $version): ?WorkerDeploymentVersion
+    public function prepareDeploymentVersion(?WorkerDeploymentVersionMessage $version): ?WorkerDeploymentVersion
     {
         return $version === null
             ? null
             : WorkerDeploymentVersion::new($version->getDeploymentName(), $version->getBuildId());
     }
 
-    private function preparePriority(?PriorityMessage $priority): ?PriorityDto
+    public function preparePriority(?PriorityMessage $priority): ?PriorityDto
     {
         if ($priority === null) {
             return null;
@@ -109,6 +105,49 @@ final class PendingActivityInfoMapper
         $weight >= 0.001 && $weight <= 1000.0 and $result = $result->withFairnessWeight($weight);
 
         return $result;
+    }
+
+    /**
+     * @psalm-suppress DocblockTypeContradiction, RedundantConditionGivenDocblockType, TooManyTemplateParams
+     */
+    public function prepareRetryPolicy(RetryPolicy $policy): PendingActivityRetryPolicy
+    {
+        $initialInterval = $policy->getInitialInterval();
+        $maximumInterval = $policy->getMaximumInterval();
+
+        $nonRetryableErrorTypes = [];
+        foreach ($policy->getNonRetryableErrorTypes() as $errorType) {
+            $nonRetryableErrorTypes[] = $errorType;
+        }
+
+        return new PendingActivityRetryPolicy(
+            initialInterval: $initialInterval === null ? null : DateInterval::parse($initialInterval),
+            backoffCoefficient: $policy->getBackoffCoefficient(),
+            maximumInterval: $maximumInterval === null ? null : DateInterval::parse($maximumInterval),
+            maximumAttempts: $policy->getMaximumAttempts(),
+            nonRetryableErrorTypes: $nonRetryableErrorTypes,
+        );
+    }
+
+    private function prepareHeartbeatDetails(
+        PendingActivityInfo $message,
+        ActivitySerializationContext $context,
+    ): ValuesInterface {
+        $details = $message->getHeartbeatDetails();
+        if ($details === null) {
+            return EncodedValues::empty();
+        }
+
+        return EncodedValues::fromPayloads($details, $this->converter)->withSerializationContext($context);
+    }
+
+    private function prepareFailure(?Failure $failure, ActivitySerializationContext $context): ?TemporalFailure
+    {
+        if ($failure === null) {
+            return null;
+        }
+
+        return FailureConverter::mapFailureToException($failure, $this->converter, $context);
     }
 
     private function preparePauseInfo(?PauseInfo $pauseInfo): ?PendingActivityPauseInfo
@@ -153,28 +192,6 @@ final class PendingActivityInfoMapper
             startToCloseTimeout: $startToClose === null ? null : DateInterval::parse($startToClose),
             heartbeatTimeout: $heartbeat === null ? null : DateInterval::parse($heartbeat),
             retryPolicy: $retryPolicy === null ? null : $this->prepareRetryPolicy($retryPolicy),
-        );
-    }
-
-    /**
-     * @psalm-suppress DocblockTypeContradiction, RedundantConditionGivenDocblockType, TooManyTemplateParams
-     */
-    private function prepareRetryPolicy(RetryPolicy $policy): PendingActivityRetryPolicy
-    {
-        $initialInterval = $policy->getInitialInterval();
-        $maximumInterval = $policy->getMaximumInterval();
-
-        $nonRetryableErrorTypes = [];
-        foreach ($policy->getNonRetryableErrorTypes() as $errorType) {
-            $nonRetryableErrorTypes[] = $errorType;
-        }
-
-        return new PendingActivityRetryPolicy(
-            initialInterval: $initialInterval === null ? null : DateInterval::parse($initialInterval),
-            backoffCoefficient: $policy->getBackoffCoefficient(),
-            maximumInterval: $maximumInterval === null ? null : DateInterval::parse($maximumInterval),
-            maximumAttempts: $policy->getMaximumAttempts(),
-            nonRetryableErrorTypes: $nonRetryableErrorTypes,
         );
     }
 }
