@@ -27,6 +27,7 @@ use Temporal\Workflow\WorkflowMethod;
 
 class SdkIdentityTest extends TestCase
 {
+    private const PHP_SDK_NAME = 'temporal-php-2';
     private const ROADRUNNER_BASELINE_SDK_VERSION = '2.5.0';
     private const HEARTBEAT_WAIT_SECONDS = 15;
 
@@ -63,7 +64,7 @@ class SdkIdentityTest extends TestCase
 
         /** @var WorkerListInfo $worker */
         foreach ($response->getWorkers() as $worker) {
-            self::assertSame(SdkVersion::SDK_NAME, $worker->getSdkName());
+            self::assertSame(self::PHP_SDK_NAME, $worker->getSdkName());
             self::assertSame(self::expectedWorkerSdkVersion(), $worker->getSdkVersion());
 
             $described = $client->getServiceClient()->DescribeWorker(
@@ -83,7 +84,7 @@ class SdkIdentityTest extends TestCase
             $trace = $stub->query('__enhanced_stack_trace')?->getValue(0, EnhancedStackTrace::class);
 
             self::assertInstanceOf(EnhancedStackTrace::class, $trace);
-            self::assertSame(SdkVersion::SDK_NAME, $trace->getSdk()->getName());
+            self::assertSame(self::PHP_SDK_NAME, $trace->getSdk()->getName());
             self::assertSame(SdkVersion::getSdkVersion(), $trace->getSdk()->getVersion());
         } finally {
             $stub->signal('exit');
@@ -109,17 +110,17 @@ class SdkIdentityTest extends TestCase
         }
 
         self::assertNotSame([], $metadata, 'The workflow history has no WorkflowTaskCompleted event.');
-        self::assertSame(SdkVersion::SDK_NAME, $metadata[0]->getSdkName());
+        self::assertSame(self::PHP_SDK_NAME, $metadata[0]->getSdkName());
         self::assertSame(self::expectedWorkerSdkVersion(), $metadata[0]->getSdkVersion());
         foreach ($metadata as $item) {
-            self::assertContains($item->getSdkName(), ['', SdkVersion::SDK_NAME]);
+            self::assertContains($item->getSdkName(), ['', self::PHP_SDK_NAME]);
             self::assertContains($item->getSdkVersion(), ['', self::expectedWorkerSdkVersion()]);
         }
     }
 
     private static function assertHeartbeatReportsPhpSdk(WorkerHeartbeat $heartbeat): void
     {
-        self::assertSame(SdkVersion::SDK_NAME, $heartbeat->getSdkName());
+        self::assertSame(self::PHP_SDK_NAME, $heartbeat->getSdkName());
         self::assertSame(self::expectedWorkerSdkVersion(), $heartbeat->getSdkVersion());
     }
 

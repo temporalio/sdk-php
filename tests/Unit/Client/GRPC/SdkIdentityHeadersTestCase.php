@@ -22,6 +22,7 @@ use Temporal\Common\SdkVersion;
 
 final class SdkIdentityHeadersTestCase extends TestCase
 {
+    private const PHP_SDK_NAME = 'temporal-php-2';
     private const WORKFLOW_SERVICE = 'Temporal\Api\Workflowservice\V1';
     private const OPERATOR_SERVICE = 'Temporal\Api\Operatorservice\V1';
     private const CLOUD_SERVICE = 'Temporal\Api\Cloud\Cloudservice\V1';
@@ -74,7 +75,7 @@ final class SdkIdentityHeadersTestCase extends TestCase
 
         self::assertNotSame([], $stub->metadata);
         foreach ($stub->metadata as $metadata) {
-            self::assertSame([SdkVersion::SDK_NAME], $metadata['client-name']);
+            self::assertSame([self::PHP_SDK_NAME], $metadata['client-name']);
             self::assertSame([SdkVersion::getSdkVersion()], $metadata['client-version']);
         }
     }
@@ -90,7 +91,7 @@ final class SdkIdentityHeadersTestCase extends TestCase
 
         $metadata = $profile->toServiceClient()->getContext()->getMetadata();
 
-        self::assertSame([SdkVersion::SDK_NAME], $metadata['client-name']);
+        self::assertSame([self::PHP_SDK_NAME], $metadata['client-name']);
         self::assertSame([SdkVersion::getSdkVersion()], $metadata['client-version']);
     }
 }
