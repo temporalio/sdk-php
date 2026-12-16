@@ -117,6 +117,12 @@ class Worker implements WorkerInterface, EventListenerInterface, DispatcherInter
 
     public function registerNexusServiceImplementation(object ...$services): WorkerInterface
     {
+        if ($this->services->workflowClient === null) {
+            throw new \LogicException(
+                'Nexus services require a WorkflowClient. Pass it to the worker factory: WorkerFactory::create(client: $workflowClient).',
+            );
+        }
+
         foreach ($services as $service) {
             $prototype = $this->services->nexusServicesReader->fromHandler($service::class);
 
