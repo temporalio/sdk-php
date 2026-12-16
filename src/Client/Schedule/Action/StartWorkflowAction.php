@@ -23,7 +23,6 @@ use Temporal\Internal\Marshaller\Type\EnumValueType;
 use Temporal\Internal\Marshaller\Type\ObjectType;
 use Temporal\Internal\Support\DateInterval;
 use Temporal\Internal\Traits\CloneWith;
-use Temporal\Worker\FeatureFlags;
 use Temporal\Workflow\WorkflowType;
 
 /**
@@ -127,7 +126,7 @@ final class StartWorkflowAction extends ScheduleAction
         $this->workflowRunTimeout = new \DateInterval('PT0S');
         $this->workflowTaskTimeout = new \DateInterval('PT0S');
         $this->workflowIdReusePolicy = IdReusePolicy::Unspecified;
-        $this->retryPolicy = FeatureFlags::$omitDefaultScheduleRetryPolicy ? null : RetryOptions::new();
+        $this->retryPolicy = null;
         $this->memo = EncodedCollection::empty();
         $this->searchAttributes = EncodedCollection::empty();
         $this->header = \Temporal\Interceptor\Header::empty();

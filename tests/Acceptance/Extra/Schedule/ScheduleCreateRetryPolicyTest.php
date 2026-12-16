@@ -10,11 +10,11 @@ use Temporal\Client\Schedule\Schedule;
 use Temporal\Client\Schedule\ScheduleHandle;
 use Temporal\Client\ScheduleClientInterface;
 use Temporal\Client\WorkflowClientInterface;
+use Temporal\Common\RetryOptions;
 use Temporal\Exception\Client\WorkflowFailedException;
 use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Tests\Acceptance\App\Runtime\Feature;
 use Temporal\Tests\Acceptance\App\TestCase;
-use Temporal\Worker\FeatureFlags;
 use Temporal\Workflow;
 use Temporal\Workflow\WorkflowExecution;
 use Temporal\Workflow\WorkflowInterface;
@@ -23,12 +23,18 @@ use Temporal\Workflow\WorkflowMethod;
 class ScheduleCreateRetryPolicyTest extends TestCase
 {
     #[Test]
-    public function failedWorkflowRetriesWhenFlagIsOff(
+    public function failedWorkflowRetriesWithRetryPolicy(
         ScheduleClientInterface $scheduleClient,
         WorkflowClientInterface $workflowClient,
         Feature $feature,
     ): void {
-        $handle = self::createSchedule($scheduleClient, $feature->taskQueue, omitDefaultRetryPolicy: false);
+        $handle = $scheduleClient->createSchedule(
+            Schedule::new()->withAction(
+                StartWorkflowAction::new('Extra_Schedule_ScheduleCreateRetryPolicy')
+                    ->withTaskQueue($feature->taskQueue)
+                    ->withRetryPolicy(RetryOptions::new()->withMaximumAttempts(2)),
+            ),
+        );
 
         try {
             $this->assertSame('attempt 2', self::triggerAndGetResult($handle, $workflowClient));
@@ -38,12 +44,17 @@ class ScheduleCreateRetryPolicyTest extends TestCase
     }
 
     #[Test]
-    public function failedWorkflowDoesNotRetryWhenFlagIsOn(
+    public function failedWorkflowDoesNotRetryWithoutRetryPolicy(
         ScheduleClientInterface $scheduleClient,
         WorkflowClientInterface $workflowClient,
         Feature $feature,
     ): void {
-        $handle = self::createSchedule($scheduleClient, $feature->taskQueue, omitDefaultRetryPolicy: true);
+        $handle = $scheduleClient->createSchedule(
+            Schedule::new()->withAction(
+                StartWorkflowAction::new('Extra_Schedule_ScheduleCreateRetryPolicy')
+                    ->withTaskQueue($feature->taskQueue),
+            ),
+        );
 
         try {
             $this->expectException(WorkflowFailedException::class);
@@ -51,25 +62,6 @@ class ScheduleCreateRetryPolicyTest extends TestCase
             self::triggerAndGetResult($handle, $workflowClient);
         } finally {
             $handle->delete();
-        }
-    }
-
-    private static function createSchedule(
-        ScheduleClientInterface $client,
-        string $taskQueue,
-        bool $omitDefaultRetryPolicy,
-    ): ScheduleHandle {
-        $flagBackup = FeatureFlags::$omitDefaultScheduleRetryPolicy;
-        FeatureFlags::$omitDefaultScheduleRetryPolicy = $omitDefaultRetryPolicy;
-
-        try {
-            return $client->createSchedule(
-                Schedule::new()->withAction(
-                    StartWorkflowAction::new('Extra_Schedule_ScheduleCreateRetryPolicy')->withTaskQueue($taskQueue),
-                ),
-            );
-        } finally {
-            FeatureFlags::$omitDefaultScheduleRetryPolicy = $flagBackup;
         }
     }
 
