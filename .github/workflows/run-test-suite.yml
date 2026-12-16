@@ -32,7 +32,6 @@ jobs:
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TEMPORAL_HEADLESS: true
-      COMPOSER_ROOT_VERSION: 2.99.0
     strategy:
       fail-fast: ${{ inputs.fail-fast }}
       matrix:
