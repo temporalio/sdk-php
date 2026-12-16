@@ -7,14 +7,19 @@ namespace Temporal\Tests\Unit\Schedule;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Google\Protobuf\Duration;
 use Spiral\Attributes\AttributeReader;
+use Temporal\Api\Common\V1\Header;
+use Temporal\Api\Common\V1\WorkflowType;
 use Temporal\Api\Schedule\V1\BackfillRequest;
 use Temporal\Api\Schedule\V1\IntervalSpec as IntervalSpecMessage;
 use Temporal\Api\Schedule\V1\Range;
 use Temporal\Api\Schedule\V1\Schedule as ScheduleMessage;
+use Temporal\Api\Schedule\V1\ScheduleAction as ScheduleActionMessage;
 use Temporal\Api\Schedule\V1\SchedulePolicies as SchedulePoliciesMessage;
 use Temporal\Api\Schedule\V1\ScheduleSpec as ScheduleSpecMessage;
 use Temporal\Api\Schedule\V1\ScheduleState as ScheduleStateMessage;
 use Temporal\Api\Schedule\V1\StructuredCalendarSpec as StructuredCalendarSpecMessage;
+use Temporal\Api\Taskqueue\V1\TaskQueue;
+use Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo;
 use Temporal\Api\Workflowservice\V1\DeleteScheduleRequest;
 use Temporal\Api\Workflowservice\V1\DeleteScheduleResponse;
 use Temporal\Api\Workflowservice\V1\DescribeScheduleRequest;
@@ -360,6 +365,44 @@ class ScheduleHandleTestCase extends TestCase
         $this->assertSame(1, $spec->structuredCalendarList[0]->seconds[0]->step);
     }
 
+    public function testDescribeReadsMissingUserMetadataAsEmptyStrings(): void
+    {
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn($this->describeResponseWithoutUserMetadata());
+
+        $description = $this->createScheduleHandle(client: $clientMock)->describe();
+
+        $this->assertSame('', $description->schedule->action->userMetadata->summary);
+        $this->assertSame('', $description->schedule->action->userMetadata->details);
+    }
+
+    public function testUpdateUsingClosureAcceptsScheduleWithoutUserMetadata(): void
+    {
+        $testContext = new class {
+            public UpdateScheduleRequest $request;
+        };
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn($this->describeResponseWithoutUserMetadata());
+        $clientMock->expects($this->once())
+            ->method('UpdateSchedule')
+            ->willReturnCallback(static function (UpdateScheduleRequest $request) use ($testContext): UpdateScheduleResponse {
+                $testContext->request = $request;
+                return new UpdateScheduleResponse();
+            });
+
+        $this->createScheduleHandle(client: $clientMock)->update(
+            static fn(ScheduleUpdateInput $input): ScheduleUpdate => ScheduleUpdate::new($input->description->schedule),
+        );
+
+        $action = $testContext->request->getSchedule()->getAction()->getStartWorkflow();
+        $this->assertSame('""', $action->getUserMetadata()->getSummary()->getData());
+        $this->assertSame('""', $action->getUserMetadata()->getDetails()->getData());
+    }
+
     public function testListScheduleMatchingTimes(): void
     {
         $testContext = new class {
@@ -465,6 +508,23 @@ class ScheduleHandleTestCase extends TestCase
             BackfillPeriod::new('2021-01-03', '2021-01-04', ScheduleOverlapPolicy::BufferAll),
             new \stdClass(),
         ]);
+    }
+
+    private function describeResponseWithoutUserMetadata(): DescribeScheduleResponse
+    {
+        $startWorkflow = (new NewWorkflowExecutionInfo())
+            ->setWorkflowId('workflow-id')
+            ->setWorkflowType(new WorkflowType(['name' => 'workflow-type']))
+            ->setTaskQueue(new TaskQueue(['name' => 'task-queue']))
+            ->setHeader(new Header());
+
+        return (new DescribeScheduleResponse())->setSchedule(
+            (new ScheduleMessage())
+                ->setSpec(new ScheduleSpecMessage())
+                ->setAction((new ScheduleActionMessage())->setStartWorkflow($startWorkflow))
+                ->setPolicies(new SchedulePoliciesMessage())
+                ->setState(new ScheduleStateMessage()),
+        );
     }
 
     private function createScheduleHandle(
