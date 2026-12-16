@@ -16,9 +16,6 @@ use Temporal\Nexus\Handler\LinkCollection;
 use Temporal\Nexus\Handler\MethodCanceller;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Link;
-use Temporal\Worker\Environment\Environment;
-use Temporal\Worker\Environment\EnvironmentInterface;
-use Temporal\Worker\Transport\Command\Server\TickInfo;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -27,19 +24,10 @@ final class OperationContextTest extends TestCase
 {
     private const PAST_DEADLINE = '2025-12-31T23:59:59+00:00';
 
-    private EnvironmentInterface $env;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->env = new Environment();
-        $this->env->update(new TickInfo(time: new \DateTimeImmutable('2026-01-01T00:00:00Z')));
-    }
-
     public function testDeadline(): void
     {
         $deadline = new \DateTimeImmutable('2026-01-01T00:00:01Z');
-        $ctx = new OperationContext(service: 'service', operation: 'operation', env: $this->env, deadline: $deadline);
+        $ctx = new OperationContext(service: 'service', operation: 'operation', deadline: $deadline);
 
         self::assertSame($deadline, $ctx->deadline);
     }
@@ -47,14 +35,14 @@ final class OperationContextTest extends TestCase
     public function testLinksPassedAsExistingCollectionAreUsedAsIs(): void
     {
         $collection = new LinkCollection([new Link('shared', 't')]);
-        $ctx = new OperationContext(service: 's', operation: 'o', env: $this->env, links: $collection);
+        $ctx = new OperationContext(service: 's', operation: 'o', links: $collection);
 
         self::assertSame($collection, $ctx->links);
     }
 
     public function testMethodCancellationDegradesWithoutCanceller(): void
     {
-        $ctx = new OperationContext(service: 's', operation: 'o', env: $this->env);
+        $ctx = new OperationContext(service: 's', operation: 'o');
 
         self::assertFalse($ctx->isMethodCancelled());
         self::assertNull($ctx->getMethodCancellationReason());
@@ -72,8 +60,8 @@ final class OperationContextTest extends TestCase
 
     public function testMethodCancellationPropagatesFromCanceller(): void
     {
-        $canceller = new MethodCanceller($this->env);
-        $ctx = new OperationContext(service: 's', operation: 'o', env: $this->env, methodCanceller: $canceller);
+        $canceller = new MethodCanceller();
+        $ctx = new OperationContext(service: 's', operation: 'o', methodCanceller: $canceller);
 
         self::assertFalse($ctx->isMethodCancelled());
 
@@ -96,7 +84,6 @@ final class OperationContextTest extends TestCase
         $ctx = new OperationContext(
             service: 's',
             operation: 'o',
-            env: $this->env,
             deadline: new \DateTimeImmutable(self::PAST_DEADLINE),
         );
 
@@ -106,12 +93,11 @@ final class OperationContextTest extends TestCase
 
     public function testExplicitCancellerReasonBeatsDeadline(): void
     {
-        $canceller = new MethodCanceller($this->env);
+        $canceller = new MethodCanceller();
         $canceller->cancel('shutdown');
         $ctx = new OperationContext(
             service: 's',
             operation: 'o',
-            env: $this->env,
             deadline: new \DateTimeImmutable(self::PAST_DEADLINE),
             methodCanceller: $canceller,
         );

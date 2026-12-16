@@ -21,15 +21,13 @@ use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Internal\WorkflowRunOperationToken;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 use Temporal\Tests\Nexus\Fixtures\Service\GreetingService;
 use Temporal\Tests\Nexus\Fixtures\ServiceHandler\VoidService;
 use Temporal\Tests\Nexus\Support\BindNexusService;
 use Temporal\Tests\Nexus\Support\EncodesValues;
 use Temporal\Tests\Nexus\Support\ExceptionAssertions;
 use Temporal\Tests\Nexus\Support\MocksAsyncWorkflowClient;
-use Temporal\Worker\Environment\Environment;
-use Temporal\Worker\Environment\EnvironmentInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -45,14 +43,6 @@ final class ServiceDispatcherTest extends TestCase
     private const NS = 'sample-ns';
     private const TQ = 'sample-tq';
 
-    private EnvironmentInterface $env;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->env = new Environment();
-    }
-
     public function testSyncHandlerReturnsSyncResult(): void
     {
         $result = self::newGreetingHandler()->startOperation(
@@ -60,7 +50,7 @@ final class ServiceDispatcherTest extends TestCase
             new OperationStartDetails(requestId: 'r1'),
             self::encode('SomeUser'),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         );
 
         self::assertSame('Hello, SomeUser!', $result->value->getValue(0, 'string'));
@@ -142,11 +132,11 @@ final class ServiceDispatcherTest extends TestCase
         $handler = self::newVoidHandler();
 
         $e = self::assertThrown(HandlerException::class, fn() => $handler->startOperation(
-            new OperationContext(service: $service, operation: $operation, env: $this->env),
+            new OperationContext(service: $service, operation: $operation),
             new OperationStartDetails(requestId: 'r1'),
             EncodedValues::empty(),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         ));
 
         self::assertSame(ErrorType::NotFound, $e->errorType);
@@ -158,10 +148,10 @@ final class ServiceDispatcherTest extends TestCase
         $handler = self::newVoidHandler();
 
         $e = self::assertThrown(HandlerException::class, fn() => $handler->cancelOperation(
-            new OperationContext(service: 'VoidServiceInterface', operation: 'operation', env: $this->env),
+            new OperationContext(service: 'VoidServiceInterface', operation: 'operation'),
             new OperationCancelDetails(operationToken: 'some-token'),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         ));
 
         self::assertSame(ErrorType::NotImplemented, $e->errorType);
@@ -186,11 +176,11 @@ final class ServiceDispatcherTest extends TestCase
 
     private function newGreetingContext(string $operation): OperationContext
     {
-        return new OperationContext(service: 'GreetingServiceInterface', operation: $operation, env: $this->env);
+        return new OperationContext(service: 'GreetingServiceInterface', operation: $operation);
     }
 
-    private function asyncOperationContext(): NexusOperationContext
+    private function asyncOperationContext(): NexusOperationInfo
     {
-        return new NexusOperationContext(self::NS, self::TQ);
+        return new NexusOperationInfo(self::NS, self::TQ);
     }
 }

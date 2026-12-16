@@ -15,6 +15,8 @@ use Temporal\Nexus\Exception\InvalidArgumentException;
 
 /**
  * Service name — printable non-whitespace ASCII (Nexus spec).
+ *
+ * @internal
  */
 final class ServiceNameValidator
 {

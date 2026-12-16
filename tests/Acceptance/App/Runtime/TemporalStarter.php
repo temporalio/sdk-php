@@ -38,6 +38,7 @@ final class TemporalStarter
                 '--dynamic-config-value', 'frontend.enableExecuteMultiOperation=true',
                 '--dynamic-config-value', 'system.enableEagerWorkflowStart=true',
                 '--dynamic-config-value', 'frontend.activityAPIsEnabled=true',
+                '--dynamic-config-value', 'nexusoperation.enableStandalone=true',
                 '--dynamic-config-value', 'frontend.workerVersioningWorkflowAPIs=true',
                 '--dynamic-config-value', 'system.enableDeploymentVersions=true',
                 ...$headless ? ['--headless'] : [],

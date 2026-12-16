@@ -11,8 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Nexus\Handler;
 
-use Temporal\Worker\Environment\EnvironmentInterface;
-
 /**
  * Idempotent cancellation of an in-flight handler *method* (not the Nexus
  * operation). Optional `$deadline` auto-trips on the next inspection.
@@ -26,7 +24,6 @@ final class MethodCanceller
     private readonly \SplObjectStorage $listeners;
 
     public function __construct(
-        private readonly EnvironmentInterface $env,
         private readonly ?\DateTimeImmutable $deadline = null,
     ) {
         $this->listeners = new \SplObjectStorage();
@@ -86,7 +83,7 @@ final class MethodCanceller
         if ($this->reason !== null || $this->deadline === null) {
             return;
         }
-        if ($this->deadline > $this->env->now()) {
+        if ($this->deadline > new \DateTimeImmutable()) {
             return;
         }
         $this->cancel(self::formatDeadlineReason($this->deadline));

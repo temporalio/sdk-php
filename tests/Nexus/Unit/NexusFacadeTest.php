@@ -21,12 +21,10 @@ use Temporal\Nexus\Handler\OperationHandlerInterface;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Nexus;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 use Temporal\Tests\Nexus\Support\BindNexusService;
 use Temporal\Tests\Nexus\Support\EncodesValues;
 use Temporal\Tests\Nexus\Support\ExceptionAssertions;
-use Temporal\Worker\Environment\Environment;
-use Temporal\Worker\Environment\EnvironmentInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -86,12 +84,9 @@ final class NexusFacadeTest extends TestCase
     use EncodesValues;
     use ExceptionAssertions;
 
-    private EnvironmentInterface $env;
-
     protected function setUp(): void
     {
         parent::setUp();
-        $this->env = new Environment();
         Nexus::setCurrentContext(null);
     }
 
@@ -111,7 +106,7 @@ final class NexusFacadeTest extends TestCase
             new OperationStartDetails(requestId: 'r1'),
             self::encode('x'),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         ));
 
         self::assertSame('Nexus::getCancelDetails() called outside a cancel-operation dispatch.', $e->getMessage());
@@ -124,7 +119,7 @@ final class NexusFacadeTest extends TestCase
             $this->context('startJob'),
             new OperationCancelDetails(operationToken: 'job-42'),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         );
 
         self::assertNotNull($service->capturedCancelDetails);
@@ -141,6 +136,6 @@ final class NexusFacadeTest extends TestCase
 
     private function context(string $operation): OperationContext
     {
-        return new OperationContext(service: 'FacadeProbeService', operation: $operation, env: $this->env);
+        return new OperationContext(service: 'FacadeProbeService', operation: $operation);
     }
 }

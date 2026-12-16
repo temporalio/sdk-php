@@ -72,7 +72,7 @@ final class NexusOperationStubTestCase extends TestCase
     public static function invalidStarts(): iterable
     {
         $hint = "Call NexusOperationOptions::withEndpoint('your-endpoint') "
-            . 'before passing options to newNexusServiceStub() or newUntypedNexusOperationStub().';
+            . 'before passing options to newNexusServiceStub() or newUntypedNexusServiceStub().';
 
         yield 'no endpoint' => [
             NexusOperationOptions::new(),
@@ -106,6 +106,27 @@ final class NexusOperationStubTestCase extends TestCase
         $this->expectExceptionMessage($message);
 
         $stub->start($operation);
+    }
+
+    public function testStartRejectsMoreThanOneInput(): void
+    {
+        $requests = [];
+        $stub = $this->makeRecordingStub(
+            NexusOperationOptions::new()->withEndpoint('ep')->withService('svc'),
+            $requests,
+            new class implements WorkflowOutboundCallsInterceptor {
+                use WorkflowOutboundCallsInterceptorTrait;
+            },
+        );
+
+        try {
+            $stub->start('place-order', ['order-1', 100]);
+            self::fail('The second input was accepted.');
+        } catch (\InvalidArgumentException $e) {
+            self::assertSame('A Nexus operation accepts at most one input, 2 given.', $e->getMessage());
+        }
+
+        self::assertSame([], $requests);
     }
 
     public static function startCalls(): iterable

@@ -9,20 +9,10 @@ use PHPUnit\Framework\TestCase;
 use Temporal\Interceptor\NexusOperationInbound\CancelOperationInput;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
-use Temporal\Worker\Environment\Environment;
-use Temporal\Worker\Environment\EnvironmentInterface;
 
 #[CoversClass(CancelOperationInput::class)]
 final class CancelOperationInputTest extends TestCase
 {
-    private EnvironmentInterface $env;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->env = new Environment();
-    }
-
     public function testWithReturnsNewInstanceKeepingValues(): void
     {
         $input = $this->makeInput();
@@ -36,7 +26,7 @@ final class CancelOperationInputTest extends TestCase
     public function testWithOverridesOperationContextOnly(): void
     {
         $input = $this->makeInput();
-        $newContext = new OperationContext('other-service', 'other-operation', $this->env);
+        $newContext = new OperationContext('other-service', 'other-operation');
 
         $copy = $input->with(operationContext: $newContext);
 
@@ -58,7 +48,7 @@ final class CancelOperationInputTest extends TestCase
     private function makeInput(): CancelOperationInput
     {
         return new CancelOperationInput(
-            new OperationContext('service', 'operation', $this->env),
+            new OperationContext('service', 'operation'),
             new OperationCancelDetails('operation-token'),
         );
     }

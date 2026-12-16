@@ -157,16 +157,13 @@ class Worker implements WorkerInterface, EventListenerInterface, DispatcherInter
         // Nexus routes
         $router->add(new Router\InvokeNexusOperation(
             $this->services->nexusTaskHandler,
-            $this->services->nexusInvocations,
             $this->services->dataConverter,
             $this->services->marshaller,
-            $this->services->env,
         ));
         $router->add(new Router\CancelNexusOperation(
             $this->services->nexusTaskHandler,
             $this->services->marshaller,
         ));
-        $router->add(new Router\CancelNexusOperationMethod($this->services->nexusInvocations));
 
         return $router;
     }

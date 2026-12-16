@@ -396,6 +396,7 @@ class Scope implements CancellationScopeInterface, Destroyable
             if (!$cancellable) {
                 // non-cancellable request
                 if ($request instanceof RejectedOnCancelInterface) {
+                    $client->request(new Cancel($request->getID()), $this->scopeContext);
                     $client->reject($request, new CanceledFailure('nexus operation cancelled'));
                 }
 

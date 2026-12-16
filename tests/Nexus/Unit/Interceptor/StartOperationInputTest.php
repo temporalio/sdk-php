@@ -9,20 +9,10 @@ use PHPUnit\Framework\TestCase;
 use Temporal\Interceptor\NexusOperationInbound\StartOperationInput;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
-use Temporal\Worker\Environment\Environment;
-use Temporal\Worker\Environment\EnvironmentInterface;
 
 #[CoversClass(StartOperationInput::class)]
 final class StartOperationInputTest extends TestCase
 {
-    private EnvironmentInterface $env;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->env = new Environment();
-    }
-
     public function testWithReturnsNewInstanceKeepingValues(): void
     {
         $input = $this->makeInput();
@@ -37,7 +27,7 @@ final class StartOperationInputTest extends TestCase
     public function testWithOverridesOperationContextOnly(): void
     {
         $input = $this->makeInput();
-        $newContext = new OperationContext('other-service', 'other-operation', $this->env);
+        $newContext = new OperationContext('other-service', 'other-operation');
 
         $copy = $input->with(operationContext: $newContext);
 
@@ -72,7 +62,7 @@ final class StartOperationInputTest extends TestCase
     private function makeInput(): StartOperationInput
     {
         return new StartOperationInput(
-            new OperationContext('service', 'operation', $this->env),
+            new OperationContext('service', 'operation'),
             new OperationStartDetails('request-id'),
             'original-input',
         );

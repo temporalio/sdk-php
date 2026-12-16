@@ -1050,14 +1050,14 @@ final class Workflow extends Facade
     }
 
     /**
-     * Returns an untyped Nexus operation stub.
+     * Returns an untyped Nexus service stub.
      *
      * @throws OutOfContextException in the absence of the workflow execution context.
      */
-    public static function newUntypedNexusOperationStub(
+    public static function newUntypedNexusServiceStub(
         Workflow\NexusOperationOptions $options,
-    ): Workflow\NexusOperationStubInterface {
-        return self::getCurrentContext()->newUntypedNexusOperationStub($options);
+    ): Workflow\NexusServiceStubInterface {
+        return self::getCurrentContext()->newUntypedNexusServiceStub($options);
     }
 
     /**

@@ -20,22 +20,12 @@ use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Nexus\NexusContext;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Nexus;
-use Temporal\Nexus\NexusOperationContext;
-use Temporal\Worker\Environment\Environment;
-use Temporal\Worker\Environment\EnvironmentInterface;
+use Temporal\Nexus\NexusOperationInfo;
 
 #[CoversClass(Nexus::class)]
 #[CoversClass(NexusOperationOutboundCallsInterceptor::class)]
 final class NexusOutboundInterceptorTest extends TestCase
 {
-    private EnvironmentInterface $env;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->env = new Environment();
-    }
-
     protected function tearDown(): void
     {
         Nexus::setCurrentContext(null);
@@ -55,7 +45,7 @@ final class NexusOutboundInterceptorTest extends TestCase
                     private array &$log,
                 ) {}
 
-                public function getInfo(GetInfoInput $input, callable $next): NexusOperationContext
+                public function getInfo(GetInfoInput $input, callable $next): NexusOperationInfo
                 {
                     $this->log[] = "enter:{$this->name}";
                     $info = $next($input);
@@ -65,14 +55,14 @@ final class NexusOutboundInterceptorTest extends TestCase
             };
         };
 
-        $info = new NexusOperationContext('ns', 'tq');
+        $info = new NexusOperationInfo('ns', 'tq');
         Nexus::setCurrentContext(new NexusContext(
-            current: new OperationContext(service: 'svc', operation: 'op', env: $this->env),
+            current: new OperationContext(service: 'svc', operation: 'op'),
             operation: $info,
             outboundPipeline: Pipeline::prepare([$record('A'), $record('B')]),
         ));
 
-        $result = Nexus::getOperationContext();
+        $result = Nexus::getInfo();
 
         self::assertSame($info, $result);
         self::assertSame(['enter:A', 'enter:B', 'exit:B', 'exit:A'], $log);
@@ -83,20 +73,20 @@ final class NexusOutboundInterceptorTest extends TestCase
         $rewriting = new class implements NexusOperationOutboundCallsInterceptor {
             use NexusOperationOutboundCallsInterceptorTrait;
 
-            public function getInfo(GetInfoInput $input, callable $next): NexusOperationContext
+            public function getInfo(GetInfoInput $input, callable $next): NexusOperationInfo
             {
                 $next($input);
-                return new NexusOperationContext('rewritten-ns', 'rewritten-tq');
+                return new NexusOperationInfo('rewritten-ns', 'rewritten-tq');
             }
         };
 
         Nexus::setCurrentContext(new NexusContext(
-            current: new OperationContext(service: 'svc', operation: 'op', env: $this->env),
-            operation: new NexusOperationContext('ns', 'tq'),
+            current: new OperationContext(service: 'svc', operation: 'op'),
+            operation: new NexusOperationInfo('ns', 'tq'),
             outboundPipeline: Pipeline::prepare([$rewriting]),
         ));
 
-        $result = Nexus::getOperationContext();
+        $result = Nexus::getInfo();
 
         self::assertSame('rewritten-ns', $result->namespace);
         self::assertSame('rewritten-tq', $result->taskQueue);
@@ -104,12 +94,12 @@ final class NexusOutboundInterceptorTest extends TestCase
 
     public function testGetInfoReturnsInfoDirectlyWithoutPipeline(): void
     {
-        $info = new NexusOperationContext('ns', 'tq');
+        $info = new NexusOperationInfo('ns', 'tq');
         Nexus::setCurrentContext(new NexusContext(
-            current: new OperationContext(service: 'svc', operation: 'op', env: $this->env),
+            current: new OperationContext(service: 'svc', operation: 'op'),
             operation: $info,
         ));
 
-        self::assertSame($info, Nexus::getOperationContext());
+        self::assertSame($info, Nexus::getInfo());
     }
 }

@@ -27,6 +27,7 @@ final class Nexus extends Facade
     /**
      * Guard accessor for the active {@see NexusContext} of the current dispatch.
      *
+     * @internal
      * @throws \LogicException when called outside a Nexus operation dispatch.
      */
     public static function getCurrentContext(): NexusContext
@@ -51,11 +52,11 @@ final class Nexus extends Facade
     }
 
     /**
-     * Temporal-side context (namespace, taskQueue, workflowClient).
+     * Namespace, task queue and endpoint of the current operation.
      *
      * @throws \LogicException when called outside a Nexus operation dispatch.
      */
-    public static function getOperationContext(): NexusOperationContext
+    public static function getInfo(): NexusOperationInfo
     {
         $dispatch = self::getCurrentContext();
         $info = $dispatch->operation ?? throw new \LogicException(
@@ -72,7 +73,7 @@ final class Nexus extends Facade
              * @psalm-suppress UnusedClosureParam The terminal call ignores the empty input DTO.
              * @see \Temporal\Interceptor\NexusOperationOutboundCallsInterceptor::getInfo()
              */
-            static fn(GetInfoInput $input): NexusOperationContext => $info,
+            static fn(GetInfoInput $input): NexusOperationInfo => $info,
             'getInfo',
         )(new GetInfoInput());
     }

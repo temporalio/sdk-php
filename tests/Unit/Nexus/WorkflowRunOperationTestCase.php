@@ -24,14 +24,12 @@ use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Internal\WorkflowRunOperationToken;
 use Temporal\Nexus\Nexus;
 use Temporal\Nexus\NexusClient;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Temporal\Nexus\WorkflowRunOperation;
 use Temporal\Tests\Nexus\Fixtures\Service\GreetingService;
 use Temporal\Tests\Nexus\Support\ExceptionAssertions;
 use Temporal\Tests\Unit\AbstractUnit;
-use Temporal\Worker\Environment\Environment;
-use Temporal\Worker\Environment\EnvironmentInterface;
 use Temporal\Workflow\WorkflowExecution;
 use Temporal\Workflow\WorkflowRunInterface;
 
@@ -47,8 +45,6 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
 
     /** @var WorkflowClientInterface&MockObject */
     private WorkflowClientInterface $client;
-
-    private EnvironmentInterface $env;
 
     private ?WorkflowOptions $startOptions = null;
 
@@ -226,19 +222,18 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
 
         $service = new GreetingService(static fn(string $n): string => $n);
         $this->handlerFor($service, 'sayHello2')->cancel(
-            new OperationContext(service: 'svc', operation: 'sayHello2', env: $this->env),
+            new OperationContext(service: 'svc', operation: 'sayHello2'),
             new OperationCancelDetails(operationToken: WorkflowRunOperationToken::generate(self::NS, self::WID)),
         );
     }
 
     protected function setUp(): void
     {
-        $this->env = new Environment();
         $this->client = $this->createMock(WorkflowClientInterface::class);
         Nexus::setCurrentContext(new NexusContext(
-            operation: new NexusOperationContext(self::NS, 'tq'),
+            operation: new NexusOperationInfo(self::NS, 'tq'),
             workflowClient: $this->client,
-            current: new OperationContext(service: 'svc', operation: 'op', env: $this->env),
+            current: new OperationContext(service: 'svc', operation: 'op'),
         ));
     }
 

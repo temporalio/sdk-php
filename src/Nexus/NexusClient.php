@@ -50,7 +50,7 @@ final class NexusClient
         }
 
         $client = Nexus::getWorkflowClient();
-        $info = Nexus::getOperationContext();
+        $info = Nexus::getInfo();
         $details = $this->details;
 
         if ($options->workflowId === '') {

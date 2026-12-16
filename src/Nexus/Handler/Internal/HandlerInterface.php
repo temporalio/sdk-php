@@ -19,7 +19,7 @@ use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 
 /**
  * @internal
@@ -37,7 +37,7 @@ interface HandlerInterface
         OperationStartDetails $details,
         ValuesInterface $input,
         ?WorkflowClientInterface $workflowClient,
-        NexusOperationContext $operationContext,
+        NexusOperationInfo $operationContext,
     ): OperationStartResult;
 
     /**
@@ -50,6 +50,6 @@ interface HandlerInterface
         OperationContext $context,
         OperationCancelDetails $details,
         ?WorkflowClientInterface $workflowClient,
-        NexusOperationContext $operationContext,
+        NexusOperationInfo $operationContext,
     ): void;
 }

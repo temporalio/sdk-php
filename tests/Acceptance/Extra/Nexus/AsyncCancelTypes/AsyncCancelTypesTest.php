@@ -192,7 +192,7 @@ class CancelTypesCallerWorkflow
     {
         [$cancelType, $service, $operation] = $this->resolveScenario($scenario);
 
-        $stub = Workflow::newUntypedNexusOperationStub(
+        $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
                 ->withService($service)
@@ -221,6 +221,9 @@ class CancelTypesCallerWorkflow
             if (!$cause instanceof CanceledFailure) {
                 $causeName = $cause === null ? 'null' : $cause::class;
                 return "wrong-cause:{$causeName}";
+            }
+            if ($scenario === 'abandon') {
+                yield Workflow::timer(CarbonInterval::seconds(8));
             }
             return 'ok';
         }

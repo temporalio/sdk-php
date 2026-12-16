@@ -148,7 +148,7 @@ class AsyncFailureCallerWorkflow
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncFailure_Caller')]
     public function run(string $endpoint, string $operation)
     {
-        $stub = Workflow::newUntypedNexusOperationStub(
+        $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
                 ->withService('AsyncFailureService')

@@ -309,7 +309,7 @@ class CancelCallerWorkflow
     #[WorkflowMethod(name: 'Extra_Nexus_Interceptor_CancelCaller')]
     public function run(string $endpoint, string $handlerWorkflowId)
     {
-        $stub = Workflow::newUntypedNexusOperationStub(
+        $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
                 ->withService('InterceptorCancelService')
@@ -350,7 +350,7 @@ class OutboundCallerWorkflow
             ->withService('OutboundEchoService')
             ->withScheduleToCloseTimeout(CarbonInterval::seconds(10));
 
-        $untyped = Workflow::newUntypedNexusOperationStub($options);
+        $untyped = Workflow::newUntypedNexusServiceStub($options);
         $handle = yield $untyped->start('echo', ['untyped-start'], 'string');
 
         return [

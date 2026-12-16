@@ -12,7 +12,7 @@ use Temporal\Nexus\Handler\Internal\ServiceDispatcher;
 use Temporal\Nexus\Header;
 use Temporal\Nexus\Nexus;
 use Temporal\Nexus\NexusClient;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 
 final class NexusDependencyTest extends TestCase
 {
@@ -30,7 +30,7 @@ final class NexusDependencyTest extends TestCase
         ServiceDispatcher::class,
         Nexus::class,
         Header::class,
-        NexusOperationContext::class,
+        NexusOperationInfo::class,
         NexusClient::class,
     ];
 

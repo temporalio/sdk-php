@@ -113,7 +113,7 @@ class TimeoutCallerWorkflow
     #[WorkflowMethod(name: 'Extra_Nexus_Timeout_Caller')]
     public function run(string $endpoint, string $operation)
     {
-        $stub = Workflow::newUntypedNexusOperationStub(
+        $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
                 ->withService('TimeoutService')

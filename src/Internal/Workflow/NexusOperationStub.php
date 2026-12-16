@@ -30,9 +30,9 @@ use Temporal\Workflow;
 use Temporal\Workflow\NexusOperationCancellationType;
 use Temporal\Workflow\NexusOperationHandle;
 use Temporal\Workflow\NexusOperationOptions;
-use Temporal\Workflow\NexusOperationStubInterface;
+use Temporal\Workflow\NexusServiceStubInterface;
 
-class NexusOperationStub implements NexusOperationStubInterface
+class NexusOperationStub implements NexusServiceStubInterface
 {
     /**
      * @param MarshallerInterface<array> $marshaller
@@ -93,6 +93,7 @@ class NexusOperationStub implements NexusOperationStubInterface
         $service = $options->service;
         $operation = $input->operation;
         $this->assertOperationParams($endpoint, $service, $operation);
+        $this->assertSingleInput($input->args);
 
         $startRequest = new ExecuteNexusOperation(
             endpoint: $endpoint,
@@ -159,11 +160,21 @@ class NexusOperationStub implements NexusOperationStubInterface
         );
     }
 
+    private function assertSingleInput(array $args): void
+    {
+        if (\count($args) > 1) {
+            throw new \InvalidArgumentException(\sprintf(
+                'A Nexus operation accepts at most one input, %d given.',
+                \count($args),
+            ));
+        }
+    }
+
     private function assertOperationParams(string $endpoint, string $service, string $operation): void
     {
         if ($endpoint === '') {
             throw new \InvalidArgumentException(\sprintf(
-                "Nexus stub for %s has no endpoint set. Call NexusOperationOptions::withEndpoint('your-endpoint') before passing options to newNexusServiceStub() or newUntypedNexusOperationStub().",
+                "Nexus stub for %s has no endpoint set. Call NexusOperationOptions::withEndpoint('your-endpoint') before passing options to newNexusServiceStub() or newUntypedNexusServiceStub().",
                 $service !== '' ? "service '{$service}'" : 'this operation',
             ));
         }

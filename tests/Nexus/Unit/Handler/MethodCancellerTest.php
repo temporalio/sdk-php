@@ -13,32 +13,18 @@ namespace Temporal\Tests\Nexus\Unit\Handler;
 
 use Temporal\Nexus\Handler\ClosureMethodCancellationListener;
 use Temporal\Nexus\Handler\MethodCanceller;
-use Temporal\Worker\Environment\Environment;
-use Temporal\Worker\Environment\EnvironmentInterface;
-use Temporal\Worker\Transport\Command\Server\TickInfo;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(MethodCanceller::class)]
 final class MethodCancellerTest extends TestCase
 {
-    private const NOW = '2026-01-01T00:00:00+00:00';
     private const PAST_DEADLINE = '2025-12-31T23:59:59+00:00';
-    private const FUTURE_DEADLINE = '2026-01-01T01:00:00+00:00';
     private const PAST_DEADLINE_REASON = 'deadline exceeded (2025-12-31T23:59:59+00:00)';
-
-    private EnvironmentInterface $env;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->env = new Environment();
-        $this->env->update(new TickInfo(time: new \DateTimeImmutable(self::NOW)));
-    }
 
     public function testNotCancelledByDefault(): void
     {
-        $canceller = new MethodCanceller($this->env);
+        $canceller = new MethodCanceller();
 
         self::assertFalse($canceller->isCancelled());
         self::assertNull($canceller->getReason());
@@ -46,7 +32,7 @@ final class MethodCancellerTest extends TestCase
 
     public function testCancelSetsReason(): void
     {
-        $canceller = new MethodCanceller($this->env);
+        $canceller = new MethodCanceller();
         $canceller->cancel('deadline exceeded');
 
         self::assertTrue($canceller->isCancelled());
@@ -55,7 +41,7 @@ final class MethodCancellerTest extends TestCase
 
     public function testCancelIsIdempotent(): void
     {
-        $canceller = new MethodCanceller($this->env);
+        $canceller = new MethodCanceller();
         $count = 0;
         $canceller->addListener(ClosureMethodCancellationListener::fromCallable(
             static function () use (&$count): void {
@@ -72,7 +58,7 @@ final class MethodCancellerTest extends TestCase
 
     public function testListenersInvokedInRegistrationOrder(): void
     {
-        $canceller = new MethodCanceller($this->env);
+        $canceller = new MethodCanceller();
         $order = [];
         $canceller->addListener(ClosureMethodCancellationListener::fromCallable(
             static function () use (&$order): void {
@@ -92,7 +78,7 @@ final class MethodCancellerTest extends TestCase
 
     public function testListenerAddedAfterCancelInvokedImmediately(): void
     {
-        $canceller = new MethodCanceller($this->env);
+        $canceller = new MethodCanceller();
         $canceller->cancel('gone');
 
         $fired = false;
@@ -107,7 +93,7 @@ final class MethodCancellerTest extends TestCase
 
     public function testRemovedListenerNotInvoked(): void
     {
-        $canceller = new MethodCanceller($this->env);
+        $canceller = new MethodCanceller();
         $invoked = false;
         $listener = ClosureMethodCancellationListener::fromCallable(
             static function () use (&$invoked): void {
@@ -124,7 +110,7 @@ final class MethodCancellerTest extends TestCase
 
     public function testDeadlineNotExpiredYet(): void
     {
-        $canceller = new MethodCanceller($this->env, new \DateTimeImmutable(self::FUTURE_DEADLINE));
+        $canceller = new MethodCanceller(new \DateTimeImmutable('+1 hour'));
 
         self::assertFalse($canceller->isCancelled());
         self::assertNull($canceller->getReason());
@@ -132,7 +118,7 @@ final class MethodCancellerTest extends TestCase
 
     public function testExpiredDeadlineAutoCancelsOnIsCancelled(): void
     {
-        $canceller = new MethodCanceller($this->env, new \DateTimeImmutable(self::PAST_DEADLINE));
+        $canceller = new MethodCanceller(new \DateTimeImmutable(self::PAST_DEADLINE));
 
         self::assertTrue($canceller->isCancelled());
         self::assertSame(self::PAST_DEADLINE_REASON, $canceller->getReason());
@@ -140,7 +126,7 @@ final class MethodCancellerTest extends TestCase
 
     public function testExpiredDeadlineAutoCancelsOnGetReason(): void
     {
-        $canceller = new MethodCanceller($this->env, new \DateTimeImmutable(self::PAST_DEADLINE));
+        $canceller = new MethodCanceller(new \DateTimeImmutable(self::PAST_DEADLINE));
 
         self::assertSame(self::PAST_DEADLINE_REASON, $canceller->getReason());
         self::assertTrue($canceller->isCancelled());
@@ -148,7 +134,8 @@ final class MethodCancellerTest extends TestCase
 
     public function testListenerFiresOnDeadlineTrip(): void
     {
-        $canceller = new MethodCanceller($this->env, new \DateTimeImmutable('2026-01-01T00:00:00.100Z'));
+        $deadline = new \DateTimeImmutable('+200 milliseconds');
+        $canceller = new MethodCanceller($deadline);
 
         $fired = false;
         $canceller->addListener(ClosureMethodCancellationListener::fromCallable(
@@ -159,16 +146,16 @@ final class MethodCancellerTest extends TestCase
         self::assertFalse($canceller->isCancelled());
         self::assertFalse($fired);
 
-        $this->env->update(new TickInfo(time: new \DateTimeImmutable('2026-01-01T00:00:01Z')));
+        \usleep(250_000);
 
         self::assertTrue($canceller->isCancelled());
         self::assertTrue($fired);
-        self::assertSame('deadline exceeded (2026-01-01T00:00:00+00:00)', $canceller->getReason());
+        self::assertSame("deadline exceeded ({$deadline->format(\DATE_ATOM)})", $canceller->getReason());
     }
 
     public function testExplicitCancelWinsOverDeadline(): void
     {
-        $canceller = new MethodCanceller($this->env, new \DateTimeImmutable(self::PAST_DEADLINE));
+        $canceller = new MethodCanceller(new \DateTimeImmutable(self::PAST_DEADLINE));
 
         $canceller->cancel('shutdown');
 
@@ -177,7 +164,7 @@ final class MethodCancellerTest extends TestCase
 
     public function testAddListenerOnAlreadyExpiredDeadlineInvokesImmediately(): void
     {
-        $canceller = new MethodCanceller($this->env, new \DateTimeImmutable(self::PAST_DEADLINE));
+        $canceller = new MethodCanceller(new \DateTimeImmutable(self::PAST_DEADLINE));
 
         $fired = false;
         $canceller->addListener(ClosureMethodCancellationListener::fromCallable(

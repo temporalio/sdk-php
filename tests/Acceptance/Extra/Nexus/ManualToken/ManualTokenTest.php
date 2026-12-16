@@ -180,7 +180,7 @@ class TokenCallerWorkflow
     #[WorkflowMethod(name: 'Extra_Nexus_ManualToken_TokenCaller')]
     public function run(string $endpoint, string $input)
     {
-        $stub = Workflow::newUntypedNexusOperationStub(
+        $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
                 ->withService('ManualTokenAcceptanceService')
@@ -204,7 +204,7 @@ class CancelCallerWorkflow
     #[WorkflowMethod(name: 'Extra_Nexus_ManualToken_CancelCaller')]
     public function run(string $endpoint, string $operation, string $input)
     {
-        $stub = Workflow::newUntypedNexusOperationStub(
+        $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
                 ->withService('ManualTokenAcceptanceService')

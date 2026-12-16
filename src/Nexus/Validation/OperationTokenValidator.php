@@ -15,6 +15,8 @@ use Temporal\Nexus\Exception\InvalidArgumentException;
 
 /**
  * Operation token — printable non-whitespace ASCII (Nexus spec).
+ *
+ * @internal
  */
 final class OperationTokenValidator
 {

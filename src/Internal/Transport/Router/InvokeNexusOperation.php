@@ -19,13 +19,10 @@ use Temporal\DataConverter\EncodedValues;
 use Temporal\Common\Uuid;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Internal\Marshaller\MarshallerInterface;
-use Temporal\Internal\Nexus\NexusInvocationRegistry;
 use Temporal\Internal\Nexus\NexusLinkConverter;
 use Temporal\Internal\Nexus\NexusTaskHandler;
-use Temporal\Nexus\Handler\MethodCanceller;
 use Temporal\Nexus\LinkParser;
-use Temporal\Nexus\NexusOperationContext;
-use Temporal\Worker\Environment\EnvironmentInterface;
+use Temporal\Nexus\NexusOperationInfo;
 use Temporal\Worker\Transport\Command\Client\CommandResponse;
 use Temporal\Worker\Transport\Command\ServerRequestInterface;
 
@@ -35,33 +32,20 @@ final class InvokeNexusOperation extends Route
 
     public function __construct(
         private readonly NexusTaskHandler $taskHandler,
-        private readonly NexusInvocationRegistry $invocations,
         private readonly DataConverterInterface $dataConverter,
         private readonly MarshallerInterface $marshaller,
-        private readonly EnvironmentInterface $env,
     ) {}
 
     public function handle(ServerRequestInterface $request, array $headers, Deferred $resolver): void
     {
         $options = $request->getOptions();
-        $invocationId = (int) ($options['invocationId'] ?? 0);
-        $operationContext = $this->marshaller->unmarshal($options, new NexusOperationContext());
-
-        $canceller = null;
-        if ($invocationId !== 0) {
-            $canceller = new MethodCanceller(
-                $this->env,
-                NexusTaskHandler::deadlineFromHeaders((array) ($options['headers'] ?? [])),
-            );
-            $this->invocations->register($invocationId, $canceller);
-        }
+        $operationContext = $this->marshaller->unmarshal($options, new NexusOperationInfo());
 
         try {
             $protoRequest = self::buildProtoRequest($options, $request->getPayloads());
             $response = $this->taskHandler->handleStartOperation(
                 $protoRequest,
                 $operationContext,
-                $canceller,
             );
 
             $startResponse = $response->getStartOperation();
@@ -100,10 +84,6 @@ final class InvokeNexusOperation extends Route
             ));
         } catch (\Throwable $e) {
             $resolver->reject($e);
-        } finally {
-            if ($invocationId !== 0) {
-                $this->invocations->unregister($invocationId);
-            }
         }
     }
 
@@ -112,12 +92,12 @@ final class InvokeNexusOperation extends Route
      */
     private static function buildProtoRequest(array $options, ValuesInterface $payloads): Request
     {
-        $requestId = ((string) ($options['requestId'] ?? '')) ?: Uuid::v4();
+        $requestId = (string) ($options['requestId'] ?? '');
 
         $startRequest = (new StartOperationRequest())
             ->setService((string) ($options['service'] ?? ''))
             ->setOperation((string) ($options['operation'] ?? ''))
-            ->setRequestId($requestId)
+            ->setRequestId($requestId === '' ? Uuid::v4() : $requestId)
             ->setCallback((string) ($options['callback'] ?? ''))
             ->setCallbackHeader((array) ($options['callbackHeaders'] ?? []))
             ->setLinks(NexusLinkConverter::toNexusProtoLinks(

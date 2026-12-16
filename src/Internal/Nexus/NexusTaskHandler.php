@@ -16,7 +16,6 @@ use Temporal\Nexus\Exception\InvalidArgumentException;
 use Temporal\Nexus\Exception\OperationException;
 use Temporal\Nexus\Exception\RetryBehavior;
 use Temporal\Nexus\Handler\AsyncOperationStartResult;
-use Temporal\Nexus\Handler\MethodCanceller;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
@@ -24,7 +23,7 @@ use Temporal\Nexus\Handler\Internal\ServiceDispatcher;
 use Temporal\Nexus\Handler\SyncOperationStartResult;
 use Temporal\Nexus\Header as NexusHeader;
 use Temporal\Nexus\LinkParser;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 use Temporal\Api\Nexus\V1\CancelOperationRequest;
 use Temporal\Api\Nexus\V1\CancelOperationResponse;
 use Temporal\Api\Nexus\V1\Request;
@@ -40,7 +39,6 @@ use Temporal\Internal\Declaration\Prototype\NexusServiceCollection;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Nexus\Exception\ErrorType;
-use Temporal\Worker\Environment\EnvironmentInterface;
 
 /**
  * Bridges Temporal RoadRunner tasks to the Nexus SDK ServiceDispatcher; ServiceDispatcher is built lazily.
@@ -52,7 +50,6 @@ final class NexusTaskHandler
     public function __construct(
         private readonly NexusServiceCollection $repository,
         private readonly DataConverterInterface $dataConverter,
-        private readonly EnvironmentInterface $env,
         private readonly PipelineProvider $interceptorProvider = new SimplePipelineProvider(),
         private readonly ?WorkflowClientInterface $workflowClient = null,
     ) {}
@@ -82,8 +79,7 @@ final class NexusTaskHandler
 
     public function handleStartOperation(
         Request $request,
-        NexusOperationContext $operationContext,
-        ?MethodCanceller $methodCanceller = null,
+        NexusOperationInfo $operationContext,
     ): Response {
         $startRequest = $request->getStartOperation();
         \assert($startRequest instanceof StartOperationRequest);
@@ -105,8 +101,6 @@ final class NexusTaskHandler
             operation: $startRequest->getOperation(),
             headers: $headers,
             deadline: self::deadlineFromHeaders($headers),
-            methodCanceller: $methodCanceller,
-            env: $this->env,
         );
 
         $input = EncodedValues::fromPayload($startRequest->getPayload(), $this->dataConverter);
@@ -173,7 +167,7 @@ final class NexusTaskHandler
 
     public function handleCancelOperation(
         Request $request,
-        NexusOperationContext $operationContext,
+        NexusOperationInfo $operationContext,
     ): Response {
         $cancelRequest = $request->getCancelOperation();
         \assert($cancelRequest instanceof CancelOperationRequest);
@@ -188,7 +182,6 @@ final class NexusTaskHandler
             operation: $cancelRequest->getOperation(),
             headers: $headers,
             deadline: self::deadlineFromHeaders($headers),
-            env: $this->env,
         );
 
         $token = $cancelRequest->getOperationToken();

@@ -12,7 +12,6 @@ declare(strict_types=1);
 namespace Temporal\Nexus\Handler;
 
 use Temporal\Nexus\Link;
-use Temporal\Worker\Environment\EnvironmentInterface;
 
 /**
  * Context for operation handling.
@@ -30,7 +29,6 @@ final class OperationContext
     public function __construct(
         public readonly string $service,
         public readonly string $operation,
-        EnvironmentInterface $env,
         array|HeaderCollection $headers = [],
         public readonly ?\DateTimeImmutable $deadline = null,
         array|LinkCollection $links = [],
@@ -39,7 +37,7 @@ final class OperationContext
         $this->headers = $headers instanceof HeaderCollection ? $headers : new HeaderCollection($headers);
         $this->links = $links instanceof LinkCollection ? $links : new LinkCollection($links);
         $this->methodCanceller = $methodCanceller
-            ?? ($deadline !== null ? new MethodCanceller($env, $deadline) : null);
+            ?? ($deadline !== null ? new MethodCanceller($deadline) : null);
     }
 
     /**

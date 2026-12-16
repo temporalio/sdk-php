@@ -23,11 +23,10 @@ use Temporal\Nexus\Exception\RetryBehavior;
 use Temporal\Nexus\Handler\Internal\ServiceDispatcher;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 use Temporal\Tests\Nexus\Fixtures\Service\ThrowingGreetingService;
 use Temporal\Tests\Nexus\Support\BindNexusService;
 use Temporal\Tests\Nexus\Support\ExceptionAssertions;
-use Temporal\Worker\Environment\Environment;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -77,7 +76,7 @@ final class ServiceDispatcherSerdeErrorsTest extends TestCase
             new OperationStartDetails(requestId: 'r1'),
             EncodedValues::fromValues(['anything'], $converter),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         );
     }
 
@@ -98,7 +97,7 @@ final class ServiceDispatcherSerdeErrorsTest extends TestCase
             new OperationStartDetails(requestId: 'r1'),
             EncodedValues::fromValues(['anything'], $converter),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         ));
 
         self::assertSame(ErrorType::Unauthorized, $e->errorType);
@@ -117,7 +116,7 @@ final class ServiceDispatcherSerdeErrorsTest extends TestCase
             new OperationStartDetails(requestId: 'r1'),
             EncodedValues::fromPayloads(new Payloads(['payloads' => [$payload]]), $converter),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         ));
     }
 
@@ -131,7 +130,7 @@ final class ServiceDispatcherSerdeErrorsTest extends TestCase
 
     private function newContext(): OperationContext
     {
-        return new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello1', env: new Environment());
+        return new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello1');
     }
 
     private static function failingDeserializeConverter(): DataConverterInterface

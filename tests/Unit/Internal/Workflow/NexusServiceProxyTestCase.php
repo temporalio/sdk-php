@@ -75,7 +75,7 @@ final class NexusServiceProxyTestCase extends TestCase
     private function makeContext(array &$calls): WorkflowContext
     {
         $ctx = $this->createMock(WorkflowContext::class);
-        $ctx->method('newUntypedNexusOperationStub')
+        $ctx->method('newUntypedNexusServiceStub')
             ->willReturnCallback(static function (NexusOperationOptions $options) use (&$calls) {
                 return new class($options, $calls) extends NexusOperationStub {
                     public function __construct(

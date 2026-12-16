@@ -173,7 +173,7 @@ class SyncFailureCallerWorkflow
     #[WorkflowMethod(name: 'Extra_Nexus_SyncFailure_Caller')]
     public function run(string $endpoint, string $service, array $operations)
     {
-        $stub = Workflow::newUntypedNexusOperationStub(
+        $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
                 ->withService($service)

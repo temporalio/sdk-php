@@ -14,7 +14,7 @@ namespace Temporal\Interceptor;
 use Temporal\Interceptor\NexusOperationOutbound\GetInfoInput;
 use Temporal\Interceptor\Trait\NexusOperationOutboundCallsInterceptorTrait;
 use Temporal\Internal\Interceptor\Interceptor;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 
 /**
  * It's recommended to use `NexusOperationOutboundCallsInterceptorTrait` when implementing this
@@ -26,7 +26,7 @@ use Temporal\Nexus\NexusOperationContext;
  * {
  *     use NexusOperationOutboundCallsInterceptorTrait;
  *
- *     public function getInfo(GetInfoInput $input, callable $next): NexusOperationContext
+ *     public function getInfo(GetInfoInput $input, callable $next): NexusOperationInfo
  *     {
  *         $info = $next($input);
  *
@@ -40,9 +40,9 @@ use Temporal\Nexus\NexusOperationContext;
 interface NexusOperationOutboundCallsInterceptor extends Interceptor
 {
     /**
-     * Intercepts the call to read the Nexus operation info ({@see \Temporal\Nexus\Nexus::getOperationContext()}).
+     * Intercepts the call to read the Nexus operation info ({@see \Temporal\Nexus\Nexus::getInfo()}).
      *
-     * @param callable(GetInfoInput): NexusOperationContext $next
+     * @param callable(GetInfoInput): NexusOperationInfo $next
      */
-    public function getInfo(GetInfoInput $input, callable $next): NexusOperationContext;
+    public function getInfo(GetInfoInput $input, callable $next): NexusOperationInfo;
 }

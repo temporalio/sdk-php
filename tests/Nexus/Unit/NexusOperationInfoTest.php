@@ -11,26 +11,28 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Nexus\Unit;
 
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(NexusOperationContext::class)]
-final class NexusOperationContextTest extends TestCase
+#[CoversClass(NexusOperationInfo::class)]
+final class NexusOperationInfoTest extends TestCase
 {
     public function testConstructStoresFields(): void
     {
-        $ctx = new NexusOperationContext('ns', 'tq');
+        $ctx = new NexusOperationInfo('ns', 'tq', 'ep');
 
         self::assertSame('ns', $ctx->namespace);
         self::assertSame('tq', $ctx->taskQueue);
+        self::assertSame('ep', $ctx->endpoint);
     }
 
     public function testDefaultsAreEmpty(): void
     {
-        $ctx = new NexusOperationContext();
+        $ctx = new NexusOperationInfo();
 
         self::assertSame('', $ctx->namespace);
         self::assertSame('', $ctx->taskQueue);
+        self::assertSame('', $ctx->endpoint);
     }
 }

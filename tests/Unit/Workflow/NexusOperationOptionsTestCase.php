@@ -63,6 +63,11 @@ final class NexusOperationOptionsTestCase extends AbstractDTOMarshalling
             static fn(NexusOperationOptions $o) => $o->cancellationType,
             NexusOperationCancellationType::WaitCompleted,
         ];
+        yield 'summary' => [
+            static fn(NexusOperationOptions $o) => $o->withSummary('Greet the world'),
+            static fn(NexusOperationOptions $o) => $o->summary,
+            'Greet the world',
+        ];
     }
 
     #[DataProvider('setters')]
@@ -116,5 +121,12 @@ final class NexusOperationOptionsTestCase extends AbstractDTOMarshalling
 
         self::assertSame(5_000_000_000, $marshalled['scheduleToStartTimeout']);
         self::assertSame(10_000_000_000, $marshalled['startToCloseTimeout']);
+    }
+
+    public function testMarshalsSummaryUnderWireKey(): void
+    {
+        $marshalled = $this->marshal(NexusOperationOptions::new()->withSummary('Greet the world'));
+
+        self::assertSame('Greet the world', $marshalled['summary']);
     }
 }

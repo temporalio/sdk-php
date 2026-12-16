@@ -13,7 +13,7 @@ namespace Temporal\Interceptor\Trait;
 
 use Temporal\Interceptor\NexusOperationOutbound\GetInfoInput;
 use Temporal\Interceptor\NexusOperationOutboundCallsInterceptor;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 
 /**
  * Trait that provides a default interceptor implementation.
@@ -29,7 +29,7 @@ trait NexusOperationOutboundCallsInterceptorTrait
      *
      * @see NexusOperationOutboundCallsInterceptor::getInfo()
      */
-    public function getInfo(GetInfoInput $input, callable $next): NexusOperationContext
+    public function getInfo(GetInfoInput $input, callable $next): NexusOperationInfo
     {
         return $next($input);
     }

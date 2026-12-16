@@ -10,7 +10,6 @@ use Temporal\Internal\Declaration\Prototype\NexusServiceCollection;
 use Temporal\Internal\Declaration\Reader\NexusServiceReader;
 use Temporal\Internal\Marshaller\Mapper\AttributeMapperFactory;
 use Temporal\Internal\Marshaller\Marshaller;
-use Temporal\Internal\Nexus\NexusInvocationRegistry;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
 use Temporal\Nexus\Attribute\ServiceHandler;
@@ -33,7 +32,6 @@ use Temporal\Internal\Transport\Router\InvokeNexusOperation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Temporal\Tests\Nexus\Support\ExceptionAssertions;
 use Temporal\Tests\Unit\AbstractUnit;
-use Temporal\Worker\Environment\Environment;
 use Temporal\Worker\Transport\Command\Client\CommandResponse;
 use Temporal\Worker\Transport\Command\Server\ServerRequest;
 use Temporal\Worker\Transport\Command\Server\TickInfo;
@@ -67,6 +65,15 @@ interface EchoServiceInterface
 
     #[Operation]
     public function reportHeaders(string $input): string;
+
+    #[Operation]
+    public function reportRequestId(string $input): string;
+
+    #[Operation]
+    public function reportEndpoint(string $input): string;
+
+    #[Operation]
+    public function waitForDeadline(string $input): string;
 }
 
 final class EchoAsyncHandler implements OperationHandlerInterface
@@ -184,6 +191,28 @@ class EchoServiceImpl
         ], \JSON_THROW_ON_ERROR);
     }
 
+    public function reportRequestId(string $input): string
+    {
+        return Nexus::getStartDetails()->requestId;
+    }
+
+    public function reportEndpoint(string $input): string
+    {
+        return Nexus::getInfo()->endpoint;
+    }
+
+    public function waitForDeadline(string $input): string
+    {
+        $context = Nexus::getCurrentOperationContext();
+        $before = $context->isMethodCancelled();
+        \usleep(250_000);
+        return \sprintf(
+            'before=%s;after=%s',
+            \json_encode($before),
+            \json_encode($context->isMethodCancelled()),
+        );
+    }
+
     public function reportHeaders(string $input): string
     {
         $parts = [];
@@ -205,8 +234,6 @@ final class NexusOperationRoutesTestCase extends AbstractUnit
     private CancelNexusOperation $cancelRoute;
     private DataConverter $dataConverter;
     private EchoServiceImpl $serviceImpl;
-    private Environment $env;
-    private NexusInvocationRegistry $invocationRegistry;
 
     public function testInvokeRouteName(): void
     {
@@ -283,21 +310,25 @@ final class NexusOperationRoutesTestCase extends AbstractUnit
         self::assertSame('authorization=Bearer token123', $this->decodePayload($reply));
     }
 
-    public function testInvocationIsUnregisteredAfterSuccessfulStart(): void
+    public function testEndpointReachesTheHandler(): void
     {
-        $this->invoke(['operation' => 'echo', 'invocationId' => 7], 'x');
+        $reply = $this->invoke(['operation' => 'reportEndpoint', 'namespace' => 'default', 'taskQueue' => 'tq', 'endpoint' => 'greeting-endpoint'], 'x');
 
-        self::assertNull($this->invocationRegistry->get(7));
+        self::assertSame('greeting-endpoint', $this->decodePayload($reply));
     }
 
-    public function testInvocationIsUnregisteredAfterFailedStart(): void
+    public static function requestIds(): iterable
     {
-        self::assertThrown(
-            OperationException::class,
-            fn() => $this->invoke(['operation' => 'failOp', 'invocationId' => 7], 'x'),
-        );
+        yield 'zero' => ['0'];
+        yield 'text' => ['req-42'];
+    }
 
-        self::assertNull($this->invocationRegistry->get(7));
+    #[DataProvider('requestIds')]
+    public function testRequestIdReachesTheHandlerUnchanged(string $requestId): void
+    {
+        $reply = $this->invoke(['operation' => 'reportRequestId', 'requestId' => $requestId], 'x');
+
+        self::assertSame($requestId, $this->decodePayload($reply));
     }
 
     public function testCallerLinksPropagateFromOptionsToHandler(): void
@@ -346,14 +377,14 @@ final class NexusOperationRoutesTestCase extends AbstractUnit
         self::assertSame($message, $e->getMessage());
     }
 
-    public function testHandlerObservesDeadlineTripViaEnvNow(): void
+    public function testDeadlineCancelsTheRunningHandler(): void
     {
-        $this->env->update(new TickInfo(new \DateTimeImmutable('+1 hour')));
+        $reply = $this->invoke([
+            'operation' => 'waitForDeadline',
+            'headers' => ['Request-Timeout' => '200ms'],
+        ], 'x');
 
-        $result = $this->pollCancellation('1s');
-
-        self::assertTrue($result['cancelled']);
-        self::assertSame("deadline exceeded ({$result['deadline']})", $result['reason']);
+        self::assertSame('before=false;after=true', $this->decodePayload($reply));
     }
 
     public function testHandlerSeesNoCancellationBeforeDeadline(): void
@@ -397,21 +428,17 @@ final class NexusOperationRoutesTestCase extends AbstractUnit
     {
         $this->dataConverter = DataConverter::createDefault();
         $this->serviceImpl = new EchoServiceImpl();
-        $this->env = new Environment();
 
         $reader = new NexusServiceReader(new AttributeReader());
         $repository = new NexusServiceCollection();
         $repository->add($reader->fromHandler($this->serviceImpl::class)->withInstance($this->serviceImpl), false);
 
-        $taskHandler = new NexusTaskHandler($repository, $this->dataConverter, $this->env);
+        $taskHandler = new NexusTaskHandler($repository, $this->dataConverter);
         $marshaller = new Marshaller(new AttributeMapperFactory(new AttributeReader()));
-        $this->invocationRegistry = new NexusInvocationRegistry();
         $this->invokeRoute = new InvokeNexusOperation(
             $taskHandler,
-            $this->invocationRegistry,
             $this->dataConverter,
             $marshaller,
-            $this->env,
         );
         $this->cancelRoute = new CancelNexusOperation($taskHandler, $marshaller);
     }

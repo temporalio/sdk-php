@@ -16,7 +16,7 @@ use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 
 /**
  * {@see $startDetails} and {@see $cancelDetails} are mutually exclusive.
@@ -28,7 +28,7 @@ final class NexusContext
      */
     public function __construct(
         public readonly OperationContext $current,
-        public readonly ?NexusOperationContext $operation = null,
+        public readonly ?NexusOperationInfo $operation = null,
         public readonly ?WorkflowClientInterface $workflowClient = null,
         public readonly ?OperationStartDetails $startDetails = null,
         public readonly ?OperationCancelDetails $cancelDetails = null,

@@ -24,8 +24,6 @@ use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Nexus;
 use Temporal\Tests\Unit\AbstractUnit;
-use Temporal\Worker\Environment\Environment;
-use Temporal\Worker\Environment\EnvironmentInterface;
 use Temporal\Worker\Transport\Command\Server\ServerRequest;
 use Temporal\Worker\Transport\Command\Server\TickInfo;
 
@@ -71,12 +69,9 @@ final class CancelNexusOperationRouteTestCase extends AbstractUnit
 {
     use AwaitsNexusPromise;
 
-    private EnvironmentInterface $env;
-
     protected function setUp(): void
     {
         parent::setUp();
-        $this->env = new Environment();
         RouteHeaderServiceImpl::$capturedCancelHeaders = [];
     }
 
@@ -132,7 +127,7 @@ final class CancelNexusOperationRouteTestCase extends AbstractUnit
         $prototype = $reader->fromHandler(RouteHeaderServiceImpl::class)->withInstance(new RouteHeaderServiceImpl());
         $collection->add($prototype, false);
 
-        return new NexusTaskHandler($collection, DataConverter::createDefault(), $this->env);
+        return new NexusTaskHandler($collection, DataConverter::createDefault());
     }
 
     private function buildMarshaller(): Marshaller

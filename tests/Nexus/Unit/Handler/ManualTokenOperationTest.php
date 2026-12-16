@@ -19,13 +19,11 @@ use Temporal\Nexus\Handler\Internal\ServiceDispatcher;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 use Temporal\Tests\Nexus\Fixtures\ServiceHandler\ManualTokenServiceHandler;
 use Temporal\Tests\Nexus\Support\BindNexusService;
 use Temporal\Tests\Nexus\Support\EncodesValues;
 use Temporal\Tests\Nexus\Support\ExceptionAssertions;
-use Temporal\Worker\Environment\Environment;
-use Temporal\Worker\Environment\EnvironmentInterface;
 
 #[CoversClass(ServiceDispatcher::class)]
 final class ManualTokenOperationTest extends TestCase
@@ -34,14 +32,6 @@ final class ManualTokenOperationTest extends TestCase
     use EncodesValues;
     use ExceptionAssertions;
 
-    private EnvironmentInterface $env;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->env = new Environment();
-    }
-
     public function testStartReturnsManualTokenWithoutWorkflowClient(): void
     {
         $result = $this->handler()->startOperation(
@@ -49,7 +39,7 @@ final class ManualTokenOperationTest extends TestCase
             new OperationStartDetails(requestId: 'r1'),
             self::encode('job-42'),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         );
 
         self::assertSame('ext-job-42', $result->token);
@@ -64,7 +54,7 @@ final class ManualTokenOperationTest extends TestCase
             $this->context('startExternal'),
             new OperationCancelDetails(operationToken: 'ext-job-42'),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         );
 
         self::assertSame('ext-job-42', $service->externalJobHandler->cancelledToken);
@@ -76,7 +66,7 @@ final class ManualTokenOperationTest extends TestCase
             $this->context('startUncancellable'),
             new OperationCancelDetails(operationToken: 'ext-fixed-1'),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         ));
 
         self::assertSame(ErrorType::NotImplemented, $e->errorType);
@@ -92,6 +82,6 @@ final class ManualTokenOperationTest extends TestCase
 
     private function context(string $operation): OperationContext
     {
-        return new OperationContext(service: 'ManualTokenService', operation: $operation, env: $this->env);
+        return new OperationContext(service: 'ManualTokenService', operation: $operation);
     }
 }

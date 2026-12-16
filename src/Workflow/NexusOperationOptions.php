@@ -70,6 +70,9 @@ final class NexusOperationOptions extends Options
     #[Marshal(name: 'cancellationType', type: EnumValueType::class, of: NexusOperationCancellationType::class)]
     public NexusOperationCancellationType $cancellationType;
 
+    #[Marshal(name: 'summary')]
+    public string $summary = '';
+
     public function __construct()
     {
         $this->scheduleToCloseTimeout = \Carbon\CarbonInterval::seconds(0);
@@ -158,6 +161,14 @@ final class NexusOperationOptions extends Options
 
         $self = clone $this;
         $self->cancellationType = $type;
+        return $self;
+    }
+
+    #[Pure]
+    public function withSummary(string $summary): self
+    {
+        $self = clone $this;
+        $self->summary = $summary;
         return $self;
     }
 }

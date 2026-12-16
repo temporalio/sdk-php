@@ -23,13 +23,11 @@ use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 use Temporal\Tests\Nexus\Fixtures\Service\GreetingService;
 use Temporal\Tests\Nexus\Support\BindNexusService;
 use Temporal\Tests\Nexus\Support\EncodesValues;
 use Temporal\Tests\Nexus\Support\MocksAsyncWorkflowClient;
-use Temporal\Worker\Environment\Environment;
-use Temporal\Worker\Environment\EnvironmentInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -42,14 +40,6 @@ final class ServiceDispatcherInterceptorTest extends TestCase
 
     private const NS = 'sample-ns';
     private const TQ = 'sample-tq';
-
-    private EnvironmentInterface $env;
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        $this->env = new Environment();
-    }
 
     public function testMultipleInterceptorsAreAppliedInRegistrationOrder(): void
     {
@@ -83,11 +73,11 @@ final class ServiceDispatcherInterceptorTest extends TestCase
         );
 
         $handler->startOperation(
-            new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello1', env: $this->env),
+            new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello1'),
             new OperationStartDetails(requestId: 'r1'),
             self::encode('User'),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         );
 
         self::assertSame(
@@ -117,11 +107,11 @@ final class ServiceDispatcherInterceptorTest extends TestCase
         );
 
         $result = $handler->startOperation(
-            new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello1', env: $this->env),
+            new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello1'),
             new OperationStartDetails(requestId: 'r1'),
             self::encode('Alice'),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         );
 
         self::assertSame('rewritten-Alice', $result->value->getValue(0, 'string'));
@@ -149,11 +139,11 @@ final class ServiceDispatcherInterceptorTest extends TestCase
         $this->expectException(HandlerException::class);
         $this->expectExceptionMessage('blocked');
         $handler->startOperation(
-            new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello1', env: $this->env),
+            new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello1'),
             new OperationStartDetails(requestId: 'r1'),
             self::encode('X'),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         );
     }
 
@@ -183,11 +173,11 @@ final class ServiceDispatcherInterceptorTest extends TestCase
         );
 
         $result = $handler->startOperation(
-            new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello2', env: $this->env),
+            new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello2'),
             new OperationStartDetails(requestId: 'r1'),
             self::encode('X'),
             null,
-            new NexusOperationContext(),
+            new NexusOperationInfo(),
         );
 
         self::assertSame('fallback', $result->value->getValue(0, 'string'));
@@ -216,21 +206,21 @@ final class ServiceDispatcherInterceptorTest extends TestCase
         );
 
         $started = $handler->startOperation(
-            new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello2', env: $this->env),
+            new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello2'),
             new OperationStartDetails(requestId: 'r1'),
             self::encode('User'),
             $this->asyncClient(),
-            new NexusOperationContext(self::NS, self::TQ),
+            new NexusOperationInfo(self::NS, self::TQ),
         );
 
         $token = $started->token;
         self::assertNotNull($token);
 
         $handler->cancelOperation(
-            new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello2', env: $this->env),
+            new OperationContext(service: 'GreetingServiceInterface', operation: 'sayHello2'),
             new OperationCancelDetails(operationToken: $token),
             $this->asyncClient(),
-            new NexusOperationContext('test-ns', 'test-tq'),
+            new NexusOperationInfo('test-ns', 'test-tq'),
         );
 
         self::assertSame(["sayHello2:{$token}"], $seen);

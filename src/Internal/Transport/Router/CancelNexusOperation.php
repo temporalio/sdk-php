@@ -17,7 +17,7 @@ use Temporal\Api\Nexus\V1\Request;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Nexus\NexusTaskHandler;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 use Temporal\Worker\Transport\Command\ServerRequestInterface;
 
 /**
@@ -34,7 +34,7 @@ final class CancelNexusOperation extends Route
     {
         try {
             $options = $request->getOptions();
-            $operationContext = $this->marshaller->unmarshal($options, new NexusOperationContext());
+            $operationContext = $this->marshaller->unmarshal($options, new NexusOperationInfo());
             $protoRequest = self::buildProtoRequest($options);
             $this->taskHandler->handleCancelOperation(
                 $protoRequest,

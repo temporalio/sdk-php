@@ -14,7 +14,7 @@ namespace Temporal\Workflow;
 use React\Promise\PromiseInterface;
 use Temporal\DataConverter\Type;
 
-interface NexusOperationStubInterface
+interface NexusServiceStubInterface
 {
     /**
      * Options this stub was created with (endpoint, service, timeouts,

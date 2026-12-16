@@ -323,11 +323,11 @@ interface WorkflowContextInterface extends EnvironmentInterface
     /**
      * Returns an untyped Nexus operation stub.
      *
-     * @see Workflow::newUntypedNexusOperationStub()
+     * @see Workflow::newUntypedNexusServiceStub()
      */
-    public function newUntypedNexusOperationStub(
+    public function newUntypedNexusServiceStub(
         NexusOperationOptions $options,
-    ): NexusOperationStubInterface;
+    ): NexusServiceStubInterface;
 
     /**
      * Execute a Nexus operation directly without a typed stub.

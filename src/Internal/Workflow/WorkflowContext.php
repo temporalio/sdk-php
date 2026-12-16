@@ -573,7 +573,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
         );
     }
 
-    public function newUntypedNexusOperationStub(
+    public function newUntypedNexusServiceStub(
         NexusOperationOptions $options,
     ): NexusOperationStub {
         return new NexusOperationStub(
@@ -591,7 +591,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
     ): PromiseInterface {
         return $this
-            ->newUntypedNexusOperationStub($options ?? NexusOperationOptions::new())
+            ->newUntypedNexusServiceStub($options ?? NexusOperationOptions::new())
             ->execute($operation, $args, $returnType);
     }
 

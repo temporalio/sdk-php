@@ -56,7 +56,7 @@ final class NexusServiceProxy extends Proxy
         }
 
         return $this->ctx
-            ->newUntypedNexusOperationStub($this->options)
+            ->newUntypedNexusServiceStub($this->options)
             ->execute($operation->name, $args, $operation->outputType);
     }
 }

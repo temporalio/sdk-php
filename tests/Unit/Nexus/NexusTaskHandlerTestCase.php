@@ -32,13 +32,11 @@ use Temporal\Api\Nexus\V1\Request;
 use Temporal\Api\Nexus\V1\StartOperationRequest;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\DataConverterInterface;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Temporal\Internal\Nexus\NexusTaskHandler;
 use Temporal\Tests\Unit\AbstractUnit;
-use Temporal\Worker\Environment\Environment;
 use Temporal\Tests\Nexus\Support\ExceptionAssertions;
-use Temporal\Worker\Environment\EnvironmentInterface;
 
 #[Service]
 interface TestGreetingService
@@ -86,8 +84,8 @@ class TestGreetingServiceImpl
         self::$capturedStartHeaders = $context->headers->all();
         self::$capturedStartDeadline = $context->deadline;
         if (Nexus::getCurrentContext()->operation !== null) {
-            self::$capturedStartNamespace = Nexus::getOperationContext()->namespace;
-            self::$capturedStartTaskQueue = Nexus::getOperationContext()->taskQueue;
+            self::$capturedStartNamespace = Nexus::getInfo()->namespace;
+            self::$capturedStartTaskQueue = Nexus::getInfo()->taskQueue;
         }
         return "Hello, {$name}!";
     }
@@ -184,13 +182,11 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
 
     private NexusTaskHandler $handler;
     private DataConverterInterface $dataConverter;
-    private EnvironmentInterface $env;
-
     public function testStartSyncOperation(): void
     {
         $request = $this->buildStartRequest('TestGreetingService', 'sayHello', 'World');
 
-        $response = $this->handler->handleStartOperation($request, new NexusOperationContext());
+        $response = $this->handler->handleStartOperation($request, new NexusOperationInfo());
 
         $startResp = $response->getStartOperation();
         self::assertTrue($startResp->hasSyncSuccess());
@@ -204,7 +200,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
     {
         $request = $this->buildStartRequest('TestGreetingService', 'asyncOp', 'input');
 
-        $response = $this->handler->handleStartOperation($request, new NexusOperationContext());
+        $response = $this->handler->handleStartOperation($request, new NexusOperationInfo());
 
         $startResp = $response->getStartOperation();
         self::assertTrue($startResp->hasAsyncSuccess());
@@ -227,7 +223,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
             ->setCallbackHeader(['Authorization' => 'Bearer token'])
             ->setLinks([$link]);
 
-        $this->handler->handleStartOperation($request, new NexusOperationContext());
+        $this->handler->handleStartOperation($request, new NexusOperationInfo());
 
         self::assertEquals(
             new OperationStartDetails(
@@ -246,7 +242,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
 
         $e = self::assertThrown(
             OperationException::class,
-            fn() => $this->handler->handleStartOperation($request, new NexusOperationContext()),
+            fn() => $this->handler->handleStartOperation($request, new NexusOperationInfo()),
         );
         self::assertSame('outer-failure', $e->getMessage());
         $cause = $e->getPrevious();
@@ -262,7 +258,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
 
         $e = self::assertThrown(
             HandlerException::class,
-            fn() => $this->handler->handleStartOperation($request, new NexusOperationContext()),
+            fn() => $this->handler->handleStartOperation($request, new NexusOperationInfo()),
         );
         self::assertSame(ErrorType::NotFound, $e->errorType);
         self::assertSame("Unrecognized service 'NonExistentService'", $e->getMessage());
@@ -289,7 +285,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
 
         $e = self::assertThrown(
             HandlerException::class,
-            fn() => $this->handler->handleStartOperation($request, new NexusOperationContext()),
+            fn() => $this->handler->handleStartOperation($request, new NexusOperationInfo()),
         );
         self::assertSame($errorType, $e->errorType);
         self::assertSame($retryBehavior, $e->retryBehavior);
@@ -302,7 +298,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
         $request->setHeader(['X-Nexus-Trace-Id' => 'trace-2', 'Request-Timeout' => '30s']);
 
         $before = new \DateTimeImmutable();
-        $this->handler->handleStartOperation($request, new NexusOperationContext());
+        $this->handler->handleStartOperation($request, new NexusOperationInfo());
         $after = new \DateTimeImmutable();
 
         $headers = TestGreetingServiceImpl::$capturedStartHeaders;
@@ -314,7 +310,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
     public function testStartOperationUsesWireNamespaceAndTaskQueue(): void
     {
         $request = $this->buildStartRequest('TestGreetingService', 'sayHello', 'World');
-        $operationContext = new NexusOperationContext();
+        $operationContext = new NexusOperationInfo();
         $operationContext->namespace = 'wire-ns';
         $operationContext->taskQueue = 'wire-tq';
 
@@ -328,7 +324,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
     {
         $request = $this->buildStartRequest('TestGreetingService', 'sayHello', 'World');
 
-        $this->handler->handleStartOperation($request, new NexusOperationContext());
+        $this->handler->handleStartOperation($request, new NexusOperationInfo());
 
         self::assertNull(TestGreetingServiceImpl::$capturedStartNamespace);
         self::assertNull(TestGreetingServiceImpl::$capturedStartTaskQueue);
@@ -342,7 +338,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
         ]);
 
         $before = new \DateTimeImmutable();
-        $response = $this->handler->handleCancelOperation($request, new NexusOperationContext());
+        $response = $this->handler->handleCancelOperation($request, new NexusOperationInfo());
         $after = new \DateTimeImmutable();
 
         self::assertTrue($response->hasCancelOperation());
@@ -356,7 +352,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
     {
         $request = $this->buildCancelRequest('TestGreetingService', 'cancelableOp', 'cancel-token-456');
 
-        $this->handler->handleCancelOperation($request, new NexusOperationContext());
+        $this->handler->handleCancelOperation($request, new NexusOperationInfo());
 
         self::assertNull(TestGreetingServiceImpl::$capturedCancelDeadline);
     }
@@ -380,7 +376,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
 
         $e = self::assertThrown(
             HandlerException::class,
-            fn() => $this->handler->handleCancelOperation($request, new NexusOperationContext()),
+            fn() => $this->handler->handleCancelOperation($request, new NexusOperationInfo()),
         );
         self::assertSame($errorType, $e->errorType);
         self::assertSame($retryBehavior, $e->retryBehavior);
@@ -417,8 +413,6 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
     protected function setUp(): void
     {
         $this->dataConverter = DataConverter::createDefault();
-        $this->env = new Environment();
-
         TestGreetingServiceImpl::$capturedStartHeaders = [];
         TestGreetingServiceImpl::$capturedCancelHeaders = [];
         TestGreetingServiceImpl::$capturedStartDeadline = null;
@@ -432,7 +426,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
         $collection = new NexusServiceCollection();
         $collection->add($reader->fromHandler($instance::class)->withInstance($instance), false);
 
-        $this->handler = new NexusTaskHandler($collection, $this->dataConverter, $this->env);
+        $this->handler = new NexusTaskHandler($collection, $this->dataConverter);
     }
 
     private static function assertDeadlineAfter(

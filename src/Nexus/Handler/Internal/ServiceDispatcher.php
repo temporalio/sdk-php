@@ -35,7 +35,7 @@ use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Handler\SyncOperationStartResult;
 use Temporal\Nexus\Nexus;
-use Temporal\Nexus\NexusOperationContext;
+use Temporal\Nexus\NexusOperationInfo;
 
 /**
  * @internal
@@ -82,7 +82,7 @@ final class ServiceDispatcher implements HandlerInterface
         OperationStartDetails $details,
         ValuesInterface $input,
         ?WorkflowClientInterface $workflowClient,
-        NexusOperationContext $operationContext,
+        NexusOperationInfo $operationContext,
     ): OperationStartResult {
         [$instance, $handler] = $this->resolveHandler($context);
 
@@ -91,7 +91,7 @@ final class ServiceDispatcher implements HandlerInterface
 
         $result = $this->dispatch(
             new NexusContext(
-                operation: self::publicOperationContext($operationContext),
+                operation: self::publicOperationInfo($operationContext),
                 workflowClient: $workflowClient,
                 current: $context,
                 startDetails: $details,
@@ -128,13 +128,13 @@ final class ServiceDispatcher implements HandlerInterface
         OperationContext $context,
         OperationCancelDetails $details,
         ?WorkflowClientInterface $workflowClient,
-        NexusOperationContext $operationContext,
+        NexusOperationInfo $operationContext,
     ): void {
         [, $handler] = $this->resolveHandler($context);
 
         $this->dispatch(
             new NexusContext(
-                operation: self::publicOperationContext($operationContext),
+                operation: self::publicOperationInfo($operationContext),
                 workflowClient: $workflowClient,
                 current: $context,
                 cancelDetails: $details,
@@ -149,7 +149,7 @@ final class ServiceDispatcher implements HandlerInterface
         );
     }
 
-    private static function publicOperationContext(NexusOperationContext $operationContext): ?NexusOperationContext
+    private static function publicOperationInfo(NexusOperationInfo $operationContext): ?NexusOperationInfo
     {
         if ($operationContext->namespace === '' || $operationContext->taskQueue === '') {
             return null;

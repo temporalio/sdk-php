@@ -24,7 +24,6 @@ use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
 use Temporal\Internal\Declaration\Reader\ActivityReader;
 use Temporal\Internal\Declaration\Reader\NexusServiceReader;
 use Temporal\Internal\Declaration\Reader\WorkflowReader;
-use Temporal\Internal\Nexus\NexusInvocationRegistry;
 use Temporal\Internal\Nexus\NexusTaskHandler;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Queue\QueueInterface;
@@ -45,7 +44,6 @@ final class ServiceContainer
     public readonly WorkflowReader $workflowsReader;
     public readonly ActivityReader $activitiesReader;
     public readonly NexusServiceCollection $nexusServices;
-    public readonly NexusInvocationRegistry $nexusInvocations;
     public readonly NexusTaskHandler $nexusTaskHandler;
     public readonly NexusServiceReader $nexusServicesReader;
 
@@ -72,13 +70,11 @@ final class ServiceContainer
         $this->activitiesReader = new ActivityReader($this->reader);
 
         $this->nexusServices = new NexusServiceCollection();
-        $this->nexusInvocations = new NexusInvocationRegistry();
         $this->nexusTaskHandler = new NexusTaskHandler(
             $this->nexusServices,
             $this->dataConverter,
             interceptorProvider: $this->interceptorProvider,
             workflowClient: $workflowClient,
-            env: $this->env,
         );
         $this->nexusServicesReader = new NexusServiceReader($this->reader);
     }
