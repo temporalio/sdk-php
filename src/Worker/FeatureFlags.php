@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Temporal\Worker;
 
+use Temporal\Client\Schedule\Action\StartWorkflowAction;
 use Temporal\Exception\DestructMemorizedInstanceException;
 use Temporal\Workflow;
 
@@ -100,4 +101,10 @@ final class FeatureFlags
      * @since SDK 2.20.0
      */
     public static bool $readOnlyWorkflowCallbacks = true;
+
+    /**
+     * @see StartWorkflowAction::withRetryPolicy()
+     * @since SDK 2.22.0
+     */
+    public static bool $omitDefaultScheduleRetryPolicy = false;
 }

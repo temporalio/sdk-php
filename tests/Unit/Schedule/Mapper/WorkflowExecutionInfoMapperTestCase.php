@@ -19,11 +19,13 @@ use Temporal\DataConverter\EncodedCollection;
 use Temporal\Internal\Mapper\ScheduleMapper;
 use Temporal\Internal\Marshaller\Mapper\AttributeMapperFactory;
 use Temporal\Internal\Marshaller\Marshaller;
+use Temporal\Worker\FeatureFlags;
 
 #[CoversClass(\Temporal\Internal\Mapper\ScheduleMapper::class)]
 final class WorkflowExecutionInfoMapperTestCase extends TestCase
 {
     private DataConverterInterface $dataConverter;
+    private bool $flagBackup;
 
     public function testToMessage(): void
     {
@@ -232,10 +234,56 @@ final class WorkflowExecutionInfoMapperTestCase extends TestCase
         $this->assertEmpty($state->getNotes());
     }
 
+    public function testNewActionSendsDefaultRetryPolicyWhenFlagIsOff(): void
+    {
+        FeatureFlags::$omitDefaultScheduleRetryPolicy = false;
+
+        $startWorkflow = $this->mapAction(Schedule\Action\StartWorkflowAction::new('PingSite'));
+
+        $this->assertTrue($startWorkflow->hasRetryPolicy());
+        $this->assertSame(2.0, $startWorkflow->getRetryPolicy()->getBackoffCoefficient());
+    }
+
+    public function testNewActionSendsNoRetryPolicyWhenFlagIsOn(): void
+    {
+        FeatureFlags::$omitDefaultScheduleRetryPolicy = true;
+
+        $startWorkflow = $this->mapAction(Schedule\Action\StartWorkflowAction::new('PingSite'));
+
+        $this->assertFalse($startWorkflow->hasRetryPolicy());
+    }
+
+    public function testExplicitRetryPolicyIsSentWhenFlagIsOn(): void
+    {
+        FeatureFlags::$omitDefaultScheduleRetryPolicy = true;
+
+        $startWorkflow = $this->mapAction(
+            Schedule\Action\StartWorkflowAction::new('PingSite')->withRetryPolicy(RetryOptions::new()),
+        );
+
+        $this->assertTrue($startWorkflow->hasRetryPolicy());
+        $this->assertSame(2.0, $startWorkflow->getRetryPolicy()->getBackoffCoefficient());
+    }
+
     protected function setUp(): void
     {
+        $this->flagBackup = FeatureFlags::$omitDefaultScheduleRetryPolicy;
         $this->dataConverter = DataConverter::createDefault();
         parent::setUp();
+    }
+
+    protected function tearDown(): void
+    {
+        FeatureFlags::$omitDefaultScheduleRetryPolicy = $this->flagBackup;
+        parent::tearDown();
+    }
+
+    private function mapAction(Schedule\Action\StartWorkflowAction $action): NewWorkflowExecutionInfo
+    {
+        return $this->createMapper()
+            ->toMessage(Schedule\Schedule::new()->withAction($action))
+            ->getAction()
+            ->getStartWorkflow();
     }
 
     private function createMapper(): ScheduleMapper
