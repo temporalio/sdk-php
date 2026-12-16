@@ -17,6 +17,7 @@ use Temporal\Interceptor\Header;
 use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Internal\Activity\ActivityContext;
 use Temporal\Internal\Declaration\Reader\ActivityReader;
+use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Queue\QueueInterface;
 use Temporal\Internal\ServiceContainer;
@@ -78,6 +79,7 @@ final class InvokeActivityTestCase extends AbstractUnit
             $dataConverter,
             EncodedValues::empty(),
             Header::empty(),
+            Pipeline::prepare([]),
         );
         $marshaller->expects($this->once())
             ->method('unmarshal')

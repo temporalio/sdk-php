@@ -79,7 +79,7 @@ Other parts of the worker:
 
 ## Extension points
 
-- Interceptors are in `src/Interceptor`. Each call group has an interface: workflow client, workflow inbound, workflow outbound, activity inbound, activity client, gRPC client.
+- Interceptors are in `src/Interceptor`. Each call group has an interface: workflow client, workflow inbound, workflow outbound, activity inbound, activity outbound, activity client, gRPC client.
 - A `PipelineProvider` (`SimplePipelineProvider`) builds a pipeline for each interceptor interface.
 - Plugins are in `src/Plugin`. `PluginRegistry` holds them. A plugin implements one or more of `ConnectionPluginInterface`, `ClientPluginInterface`, `ScheduleClientPluginInterface` and `WorkerPluginInterface`. `TemporalPluginInterface` combines all four.
 - `Worker\FeatureFlags` holds static flags that change the SDK behavior. Set the flags before you use other SDK classes.

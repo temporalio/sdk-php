@@ -24,8 +24,11 @@ use Temporal\Exception\Client\ActivityCompletionException;
 use Temporal\Exception\Client\ActivityPausedException;
 use Temporal\Exception\Client\ActivityResetException;
 use Temporal\Exception\Client\ServiceClientException;
+use Temporal\Interceptor\ActivityOutbound\GetInfoInput;
+use Temporal\Interceptor\ActivityOutboundCallsInterceptor;
 use Temporal\Interceptor\HeaderInterface;
 use Temporal\Internal\Interceptor\HeaderCarrier;
+use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Marshaller\Meta\Marshal;
 use Temporal\Worker\Transport\RPCConnectionInterface;
 
@@ -39,17 +42,30 @@ final class ActivityContext implements ActivityContextInterface, HeaderCarrier
     private ?ActivityCancellationDetails $cancellationDetails = null;
     private ?ActivitySerializationContext $serializationContext = null;
 
+    /**
+     * @param Pipeline<ActivityOutboundCallsInterceptor, ActivityInfo> $callsInterceptor
+     */
     public function __construct(
         private readonly RPCConnectionInterface $rpc,
         private DataConverterInterface $converter,
         private ValuesInterface $input,
         private HeaderInterface $header,
+        private readonly Pipeline $callsInterceptor,
         private ?ValuesInterface $lastHeartbeatDetails = null,
     ) {
         $this->info = new ActivityInfo();
     }
 
     public function getInfo(): ActivityInfo
+    {
+        return $this->callsInterceptor->with(
+            fn(): ActivityInfo => clone $this->info,
+            /** @see ActivityOutboundCallsInterceptor::getInfo() */
+            'getInfo',
+        )(new GetInfoInput());
+    }
+
+    public function getOriginalInfo(): ActivityInfo
     {
         return $this->info;
     }

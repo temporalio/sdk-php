@@ -15,8 +15,10 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Interceptor\ActivityInboundInterceptor;
+use Temporal\Interceptor\ActivityOutboundCallsInterceptor;
 use Temporal\Interceptor\Header;
 use Temporal\Interceptor\Trait\ActivityInboundInterceptorTrait;
+use Temporal\Interceptor\Trait\ActivityOutboundCallsInterceptorTrait;
 use Temporal\Interceptor\Trait\WorkflowClientCallsInterceptorTrait;
 use Temporal\Interceptor\Trait\WorkflowInboundCallsInterceptorTrait;
 use Temporal\Interceptor\Trait\WorkflowOutboundCallsInterceptorTrait;
@@ -39,6 +41,15 @@ class TraitsTestCase extends AbstractUnit
     {
         new class implements ActivityInboundInterceptor {
             use ActivityInboundInterceptorTrait;
+        };
+
+        self::assertTrue(true);
+    }
+
+    public function testActivityOutboundCallsInterceptor(): void
+    {
+        new class implements ActivityOutboundCallsInterceptor {
+            use ActivityOutboundCallsInterceptorTrait;
         };
 
         self::assertTrue(true);

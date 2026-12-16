@@ -20,6 +20,7 @@ use Temporal\Exception\DoNotCompleteOnResultException;
 use Temporal\Exception\Failure\TemporalFailure;
 use Temporal\Interceptor\ActivityInbound\ActivityInput;
 use Temporal\Interceptor\ActivityInboundInterceptor;
+use Temporal\Interceptor\ActivityOutboundCallsInterceptor;
 use Temporal\Interceptor\PipelineProvider;
 use Temporal\Internal\Activity\ActivityContext;
 use Temporal\Internal\Declaration\Prototype\ActivityPrototype;
@@ -71,16 +72,17 @@ class InvokeActivity extends Route
             $this->services->dataConverter,
             $payloads,
             $header,
+            $this->interceptorProvider->getPipeline(ActivityOutboundCallsInterceptor::class),
             $heartbeatDetails,
         );
         /** @var ActivityContext $context */
         $context = $this->services->marshaller->unmarshal($options, $context);
 
-        $info = $context->getInfo();
+        $info = $context->getOriginalInfo();
         $serializationContext = ActivitySerializationContext::fromActivityInfo($info, $this->isLocal());
         $context = $context->withSerializationContext($serializationContext);
 
-        $prototype = $this->findDeclarationOrFail($context->getInfo());
+        $prototype = $this->findDeclarationOrFail($context->getOriginalInfo());
 
         try {
             // Create ActivityInstance
