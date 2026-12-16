@@ -10,9 +10,11 @@ use Temporal\Api\Enums\V1\EventType;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
 use Temporal\Common\WorkflowIdConflictPolicy;
-use Temporal\Nexus\Attribute\AsyncOperation;
+use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\Attribute\ServiceHandler;
+use Temporal\Nexus\Handler\OperationStartResult;
+use Temporal\Nexus\NexusClient;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -67,12 +69,18 @@ class MultipleCallersTest extends TestCase
 }
 
 #[Service(name: 'SharedAsyncService')]
-class SharedAsyncService
+interface SharedAsyncService
 {
-    #[AsyncOperation(resultType: 'string')]
-    public function run(string $handlerWorkflowId): WorkflowHandle
+    #[Operation]
+    public function run(string $handlerWorkflowId): string;
+}
+
+#[ServiceHandler(SharedAsyncService::class)]
+class SharedAsyncServiceHandler
+{
+    public function run(NexusClient $client, string $handlerWorkflowId): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             SharedHandlerWorkflow::class,
             WorkflowOptions::new()
                 ->withWorkflowId($handlerWorkflowId)

@@ -14,9 +14,9 @@ namespace Temporal\Tests\Nexus\Fixtures\ServiceDefinition;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
 
-#[Service(name: 'AmbiguousBeta')]
-interface AmbiguousServiceBeta
+#[Service]
+final class ServiceOnClass
 {
     #[Operation]
-    public function beta(): void;
+    public function operation(): void {}
 }

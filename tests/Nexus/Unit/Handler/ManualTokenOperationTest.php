@@ -16,19 +16,19 @@ use PHPUnit\Framework\TestCase;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
 use Temporal\Nexus\Exception\InvalidArgumentException;
-use Temporal\Nexus\Handler\Internal\ServiceHandler;
+use Temporal\Nexus\Handler\Internal\ServiceDispatcher;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\NexusOperationContext;
-use Temporal\Tests\Nexus\Fixtures\ServiceHandler\ManualTokenService;
+use Temporal\Tests\Nexus\Fixtures\ServiceHandler\ManualTokenServiceHandler;
 use Temporal\Tests\Nexus\Support\BindNexusService;
 use Temporal\Tests\Nexus\Support\EncodesValues;
 use Temporal\Tests\Nexus\Support\ExceptionAssertions;
 use Temporal\Worker\Environment\Environment;
 use Temporal\Worker\Environment\EnvironmentInterface;
 
-#[CoversClass(ServiceHandler::class)]
+#[CoversClass(ServiceDispatcher::class)]
 final class ManualTokenOperationTest extends TestCase
 {
     use BindNexusService;
@@ -58,7 +58,7 @@ final class ManualTokenOperationTest extends TestCase
 
     public function testCancelRoutesToHandlerCancelMethod(): void
     {
-        $service = new ManualTokenService();
+        $service = new ManualTokenServiceHandler();
         $handler = $this->handler($service);
 
         $handler->cancelOperation(
@@ -97,11 +97,11 @@ final class ManualTokenOperationTest extends TestCase
         );
     }
 
-    private function handler(?ManualTokenService $service = null): ServiceHandler
+    private function handler(?ManualTokenServiceHandler $service = null): ServiceDispatcher
     {
-        return ServiceHandler::create(
+        return ServiceDispatcher::create(
             dataConverter: self::dataConverter(),
-            instances: [self::bindNexusService($service ?? new ManualTokenService())],
+            instances: [self::bindNexusService($service ?? new ManualTokenServiceHandler())],
         );
     }
 

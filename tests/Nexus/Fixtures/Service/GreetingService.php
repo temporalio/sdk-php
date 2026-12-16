@@ -12,11 +12,14 @@ declare(strict_types=1);
 namespace Temporal\Tests\Nexus\Fixtures\Service;
 
 use Temporal\Client\WorkflowOptions;
+use Temporal\Nexus\Attribute\ServiceHandler;
+use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Link;
 use Temporal\Nexus\Nexus;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\NexusClient;
 
-final class GreetingService implements GreetingServiceInterface
+#[ServiceHandler(GreetingServiceInterface::class)]
+final class GreetingService
 {
     public const WORKFLOW_ID = 'greeting-workflow';
 
@@ -33,7 +36,7 @@ final class GreetingService implements GreetingServiceInterface
         return "Hello, {$name}!";
     }
 
-    public function sayHello2(string $name): WorkflowHandle
+    public function sayHello2(NexusClient $client, string $name): OperationStartResult
     {
         $details = Nexus::getStartDetails();
         if ($details->callbackUrl !== null) {
@@ -48,7 +51,7 @@ final class GreetingService implements GreetingServiceInterface
             );
         }
 
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             FakeGreetingWorkflow::class,
             WorkflowOptions::new()->withWorkflowId(self::WORKFLOW_ID),
         );

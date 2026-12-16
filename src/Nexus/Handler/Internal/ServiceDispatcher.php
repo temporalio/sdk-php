@@ -40,7 +40,7 @@ use Temporal\Nexus\NexusOperationContext;
 /**
  * @internal
  */
-final class ServiceHandler implements HandlerInterface
+final class ServiceDispatcher implements HandlerInterface
 {
     /**
      * @param array<string, NexusServiceInstance> $instances
@@ -130,19 +130,7 @@ final class ServiceHandler implements HandlerInterface
         ?WorkflowClientInterface $workflowClient,
         NexusOperationContext $operationContext,
     ): void {
-        [$instance, $handler] = $this->resolveHandler($context);
-
-        $definition = $instance->prototype->getOperations()[$context->operation];
-        if (!$definition->async) {
-            throw HandlerException::create(
-                ErrorType::NotImplemented,
-                \sprintf(
-                    'Operation %s/%s is synchronous and cannot be cancelled',
-                    $context->service,
-                    $context->operation,
-                ),
-            );
-        }
+        [, $handler] = $this->resolveHandler($context);
 
         $this->dispatch(
             new NexusContext(

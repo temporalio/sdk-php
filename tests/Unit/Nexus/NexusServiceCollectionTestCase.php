@@ -12,6 +12,7 @@ use Temporal\Internal\Declaration\Prototype\NexusServicePrototype;
 use Temporal\Internal\Declaration\Reader\NexusServiceReader;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Tests\Unit\AbstractUnit;
 
 #[Service(name: 'Dup')]
@@ -28,6 +29,7 @@ interface DupBetaInterface
     public function op(string $in): string;
 }
 
+#[ServiceHandler(DupAlphaInterface::class)]
 class DupAlphaImpl implements DupAlphaInterface
 {
     public function op(string $in): string
@@ -36,6 +38,7 @@ class DupAlphaImpl implements DupAlphaInterface
     }
 }
 
+#[ServiceHandler(DupBetaInterface::class)]
 class DupBetaImpl implements DupBetaInterface
 {
     public function op(string $in): string
@@ -51,6 +54,7 @@ interface CollectionSoloInterface
     public function op(string $in): string;
 }
 
+#[ServiceHandler(CollectionSoloInterface::class)]
 class CollectionSoloImpl implements CollectionSoloInterface
 {
     public function op(string $in): string
@@ -100,6 +104,6 @@ final class NexusServiceCollectionTestCase extends AbstractUnit
     private static function buildPrototype(object $instance): NexusServicePrototype
     {
         $reader = new NexusServiceReader(new AttributeReader());
-        return $reader->fromClass($instance::class)->withInstance($instance);
+        return $reader->fromHandler($instance::class)->withInstance($instance);
     }
 }

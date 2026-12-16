@@ -82,7 +82,7 @@ interface WorkerInterface extends Identifiable
     public function getActivities(): iterable;
 
     /**
-     * Register one or multiple Nexus service implementations to be served by this worker.
+     * Register one or multiple Nexus service handlers. Each class must have the `#[ServiceHandler]` attribute.
      *
      * @return $this
      */

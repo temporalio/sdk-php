@@ -8,12 +8,11 @@ use PHPUnit\Architecture\ArchitectureAsserts;
 use PHPUnit\Framework\TestCase;
 use Temporal\Nexus\Handler\Internal\HandlerInterface;
 use Temporal\Nexus\Handler\Internal\MethodOperationHandler;
-use Temporal\Nexus\Handler\Internal\ServiceHandler;
-use Temporal\Nexus\Handler\Internal\WorkflowRunStarter;
+use Temporal\Nexus\Handler\Internal\ServiceDispatcher;
 use Temporal\Nexus\Header;
 use Temporal\Nexus\Nexus;
+use Temporal\Nexus\NexusClient;
 use Temporal\Nexus\NexusOperationContext;
-use Temporal\Nexus\WorkflowHandle;
 
 final class NexusDependencyTest extends TestCase
 {
@@ -28,12 +27,11 @@ final class NexusDependencyTest extends TestCase
     private const EXEMPT = [
         HandlerInterface::class,
         MethodOperationHandler::class,
-        ServiceHandler::class,
-        WorkflowRunStarter::class,
+        ServiceDispatcher::class,
         Nexus::class,
         Header::class,
         NexusOperationContext::class,
-        WorkflowHandle::class,
+        NexusClient::class,
     ];
 
     public function testPublicNexusNamespaceDoesNotDependOnInternalOrClient(): void

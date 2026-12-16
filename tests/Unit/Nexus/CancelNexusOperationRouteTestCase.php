@@ -14,8 +14,9 @@ use Temporal\Internal\Marshaller\Mapper\AttributeMapperFactory;
 use Temporal\Internal\Marshaller\Marshaller;
 use Temporal\Internal\Nexus\NexusTaskHandler;
 use Temporal\Internal\Transport\Router\CancelNexusOperation;
-use Temporal\Nexus\Attribute\AsyncOperation;
+use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationHandlerInterface;
@@ -33,8 +34,8 @@ use Temporal\Worker\Transport\Command\Server\TickInfo;
 #[Service(name: 'RouteHeaderService')]
 interface RouteHeaderService
 {
-    #[AsyncOperation(resultType: 'string', input: 'string')]
-    public function op(): RouteHeaderOpHandler;
+    #[Operation]
+    public function op(string $input): string;
 }
 
 final class RouteHeaderOpHandler implements OperationHandlerInterface
@@ -55,7 +56,8 @@ final class RouteHeaderOpHandler implements OperationHandlerInterface
     }
 }
 
-class RouteHeaderServiceImpl implements RouteHeaderService
+#[ServiceHandler(RouteHeaderService::class)]
+class RouteHeaderServiceImpl
 {
     /** @var array<string, string> */
     public static array $capturedCancelHeaders = [];
@@ -129,7 +131,7 @@ final class CancelNexusOperationRouteTestCase extends AbstractUnit
     {
         $reader = new NexusServiceReader(new AttributeReader());
         $collection = new NexusServiceCollection();
-        $prototype = $reader->fromClass(RouteHeaderServiceImpl::class)->withInstance(new RouteHeaderServiceImpl());
+        $prototype = $reader->fromHandler(RouteHeaderServiceImpl::class)->withInstance(new RouteHeaderServiceImpl());
         $collection->add($prototype, false);
 
         return new NexusTaskHandler($collection, DataConverter::createDefault(), $this->env);

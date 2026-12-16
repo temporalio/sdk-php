@@ -9,49 +9,55 @@
 
 declare(strict_types=1);
 
-namespace Temporal\Nexus\Handler\Internal;
+namespace Temporal\Nexus;
 
 use Temporal\Api\Common\V1\Link\WorkflowEvent;
 use Temporal\Api\Common\V1\Link\WorkflowEvent\EventReference;
 use Temporal\Api\Enums\V1\EventType;
+use Temporal\Client\WorkflowOptions;
 use Temporal\Internal\Client\OnConflictOptions;
 use Temporal\Internal\Nexus\NexusLinkConverter;
+use Temporal\Nexus\Handler\AsyncOperationStartResult;
 use Temporal\Nexus\Handler\OperationStartDetails;
-use Temporal\Nexus\Header;
+use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Internal\Headers;
 use Temporal\Nexus\Internal\WorkflowRunOperationToken;
-use Temporal\Nexus\Link;
-use Temporal\Nexus\Nexus;
-use Temporal\Nexus\OperationInfo;
-use Temporal\Nexus\OperationState;
-use Temporal\Nexus\WorkflowHandle;
 use Temporal\Worker\WorkerFactoryInterface;
 use Temporal\Workflow\CompletionCallback;
 use Temporal\Workflow\WorkflowExecution;
 
-/**
- * Starts the backing workflow for a {@see WorkflowHandle} returned from an #[AsyncOperation] method.
- *
- * @internal
- */
-final class WorkflowRunStarter
+final class NexusClient
 {
-    /**
-     * @codeCoverageIgnore
-     */
-    private function __construct() {}
+    private bool $started = false;
 
-    public static function start(WorkflowHandle $handle, OperationStartDetails $details): OperationInfo
-    {
+    /**
+     * @internal
+     */
+    public function __construct(
+        private readonly OperationStartDetails $details,
+    ) {}
+
+    /**
+     * @param class-string $workflowClass
+     */
+    public function startWorkflow(
+        string $workflowClass,
+        WorkflowOptions $options,
+        mixed ...$args,
+    ): AsyncOperationStartResult {
+        if ($this->started) {
+            throw new \LogicException('A Nexus operation can start only one workflow.');
+        }
+
         $client = Nexus::getWorkflowClient();
         $info = Nexus::getOperationContext();
+        $details = $this->details;
 
-        $options = $handle->options;
         if ($options->workflowId === '') {
             throw new \LogicException(\sprintf(
                 'Async Nexus operation: workflow ID is required for %s — '
                 . 'set it via WorkflowOptions::withWorkflowId($details->requestId) inside your handler.',
-                $handle->workflowClass,
+                $workflowClass,
             ));
         }
 
@@ -86,14 +92,16 @@ final class WorkflowRunStarter
         // Pin requestId so retried Nexus starts dedupe server-side.
             ->withRequestId($details->requestId);
 
-        $stub = $client->newWorkflowStub($handle->workflowClass, $options);
-        $run = $client->start($stub, ...$handle->args);
+        $stub = $client->newWorkflowStub($workflowClass, $options);
+        $run = $client->start($stub, ...\array_values($args));
 
         Nexus::getCurrentOperationContext()
             ->links
             ->add(self::buildStartedEventSelfLink($info->namespace, $run->getExecution()));
 
-        return new OperationInfo($token, OperationState::Running);
+        $this->started = true;
+
+        return OperationStartResult::async(new OperationInfo($token, OperationState::Running));
     }
 
     private static function buildStartedEventSelfLink(string $namespace, WorkflowExecution $execution): Link

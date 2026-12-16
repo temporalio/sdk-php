@@ -6,6 +6,7 @@ namespace Temporal\Tests\Acceptance\Extra\Nexus\Coexistence;
 
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Activity\ActivityInterface;
 use Temporal\Activity\ActivityMethod;
@@ -68,9 +69,15 @@ class CoexistenceWorkflow
 }
 
 #[Service(name: 'CoexistService')]
-class CoexistService
+interface CoexistService
 {
     #[Operation]
+    public function ping(string $word): string;
+}
+
+#[ServiceHandler(CoexistService::class)]
+class CoexistServiceHandler
+{
     public function ping(string $word): string
     {
         return "pong-{$word}";

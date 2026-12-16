@@ -11,9 +11,9 @@ use Temporal\Internal\Declaration\Reader\NexusServiceReader;
 use Temporal\Internal\Marshaller\Mapper\AttributeMapperFactory;
 use Temporal\Internal\Marshaller\Marshaller;
 use Temporal\Internal\Nexus\NexusInvocationRegistry;
-use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Nexus\Exception\ErrorType as NexusErrorType;
 use Temporal\Nexus\Exception\HandlerException as NexusHandlerException;
 use Temporal\Nexus\Exception\OperationException;
@@ -46,17 +46,17 @@ interface EchoServiceInterface
     #[Operation]
     public function echo(string $input): string;
 
-    #[AsyncOperation(resultType: 'string', input: 'string')]
-    public function asyncEcho(): EchoAsyncHandler;
+    #[Operation]
+    public function asyncEcho(string $input): string;
 
     #[Operation]
     public function failOp(string $input): string;
 
-    #[AsyncOperation(resultType: 'string', input: 'string')]
-    public function cancelOp(): EchoCancelRecordingHandler;
+    #[Operation]
+    public function cancelOp(string $input): string;
 
-    #[AsyncOperation(resultType: 'string', input: 'string')]
-    public function cancelThrowsOp(): EchoCancelThrowsHandler;
+    #[Operation]
+    public function cancelThrowsOp(string $input): string;
 
     #[Operation]
     public function echoWithLinks(string $input): string;
@@ -127,7 +127,8 @@ final class EchoCancelThrowsHandler implements OperationHandlerInterface
     }
 }
 
-class EchoServiceImpl implements EchoServiceInterface
+#[ServiceHandler(EchoServiceInterface::class)]
+class EchoServiceImpl
 {
     /** @var string[] */
     public array $canceledTokens = [];
@@ -402,7 +403,7 @@ final class NexusOperationRoutesTestCase extends AbstractUnit
 
         $reader = new NexusServiceReader(new AttributeReader());
         $repository = new NexusServiceCollection();
-        $repository->add($reader->fromClass($this->serviceImpl::class)->withInstance($this->serviceImpl), false);
+        $repository->add($reader->fromHandler($this->serviceImpl::class)->withInstance($this->serviceImpl), false);
 
         $taskHandler = new NexusTaskHandler($repository, $this->dataConverter, $this->env);
         $marshaller = new Marshaller(new AttributeMapperFactory(new AttributeReader()));

@@ -11,10 +11,12 @@ use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\NexusOperationFailure;
-use Temporal\Nexus\Attribute\AsyncOperation;
+use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
+use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Nexus;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\NexusClient;
 use Temporal\Promise;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
@@ -65,12 +67,18 @@ class CancelPropagationTest extends TestCase
 }
 
 #[Service(name: 'CancelPropagationService')]
-class CancelPropagationService
+interface CancelPropagationService
 {
-    #[AsyncOperation(resultType: 'string')]
-    public function longRunning(string $input): WorkflowHandle
+    #[Operation]
+    public function longRunning(string $input): string;
+}
+
+#[ServiceHandler(CancelPropagationService::class)]
+class CancelPropagationServiceHandler
+{
+    public function longRunning(NexusClient $client, string $input): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             CancelPropagationHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
             $input,

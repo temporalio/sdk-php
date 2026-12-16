@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace Temporal\Tests\Acceptance\Extra\Nexus\AsyncWorkflow;
 
 use Carbon\CarbonInterval;
-use Temporal\Nexus\Attribute\AsyncOperation;
+use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
+use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Nexus;
+use Temporal\Nexus\NexusClient;
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
-use Temporal\Nexus\WorkflowHandle;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -56,12 +58,18 @@ class WorkflowRunOperationTest extends TestCase
 }
 
 #[Service(name: 'AsyncWorkflowService')]
-class AsyncWorkflowService
+interface AsyncWorkflowService
 {
-    #[AsyncOperation(resultType: 'string')]
-    public function hello(string $input): WorkflowHandle
+    #[Operation]
+    public function hello(string $input): string;
+}
+
+#[ServiceHandler(AsyncWorkflowService::class)]
+class AsyncWorkflowServiceHandler
+{
+    public function hello(NexusClient $client, string $input): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             AsyncHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
             $input,

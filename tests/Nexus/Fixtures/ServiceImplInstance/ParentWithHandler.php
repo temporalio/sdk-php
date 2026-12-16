@@ -11,8 +11,10 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Nexus\Fixtures\ServiceImplInstance;
 
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Tests\Nexus\Fixtures\Service\GenericServiceInterface;
 
+#[ServiceHandler(GenericServiceInterface::class)]
 class ParentWithHandler implements GenericServiceInterface
 {
     public function operation(string $name): string

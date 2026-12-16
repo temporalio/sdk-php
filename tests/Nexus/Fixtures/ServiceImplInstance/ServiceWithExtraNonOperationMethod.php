@@ -11,8 +11,10 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Nexus\Fixtures\ServiceImplInstance;
 
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Tests\Nexus\Fixtures\Service\VoidServiceInterface;
 
+#[ServiceHandler(VoidServiceInterface::class)]
 final class ServiceWithExtraNonOperationMethod implements VoidServiceInterface
 {
     public function operation(): void {}

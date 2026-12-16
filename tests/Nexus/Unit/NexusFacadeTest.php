@@ -11,15 +11,15 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Nexus\Unit;
 
-use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
+use Temporal\Nexus\Handler\Internal\ServiceDispatcher;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationHandlerInterface;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
-use Temporal\Nexus\Handler\Internal\ServiceHandler;
 use Temporal\Nexus\Nexus;
 use Temporal\Nexus\NexusOperationContext;
 use Temporal\Nexus\OperationInfo;
@@ -33,18 +33,26 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 #[Service(name: 'FacadeProbeService')]
-final class FacadeProbeService
+interface FacadeProbeService
+{
+    #[Operation]
+    public function probeCancelDetails(string $input): string;
+
+    #[Operation]
+    public function startJob(string $input): string;
+}
+
+#[ServiceHandler(FacadeProbeService::class)]
+final class FacadeProbeServiceHandler
 {
     public ?OperationCancelDetails $capturedCancelDetails = null;
 
-    #[Operation]
     public function probeCancelDetails(string $input): string
     {
         Nexus::getCancelDetails();
         return 'unreachable';
     }
 
-    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function startJob(): FacadeJobHandler
     {
         return new FacadeJobHandler($this);
@@ -54,7 +62,7 @@ final class FacadeProbeService
 final class FacadeJobHandler implements OperationHandlerInterface
 {
     public function __construct(
-        private readonly FacadeProbeService $service,
+        private readonly FacadeProbeServiceHandler $service,
     ) {}
 
     public function start(
@@ -113,7 +121,7 @@ final class NexusFacadeTest extends TestCase
 
     public function testGetCancelDetailsAvailableInsideCancelDispatch(): void
     {
-        $service = new FacadeProbeService();
+        $service = new FacadeProbeServiceHandler();
         $this->handler($service)->cancelOperation(
             $this->context('startJob'),
             new OperationCancelDetails(operationToken: 'job-42'),
@@ -125,11 +133,11 @@ final class NexusFacadeTest extends TestCase
         self::assertSame('job-42', $service->capturedCancelDetails->operationToken);
     }
 
-    private function handler(?FacadeProbeService $service = null): ServiceHandler
+    private function handler(?FacadeProbeServiceHandler $service = null): ServiceDispatcher
     {
-        return ServiceHandler::create(
+        return ServiceDispatcher::create(
             dataConverter: self::dataConverter(),
-            instances: [self::bindNexusService($service ?? new FacadeProbeService())],
+            instances: [self::bindNexusService($service ?? new FacadeProbeServiceHandler())],
         );
     }
 

@@ -28,7 +28,6 @@ final class NexusOperationPrototype
         public readonly string $methodName,
         public readonly Type $inputType,
         public readonly Type $outputType,
-        public readonly bool $async,
         public readonly \ReflectionMethod $handler,
     ) {
         OperationNameValidator::assert($name);

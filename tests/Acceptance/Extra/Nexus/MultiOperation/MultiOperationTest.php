@@ -6,6 +6,7 @@ namespace Temporal\Tests\Acceptance\Extra\Nexus\MultiOperation;
 
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Client\WorkflowStubInterface;
 use Temporal\Tests\Acceptance\App\Attribute\Stub;
@@ -47,15 +48,23 @@ class MultiOperationTest extends TestCase
 }
 
 #[Service(name: 'MathService')]
-class MathService
+interface MathService
 {
     #[Operation]
+    public function add(array $args): int;
+
+    #[Operation]
+    public function multiply(array $args): int;
+}
+
+#[ServiceHandler(MathService::class)]
+class MathServiceHandler
+{
     public function add(array $args): int
     {
         return $args[0] + $args[1];
     }
 
-    #[Operation]
     public function multiply(array $args): int
     {
         return $args[0] * $args[1];
@@ -63,9 +72,15 @@ class MathService
 }
 
 #[Service(name: 'EchoService')]
-class EchoService
+interface EchoService
 {
     #[Operation]
+    public function echo(string $value): string;
+}
+
+#[ServiceHandler(EchoService::class)]
+class EchoServiceHandler
+{
     public function echo(string $value): string
     {
         return "echo:{$value}";

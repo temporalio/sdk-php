@@ -15,15 +15,16 @@ use Temporal\DataConverter\Type;
 use Temporal\Internal\Declaration\Graph\ClassNode;
 use Temporal\Internal\Declaration\Prototype\NexusOperationPrototype;
 use Temporal\Internal\Declaration\Prototype\NexusServicePrototype;
-use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Nexus\Exception\InvalidArgumentException;
 use Temporal\Nexus\Handler\OperationHandlerInterface;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\Handler\OperationStartResult;
+use Temporal\Nexus\NexusClient;
 
 /**
- * Reflection-driven discovery of `#[Service]` contracts producing a {@see NexusServicePrototype}.
+ * Reads `#[Service]` contracts and the `#[ServiceHandler]` classes that serve them.
  *
  * @template-extends Reader<NexusServicePrototype>
  */
@@ -34,12 +35,23 @@ class NexusServiceReader extends Reader
      */
     public static function returnsOperationHandler(\ReflectionMethod $method): bool
     {
-        $returnType = $method->getReturnType();
+        return self::isInstanceOf($method->getReturnType(), OperationHandlerInterface::class);
+    }
 
-        return $returnType instanceof \ReflectionNamedType
-            && !$returnType->allowsNull()
-            && !$returnType->isBuiltin()
-            && \is_a($returnType->getName(), OperationHandlerInterface::class, true);
+    /**
+     * @internal
+     */
+    public static function returnsStartResult(\ReflectionMethod $method): bool
+    {
+        return self::isInstanceOf($method->getReturnType(), OperationStartResult::class);
+    }
+
+    /**
+     * @internal
+     */
+    public static function acceptsNexusClient(\ReflectionParameter $parameter): bool
+    {
+        return self::isInstanceOf($parameter->getType(), NexusClient::class);
     }
 
     /**
@@ -47,52 +59,146 @@ class NexusServiceReader extends Reader
      */
     public function fromClass(string $class): NexusServicePrototype
     {
-        $reflection = new \ReflectionClass($class);
-        $graph = new ClassNode($reflection);
-
-        $serviceNodes = $this->serviceNodes($graph);
-        $contract = $this->resolveContract($reflection, $serviceNodes);
-
+        $contract = new \ReflectionClass($class);
         $service = $this->reader->firstClassMetadata($contract, Service::class);
-        \assert($service !== null);
+        if ($service === null || !$contract->isInterface()) {
+            throw new InvalidArgumentException(\sprintf(
+                'Nexus service contract %s must be an interface with the #[Service] attribute',
+                $class,
+            ));
+        }
+
+        $graph = new ClassNode($contract);
         $name = $service->name !== '' ? $service->name : $contract->getShortName();
 
-        $this->assertServiceNamesMatch($serviceNodes, $contract, $name);
+        $this->assertServiceNamesMatch($this->serviceNodes($graph), $contract, $name);
 
-        $operations = $this->collectOperations($graph);
-
-        return new NexusServicePrototype($name, $operations, $reflection);
+        return new NexusServicePrototype($name, $this->collectOperations($graph), $contract);
     }
 
     /**
-     * Locate the single `#[Service]`-bearing type for the hierarchy; the root wins if annotated.
-     *
-     * @param \ReflectionClass<object> $root
-     * @param array<class-string, \ReflectionClass<object>> $matches
-     * @return \ReflectionClass<object>
+     * @param class-string $class
      */
-    private function resolveContract(\ReflectionClass $root, array $matches): \ReflectionClass
+    public function fromHandler(string $class): NexusServicePrototype
     {
-        if ($this->reader->firstClassMetadata($root, Service::class) !== null) {
-            return $root;
+        $reflection = new \ReflectionClass($class);
+        $attribute = $this->reader->firstClassMetadata($reflection, ServiceHandler::class);
+        if ($attribute === null) {
+            throw new InvalidArgumentException(\sprintf('Missing #[ServiceHandler] attribute on %s', $class));
         }
 
-        if ($matches === []) {
+        $contract = $this->fromClass($attribute->service);
+        $operations = [];
+        $failures = [];
+
+        foreach ($contract->getOperations() as $operation) {
+            try {
+                $operations[$operation->name] = $this->bindOperation($operation, $reflection);
+            } catch (InvalidArgumentException $exception) {
+                $failures[] = $exception->getMessage();
+            }
+        }
+
+        if ($failures !== []) {
             throw new InvalidArgumentException(\sprintf(
-                'Missing #[Service] attribute on %s or any implemented interface',
-                $root->getName(),
+                'Nexus service handler %s does not match the contract %s: %s',
+                $class,
+                $attribute->service,
+                \implode(', ', $failures),
             ));
         }
 
-        if (\count($matches) > 1) {
+        return new NexusServicePrototype($contract->getID(), $operations, $reflection);
+    }
+
+    /**
+     * @param class-string $class
+     */
+    private static function isInstanceOf(?\ReflectionType $type, string $class): bool
+    {
+        return $type instanceof \ReflectionNamedType
+            && !$type->allowsNull()
+            && !$type->isBuiltin()
+            && \is_a($type->getName(), $class, true);
+    }
+
+    private static function describeType(Type $type): string
+    {
+        $nullable = $type->allowsNull() && !\in_array($type->getName(), [Type::TYPE_ANY, Type::TYPE_VOID, Type::TYPE_NULL], true);
+
+        return ($nullable ? '?' : '') . $type->getName();
+    }
+
+    /**
+     * @param \ReflectionClass<object> $handler
+     */
+    private function bindOperation(
+        NexusOperationPrototype $operation,
+        \ReflectionClass $handler,
+    ): NexusOperationPrototype {
+        if (!$handler->hasMethod($operation->methodName)) {
+            throw new InvalidArgumentException("method {$operation->methodName}() is missing");
+        }
+
+        $method = $handler->getMethod($operation->methodName);
+        if (!$this->isValidMethod($method) || $method->isStatic() || $method->isAbstract()) {
+            throw new InvalidArgumentException(
+                "method {$operation->methodName}() must be public, non-static and non-abstract",
+            );
+        }
+
+        if (self::returnsOperationHandler($method)) {
+            if ($method->getNumberOfParameters() !== 0) {
+                throw new InvalidArgumentException(
+                    "method {$operation->methodName}() returns an operation handler and must have no parameters",
+                );
+            }
+        } else {
+            $this->assertSignatureMatches($operation, $method);
+        }
+
+        return new NexusOperationPrototype(
+            name: $operation->name,
+            methodName: $operation->methodName,
+            inputType: $operation->inputType,
+            outputType: $operation->outputType,
+            handler: $method,
+        );
+    }
+
+    private function assertSignatureMatches(NexusOperationPrototype $operation, \ReflectionMethod $method): void
+    {
+        $inputs = \array_values(\array_filter(
+            $method->getParameters(),
+            static fn(\ReflectionParameter $parameter): bool => !self::acceptsNexusClient($parameter),
+        ));
+        if (\count($inputs) > 1) {
+            throw new InvalidArgumentException("method {$operation->methodName}() must have no more than one input");
+        }
+
+        $inputType = $inputs === [] ? new Type(Type::TYPE_VOID) : Type::create($inputs[0]->getType());
+        if ($inputType != $operation->inputType) {
             throw new InvalidArgumentException(\sprintf(
-                '%s implements multiple #[Service] types (%s); ambiguous',
-                $root->getName(),
-                \implode(', ', \array_keys($matches)),
+                'method %s() has the input type %s, the contract has %s',
+                $operation->methodName,
+                self::describeType($inputType),
+                self::describeType($operation->inputType),
             ));
         }
 
-        return \reset($matches);
+        if (self::returnsStartResult($method)) {
+            return;
+        }
+
+        $outputType = Type::create($method->getReturnType());
+        if ($outputType != $operation->outputType) {
+            throw new InvalidArgumentException(\sprintf(
+                'method %s() has the return type %s, the contract has %s',
+                $operation->methodName,
+                self::describeType($outputType),
+                self::describeType($operation->outputType),
+            ));
+        }
     }
 
     /**
@@ -154,7 +260,7 @@ class NexusServiceReader extends Reader
             foreach ($graph->getMethods($name) as $group) {
                 foreach ($group as $method) {
                     try {
-                        $attribute = $this->operationAttribute($method);
+                        $attribute = $this->reader->firstFunctionMetadata($method, Operation::class);
                         if ($attribute === null) {
                             continue;
                         }
@@ -199,36 +305,13 @@ class NexusServiceReader extends Reader
         return $operations;
     }
 
-    /**
-     * Resolve the operation attribute for a method; `null` means the method is not an operation.
-     */
-    private function operationAttribute(\ReflectionMethod $method): Operation|AsyncOperation|null
+    private function operationFromMethod(\ReflectionMethod $method, Operation $attribute): NexusOperationPrototype
     {
-        $sync = $this->reader->firstFunctionMetadata($method, Operation::class);
-        $async = $this->reader->firstFunctionMetadata($method, AsyncOperation::class);
-
-        if ($sync !== null && $async !== null) {
-            throw new InvalidArgumentException('declares both #[Operation] and #[AsyncOperation]');
-        }
-
-        return $sync ?? $async;
-    }
-
-    /**
-     * Build a {@see NexusOperationPrototype} from a resolved `#[Operation]` / `#[AsyncOperation]` attribute.
-     */
-    private function operationFromMethod(
-        \ReflectionMethod $method,
-        Operation|AsyncOperation $attribute,
-    ): NexusOperationPrototype {
         if ($method->getNumberOfParameters() > 1) {
             throw new InvalidArgumentException('Can have no more than one parameter');
         }
         if ($method->isStatic()) {
             throw new InvalidArgumentException('Cannot be static');
-        }
-        if (!$this->isValidMethod($method)) {
-            throw new InvalidArgumentException('Must be public');
         }
 
         $inputType = new Type(Type::TYPE_VOID);
@@ -236,63 +319,12 @@ class NexusServiceReader extends Reader
             $inputType = Type::create($method->getParameters()[0]->getType());
         }
 
-        $async = $attribute instanceof AsyncOperation ? $attribute : null;
-
-        if ($async !== null) {
-            $this->assertAsyncReturnType($method);
-            $operationName = $async->name !== '' ? $async->name : $method->getName();
-            $outputType = Type::create($async->resultType !== '' ? $async->resultType : Type::TYPE_VOID);
-
-            if (self::returnsOperationHandler($method)) {
-                if ($method->getNumberOfParameters() !== 0) {
-                    throw new InvalidArgumentException(
-                        'Operation handler factory must declare no parameters; '
-                        . 'the input arrives in OperationHandlerInterface::start()',
-                    );
-                }
-                $inputType = Type::create($async->input !== '' ? $async->input : Type::TYPE_ANY);
-            }
-        } else {
-            $operationName = $attribute->name !== '' ? $attribute->name : $method->getName();
-            $outputType = Type::create($method->getReturnType());
-        }
-
         return new NexusOperationPrototype(
-            name: $operationName,
+            name: $attribute->name !== '' ? $attribute->name : $method->getName(),
             methodName: $method->getName(),
             inputType: $inputType,
-            outputType: $outputType,
-            async: $async !== null,
+            outputType: Type::create($method->getReturnType()),
             handler: $method,
         );
-    }
-
-    /**
-     * An `#[AsyncOperation]` method must return a non-nullable `WorkflowHandle`
-     * (SDK-managed workflow run) or an `OperationHandlerInterface` implementation
-     * (manual operation owning both start and cancel).
-     */
-    private function assertAsyncReturnType(\ReflectionMethod $method): void
-    {
-        $returnType = $method->getReturnType();
-        if (
-            $returnType instanceof \ReflectionNamedType
-            && !$returnType->allowsNull()
-            && $returnType->getName() === WorkflowHandle::class
-        ) {
-            return;
-        }
-        if (self::returnsOperationHandler($method)) {
-            return;
-        }
-
-        throw new InvalidArgumentException(\sprintf(
-            '#[%s] method %s::%s() must declare a `%s` return type or return an `%s` implementation',
-            AsyncOperation::class,
-            $method->getDeclaringClass()->getName(),
-            $method->getName(),
-            WorkflowHandle::class,
-            OperationHandlerInterface::class,
-        ));
     }
 }

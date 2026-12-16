@@ -15,29 +15,19 @@ use Spiral\Attributes\AttributeReader;
 use Temporal\DataConverter\Type;
 use Temporal\Internal\Declaration\Prototype\NexusServicePrototype;
 use Temporal\Internal\Declaration\Reader\NexusServiceReader;
-use Temporal\Nexus\Attribute\AsyncOperation;
+use Temporal\Nexus\Attribute\Service;
 use Temporal\Nexus\Exception\InvalidArgumentException;
-use Temporal\Nexus\Handler\OperationHandlerInterface;
-use Temporal\Nexus\WorkflowHandle;
-use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\AmbiguousServiceAlpha;
-use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\AmbiguousServiceBeta;
-use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\AmbiguousServiceImpl;
 use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\DiamondFinalInterface;
 use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\EmptyService;
-use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\FactoryWithParametersService;
-use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\InvalidAsyncReturnTypeService;
 use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\InvalidServiceDuplicateOperation;
 use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\InvalidServiceNoAnnotation;
 use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\InvalidServiceWithOperations;
 use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\InvalidSubService;
 use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\InvalidSuperService;
-use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\NonPublicOperationService;
-use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\NullableAsyncReturnTypeService;
 use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\OperationOverrideMismatchService;
 use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\ServiceWithPlainParentInterface;
 use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\ValidServiceWithOperations;
-use Temporal\Tests\Nexus\Fixtures\ServiceHandler\ManualTokenService;
-use Temporal\Tests\Nexus\Fixtures\ServiceImplInstance\ServiceAsClass;
+use Temporal\Tests\Nexus\Fixtures\ServiceDefinition\ServiceOnClass;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -54,15 +44,16 @@ final class NexusServiceReaderTest extends TestCase
     {
         yield 'no service attribute' => [
             InvalidServiceNoAnnotation::class,
-            \sprintf('Missing #[Service] attribute on %s or any implemented interface', InvalidServiceNoAnnotation::class),
-        ];
-        yield 'multiple service interfaces' => [
-            AmbiguousServiceImpl::class,
             \sprintf(
-                '%s implements multiple #[Service] types (%s, %s); ambiguous',
-                AmbiguousServiceImpl::class,
-                AmbiguousServiceAlpha::class,
-                AmbiguousServiceBeta::class,
+                'Nexus service contract %s must be an interface with the #[Service] attribute',
+                InvalidServiceNoAnnotation::class,
+            ),
+        ];
+        yield 'class instead of interface' => [
+            ServiceOnClass::class,
+            \sprintf(
+                'Nexus service contract %s must be an interface with the #[Service] attribute',
+                ServiceOnClass::class,
             ),
         ];
         yield 'sub service name mismatch' => [
@@ -81,32 +72,9 @@ final class NexusServiceReaderTest extends TestCase
                 InvalidServiceWithOperations::class,
             ),
         ];
-        yield 'non-public operation' => [
-            NonPublicOperationService::class,
-            \sprintf(
-                '1 operation(s) were invalid, reasons: hiddenOperation on %s is invalid: Must be public',
-                NonPublicOperationService::class,
-            ),
-        ];
         yield 'duplicate operation name' => [
             InvalidServiceDuplicateOperation::class,
             "1 operation(s) were invalid, reasons: Multiple operations named 'duplicateWhenNameOverridden1'",
-        ];
-        yield 'async operation with invalid return type' => [
-            InvalidAsyncReturnTypeService::class,
-            self::invalidAsyncReturnMessage(InvalidAsyncReturnTypeService::class, 'badReturn'),
-        ];
-        yield 'async operation with nullable return type' => [
-            NullableAsyncReturnTypeService::class,
-            self::invalidAsyncReturnMessage(NullableAsyncReturnTypeService::class, 'badNullableReturn'),
-        ];
-        yield 'handler factory with parameters' => [
-            FactoryWithParametersService::class,
-            \sprintf(
-                '1 operation(s) were invalid, reasons: badFactory on %s is invalid: Operation handler factory'
-                . ' must declare no parameters; the input arrives in OperationHandlerInterface::start()',
-                FactoryWithParametersService::class,
-            ),
         ];
         yield 'no operations' => [EmptyService::class, 'No operations defined'];
         yield 'override with mismatching name' => [
@@ -129,24 +97,6 @@ final class NexusServiceReaderTest extends TestCase
         $this->expectExceptionMessage($message);
 
         self::reader()->fromClass($class);
-    }
-
-    public function testServiceAttributeOnClassIsAccepted(): void
-    {
-        $proto = self::reader()->fromClass(ServiceAsClass::class);
-
-        self::assertSame('ServiceAsClass', $proto->getID());
-        self::assertCount(1, $proto->getOperations());
-        self::assertOperation($proto, 'classOperation', input: 'string', output: 'string');
-    }
-
-    public function testAsyncOperationWithHandlerFactoryIsAccepted(): void
-    {
-        $operations = self::reader()->fromClass(ManualTokenService::class)->getOperations();
-
-        self::assertTrue($operations['startExternal']->async);
-        self::assertTrue($operations['startUncancellable']->async);
-        self::assertSame('string', $operations['startExternal']->inputType->getName());
     }
 
     public function testValidService(): void
@@ -180,19 +130,6 @@ final class NexusServiceReaderTest extends TestCase
         self::assertSame('Diamond', $proto->getID());
         self::assertCount(1, $proto->getOperations());
         self::assertArrayHasKey('commonOp', $proto->getOperations());
-    }
-
-    private static function invalidAsyncReturnMessage(string $class, string $method): string
-    {
-        return \sprintf(
-            '1 operation(s) were invalid, reasons: %2$s on %1$s is invalid: #[%3$s] method %1$s::%2$s()'
-            . ' must declare a `%4$s` return type or return an `%5$s` implementation',
-            $class,
-            $method,
-            AsyncOperation::class,
-            WorkflowHandle::class,
-            OperationHandlerInterface::class,
-        );
     }
 
     private static function reader(): NexusServiceReader

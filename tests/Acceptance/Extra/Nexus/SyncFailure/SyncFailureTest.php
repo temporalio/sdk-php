@@ -14,6 +14,7 @@ use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\NexusOperationFailure;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
 use Temporal\Nexus\Exception\OperationException;
@@ -95,9 +96,18 @@ class SyncFailureTest extends TestCase
 }
 
 #[Service(name: 'SyncFailureAppService')]
-class SyncFailureAppService
+interface SyncFailureAppService
 {
     #[Operation]
+    public function failWithCause(string $input): string;
+
+    #[Operation]
+    public function cancelAlways(string $input): string;
+}
+
+#[ServiceHandler(SyncFailureAppService::class)]
+class SyncFailureAppServiceHandler
+{
     public function failWithCause(string $input): string
     {
         throw OperationException::failed(
@@ -111,7 +121,6 @@ class SyncFailureAppService
         );
     }
 
-    #[Operation]
     public function cancelAlways(string $input): string
     {
         throw OperationException::canceled('operation canceled by the handler');
@@ -134,6 +143,7 @@ interface SyncHandlerErrorService
     public function unauthorized(string $input): string;
 }
 
+#[ServiceHandler(SyncHandlerErrorService::class)]
 final class SyncHandlerErrorServiceImpl implements SyncHandlerErrorService
 {
     public function badRequest(string $input): string

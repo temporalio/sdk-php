@@ -1076,11 +1076,6 @@
       <code><![CDATA[$clone->trace = &$this->trace]]></code>
     </UnsupportedPropertyReferenceUsage>
   </file>
-  <file src="src/Nexus/Attribute/AsyncOperation.php">
-    <DeprecatedClass>
-      <code><![CDATA[NamedArgumentConstructor]]></code>
-    </DeprecatedClass>
-  </file>
   <file src="src/Nexus/Attribute/Operation.php">
     <DeprecatedClass>
       <code><![CDATA[NamedArgumentConstructor]]></code>
@@ -1091,11 +1086,10 @@
       <code><![CDATA[NamedArgumentConstructor]]></code>
     </DeprecatedClass>
   </file>
-  <file src="src/Nexus/Handler/Internal/WorkflowRunStarter.php">
-    <DeprecatedConstant>
-      <code><![CDATA[Header::OPERATION_ID]]></code>
-      <code><![CDATA[Header::OPERATION_ID]]></code>
-    </DeprecatedConstant>
+  <file src="src/Nexus/Attribute/ServiceHandler.php">
+    <DeprecatedClass>
+      <code><![CDATA[NamedArgumentConstructor]]></code>
+    </DeprecatedClass>
   </file>
   <file src="src/Nexus/Handler/LinkCollection.php">
     <RedundantFunctionCall>
@@ -1113,6 +1107,12 @@
     <RedundantConditionGivenDocblockType>
       <code><![CDATA[parse]]></code>
     </RedundantConditionGivenDocblockType>
+  </file>
+  <file src="src/Nexus/NexusClient.php">
+    <DeprecatedConstant>
+      <code><![CDATA[Header::OPERATION_ID]]></code>
+      <code><![CDATA[Header::OPERATION_ID]]></code>
+    </DeprecatedConstant>
   </file>
   <file src="src/Nexus/WorkflowRunOperation.php">
     <ArgumentTypeCoercion>

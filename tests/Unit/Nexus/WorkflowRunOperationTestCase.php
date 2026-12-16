@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Internal\Declaration\Reader\NexusServiceReader;
 use Temporal\Internal\Nexus\NexusLinkConverter;
+use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Handler\Internal\MethodOperationHandler;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationStartDetails;
@@ -20,13 +21,12 @@ use Temporal\Common\WorkflowIdConflictPolicy;
 use Temporal\Internal\Nexus\NexusContext;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
-use Temporal\Nexus\Internal\WorkflowRunOperationToken;
 use Temporal\Nexus\Handler\OperationContext;
+use Temporal\Nexus\Internal\WorkflowRunOperationToken;
 use Temporal\Nexus\Nexus;
+use Temporal\Nexus\NexusClient;
 use Temporal\Nexus\NexusOperationContext;
-use Temporal\Nexus\WorkflowHandle;
 use PHPUnit\Framework\Attributes\CoversClass;
-use Temporal\Nexus\Handler\Internal\WorkflowRunStarter;
 use Temporal\Nexus\WorkflowRunOperation;
 use Temporal\Tests\Nexus\Fixtures\Service\GreetingService;
 use Temporal\Tests\Nexus\Support\ExceptionAssertions;
@@ -37,7 +37,7 @@ use Temporal\Workflow\WorkflowExecution;
 use Temporal\Workflow\WorkflowRunInterface;
 
 #[CoversClass(WorkflowRunOperation::class)]
-#[CoversClass(WorkflowRunStarter::class)]
+#[CoversClass(NexusClient::class)]
 #[CoversClass(MethodOperationHandler::class)]
 final class WorkflowRunOperationTestCase extends AbstractUnit
 {
@@ -67,15 +67,18 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
             ->with($stub, 42)
             ->willReturn($this->createMock(WorkflowRunInterface::class));
 
-        $info = WorkflowRunStarter::start(
-            WorkflowHandle::fromWorkflowMethod(FakeWorkflow::class, WorkflowOptions::new()->withWorkflowId(self::WID), 42),
-            new OperationStartDetails(
-                requestId: 'req-1',
-                callbackUrl: 'https://callback.example/done',
-                callbackHeaders: ['X-Caller' => 'demo'],
-                links: [],
-            ),
-        );
+        $client = new NexusClient(new OperationStartDetails(
+            requestId: 'req-1',
+            callbackUrl: 'https://callback.example/done',
+            callbackHeaders: ['X-Caller' => 'demo'],
+            links: [],
+        ));
+
+        $info = $client->startWorkflow(
+            FakeWorkflow::class,
+            WorkflowOptions::new()->withWorkflowId(self::WID),
+            42,
+        )->info;
 
         $expectedToken = WorkflowRunOperationToken::generate(self::NS, self::WID);
         self::assertSame(OperationState::Running, $info->state);
@@ -140,6 +143,23 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
         self::assertSame('explicit-queue', $options->taskQueue);
     }
 
+    public function testSecondWorkflowStartIsRejected(): void
+    {
+        $this->client->method('newWorkflowStub')->willReturn($this->createMock(WorkflowStubInterface::class));
+        $this->client->expects(self::once())
+            ->method('start')
+            ->willReturn($this->createMock(WorkflowRunInterface::class));
+        $client = new NexusClient(
+            new OperationStartDetails(requestId: 'req-1', callbackUrl: null, callbackHeaders: [], links: []),
+        );
+        $client->startWorkflow(FakeWorkflow::class, WorkflowOptions::new()->withWorkflowId(self::WID));
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('A Nexus operation can start only one workflow.');
+
+        $client->startWorkflow(FakeWorkflow::class, WorkflowOptions::new()->withWorkflowId('other-wid'));
+    }
+
     public function testStartAddsSelfLinkToOperationContext(): void
     {
         $run = $this->createMock(WorkflowRunInterface::class);
@@ -147,10 +167,10 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
         $this->client->method('newWorkflowStub')->willReturn($this->createMock(WorkflowStubInterface::class));
         $this->client->method('start')->willReturn($run);
 
-        WorkflowRunStarter::start(
-            WorkflowHandle::fromWorkflowMethod(FakeWorkflow::class, WorkflowOptions::new()->withWorkflowId(self::WID)),
+        $client = new NexusClient(
             new OperationStartDetails(requestId: 'req-1', callbackUrl: null, callbackHeaders: [], links: []),
         );
+        $client->startWorkflow(FakeWorkflow::class, WorkflowOptions::new()->withWorkflowId(self::WID));
 
         $links = Nexus::getCurrentOperationContext()->links->all();
         self::assertCount(1, $links);
@@ -241,14 +261,9 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
 
     private function handlerFor(object $service, string $operation): MethodOperationHandler
     {
-        $prototype = (new NexusServiceReader(new AttributeReader()))->fromClass(\get_class($service));
-        $operationPrototype = $prototype->getOperations()[$operation];
+        $prototype = (new NexusServiceReader(new AttributeReader()))->fromHandler($service::class);
 
-        return new MethodOperationHandler(
-            instance: $service,
-            startMethod: new \ReflectionMethod($service, $operationPrototype->methodName),
-            operation: $operationPrototype,
-        );
+        return new MethodOperationHandler($service, $prototype->getOperations()[$operation]->handler);
     }
 
     private function startWorkflow(
@@ -264,10 +279,10 @@ final class WorkflowRunOperationTestCase extends AbstractUnit
         );
         $this->client->method('start')->willReturn($this->createMock(WorkflowRunInterface::class));
 
-        WorkflowRunStarter::start(
-            WorkflowHandle::fromWorkflowMethod(FakeWorkflow::class, $handleOptions),
+        $client = new NexusClient(
             $details ?? new OperationStartDetails(requestId: 'req-no-cb', callbackUrl: null, callbackHeaders: [], links: []),
         );
+        $client->startWorkflow(FakeWorkflow::class, $handleOptions);
 
         self::assertNotNull($this->startOptions);
         return $this->startOptions;

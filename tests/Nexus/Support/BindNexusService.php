@@ -21,7 +21,7 @@ trait BindNexusService
     protected static function bindNexusService(object $instance): NexusServiceInstance
     {
         $reader = new NexusServiceReader(new AttributeReader());
-        $prototype = $reader->fromClass(\get_class($instance))->withInstance($instance);
+        $prototype = $reader->fromHandler($instance::class)->withInstance($instance);
         return (new NexusServiceInstantiator())->instantiate($prototype);
     }
 }

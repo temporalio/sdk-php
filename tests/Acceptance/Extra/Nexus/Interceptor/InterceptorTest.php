@@ -20,13 +20,13 @@ use Temporal\Interceptor\Trait\NexusOperationInboundCallsInterceptorTrait;
 use Temporal\Interceptor\Trait\WorkflowOutboundCallsInterceptorTrait;
 use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteNexusOperationInput;
 use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
-use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
 use Temporal\Nexus\Handler\OperationStartResult;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\NexusClient;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -236,9 +236,15 @@ class InterceptorTestServices
 }
 
 #[Service(name: 'GreetingService')]
-class GreetingService
+interface GreetingService
 {
     #[Operation]
+    public function sayHello(string $name): string;
+}
+
+#[ServiceHandler(GreetingService::class)]
+class GreetingServiceHandler
+{
     public function sayHello(string $name): string
     {
         $marker = WorkerLocalMarker::$lastSeen ?? 'no-marker';
@@ -247,9 +253,15 @@ class GreetingService
 }
 
 #[Service(name: 'OutboundEchoService')]
-class OutboundEchoService
+interface OutboundEchoService
 {
     #[Operation]
+    public function echo(string $value): string;
+}
+
+#[ServiceHandler(OutboundEchoService::class)]
+class OutboundEchoServiceHandler
+{
     public function echo(string $value): string
     {
         return "echo:{$value}";
@@ -257,12 +269,18 @@ class OutboundEchoService
 }
 
 #[Service(name: 'InterceptorCancelService')]
-class InterceptorCancelService
+interface InterceptorCancelService
 {
-    #[AsyncOperation(resultType: 'string')]
-    public function longRunning(string $handlerWorkflowId): WorkflowHandle
+    #[Operation]
+    public function longRunning(string $handlerWorkflowId): string;
+}
+
+#[ServiceHandler(InterceptorCancelService::class)]
+class InterceptorCancelServiceHandler
+{
+    public function longRunning(NexusClient $client, string $handlerWorkflowId): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             CancelHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId($handlerWorkflowId),
             $handlerWorkflowId,

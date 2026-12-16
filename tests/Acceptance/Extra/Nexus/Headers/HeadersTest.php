@@ -6,6 +6,7 @@ namespace Temporal\Tests\Acceptance\Extra\Nexus\Headers;
 
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Nexus\Nexus;
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
@@ -40,9 +41,15 @@ class HeadersTest extends TestCase
 }
 
 #[Service(name: 'HeaderEchoService')]
-class HeaderEchoService
+interface HeaderEchoService
 {
     #[Operation]
+    public function echoHeader(string $headerName): string;
+}
+
+#[ServiceHandler(HeaderEchoService::class)]
+class HeaderEchoServiceHandler
+{
     public function echoHeader(string $headerName): string
     {
         return Nexus::getCurrentOperationContext()->headers->get($headerName) ?? "missing:{$headerName}";

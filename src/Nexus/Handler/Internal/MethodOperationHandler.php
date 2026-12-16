@@ -11,12 +11,15 @@ declare(strict_types=1);
 
 namespace Temporal\Nexus\Handler\Internal;
 
-use Temporal\Internal\Declaration\Prototype\NexusOperationPrototype;
+use Temporal\Internal\Declaration\Reader\NexusServiceReader;
+use Temporal\Nexus\Exception\ErrorType;
+use Temporal\Nexus\Exception\HandlerException;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationHandlerInterface;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
+use Temporal\Nexus\NexusClient;
 use Temporal\Nexus\WorkflowRunOperation;
 
 /**
@@ -27,8 +30,7 @@ final class MethodOperationHandler implements OperationHandlerInterface
 {
     public function __construct(
         private readonly object $instance,
-        private readonly \ReflectionMethod $startMethod,
-        private readonly NexusOperationPrototype $operation,
+        private readonly \ReflectionMethod $method,
     ) {}
 
     public function start(
@@ -36,20 +38,31 @@ final class MethodOperationHandler implements OperationHandlerInterface
         OperationStartDetails $details,
         mixed $param,
     ): OperationStartResult {
-        $args = $this->startMethod->getNumberOfParameters() === 0 ? [] : [$param];
-        $result = $this->startMethod->invoke($this->instance, ...$args);
-
-        if ($this->operation->async) {
-            return OperationStartResult::async(WorkflowRunStarter::start($result, $details));
+        $args = [];
+        foreach ($this->method->getParameters() as $parameter) {
+            $args[] = NexusServiceReader::acceptsNexusClient($parameter) ? new NexusClient($details) : $param;
         }
 
-        return OperationStartResult::sync($result);
+        $result = $this->method->invoke($this->instance, ...$args);
+
+        return $result instanceof OperationStartResult ? $result : OperationStartResult::sync($result);
     }
 
     public function cancel(
         OperationContext $context,
         OperationCancelDetails $details,
     ): void {
+        if (!NexusServiceReader::returnsStartResult($this->method)) {
+            throw HandlerException::create(
+                ErrorType::NotImplemented,
+                \sprintf(
+                    'Operation %s/%s is synchronous and cannot be cancelled',
+                    $context->service,
+                    $context->operation,
+                ),
+            );
+        }
+
         WorkflowRunOperation::cancel($details->operationToken);
     }
 }

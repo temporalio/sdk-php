@@ -58,7 +58,6 @@ final class NexusServiceProxyTestCase extends TestCase
             methodName: 'placeOrder',
             inputType: Type::create(Type::TYPE_STRING),
             outputType: Type::create(Type::TYPE_STRING),
-            async: false,
             handler: $reflection->getMethod('placeOrder'),
         );
 

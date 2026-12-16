@@ -13,6 +13,7 @@ namespace Temporal\Worker;
 
 use React\Promise\PromiseInterface;
 use Temporal\Internal\Declaration\EntityNameValidator;
+use Temporal\Internal\Declaration\Prototype\NexusServicePrototype;
 use Temporal\Internal\Declaration\Reader\NexusServiceReader;
 use Temporal\Internal\Events\EventEmitterTrait;
 use Temporal\Internal\Events\EventListenerInterface;
@@ -118,22 +119,11 @@ class Worker implements WorkerInterface, EventListenerInterface, DispatcherInter
 
     public function registerNexusServiceImplementation(object ...$services): WorkerInterface
     {
-        $hasClient = $this->services->workflowClient !== null;
-
         foreach ($services as $service) {
-            $prototype = $this->services->nexusServicesReader->fromClass($service::class);
+            $prototype = $this->services->nexusServicesReader->fromHandler($service::class);
 
-            if (!$hasClient) {
-                foreach ($prototype->getOperations() as $operation) {
-                    if ($operation->async && !NexusServiceReader::returnsOperationHandler($operation->handler)) {
-                        throw new \LogicException(\sprintf(
-                            'Nexus service %s declares async operation "%s", which needs cluster access. '
-                            . 'Pass a WorkflowClient to the worker: WorkerFactory::create(client: $workflowClient).',
-                            $service::class,
-                            $operation->name,
-                        ));
-                    }
-                }
+            if ($this->services->workflowClient === null) {
+                $this->assertNoNexusClient($prototype);
             }
 
             $this->services->nexusServices->add($prototype->withInstance($service), false);
@@ -179,5 +169,21 @@ class Worker implements WorkerInterface, EventListenerInterface, DispatcherInter
         $router->add(new Router\CancelNexusOperationMethod($this->services->nexusInvocations));
 
         return $router;
+    }
+
+    private function assertNoNexusClient(NexusServicePrototype $prototype): void
+    {
+        foreach ($prototype->getOperations() as $operation) {
+            foreach ($operation->handler->getParameters() as $parameter) {
+                if (NexusServiceReader::acceptsNexusClient($parameter)) {
+                    throw new \LogicException(\sprintf(
+                        'Nexus service %s starts workflows in operation "%s", which needs cluster access. '
+                        . 'Pass a WorkflowClient to the worker: WorkerFactory::create(client: $workflowClient).',
+                        $prototype->getClass()->getName(),
+                        $operation->name,
+                    ));
+                }
+            }
+        }
     }
 }

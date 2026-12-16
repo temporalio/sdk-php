@@ -14,7 +14,7 @@ namespace Temporal\Nexus\Handler;
 /**
  * Construct via {@see OperationStartResult::sync()}, not `new`.
  *
- * @template R
+ * @template-covariant R
  * @extends OperationStartResult<R>
  */
 final readonly class SyncOperationStartResult extends OperationStartResult

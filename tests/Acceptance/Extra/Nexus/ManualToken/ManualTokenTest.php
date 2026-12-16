@@ -9,8 +9,9 @@ use PHPUnit\Framework\Attributes\Test;
 use Temporal\Api\Enums\V1\EventType;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
-use Temporal\Nexus\Attribute\AsyncOperation;
+use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
 use Temporal\Nexus\Handler\OperationCancelDetails;
@@ -117,15 +118,23 @@ class ManualTokenTest extends TestCase
 }
 
 #[Service(name: 'ManualTokenAcceptanceService')]
-class ManualTokenAcceptanceService
+interface ManualTokenAcceptanceService
 {
-    #[AsyncOperation(resultType: 'string', input: 'string')]
+    #[Operation]
+    public function startCancellable(string $input): string;
+
+    #[Operation]
+    public function startUncancellable(string $input): string;
+}
+
+#[ServiceHandler(ManualTokenAcceptanceService::class)]
+class ManualTokenAcceptanceServiceHandler
+{
     public function startCancellable(): CancellableExternalHandler
     {
         return new CancellableExternalHandler();
     }
 
-    #[AsyncOperation(resultType: 'string', input: 'string')]
     public function startUncancellable(): UncancellableExternalHandler
     {
         return new UncancellableExternalHandler();

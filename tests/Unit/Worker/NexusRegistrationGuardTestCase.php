@@ -6,17 +6,17 @@ namespace Temporal\Tests\Unit\Worker;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use Temporal\Client\WorkflowOptions;
-use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationHandlerInterface;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\Handler\OperationStartResult;
+use Temporal\Nexus\NexusClient;
 use Temporal\Nexus\OperationInfo;
 use Temporal\Nexus\OperationState;
-use Temporal\Nexus\WorkflowHandle;
 use Temporal\Tests\Unit\AbstractUnit;
 use Temporal\WorkerFactory;
 
@@ -27,6 +27,7 @@ interface GuardSyncOnlyService
     public function greet(string $name): string;
 }
 
+#[ServiceHandler(GuardSyncOnlyService::class)]
 class GuardSyncOnlyServiceImpl implements GuardSyncOnlyService
 {
     public function greet(string $name): string
@@ -38,15 +39,16 @@ class GuardSyncOnlyServiceImpl implements GuardSyncOnlyService
 #[Service]
 interface GuardAsyncService
 {
-    #[AsyncOperation(resultType: 'string')]
-    public function runAsync(string $input): WorkflowHandle;
+    #[Operation]
+    public function runAsync(string $input): string;
 }
 
-class GuardAsyncServiceImpl implements GuardAsyncService
+#[ServiceHandler(GuardAsyncService::class)]
+class GuardAsyncServiceImpl
 {
-    public function runAsync(string $input): WorkflowHandle
+    public function runAsync(NexusClient $client, string $input): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             self::class,
             WorkflowOptions::new()->withWorkflowId('guard'),
         );
@@ -56,8 +58,8 @@ class GuardAsyncServiceImpl implements GuardAsyncService
 #[Service]
 interface GuardManualService
 {
-    #[AsyncOperation(resultType: 'string', input: 'string')]
-    public function manualOp(): GuardManualHandler;
+    #[Operation]
+    public function manualOp(string $input): string;
 }
 
 final class GuardManualHandler implements OperationHandlerInterface
@@ -76,7 +78,8 @@ final class GuardManualHandler implements OperationHandlerInterface
     ): void {}
 }
 
-class GuardManualServiceImpl implements GuardManualService
+#[ServiceHandler(GuardManualService::class)]
+class GuardManualServiceImpl
 {
     public function manualOp(): GuardManualHandler
     {
@@ -108,7 +111,7 @@ final class NexusRegistrationGuardTestCase extends AbstractUnit
 
         $this->expectException(\LogicException::class);
         $this->expectExceptionMessage(
-            'Nexus service ' . GuardAsyncServiceImpl::class . ' declares async operation "runAsync", which needs cluster access. '
+            'Nexus service ' . GuardAsyncServiceImpl::class . ' starts workflows in operation "runAsync", which needs cluster access. '
             . 'Pass a WorkflowClient to the worker: WorkerFactory::create(client: $workflowClient).',
         );
 

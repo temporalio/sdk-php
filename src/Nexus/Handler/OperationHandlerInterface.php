@@ -17,7 +17,7 @@ use Temporal\Nexus\Exception\OperationException;
 /**
  * Full control over a Nexus operation: one object owns both start and cancel.
  *
- * Return an implementation from an `#[AsyncOperation]` method with no parameters
+ * Return an implementation from a `#[ServiceHandler]` method with no parameters
  * to register a manual operation (e.g. backed by an external system). The
  * factory method is invoked once at worker registration.
  *

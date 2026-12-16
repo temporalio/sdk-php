@@ -17,7 +17,6 @@ use Temporal\Internal\Declaration\Prototype\NexusServicePrototype;
 use Temporal\Internal\Declaration\Reader\NexusServiceReader;
 use Temporal\Nexus\Handler\Internal\MethodOperationHandler;
 use Temporal\Tests\Nexus\Fixtures\ServiceImplInstance\ChildInheritingHandler;
-use Temporal\Tests\Nexus\Fixtures\ServiceImplInstance\ServiceAsClass;
 use Temporal\Tests\Nexus\Fixtures\ServiceImplInstance\ServiceWithExtraNonOperationMethod;
 use Temporal\Tests\Nexus\Support\BindNexusService;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -32,13 +31,6 @@ use PHPUnit\Framework\TestCase;
 final class NexusServiceInstantiatorTest extends TestCase
 {
     use BindNexusService;
-
-    public function testServiceAttributeOnClassIsAccepted(): void
-    {
-        $instance = self::bindNexusService(new ServiceAsClass());
-
-        self::assertSame(['classOperation'], \array_keys($instance->operationHandlers));
-    }
 
     public function testInheritedHandlerIsDiscovered(): void
     {

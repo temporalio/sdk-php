@@ -11,34 +11,18 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Nexus\Fixtures\ServiceHandler;
 
-use Temporal\Nexus\Attribute\AsyncOperation;
+use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
 
 #[Service(name: 'ManualTokenService')]
-final class ManualTokenService
+interface ManualTokenService
 {
-    public readonly ExternalJobHandler $externalJobHandler;
+    #[Operation]
+    public function startExternal(string $input): string;
 
-    public function __construct()
-    {
-        $this->externalJobHandler = new ExternalJobHandler();
-    }
+    #[Operation]
+    public function startUncancellable(string $input): string;
 
-    #[AsyncOperation(resultType: 'string', input: 'string')]
-    public function startExternal(): ExternalJobHandler
-    {
-        return $this->externalJobHandler;
-    }
-
-    #[AsyncOperation(resultType: 'string', input: 'string')]
-    public function startUncancellable(): UncancellableJobHandler
-    {
-        return new UncancellableJobHandler();
-    }
-
-    #[AsyncOperation(resultType: 'string', input: 'string')]
-    public function startAlreadyFinished(): FinishedJobHandler
-    {
-        return new FinishedJobHandler();
-    }
+    #[Operation]
+    public function startAlreadyFinished(string $input): string;
 }

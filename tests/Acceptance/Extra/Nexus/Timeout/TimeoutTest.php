@@ -10,13 +10,14 @@ use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
 use Temporal\Exception\Failure\NexusOperationFailure;
 use Temporal\Exception\Failure\TimeoutFailure;
-use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
+use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Nexus;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\NexusClient;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -69,18 +70,26 @@ class TimeoutTest extends TestCase
 }
 
 #[Service(name: 'TimeoutService')]
-class TimeoutService
+interface TimeoutService
 {
     #[Operation]
+    public function alwaysRetry(string $input): string;
+
+    #[Operation]
+    public function slowAsync(string $input): string;
+}
+
+#[ServiceHandler(TimeoutService::class)]
+class TimeoutServiceHandler
+{
     public function alwaysRetry(string $input): string
     {
         throw HandlerException::create(ErrorType::Internal, 'retryable-internal-error');
     }
 
-    #[AsyncOperation(resultType: 'string')]
-    public function slowAsync(string $input): WorkflowHandle
+    public function slowAsync(NexusClient $client, string $input): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             SlowHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
         );

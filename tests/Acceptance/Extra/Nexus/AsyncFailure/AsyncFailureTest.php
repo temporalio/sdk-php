@@ -14,10 +14,12 @@ use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Exception\Failure\NexusOperationFailure;
 use Temporal\Exception\Failure\TemporalFailure;
 use Temporal\Exception\Failure\TerminatedFailure;
-use Temporal\Nexus\Attribute\AsyncOperation;
+use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
+use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Nexus;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\NexusClient;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -87,22 +89,30 @@ class AsyncFailureTest extends TestCase
 }
 
 #[Service(name: 'AsyncFailureService')]
-class AsyncFailureService
+interface AsyncFailureService
 {
-    #[AsyncOperation(resultType: 'string')]
-    public function fail(string $input): WorkflowHandle
+    #[Operation]
+    public function fail(string $input): string;
+
+    #[Operation]
+    public function block(string $input): string;
+}
+
+#[ServiceHandler(AsyncFailureService::class)]
+class AsyncFailureServiceHandler
+{
+    public function fail(NexusClient $client, string $input): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             FailingHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
             $input,
         );
     }
 
-    #[AsyncOperation(resultType: 'string')]
-    public function block(string $input): WorkflowHandle
+    public function block(NexusClient $client, string $input): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             BlockingHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
             $input,

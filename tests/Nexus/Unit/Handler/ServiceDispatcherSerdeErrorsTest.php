@@ -20,7 +20,7 @@ use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
 use Temporal\Nexus\Exception\OperationException;
 use Temporal\Nexus\Exception\RetryBehavior;
-use Temporal\Nexus\Handler\Internal\ServiceHandler;
+use Temporal\Nexus\Handler\Internal\ServiceDispatcher;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
 use Temporal\Nexus\NexusOperationContext;
@@ -31,8 +31,8 @@ use Temporal\Worker\Environment\Environment;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(ServiceHandler::class)]
-final class ServiceHandlerSerdeErrorsTest extends TestCase
+#[CoversClass(ServiceDispatcher::class)]
+final class ServiceDispatcherSerdeErrorsTest extends TestCase
 {
     use BindNexusService;
     use ExceptionAssertions;
@@ -121,9 +121,9 @@ final class ServiceHandlerSerdeErrorsTest extends TestCase
         ));
     }
 
-    private static function newHandler(DataConverterInterface $converter, ThrowingGreetingService $instance): ServiceHandler
+    private static function newHandler(DataConverterInterface $converter, ThrowingGreetingService $instance): ServiceDispatcher
     {
-        return ServiceHandler::create(
+        return ServiceDispatcher::create(
             dataConverter: $converter,
             instances: [self::bindNexusService($instance)],
         );

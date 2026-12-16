@@ -9,10 +9,12 @@ use PHPUnit\Framework\Attributes\Test;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
 use Temporal\Exception\Failure\CanceledFailure;
-use Temporal\Nexus\Attribute\AsyncOperation;
+use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
+use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Nexus;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\NexusClient;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -49,12 +51,18 @@ class CancelAfterCompleteTest extends TestCase
 }
 
 #[Service(name: 'CancelAfterCompleteService')]
-class CancelAfterCompleteService
+interface CancelAfterCompleteService
 {
-    #[AsyncOperation(resultType: 'string')]
-    public function quick(string $input): WorkflowHandle
+    #[Operation]
+    public function quick(string $input): string;
+}
+
+#[ServiceHandler(CancelAfterCompleteService::class)]
+class CancelAfterCompleteServiceHandler
+{
+    public function quick(NexusClient $client, string $input): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             CancelAfterCompleteHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
             $input,

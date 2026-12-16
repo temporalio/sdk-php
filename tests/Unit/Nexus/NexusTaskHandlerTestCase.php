@@ -9,9 +9,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\Client\ServiceClientException;
 use Temporal\Exception\Failure\ApplicationFailure;
-use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
 use Temporal\Nexus\Exception\OperationException;
@@ -48,14 +48,14 @@ interface TestGreetingService
     #[Operation]
     public function sayHello(string $name): string;
 
-    #[AsyncOperation(resultType: 'string', input: 'string')]
-    public function asyncOp(): GreetingAsyncOpHandler;
+    #[Operation]
+    public function asyncOp(string $input): string;
 
     #[Operation]
     public function richCauseFailingOp(string $input): string;
 
-    #[AsyncOperation(resultType: 'string', input: 'string')]
-    public function cancelableOp(): GreetingCancelableOpHandler;
+    #[Operation]
+    public function cancelableOp(string $input): string;
 
     #[Operation]
     public function grpcFailingOp(string $input): string;
@@ -67,7 +67,8 @@ interface TestGreetingService
     public function genericFailingOp(string $input): string;
 }
 
-class TestGreetingServiceImpl implements TestGreetingService
+#[ServiceHandler(TestGreetingService::class)]
+class TestGreetingServiceImpl
 {
     /** @var array<string, string> */
     public static array $capturedStartHeaders = [];
@@ -431,7 +432,7 @@ final class NexusTaskHandlerTestCase extends AbstractUnit
         $reader = new NexusServiceReader(new AttributeReader());
         $instance = new TestGreetingServiceImpl();
         $collection = new NexusServiceCollection();
-        $collection->add($reader->fromClass($instance::class)->withInstance($instance), false);
+        $collection->add($reader->fromHandler($instance::class)->withInstance($instance), false);
 
         $this->handler = new NexusTaskHandler($collection, $this->dataConverter, $this->env);
     }

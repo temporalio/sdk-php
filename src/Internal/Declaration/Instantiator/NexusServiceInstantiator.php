@@ -65,48 +65,12 @@ final class NexusServiceInstantiator
     private function buildOperationHandlers(NexusServicePrototype $prototype, object $instance): array
     {
         $handlers = [];
-        $reflection = new \ReflectionClass($instance);
 
         foreach ($prototype->getOperations() as $operation) {
-            try {
-                $startMethod = $reflection->getMethod($operation->methodName);
-            } catch (\ReflectionException $e) {
-                throw new NexusException(\sprintf(
-                    'Service implementation %s is missing method %s() for operation "%s"',
-                    $reflection->getName(),
-                    $operation->methodName,
-                    $operation->name,
-                ), 0, $e);
-            }
-
-            if (!$startMethod->isPublic() || $startMethod->isStatic() || $startMethod->isAbstract()) {
-                throw new NexusException(\sprintf(
-                    'Operation method %s::%s() must be public and non-static',
-                    $reflection->getName(),
-                    $operation->methodName,
-                ));
-            }
-
-            if (NexusServiceReader::returnsOperationHandler($startMethod)) {
-                $handler = $startMethod->invoke($instance);
-                if (!$handler instanceof OperationHandlerInterface) {
-                    throw new NexusException(\sprintf(
-                        'Operation handler factory %s::%s() must return an %s instance, got %s',
-                        $reflection->getName(),
-                        $operation->methodName,
-                        OperationHandlerInterface::class,
-                        \get_debug_type($handler),
-                    ));
-                }
-                $handlers[$operation->name] = $handler;
-                continue;
-            }
-
-            $handlers[$operation->name] = new MethodOperationHandler(
-                instance: $instance,
-                startMethod: $startMethod,
-                operation: $operation,
-            );
+            $method = $operation->handler;
+            $handlers[$operation->name] = NexusServiceReader::returnsOperationHandler($method)
+                ? $method->invoke($instance)
+                : new MethodOperationHandler($instance, $method);
         }
 
         return $handlers;

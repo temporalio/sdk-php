@@ -6,6 +6,7 @@ namespace Temporal\Tests\Acceptance\Extra\Nexus\Links;
 
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Nexus\Link;
 use Temporal\Nexus\Nexus;
 use PHPUnit\Framework\Attributes\Test;
@@ -75,9 +76,15 @@ class LinksTest extends TestCase
 }
 
 #[Service(name: 'LinkService')]
-class LinkService
+interface LinkService
 {
     #[Operation]
+    public function attachTwoLinks(string $suffix): string;
+}
+
+#[ServiceHandler(LinkService::class)]
+class LinkServiceHandler
+{
     public function attachTwoLinks(string $suffix): string
     {
         $context = Nexus::getCurrentOperationContext();

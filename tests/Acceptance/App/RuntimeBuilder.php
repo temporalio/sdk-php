@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Acceptance\App;
 
-use Temporal\Nexus\Attribute\Service as NexusService;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Activity\ActivityInterface;
 use Temporal\DataConverter\PayloadConverterInterface;
@@ -38,17 +38,8 @@ final class RuntimeBuilder
                         $runtime->addActivity($feature, $classString);
                     }
 
-                    if (!$class->isInterface() && !$class->isAbstract()) {
-                        if ($class->getAttributes(NexusService::class) !== []) {
-                            $runtime->addNexusService($feature, $classString);
-                        } else {
-                            foreach ($class->getInterfaces() as $interface) {
-                                if ($interface->getAttributes(NexusService::class) !== []) {
-                                    $runtime->addNexusService($feature, $classString);
-                                    break;
-                                }
-                            }
-                        }
+                    if ($class->getAttributes(ServiceHandler::class) !== []) {
+                        $runtime->addNexusService($feature, $classString);
                     }
 
                     if ($class->implementsInterface(PayloadConverterInterface::class)) {

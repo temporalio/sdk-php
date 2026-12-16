@@ -18,7 +18,7 @@ use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Interceptor\Trait\NexusOperationInboundCallsInterceptorTrait;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
-use Temporal\Nexus\Handler\Internal\ServiceHandler;
+use Temporal\Nexus\Handler\Internal\ServiceDispatcher;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
@@ -33,8 +33,8 @@ use Temporal\Worker\Environment\EnvironmentInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(ServiceHandler::class)]
-final class ServiceHandlerInterceptorTest extends TestCase
+#[CoversClass(ServiceDispatcher::class)]
+final class ServiceDispatcherInterceptorTest extends TestCase
 {
     use BindNexusService;
     use EncodesValues;
@@ -76,7 +76,7 @@ final class ServiceHandlerInterceptorTest extends TestCase
             };
         };
 
-        $handler = ServiceHandler::create(
+        $handler = ServiceDispatcher::create(
             dataConverter: self::dataConverter(),
             instances: [self::bindNexusService(new GreetingService(static fn($n) => "g-{$n}"))],
             interceptorProvider: new SimplePipelineProvider([$record('A'), $record('B'), $record('C')]),
@@ -110,7 +110,7 @@ final class ServiceHandlerInterceptorTest extends TestCase
             }
         };
 
-        $handler = ServiceHandler::create(
+        $handler = ServiceDispatcher::create(
             dataConverter: self::dataConverter(),
             instances: [self::bindNexusService(new GreetingService(static fn($n) => "g-{$n}"))],
             interceptorProvider: new SimplePipelineProvider([$overriding]),
@@ -140,7 +140,7 @@ final class ServiceHandlerInterceptorTest extends TestCase
             }
         };
 
-        $handler = ServiceHandler::create(
+        $handler = ServiceDispatcher::create(
             dataConverter: self::dataConverter(),
             instances: [self::bindNexusService(new GreetingService(static fn($n) => "g-{$n}"))],
             interceptorProvider: new SimplePipelineProvider([$exploding]),
@@ -174,7 +174,7 @@ final class ServiceHandlerInterceptorTest extends TestCase
             }
         };
 
-        $handler = ServiceHandler::create(
+        $handler = ServiceDispatcher::create(
             dataConverter: self::dataConverter(),
             instances: [self::bindNexusService(new GreetingService(
                 static fn(string $n): string => throw HandlerException::create(ErrorType::Internal, 'boom'),
@@ -209,7 +209,7 @@ final class ServiceHandlerInterceptorTest extends TestCase
             }
         };
 
-        $handler = ServiceHandler::create(
+        $handler = ServiceDispatcher::create(
             dataConverter: self::dataConverter(),
             instances: [self::bindNexusService(new GreetingService(static fn($n) => "g-{$n}"))],
             interceptorProvider: new SimplePipelineProvider([$observer]),

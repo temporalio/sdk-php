@@ -6,6 +6,7 @@ namespace Temporal\Tests\Acceptance\Extra\Nexus\InputTypes;
 
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
@@ -48,21 +49,31 @@ final class Item
 }
 
 #[Service(name: 'ShapeService')]
-class ShapeService
+interface ShapeService
 {
     #[Operation]
+    public function pingNoInput(): string;
+
+    #[Operation]
+    public function doubleInt(int $x): int;
+
+    #[Operation]
+    public function echoDto(Item $item): Item;
+}
+
+#[ServiceHandler(ShapeService::class)]
+class ShapeServiceHandler
+{
     public function pingNoInput(): string
     {
         return 'pong';
     }
 
-    #[Operation]
     public function doubleInt(int $x): int
     {
         return $x * 2;
     }
 
-    #[Operation]
     public function echoDto(Item $item): Item
     {
         return new Item($item->name, $item->value);

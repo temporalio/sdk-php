@@ -17,7 +17,7 @@ use Temporal\Nexus\OperationInfo;
  * Sealed: every instance is {@see SyncOperationStartResult} or
  * {@see AsyncOperationStartResult}. Use {@see self::sync()} / {@see self::async()}.
  *
- * @template R
+ * @template-covariant R
  */
 abstract readonly class OperationStartResult
 {

@@ -8,9 +8,11 @@ use Carbon\CarbonInterval;
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
-use Temporal\Nexus\Attribute\AsyncOperation;
+use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\Attribute\ServiceHandler;
+use Temporal\Nexus\Handler\OperationStartResult;
+use Temporal\Nexus\NexusClient;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -61,12 +63,18 @@ class ReverseLinkTest extends TestCase
 }
 
 #[Service(name: 'ReverseLinkService')]
-class ReverseLinkService
+interface ReverseLinkService
 {
-    #[AsyncOperation(resultType: 'string')]
-    public function backedByWorkflow(string $handlerWorkflowId): WorkflowHandle
+    #[Operation]
+    public function backedByWorkflow(string $handlerWorkflowId): string;
+}
+
+#[ServiceHandler(ReverseLinkService::class)]
+class ReverseLinkServiceHandler
+{
+    public function backedByWorkflow(NexusClient $client, string $handlerWorkflowId): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             ReverseLinkHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId($handlerWorkflowId),
         );

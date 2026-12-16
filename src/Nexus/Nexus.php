@@ -100,14 +100,14 @@ final class Nexus extends Facade
     }
 
     /**
-     * @internal Plumbing for {@see \Temporal\Nexus\WorkflowRunOperation}; user code should drive
-     *           backing workflows through the helper API rather than reaching for the client.
+     * @internal Plumbing for {@see \Temporal\Nexus\NexusClient} and {@see \Temporal\Nexus\WorkflowRunOperation};
+     *           user code should drive backing workflows through {@see \Temporal\Nexus\NexusClient}.
      * @throws \LogicException when no WorkflowClient is available (async Nexus needs cluster access).
      */
     public static function getWorkflowClient(): WorkflowClientInterface
     {
         return self::getCurrentContext()->workflowClient ?? throw new \LogicException(
-            'Nexus::getWorkflowClient() requires a WorkflowClient. Async Nexus operations (WorkflowRunOperation) need cluster access; provide a WorkflowClient to the WorkerFactory.',
+            'Nexus::getWorkflowClient() requires a WorkflowClient. Async Nexus operations need cluster access; provide a WorkflowClient to the WorkerFactory.',
         );
     }
 }

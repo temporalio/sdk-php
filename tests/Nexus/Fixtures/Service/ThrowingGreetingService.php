@@ -12,9 +12,12 @@ declare(strict_types=1);
 namespace Temporal\Tests\Nexus\Fixtures\Service;
 
 use Temporal\Client\WorkflowOptions;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\Attribute\ServiceHandler;
+use Temporal\Nexus\Handler\OperationStartResult;
+use Temporal\Nexus\NexusClient;
 
-final class ThrowingGreetingService implements GreetingServiceInterface
+#[ServiceHandler(GreetingServiceInterface::class)]
+final class ThrowingGreetingService
 {
     public function __construct(
         private readonly ?\Throwable $hello1Throw = null,
@@ -28,9 +31,9 @@ final class ThrowingGreetingService implements GreetingServiceInterface
         return 'ok';
     }
 
-    public function sayHello2(string $name): WorkflowHandle
+    public function sayHello2(NexusClient $client, string $name): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             FakeGreetingWorkflow::class,
             WorkflowOptions::new()->withWorkflowId('throwing-workflow'),
         );

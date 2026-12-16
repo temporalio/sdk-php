@@ -7,10 +7,12 @@ namespace Temporal\Tests\Acceptance\Extra\Nexus\Idempotency;
 use Carbon\CarbonInterval;
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Client\WorkflowOptions;
-use Temporal\Nexus\Attribute\AsyncOperation;
+use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
+use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Nexus;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\NexusClient;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -68,12 +70,18 @@ class RequestIdIdempotencyTest extends TestCase
 }
 
 #[Service(name: 'IdempotentWorkflowService')]
-class IdempotentWorkflowService
+interface IdempotentWorkflowService
 {
-    #[AsyncOperation(resultType: 'string')]
-    public function longRun(string $input): WorkflowHandle
+    #[Operation]
+    public function longRun(string $input): string;
+}
+
+#[ServiceHandler(IdempotentWorkflowService::class)]
+class IdempotentWorkflowServiceHandler
+{
+    public function longRun(NexusClient $client, string $input): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             IdempotentHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
             $input,

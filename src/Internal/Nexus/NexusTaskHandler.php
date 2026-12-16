@@ -20,7 +20,7 @@ use Temporal\Nexus\Handler\MethodCanceller;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
-use Temporal\Nexus\Handler\Internal\ServiceHandler;
+use Temporal\Nexus\Handler\Internal\ServiceDispatcher;
 use Temporal\Nexus\Handler\SyncOperationStartResult;
 use Temporal\Nexus\Header as NexusHeader;
 use Temporal\Nexus\LinkParser;
@@ -43,11 +43,11 @@ use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Worker\Environment\EnvironmentInterface;
 
 /**
- * Bridges Temporal RoadRunner tasks to the Nexus SDK ServiceHandler; ServiceHandler is built lazily.
+ * Bridges Temporal RoadRunner tasks to the Nexus SDK ServiceDispatcher; ServiceDispatcher is built lazily.
  */
 final class NexusTaskHandler
 {
-    private ?ServiceHandler $serviceHandler = null;
+    private ?ServiceDispatcher $serviceDispatcher = null;
 
     public function __construct(
         private readonly NexusServiceCollection $repository,
@@ -119,7 +119,7 @@ final class NexusTaskHandler
                 links: $links,
             );
 
-            $result = $this->getServiceHandler()->startOperation(
+            $result = $this->getServiceDispatcher()->startOperation(
                 $context,
                 $details,
                 $input,
@@ -200,7 +200,7 @@ final class NexusTaskHandler
         try {
             $details = new OperationCancelDetails(operationToken: $token);
 
-            $this->getServiceHandler()->cancelOperation(
+            $this->getServiceDispatcher()->cancelOperation(
                 $context,
                 $details,
                 $this->workflowClient,
@@ -215,9 +215,9 @@ final class NexusTaskHandler
         }
     }
 
-    private function getServiceHandler(): ServiceHandler
+    private function getServiceDispatcher(): ServiceDispatcher
     {
-        if ($this->serviceHandler === null) {
+        if ($this->serviceDispatcher === null) {
             $instantiator = new NexusServiceInstantiator();
             $instances = [];
             foreach ($this->repository as $prototype) {
@@ -227,14 +227,14 @@ final class NexusTaskHandler
                 throw new \RuntimeException('No Nexus service implementations registered');
             }
 
-            $this->serviceHandler = ServiceHandler::create(
+            $this->serviceDispatcher = ServiceDispatcher::create(
                 dataConverter: $this->dataConverter,
                 instances: $instances,
                 interceptorProvider: $this->interceptorProvider,
             );
         }
 
-        return $this->serviceHandler;
+        return $this->serviceDispatcher;
     }
 
     private function toHandlerException(\Throwable $e): HandlerException

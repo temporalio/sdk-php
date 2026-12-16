@@ -9,10 +9,11 @@ use PHPUnit\Framework\Attributes\Test;
 use Temporal\Api\Enums\V1\EventType;
 use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowOptions;
-use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\Attribute\ServiceHandler;
+use Temporal\Nexus\Handler\OperationStartResult;
+use Temporal\Nexus\NexusClient;
 use Temporal\Promise;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
@@ -66,18 +67,26 @@ class MixedSyncAsyncTest extends TestCase
 }
 
 #[Service(name: 'MixedSyncAsyncService')]
-class MixedSyncAsyncService
+interface MixedSyncAsyncService
 {
     #[Operation]
+    public function syncOp(string $tag): string;
+
+    #[Operation]
+    public function asyncOp(string $handlerWorkflowId): string;
+}
+
+#[ServiceHandler(MixedSyncAsyncService::class)]
+class MixedSyncAsyncServiceHandler
+{
     public function syncOp(string $tag): string
     {
         return 'ok-' . $tag;
     }
 
-    #[AsyncOperation(resultType: 'string')]
-    public function asyncOp(string $handlerWorkflowId): WorkflowHandle
+    public function asyncOp(NexusClient $client, string $handlerWorkflowId): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             MixedAsyncHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId($handlerWorkflowId),
         );

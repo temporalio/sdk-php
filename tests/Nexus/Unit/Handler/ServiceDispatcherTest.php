@@ -12,9 +12,11 @@ declare(strict_types=1);
 namespace Temporal\Tests\Nexus\Unit\Handler;
 
 use Temporal\DataConverter\EncodedValues;
+use Temporal\Nexus\Attribute\Operation;
+use Temporal\Nexus\Attribute\Service;
 use Temporal\Nexus\Exception\ErrorType;
 use Temporal\Nexus\Exception\HandlerException;
-use Temporal\Nexus\Handler\Internal\ServiceHandler;
+use Temporal\Nexus\Handler\Internal\ServiceDispatcher;
 use Temporal\Nexus\Handler\OperationCancelDetails;
 use Temporal\Nexus\Handler\OperationContext;
 use Temporal\Nexus\Handler\OperationStartDetails;
@@ -32,8 +34,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(ServiceHandler::class)]
-final class ServiceHandlerTest extends TestCase
+#[CoversClass(ServiceDispatcher::class)]
+final class ServiceDispatcherTest extends TestCase
 {
     use BindNexusService;
     use EncodesValues;
@@ -91,7 +93,7 @@ final class ServiceHandlerTest extends TestCase
         ));
 
         self::assertSame(
-            'Nexus::getWorkflowClient() requires a WorkflowClient. Async Nexus operations (WorkflowRunOperation)'
+            'Nexus::getWorkflowClient() requires a WorkflowClient. Async Nexus operations'
             . ' need cluster access; provide a WorkflowClient to the WorkerFactory.',
             $e->getMessage(),
         );
@@ -166,17 +168,17 @@ final class ServiceHandlerTest extends TestCase
         self::assertSame('Operation VoidServiceInterface/operation is synchronous and cannot be cancelled', $e->getMessage());
     }
 
-    private static function newGreetingHandler(): ServiceHandler
+    private static function newGreetingHandler(): ServiceDispatcher
     {
-        return ServiceHandler::create(
+        return ServiceDispatcher::create(
             dataConverter: self::dataConverter(),
             instances: [self::bindNexusService(new GreetingService(static fn(string $name): string => "greeting-{$name}"))],
         );
     }
 
-    private static function newVoidHandler(): ServiceHandler
+    private static function newVoidHandler(): ServiceDispatcher
     {
-        return ServiceHandler::create(
+        return ServiceDispatcher::create(
             dataConverter: self::dataConverter(),
             instances: [self::bindNexusService(new VoidService())],
         );

@@ -12,11 +12,12 @@ use Temporal\Client\WorkflowOptions;
 use Temporal\Client\WorkflowStubInterface;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\NexusOperationFailure;
-use Temporal\Nexus\Attribute\AsyncOperation;
 use Temporal\Nexus\Attribute\Operation;
 use Temporal\Nexus\Attribute\Service;
+use Temporal\Nexus\Attribute\ServiceHandler;
+use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\Nexus;
-use Temporal\Nexus\WorkflowHandle;
+use Temporal\Nexus\NexusClient;
 use Temporal\Testing\Replay\Exception\ReplayerException;
 use Temporal\Testing\Replay\WorkflowReplayer;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
@@ -150,9 +151,15 @@ class ReplayTest extends TestCase
 }
 
 #[Service(name: 'ReplaySyncService')]
-class ReplaySyncService
+interface ReplaySyncService
 {
     #[Operation]
+    public function greet(string $name): string;
+}
+
+#[ServiceHandler(ReplaySyncService::class)]
+class ReplaySyncServiceHandler
+{
     public function greet(string $name): string
     {
         return "Hello, {$name}!";
@@ -160,12 +167,18 @@ class ReplaySyncService
 }
 
 #[Service(name: 'ReplayAsyncService')]
-class ReplayAsyncService
+interface ReplayAsyncService
 {
-    #[AsyncOperation(resultType: 'string')]
-    public function waitForSignal(string $handlerWorkflowId): WorkflowHandle
+    #[Operation]
+    public function waitForSignal(string $handlerWorkflowId): string;
+}
+
+#[ServiceHandler(ReplayAsyncService::class)]
+class ReplayAsyncServiceHandler
+{
+    public function waitForSignal(NexusClient $client, string $handlerWorkflowId): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             ReplayAsyncHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId($handlerWorkflowId),
         );
@@ -226,12 +239,18 @@ class ReplayAsyncCallerWorkflow
 }
 
 #[Service(name: 'ReplayCancelService')]
-class ReplayCancelService
+interface ReplayCancelService
 {
-    #[AsyncOperation(resultType: 'string')]
-    public function longRunning(string $input): WorkflowHandle
+    #[Operation]
+    public function longRunning(string $input): string;
+}
+
+#[ServiceHandler(ReplayCancelService::class)]
+class ReplayCancelServiceHandler
+{
+    public function longRunning(NexusClient $client, string $input): OperationStartResult
     {
-        return WorkflowHandle::fromWorkflowMethod(
+        return $client->startWorkflow(
             ReplayCancelHandlerWorkflow::class,
             WorkflowOptions::new()->withWorkflowId(Nexus::getStartDetails()->requestId),
             $input,

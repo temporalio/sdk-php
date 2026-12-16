@@ -15,16 +15,13 @@ use Doctrine\Common\Annotations\Annotation\Target;
 use Spiral\Attributes\NamedArgumentConstructor;
 
 /**
- * Marks a class or interface as a Nexus service.
+ * Marks an interface as a Nexus service contract.
  *
- * The annotated type is the service contract: every method carrying {@see Operation} or
- * {@see AsyncOperation} declares a separate Nexus operation. The attribute is accepted on
- * either a `#[Service]`-annotated interface (with a separate impl class implementing it)
- * or directly on the implementation class — when applied to a class, that class is its own
- * contract.
+ * Every method carrying {@see Operation} declares a separate Nexus operation. A class with
+ * {@see ServiceHandler} serves the contract.
  *
- * By default, the service name is the type's short name; override it via {@see self::$name}
- * to decouple the wire contract from the PHP class name.
+ * By default, the service name is the short name of the interface; override it via {@see self::$name}
+ * to decouple the wire contract from the PHP name.
  *
  * @Annotation
  * @NamedArgumentConstructor
