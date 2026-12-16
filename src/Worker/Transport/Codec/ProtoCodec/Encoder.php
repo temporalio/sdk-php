@@ -58,7 +58,7 @@ class Encoder
                 }
 
                 $msg->setCommand($cmd->getName());
-                $msg->setOptions(\json_encode($options));
+                $msg->setOptions(\json_encode($options, \JSON_THROW_ON_ERROR));
                 $msg->setPayloads($cmd->getPayloads()->toPayloads());
                 $msg->setHeader($header->toHeader());
 

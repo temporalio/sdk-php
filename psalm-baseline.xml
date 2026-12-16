@@ -1227,7 +1227,6 @@
   </file>
   <file src="src/Worker/Transport/Codec/ProtoCodec/Encoder.php">
     <PossiblyFalseArgument>
-      <code><![CDATA[\json_encode($options)]]></code>
       <code><![CDATA[\json_encode($options, JSON_INVALID_UTF8_IGNORE | JSON_UNESCAPED_UNICODE)]]></code>
     </PossiblyFalseArgument>
     <PossiblyNullArgument>
