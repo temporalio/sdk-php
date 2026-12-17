@@ -121,7 +121,7 @@ final class ProtobufFieldsTest extends TestCase
 
     private static function fields(string $message): array
     {
-        new $message();
+        $_ = new $message();
         $descriptor = DescriptorPool::getGeneratedPool()->getDescriptorByClassName($message);
 
         return \array_map($descriptor->getField(...), \range(0, $descriptor->getFieldCount() - 1));
