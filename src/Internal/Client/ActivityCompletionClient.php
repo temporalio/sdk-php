@@ -260,19 +260,17 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
     private function checkHeartbeatResponse(
         Proto\RecordActivityTaskHeartbeatResponse|Proto\RecordActivityTaskHeartbeatByIdResponse $response,
     ): void {
-        $canceled = $response->getCancelRequested();
-        $paused = $response->getActivityPaused();
-        $reset = $response->getActivityReset();
-
-        if (!$canceled && !$paused && !$reset) {
-            return;
+        if ($response->getCancelRequested()) {
+            throw new ActivityCanceledException();
         }
 
-        throw match (true) {
-            $canceled => new ActivityCanceledException(),
-            $paused => new ActivityPausedException(),
-            default => new ActivityResetException(),
-        };
+        if ($response->getActivityPaused()) {
+            throw new ActivityPausedException();
+        }
+
+        if ($response->getActivityReset()) {
+            throw new ActivityResetException();
+        }
     }
 
     private function encode(array $values): EncodedValues
