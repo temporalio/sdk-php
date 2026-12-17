@@ -2,19 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Temporal\Tests\Unit\Schedule;
+namespace Temporal\Tests\Arch;
 
-use Google\Protobuf\Descriptor;
-use Google\Protobuf\DescriptorPool;
-use Google\Protobuf\FieldDescriptor;
-use Google\Protobuf\Internal\GPBType;
 use Google\Protobuf\Internal\Message;
 use Google\Protobuf\PrintOptions;
 use PHPUnit\Framework\TestCase;
 use Spiral\Attributes\AttributeReader;
-use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Schedule\V1\Schedule;
-use Temporal\Api\Sdk\V1\UserMetadata;
 use Temporal\Api\Workflowservice\V1\DescribeScheduleResponse;
 use Temporal\Api\Workflowservice\V1\UpdateScheduleRequest;
 use Temporal\Api\Workflowservice\V1\UpdateScheduleResponse;
@@ -28,7 +22,7 @@ use Temporal\Internal\Marshaller\Mapper\AttributeMapperFactory;
 use Temporal\Internal\Marshaller\Marshaller;
 use Temporal\Internal\Marshaller\ProtoToArrayConverter;
 
-final class ScheduleFieldCoverageTestCase extends TestCase
+final class ScheduleFieldCoverageTest extends TestCase
 {
     private const DROPPED = [
         'action.start_workflow.cron_schedule' => 'ScheduleAction prohibits cron schedules.',
@@ -43,10 +37,9 @@ final class ScheduleFieldCoverageTestCase extends TestCase
 
     public function testScheduleUpdatePreservesFields(): void
     {
-        new Schedule();
-        $descriptor = DescriptorPool::getGeneratedPool()->getDescriptorByClassName(Schedule::class);
         $changes = [];
-        foreach ($this->messages($descriptor) as $schedule) {
+        foreach (ProtoFixture::generate(new Schedule()) as $fixture) {
+            $schedule = $fixture->message();
             $before = $this->fields($schedule);
             $after = $this->fields($this->update($schedule));
             foreach (\array_keys($before + $after) as $path) {
@@ -56,10 +49,8 @@ final class ScheduleFieldCoverageTestCase extends TestCase
             }
         }
 
-        self::assertSame([], \array_filter([
-            'Unexpected changes' => \array_keys(\array_diff_key($changes, self::DROPPED)),
-            'Unused exceptions' => \array_keys(\array_diff_key(self::DROPPED, $changes)),
-        ]));
+        $report = ProtoFixture::report(Schedule::class, $changes, self::DROPPED);
+        self::assertSame(true, $report === '', $report);
     }
 
     private function update(Schedule $schedule): Schedule
@@ -87,60 +78,6 @@ final class ScheduleFieldCoverageTestCase extends TestCase
         $handle->update(static fn(ScheduleUpdateInput $input) => ScheduleUpdate::new($input->description->schedule));
 
         return $result;
-    }
-
-    private function messages(Descriptor $descriptor): iterable
-    {
-        $class = $descriptor->getClass();
-        $groups = [];
-        for ($i = 0; $i < $descriptor->getFieldCount(); ++$i) {
-            $field = $descriptor->getField($i);
-            $group = $field->getContainingOneof()?->getName() ?? $i;
-            foreach ($this->values($class, $field) as $value) {
-                $groups[$group][] = [$field->getName() => $value];
-            }
-        }
-
-        $rows = [[]];
-        foreach ($groups as $choices) {
-            $next = [];
-            foreach ($rows as $row) {
-                foreach ($choices as $choice) {
-                    $next[] = $row + $choice;
-                }
-            }
-            $rows = $next;
-        }
-
-        foreach ($rows as $row) {
-            yield new $class($row);
-        }
-    }
-
-    private function values(string $parent, FieldDescriptor $field): iterable
-    {
-        if ($field->isMap()) {
-            $entry = $field->getMessageType();
-            $key = $entry->getField(0)->getType() === GPBType::STRING ? 'key' : 1;
-            foreach ($this->values($entry->getClass(), $entry->getField(1)) as $value) {
-                yield [$key => $value];
-            }
-            return;
-        }
-
-        $values = match ($field->getType()) {
-            GPBType::MESSAGE => $parent === UserMetadata::class && $field->getMessageType()->getClass() === Payload::class
-                ? [DataConverter::createDefault()->toPayload($field->getName())]
-                : $this->messages($field->getMessageType()),
-            GPBType::ENUM => [$field->getEnumType()->getValue($field->getEnumType()->getValueCount() - 1)->getNumber()],
-            GPBType::STRING, GPBType::BYTES => [$field->getName()],
-            GPBType::BOOL => [true],
-            default => [$field->getName() === 'nanos' ? 500_000_000 : 1],
-        };
-
-        foreach ($values as $value) {
-            yield $field->isRepeated() ? [$value] : $value;
-        }
     }
 
     private function fields(Message $message): array
