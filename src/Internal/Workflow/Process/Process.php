@@ -60,7 +60,11 @@ class Process extends Scope implements ProcessInterface
                     return $this->scopeContext->runReadOnly(fn(): mixed => $inboundPipeline->with(
                         function (QueryInput $input) use ($handler): mixed {
                             Workflow::setCurrentContext($this->scopeContext
-                                ->withInput(new Input($this->scopeContext->getInfo(), $input->arguments)));
+                                ->withInput(new Input(
+                                    $this->scopeContext->getInfo(),
+                                    $input->arguments,
+                                    $this->withWorkflowHeader($input->header),
+                                )));
 
                             return $handler($input->arguments);
                         },
