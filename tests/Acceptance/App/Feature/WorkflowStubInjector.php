@@ -49,6 +49,12 @@ final class WorkflowStubInjector implements InjectorInterface
             ->withWorkflowId($attribute->workflowId)
             ->withWorkflowIdReusePolicy(IdReusePolicy::AllowDuplicate);
         $attribute->memo === [] or $options = $options->withMemo($attribute->memo);
+        if ($attribute->runTimeout !== null) {
+            $options = $options->withWorkflowRunTimeout($attribute->runTimeout);
+        }
+        if ($attribute->cronSchedule !== null) {
+            $options = $options->withCronSchedule($attribute->cronSchedule);
+        }
 
         $stub = $client->newUntypedWorkflowStub($attribute->type, $options);
         $run = $client->start($stub, ...$attribute->args);

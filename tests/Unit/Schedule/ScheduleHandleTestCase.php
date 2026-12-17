@@ -7,9 +7,9 @@ namespace Temporal\Tests\Unit\Schedule;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Google\Protobuf\Duration;
 use Spiral\Attributes\AttributeReader;
-use Temporal\Api\Common\V1\Header as HeaderMessage;
+use Temporal\Api\Common\V1\Header;
+use Temporal\Api\Common\V1\WorkflowType;
 use Temporal\Api\Common\V1\Priority as PriorityMessage;
-use Temporal\Api\Common\V1\WorkflowType as WorkflowTypeMessage;
 use Temporal\Api\Deployment\V1\WorkerDeploymentVersion as WorkerDeploymentVersionMessage;
 use Temporal\Api\Schedule\V1\BackfillRequest;
 use Temporal\Api\Schedule\V1\IntervalSpec as IntervalSpecMessage;
@@ -20,9 +20,9 @@ use Temporal\Api\Schedule\V1\SchedulePolicies as SchedulePoliciesMessage;
 use Temporal\Api\Schedule\V1\ScheduleSpec as ScheduleSpecMessage;
 use Temporal\Api\Schedule\V1\ScheduleState as ScheduleStateMessage;
 use Temporal\Api\Schedule\V1\StructuredCalendarSpec as StructuredCalendarSpecMessage;
-use Temporal\Api\Sdk\V1\UserMetadata as UserMetadataMessage;
-use Temporal\Api\Taskqueue\V1\TaskQueue as TaskQueueMessage;
+use Temporal\Api\Taskqueue\V1\TaskQueue;
 use Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo;
+use Temporal\Api\Sdk\V1\UserMetadata as UserMetadataMessage;
 use Temporal\Api\Workflow\V1\VersioningOverride as VersioningOverrideMessage;
 use Temporal\Api\Workflow\V1\VersioningOverride\PinnedOverride;
 use Temporal\Api\Workflowservice\V1\DeleteScheduleRequest;
@@ -337,9 +337,9 @@ class ScheduleHandleTestCase extends TestCase
                         (new ScheduleActionMessage())->setStartWorkflow(
                             (new NewWorkflowExecutionInfo())
                                 ->setWorkflowId('wf-id')
-                                ->setWorkflowType((new WorkflowTypeMessage())->setName('MyWorkflow'))
-                                ->setTaskQueue((new TaskQueueMessage())->setName('default'))
-                                ->setHeader(new HeaderMessage())
+                                ->setWorkflowType((new WorkflowType())->setName('MyWorkflow'))
+                                ->setTaskQueue((new TaskQueue())->setName('default'))
+                                ->setHeader(new Header())
                                 ->setUserMetadata((new UserMetadataMessage())->setSummary($emptyPayload)->setDetails($emptyPayload))
                                 ->setPriority(
                                     (new PriorityMessage())
@@ -406,9 +406,9 @@ class ScheduleHandleTestCase extends TestCase
                         (new ScheduleActionMessage())->setStartWorkflow(
                             (new NewWorkflowExecutionInfo())
                                 ->setWorkflowId('wf-id')
-                                ->setWorkflowType((new WorkflowTypeMessage())->setName('MyWorkflow'))
-                                ->setTaskQueue((new TaskQueueMessage())->setName('default'))
-                                ->setHeader(new HeaderMessage())
+                                ->setWorkflowType((new WorkflowType())->setName('MyWorkflow'))
+                                ->setTaskQueue((new TaskQueue())->setName('default'))
+                                ->setHeader(new Header())
                                 ->setUserMetadata((new UserMetadataMessage())->setSummary($emptyPayload)->setDetails($emptyPayload))
                                 ->setVersioningOverride(
                                     (new VersioningOverrideMessage())->setAutoUpgrade(true),
@@ -485,6 +485,44 @@ class ScheduleHandleTestCase extends TestCase
         $this->assertSame('every minute', $spec->structuredCalendarList[0]->comment);
         $this->assertSame(0, $spec->structuredCalendarList[0]->seconds[0]->start);
         $this->assertSame(1, $spec->structuredCalendarList[0]->seconds[0]->step);
+    }
+
+    public function testDescribeReadsMissingUserMetadataAsEmptyStrings(): void
+    {
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn($this->describeResponseWithoutUserMetadata());
+
+        $description = $this->createScheduleHandle(client: $clientMock)->describe();
+
+        $this->assertSame('', $description->schedule->action->userMetadata->summary);
+        $this->assertSame('', $description->schedule->action->userMetadata->details);
+    }
+
+    public function testUpdateUsingClosureAcceptsScheduleWithoutUserMetadata(): void
+    {
+        $testContext = new class {
+            public UpdateScheduleRequest $request;
+        };
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn($this->describeResponseWithoutUserMetadata());
+        $clientMock->expects($this->once())
+            ->method('UpdateSchedule')
+            ->willReturnCallback(static function (UpdateScheduleRequest $request) use ($testContext): UpdateScheduleResponse {
+                $testContext->request = $request;
+                return new UpdateScheduleResponse();
+            });
+
+        $this->createScheduleHandle(client: $clientMock)->update(
+            static fn(ScheduleUpdateInput $input): ScheduleUpdate => ScheduleUpdate::new($input->description->schedule),
+        );
+
+        $action = $testContext->request->getSchedule()->getAction()->getStartWorkflow();
+        $this->assertSame('""', $action->getUserMetadata()->getSummary()->getData());
+        $this->assertSame('""', $action->getUserMetadata()->getDetails()->getData());
     }
 
     public function testListScheduleMatchingTimes(): void
@@ -592,6 +630,23 @@ class ScheduleHandleTestCase extends TestCase
             BackfillPeriod::new('2021-01-03', '2021-01-04', ScheduleOverlapPolicy::BufferAll),
             new \stdClass(),
         ]);
+    }
+
+    private function describeResponseWithoutUserMetadata(): DescribeScheduleResponse
+    {
+        $startWorkflow = (new NewWorkflowExecutionInfo())
+            ->setWorkflowId('workflow-id')
+            ->setWorkflowType(new WorkflowType(['name' => 'workflow-type']))
+            ->setTaskQueue(new TaskQueue(['name' => 'task-queue']))
+            ->setHeader(new Header());
+
+        return (new DescribeScheduleResponse())->setSchedule(
+            (new ScheduleMessage())
+                ->setSpec(new ScheduleSpecMessage())
+                ->setAction((new ScheduleActionMessage())->setStartWorkflow($startWorkflow))
+                ->setPolicies(new SchedulePoliciesMessage())
+                ->setState(new ScheduleStateMessage()),
+        );
     }
 
     private function createScheduleHandle(
