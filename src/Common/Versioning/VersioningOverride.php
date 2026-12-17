@@ -16,6 +16,8 @@ namespace Temporal\Common\Versioning;
  *
  * @since SDK 2.16.0
  * @since RoadRunner 2025.1.3
+ *
+ * @see \Temporal\Api\Workflow\V1\VersioningOverride
  */
 final class VersioningOverride
 {

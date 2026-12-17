@@ -9,7 +9,6 @@ use Google\Protobuf\FieldDescriptor;
 use Google\Protobuf\Internal\Message;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Temporal\Api\Workflow\V1\VersioningOverride as VersioningOverrideMessage;
 use Temporal\Client\Activity\ActivityExecutionDescription;
 use Temporal\Client\Activity\ActivityExecutionInfo;
 use Temporal\Client\Common\ServerCapabilities;
@@ -78,6 +77,7 @@ final class ProtobufFieldsTest extends TestCase
         ServerCapabilities::class => ['server_scaled_deployments', 'server_scaled_provider_cloud_run'],
         StartWorkflowAction::class => ['cron_schedule'],
         TaskQueue::class => ['kind', 'normal_name'],
+        VersioningOverride::class => ['deployment', 'pinned_version'],
         WorkflowExecutionDescription::class => [
             'callbacks',
             'execution_config',
@@ -123,19 +123,6 @@ final class ProtobufFieldsTest extends TestCase
         self::assertSame(self::NOT_IN_DTO[$dto] ?? [], $missing, "$dto does not have all the fields of $message.");
     }
 
-    public function testVersioningOverrideHasAllProtobufVariants(): void
-    {
-        $missing = [];
-        foreach (self::fields(VersioningOverrideMessage::class) as $field) {
-            $factory = \lcfirst(\str_replace('_', '', \ucwords($field->getName(), '_')));
-            if ($field->getContainingOneof() !== null && !\method_exists(VersioningOverride::class, $factory)) {
-                $missing[] = $field->getName();
-            }
-        }
-
-        self::assertSame([], $missing, VersioningOverride::class . ' does not have all the protobuf variants.');
-    }
-
     private static function fields(string $message): array
     {
         $_ = new $message();
@@ -146,8 +133,9 @@ final class ProtobufFieldsTest extends TestCase
 
     private static function dtoFields(string $dto): array
     {
-        $names = [];
-        foreach ((new \ReflectionClass($dto))->getProperties() as $property) {
+        $class = new \ReflectionClass($dto);
+        $names = \array_column($class->getMethods(\ReflectionMethod::IS_STATIC), 'name');
+        foreach ($class->getProperties() as $property) {
             $attributes = $property->getAttributes(Marshal::class, \ReflectionAttribute::IS_INSTANCEOF);
             foreach ($attributes as $attribute) {
                 $names[] = $attribute->newInstance()->name ?? $property->getName();
