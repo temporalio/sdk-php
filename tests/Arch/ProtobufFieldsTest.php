@@ -6,59 +6,88 @@ namespace Temporal\Tests\Arch;
 
 use Google\Protobuf\DescriptorPool;
 use Google\Protobuf\FieldDescriptor;
+use Google\Protobuf\Internal\Message;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Temporal\Api\Activity\V1\ActivityExecutionInfo as ActivityExecutionInfoMessage;
-use Temporal\Api\Activity\V1\ActivityExecutionListInfo;
-use Temporal\Api\Activity\V1\ActivityOptions as ActivityOptionsMessage;
-use Temporal\Api\Common\V1\Priority as PriorityMessage;
-use Temporal\Api\Schedule\V1;
-use Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo;
-use Temporal\Api\Workflow\V1\PendingActivityInfo as PendingActivityInfoMessage;
-use Temporal\Api\Workflow\V1\ResetPointInfo as ResetPointInfoMessage;
 use Temporal\Api\Workflow\V1\VersioningOverride as VersioningOverrideMessage;
-use Temporal\Api\Workflow\V1\WorkflowExecutionConfig as WorkflowExecutionConfigMessage;
-use Temporal\Api\Workflow\V1\WorkflowExecutionInfo as WorkflowExecutionInfoMessage;
 use Temporal\Client\Activity\ActivityExecutionDescription;
 use Temporal\Client\Activity\ActivityExecutionInfo;
+use Temporal\Client\Common\ServerCapabilities;
+use Temporal\Client\Schedule\Action\ScheduleAction;
 use Temporal\Client\Schedule\Action\StartWorkflowAction;
-use Temporal\Client\Schedule\Info;
+use Temporal\Client\Schedule\Info\ScheduleActionResult;
+use Temporal\Client\Schedule\Info\ScheduleInfo;
+use Temporal\Client\Schedule\Info\ScheduleListInfo;
 use Temporal\Client\Schedule\Policy\SchedulePolicies;
-use Temporal\Client\Schedule\Schedule;
-use Temporal\Client\Schedule\Spec;
-use Temporal\Common\Priority;
+use Temporal\Client\Workflow\WorkflowExecutionDescription;
+use Temporal\Common\TaskQueue\TaskQueue;
 use Temporal\Common\Versioning\VersioningOverride;
 use Temporal\Internal\Marshaller\Meta\Marshal;
 use Temporal\Workflow\PendingActivityInfo;
 use Temporal\Workflow\PendingActivityOptions;
 use Temporal\Workflow\ResetPointInfo;
-use Temporal\Workflow\WorkflowExecutionConfig;
 use Temporal\Workflow\WorkflowExecutionInfo;
 
 final class ProtobufFieldsTest extends TestCase
 {
-    public static function messages(): iterable
-    {
-        yield [V1\Schedule::class, [Schedule::class]];
-        yield [V1\ScheduleSpec::class, [Spec\ScheduleSpec::class]];
-        yield [V1\StructuredCalendarSpec::class, [Spec\StructuredCalendarSpec::class]];
-        yield [V1\CalendarSpec::class, [Spec\CalendarSpec::class]];
-        yield [V1\IntervalSpec::class, [Spec\IntervalSpec::class]];
-        yield [V1\Range::class, [Spec\Range::class]];
-        yield [V1\ScheduleState::class, [Spec\ScheduleState::class]];
-        yield [V1\SchedulePolicies::class, [SchedulePolicies::class], ['keep_original_workflow_id']];
-        yield [NewWorkflowExecutionInfo::class, [StartWorkflowAction::class], ['cron_schedule']];
-        yield [PriorityMessage::class, [Priority::class]];
-        yield [V1\ScheduleInfo::class, [Info\ScheduleInfo::class], [
+    private const NOT_IN_DTO = [
+        ActivityExecutionDescription::class => [
+            'activity_id',
+            'activity_type',
+            'close_time',
+            'closed_by_principal',
+            'eager_execution_accepted',
+            'execution_duration',
+            'execution_time',
+            'header',
+            'last_worker_principal',
+            'links',
+            'propagated_nexus_serialization_context',
+            'run_id',
+            'schedule_time',
+            'sdk_name',
+            'sdk_version',
+            'search_attributes',
+            'started_by_principal',
+            'state_size_bytes',
+            'state_transition_count',
+            'status',
+            'task_queue',
+        ],
+        ActivityExecutionInfo::class => ['state_size_bytes', 'state_transition_count'],
+        PendingActivityInfo::class => [
+            'last_deployment',
+            'last_independently_assigned_build_id',
+            'last_worker_deployment_version',
+            'last_worker_version_stamp',
+            'use_workflow_build_id',
+        ],
+        PendingActivityOptions::class => ['priority', 'start_delay'],
+        ResetPointInfo::class => ['build_id'],
+        ScheduleAction::class => ['start_workflow'],
+        ScheduleActionResult::class => ['start_workflow_status'],
+        ScheduleInfo::class => [
             'buffer_dropped',
             'buffer_size',
             'invalid_schedule_error',
             'state_size_bytes',
             'time_skipping_info',
-        ]];
-        yield [V1\ScheduleListInfo::class, [Info\ScheduleListInfo::class], ['state_size_bytes']];
-        yield [V1\ScheduleActionResult::class, [Info\ScheduleActionResult::class], ['start_workflow_status']];
-        yield [WorkflowExecutionInfoMessage::class, [WorkflowExecutionInfo::class], [
+        ],
+        ScheduleListInfo::class => ['state_size_bytes'],
+        SchedulePolicies::class => ['keep_original_workflow_id'],
+        ServerCapabilities::class => ['server_scaled_deployments', 'server_scaled_provider_cloud_run'],
+        StartWorkflowAction::class => ['cron_schedule'],
+        TaskQueue::class => ['kind', 'normal_name'],
+        WorkflowExecutionDescription::class => [
+            'callbacks',
+            'execution_config',
+            'pending_children',
+            'pending_nexus_operations',
+            'pending_workflow_task',
+            'workflow_execution_info',
+            'workflow_extended_info',
+        ],
+        WorkflowExecutionInfo::class => [
             'assigned_build_id',
             'external_payload_count',
             'external_payload_size_bytes',
@@ -66,44 +95,32 @@ final class ProtobufFieldsTest extends TestCase
             'priority',
             'versioning_info',
             'worker_deployment_name',
-        ]];
-        yield [WorkflowExecutionConfigMessage::class, [WorkflowExecutionConfig::class]];
-        yield [ResetPointInfoMessage::class, [ResetPointInfo::class], ['build_id']];
-        yield [PendingActivityInfoMessage::class, [PendingActivityInfo::class], [
-            'last_deployment',
-            'last_independently_assigned_build_id',
-            'last_worker_deployment_version',
-            'last_worker_version_stamp',
-            'use_workflow_build_id',
-        ]];
-        yield [ActivityOptionsMessage::class, [PendingActivityOptions::class], ['priority', 'start_delay']];
-        yield [ActivityExecutionInfoMessage::class, [ActivityExecutionDescription::class, ActivityExecutionInfo::class], [
-            'closed_by_principal',
-            'eager_execution_accepted',
-            'header',
-            'last_worker_principal',
-            'links',
-            'propagated_nexus_serialization_context',
-            'sdk_name',
-            'sdk_version',
-            'started_by_principal',
-            'state_size_bytes',
-            'state_transition_count',
-        ]];
-        yield [ActivityExecutionListInfo::class, [ActivityExecutionInfo::class], [
-            'state_size_bytes',
-            'state_transition_count',
-        ]];
+        ],
+    ];
+
+    public static function dtos(): iterable
+    {
+        $src = \dirname(__DIR__, 2) . '/src/';
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($src, \FilesystemIterator::SKIP_DOTS)) as $file) {
+            if (!\str_contains(\file_get_contents($file->getPathname()), '@see \Temporal\Api\\')) {
+                continue;
+            }
+            $dto = 'Temporal\\' . \strtr(\substr($file->getPathname(), \strlen($src), -4), '/', '\\');
+            $doc = (string) (new \ReflectionClass($dto))->getDocComment();
+            if (\preg_match('/@see \\\\(Temporal\\\\Api\\\\[\w\\\\]+)/', $doc, $match) && \is_subclass_of($match[1], Message::class)) {
+                yield $dto => [$dto, $match[1]];
+            }
+        }
     }
 
-    #[DataProvider('messages')]
-    public function testDtoHasAllProtobufFields(string $message, array $dtos, array $unsupported = []): void
+    #[DataProvider('dtos')]
+    public function testDtoHasAllProtobufFields(string $dto, string $message): void
     {
         $fields = \array_map(static fn(FieldDescriptor $field) => $field->getName(), self::fields($message));
-        $missing = \array_diff($fields, ...\array_map(self::dtoFields(...), $dtos));
+        $missing = \array_diff($fields, self::dtoFields($dto));
         \sort($missing);
 
-        self::assertSame($unsupported, $missing, \implode(', ', $dtos) . " does not have all the fields of $message.");
+        self::assertSame(self::NOT_IN_DTO[$dto] ?? [], $missing, "$dto does not have all the fields of $message.");
     }
 
     public function testVersioningOverrideHasAllProtobufVariants(): void
@@ -136,10 +153,15 @@ final class ProtobufFieldsTest extends TestCase
                 $names[] = $attribute->newInstance()->name ?? $property->getName();
             }
             if ($attributes === []) {
-                $names[] = \strtolower(\preg_replace('/[A-Z]/', '_$0', $property->getName()));
+                $names[] = $property->getName();
             }
         }
 
-        return $names;
+        return \array_map(self::toSnakeCase(...), $names);
+    }
+
+    private static function toSnakeCase(string $name): string
+    {
+        return \strtolower(\preg_replace('/(?<!^)[A-Z]/', '_$0', $name));
     }
 }
