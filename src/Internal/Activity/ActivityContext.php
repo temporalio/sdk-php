@@ -36,7 +36,7 @@ final class ActivityContext implements ActivityContextInterface, HeaderCarrier
 
     private bool $doNotCompleteOnReturn = false;
     private ?\WeakReference $instance = null;
-    private ?ActivityCancellationDetails $cancellationDetails = null;
+    private ActivityCancellationState $cancellation;
     private ?ActivitySerializationContext $serializationContext = null;
 
     public function __construct(
@@ -47,6 +47,7 @@ final class ActivityContext implements ActivityContextInterface, HeaderCarrier
         private ?ValuesInterface $lastHeartbeatDetails = null,
     ) {
         $this->info = new ActivityInfo();
+        $this->cancellation = new ActivityCancellationState();
     }
 
     public function getInfo(): ActivityInfo
@@ -159,11 +160,12 @@ final class ActivityContext implements ActivityContextInterface, HeaderCarrier
             $reset = (bool) ($response['reset'] ?? false);
 
             if ($cancelled || $paused || $reset) {
-                $this->cancellationDetails ??= new ActivityCancellationDetails(
+                $this->cancellation->details ??= new ActivityCancellationDetails(
                     cancelRequested: $cancelled,
                     paused: $paused,
                     reset: $reset,
                 );
+                $this->cancellation->cancelRequested = $this->cancellation->cancelRequested || $cancelled;
 
                 throw match (true) {
                     $cancelled => ActivityCanceledException::fromActivityInfo($this->info),
@@ -178,7 +180,17 @@ final class ActivityContext implements ActivityContextInterface, HeaderCarrier
 
     public function getCancellationDetails(): ?ActivityCancellationDetails
     {
-        return $this->cancellationDetails;
+        return $this->cancellation->details;
+    }
+
+    /**
+     * Whether the server has requested cancellation of the activity.
+     *
+     * @internal
+     */
+    public function isCancelRequested(): bool
+    {
+        return $this->cancellation->cancelRequested;
     }
 
     public function getInstance(): object

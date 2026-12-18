@@ -16,7 +16,10 @@ use Temporal\Activity;
 use Temporal\Activity\ActivityInfo;
 use Temporal\DataConverter\ActivitySerializationContext;
 use Temporal\DataConverter\EncodedValues;
+use Temporal\Exception\Client\ActivityCanceledException;
 use Temporal\Exception\DoNotCompleteOnResultException;
+use Temporal\Exception\Failure\ApplicationFailure;
+use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\TemporalFailure;
 use Temporal\Interceptor\ActivityInbound\ActivityInput;
 use Temporal\Interceptor\ActivityInboundInterceptor;
@@ -119,7 +122,7 @@ class InvokeActivity extends Route
         } catch (\Throwable $e) {
             TemporalFailure::bindSerializationContext($e, $serializationContext);
 
-            $resolver->reject($e);
+            $resolver->reject(self::toActivityFailure($e, $context));
         } finally {
             $finalizer = $this->services->activities->getFinalizer();
             if ($finalizer !== null) {
@@ -132,6 +135,22 @@ class InvokeActivity extends Route
     protected function isLocal(): bool
     {
         return false;
+    }
+
+    /**
+     * An activity may be reported as canceled only if the server has requested its cancellation.
+     * Any other cancellation error is a regular activity failure that is subject to the activity
+     * retry policy.
+     */
+    private static function toActivityFailure(\Throwable $e, ActivityContext $context): \Throwable
+    {
+        if ($context->isCancelRequested()
+            || (!$e instanceof CanceledFailure && !$e instanceof ActivityCanceledException)
+        ) {
+            return $e;
+        }
+
+        return new ApplicationFailure($e->getMessage(), $e::class, false, previous: $e);
     }
 
     private function findDeclarationOrFail(ActivityInfo $info): ActivityPrototype
