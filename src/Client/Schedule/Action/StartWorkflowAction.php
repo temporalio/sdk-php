@@ -90,7 +90,7 @@ final class StartWorkflowAction extends ScheduleAction
      * The retry policy for the workflow. Will never exceed {@see self::$workflowExecutionTimeout}.
      */
     #[Marshal(name: 'retry_policy')]
-    public readonly RetryOptions $retryPolicy;
+    public readonly ?RetryOptions $retryPolicy;
 
     /**
      * Memo
@@ -141,7 +141,7 @@ final class StartWorkflowAction extends ScheduleAction
         $this->workflowRunTimeout = new \DateInterval('PT0S');
         $this->workflowTaskTimeout = new \DateInterval('PT0S');
         $this->workflowIdReusePolicy = IdReusePolicy::Unspecified;
-        $this->retryPolicy = RetryOptions::new();
+        $this->retryPolicy = null;
         $this->memo = EncodedCollection::empty();
         $this->searchAttributes = EncodedCollection::empty();
         $this->header = \Temporal\Interceptor\Header::empty();
