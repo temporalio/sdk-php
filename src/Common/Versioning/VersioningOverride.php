@@ -11,6 +11,11 @@ declare(strict_types=1);
 
 namespace Temporal\Common\Versioning;
 
+use Temporal\Api\Deployment\V1\WorkerDeploymentVersion as WorkerDeploymentVersionMessage;
+use Temporal\Api\Workflow\V1\VersioningOverride as VersioningOverrideMessage;
+use Temporal\Api\Workflow\V1\VersioningOverride\OneTimeOverride;
+use Temporal\Api\Workflow\V1\VersioningOverride\PinnedOverride;
+
 /**
  * Represents the override of a worker's versioning behavior for a workflow execution.
  *
@@ -22,6 +27,7 @@ final class VersioningOverride
     private function __construct(
         public readonly VersioningBehavior $behavior,
         public readonly ?WorkerDeploymentVersion $version = null,
+        public readonly bool $oneTime = false,
     ) {}
 
     /**
@@ -45,30 +51,76 @@ final class VersioningOverride
         );
     }
 
-    /**
-     * @internal for internal use only
-     */
-    public function toProto(): \Temporal\Api\Workflow\V1\VersioningOverride
+    public static function oneTime(WorkerDeploymentVersion $targetVersion): self
     {
-        $value = new \Temporal\Api\Workflow\V1\VersioningOverride();
+        return new self(
+            VersioningBehavior::Pinned,
+            $targetVersion,
+            oneTime: true,
+        );
+    }
 
-        if ($this->behavior === VersioningBehavior::Pinned) {
-            $version = $this->version;
-            \assert($version !== null);
+    /**
+     * @internal
+     * @psalm-suppress ArgumentTypeCoercion
+     */
+    public static function fromProto(VersioningOverrideMessage $message): ?self
+    {
+        $pinnedVersion = $message->getPinned()?->getVersion();
+        $targetVersion = $message->getOneTime()?->getTargetDeploymentVersion();
 
-            $value->setPinned(
-                (new \Temporal\Api\Workflow\V1\VersioningOverride\PinnedOverride())
-                    ->setBehavior(VersioningBehavior::Pinned->value)
-                    ->setVersion(
-                        (new \Temporal\Api\Deployment\V1\WorkerDeploymentVersion())
-                            ->setBuildId($version->buildId)
-                            ->setDeploymentName($version->deploymentName),
-                    ),
-            );
-        } elseif ($this->behavior === VersioningBehavior::AutoUpgrade) {
-            $value->setAutoUpgrade(true);
+        return match (true) {
+            $pinnedVersion !== null => self::pinned(
+                WorkerDeploymentVersion::new($pinnedVersion->getDeploymentName(), $pinnedVersion->getBuildId()),
+            ),
+            $targetVersion !== null => self::oneTime(
+                WorkerDeploymentVersion::new($targetVersion->getDeploymentName(), $targetVersion->getBuildId()),
+            ),
+            $message->getAutoUpgrade() => self::autoUpgrade(),
+            default => self::fromLegacyProto($message),
+        };
+    }
+
+    /**
+     * @internal
+     * @psalm-suppress DeprecatedMethod
+     */
+    public function toProto(): VersioningOverrideMessage
+    {
+        $message = new VersioningOverrideMessage();
+        if ($this->version === null) {
+            return $message->setBehavior($this->behavior->value)->setAutoUpgrade(true);
         }
 
-        return $value;
+        $version = (new WorkerDeploymentVersionMessage())
+            ->setDeploymentName($this->version->deploymentName)
+            ->setBuildId($this->version->buildId);
+
+        return $this->oneTime
+            ? $message->setOneTime((new OneTimeOverride())->setTargetDeploymentVersion($version))
+            : $message
+                ->setBehavior($this->behavior->value)
+                ->setPinnedVersion((string) $this->version)
+                ->setPinned((new PinnedOverride())->setBehavior($this->behavior->value)->setVersion($version));
+    }
+
+    /**
+     * @psalm-suppress ArgumentTypeCoercion, DeprecatedMethod
+     */
+    private static function fromLegacyProto(VersioningOverrideMessage $message): ?self
+    {
+        $behavior = VersioningBehavior::tryFrom($message->getBehavior());
+        $version = $message->getPinnedVersion();
+        $deployment = $message->getDeployment();
+
+        return match (true) {
+            $behavior === VersioningBehavior::AutoUpgrade => self::autoUpgrade(),
+            $behavior !== VersioningBehavior::Pinned => null,
+            \str_contains($version, '.') => self::pinned(WorkerDeploymentVersion::fromString($version)),
+            $deployment !== null => self::pinned(
+                WorkerDeploymentVersion::new($deployment->getSeriesName(), $deployment->getBuildId()),
+            ),
+            default => null,
+        };
     }
 }
