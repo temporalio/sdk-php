@@ -15,6 +15,7 @@ use Temporal\Api\Schedule\V1\Range;
 use Temporal\Api\Schedule\V1\Schedule;
 use Temporal\Api\Schedule\V1\ScheduleSpec;
 use Temporal\Api\Schedule\V1\StructuredCalendarSpec;
+use Temporal\Api\Sdk\V1\UserMetadata;
 use Temporal\Api\Workflowservice\V1\DescribeScheduleResponse;
 use Temporal\DataConverter\DataConverter;
 use Temporal\Internal\Marshaller\ProtoToArrayConverter;
@@ -105,6 +106,25 @@ final class ProtoToArrayConverterTestCase extends TestCase
         $result = $this->converter()->convert($attributes);
 
         $this->assertSame('bar', $result->getValue('foo'));
+    }
+
+    public static function providePartialUserMetadata(): iterable
+    {
+        $payload = (new Payload())
+            ->setMetadata(['encoding' => 'json/plain'])
+            ->setData('"text"');
+
+        yield 'summary only' => [(new UserMetadata())->setSummary($payload), 'text', ''];
+        yield 'details only' => [(new UserMetadata())->setDetails($payload), '', 'text'];
+        yield 'empty' => [new UserMetadata(), '', ''];
+    }
+
+    #[DataProvider('providePartialUserMetadata')]
+    public function testUserMetadataWithUnsetPayloads(UserMetadata $metadata, string $summary, string $details): void
+    {
+        $result = $this->converter()->convert($metadata);
+
+        $this->assertSame(['summary' => $summary, 'details' => $details], $result);
     }
 
     private function structuredCalendar(): StructuredCalendarSpec

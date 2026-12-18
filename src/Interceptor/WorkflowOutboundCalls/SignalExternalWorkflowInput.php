@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Temporal\Interceptor\WorkflowOutboundCalls;
 
 use Temporal\DataConverter\ValuesInterface;
+use Temporal\Interceptor\HeaderInterface;
 
 /**
  * @psalm-immutable
@@ -28,7 +29,8 @@ final class SignalExternalWorkflowInput
         public readonly ?string $runId,
         public readonly string $signal,
         public readonly ValuesInterface $input,
-        public readonly bool $childWorkflowOnly = false,
+        public readonly bool $childWorkflowOnly,
+        public readonly HeaderInterface $header,
     ) {}
 
     public function with(
@@ -38,6 +40,7 @@ final class SignalExternalWorkflowInput
         ?string $signal = null,
         ?ValuesInterface $input = null,
         ?bool $childWorkflowOnly = null,
+        ?HeaderInterface $header = null,
     ): self {
         return new self(
             $namespace ?? $this->namespace,
@@ -46,6 +49,7 @@ final class SignalExternalWorkflowInput
             $signal ?? $this->signal,
             $input ?? $this->input,
             $childWorkflowOnly ?? $this->childWorkflowOnly,
+            $header ?? $this->header,
         );
     }
 }
