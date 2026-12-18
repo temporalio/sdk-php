@@ -36,4 +36,9 @@ composer run cs:diff          # Show code style violations (dry run)
 composer run cs:fix           # Auto-fix code style violations
 composer run psalm            # Run static analysis
 composer run psalm:baseline   # Update the Psalm baseline file
+composer run mago:lint        # Run the Mago linter
+composer run mago:analyze     # Run the Mago static analyzer
+composer run mago:guard       # Run the Mago architecture guard
+composer run mago:format      # Show Mago formatter violations (dry run)
+composer run mago:baseline    # Update the Mago lint, analysis and guard baseline files
 ```

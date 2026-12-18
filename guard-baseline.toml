@@ -1,0 +1,73 @@
+variant = "loose"
+
+[[issues]]
+file = "src/Client/Workflow/WorkflowExecutionHistory.php"
+code = "disallowed-use"
+message = 'Illegal dependency on `Temporal\Testing\Replay\WorkflowReplayer`'
+count = 1
+
+[[issues]]
+file = "testing/src/Environment.php"
+code = "disallowed-instantiation"
+message = 'Illegal dependency on `Symfony\Component\Console\Input\ArgvInput`'
+count = 2
+
+[[issues]]
+file = "testing/src/Environment.php"
+code = "disallowed-instantiation"
+message = 'Illegal dependency on `Symfony\Component\Console\Output\ConsoleOutput`'
+count = 1
+
+[[issues]]
+file = "testing/src/Environment.php"
+code = "disallowed-instantiation"
+message = 'Illegal dependency on `Symfony\Component\Console\Style\SymfonyStyle`'
+count = 1
+
+[[issues]]
+file = "testing/src/Environment.php"
+code = "disallowed-parameter-type"
+message = 'Illegal dependency on `Symfony\Component\Console\Output\OutputInterface`'
+count = 1
+
+[[issues]]
+file = "testing/src/Environment.php"
+code = "disallowed-property-type"
+message = 'Illegal dependency on `Symfony\Component\Console\Style\SymfonyStyle`'
+count = 1
+
+[[issues]]
+file = "testing/src/Environment.php"
+code = "disallowed-use"
+message = 'Illegal dependency on `Symfony\Component\Console\Input\ArgvInput`'
+count = 1
+
+[[issues]]
+file = "testing/src/Environment.php"
+code = "disallowed-use"
+message = 'Illegal dependency on `Symfony\Component\Console\Output\ConsoleOutput`'
+count = 1
+
+[[issues]]
+file = "testing/src/Environment.php"
+code = "disallowed-use"
+message = 'Illegal dependency on `Symfony\Component\Console\Output\OutputInterface`'
+count = 1
+
+[[issues]]
+file = "testing/src/Environment.php"
+code = "disallowed-use"
+message = 'Illegal dependency on `Symfony\Component\Console\Style\SymfonyStyle`'
+count = 1
+
+[[issues]]
+file = "testing/src/Support/TestOutputStyle.php"
+code = "disallowed-extends"
+message = 'Illegal dependency on `Symfony\Component\Console\Style\SymfonyStyle`'
+count = 1
+
+[[issues]]
+file = "testing/src/Support/TestOutputStyle.php"
+code = "disallowed-use"
+message = 'Illegal dependency on `Symfony\Component\Console\Style\SymfonyStyle`'
+count = 1
