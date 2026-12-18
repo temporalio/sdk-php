@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use Google\Protobuf\Duration;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Api\Common\V1\Header;
+use Temporal\Api\Common\V1\RetryPolicy;
 use Temporal\Api\Common\V1\WorkflowType;
 use Temporal\Api\Common\V1\Priority as PriorityMessage;
 use Temporal\Api\Deployment\V1\WorkerDeploymentVersion as WorkerDeploymentVersionMessage;
@@ -20,6 +21,7 @@ use Temporal\Api\Schedule\V1\SchedulePolicies as SchedulePoliciesMessage;
 use Temporal\Api\Schedule\V1\ScheduleSpec as ScheduleSpecMessage;
 use Temporal\Api\Schedule\V1\ScheduleState as ScheduleStateMessage;
 use Temporal\Api\Schedule\V1\StructuredCalendarSpec as StructuredCalendarSpecMessage;
+use Temporal\Api\Sdk\V1\UserMetadata;
 use Temporal\Api\Taskqueue\V1\TaskQueue;
 use Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo;
 use Temporal\Api\Sdk\V1\UserMetadata as UserMetadataMessage;
@@ -316,6 +318,34 @@ class ScheduleHandleTestCase extends TestCase
         $schedule = $testContext->request->getSchedule();
         $this->assertSame(40 * 86400, (int) $schedule->getSpec()->getInterval()[0]->getInterval()->getSeconds());
         $this->assertSame(365 * 86400, (int) $schedule->getPolicies()->getCatchupWindow()->getSeconds());
+    }
+
+    public function testUpdateKeepsAbsentRetryPolicyOfDescribedSchedule(): void
+    {
+        $startWorkflow = $this->updateWithDescribedSchedule($this->createStartWorkflowMessage());
+
+        $this->assertFalse($startWorkflow->hasRetryPolicy());
+    }
+
+    public function testUpdateKeepsRetryPolicyOfDescribedSchedule(): void
+    {
+        $startWorkflow = $this->updateWithDescribedSchedule(
+            $this->createStartWorkflowMessage()->setRetryPolicy(
+                (new RetryPolicy())
+                    ->setInitialInterval((new Duration())->setSeconds(5))
+                    ->setBackoffCoefficient(1.5)
+                    ->setMaximumInterval((new Duration())->setSeconds(50))
+                    ->setMaximumAttempts(3)
+                    ->setNonRetryableErrorTypes(['TypeA', 'TypeB']),
+            ),
+        );
+
+        $retryPolicy = $startWorkflow->getRetryPolicy();
+        $this->assertSame(5, (int) $retryPolicy->getInitialInterval()->getSeconds());
+        $this->assertSame(1.5, $retryPolicy->getBackoffCoefficient());
+        $this->assertSame(50, (int) $retryPolicy->getMaximumInterval()->getSeconds());
+        $this->assertSame(3, $retryPolicy->getMaximumAttempts());
+        $this->assertSame(['TypeA', 'TypeB'], \iterator_to_array($retryPolicy->getNonRetryableErrorTypes()));
     }
 
     public function testUpdatePreservesPriorityAndPinnedVersioningOverride(): void
@@ -647,6 +677,51 @@ class ScheduleHandleTestCase extends TestCase
                 ->setPolicies(new SchedulePoliciesMessage())
                 ->setState(new ScheduleStateMessage()),
         );
+    }
+
+    private function createStartWorkflowMessage(): NewWorkflowExecutionInfo
+    {
+        $converter = DataConverter::createDefault();
+
+        return (new NewWorkflowExecutionInfo())
+            ->setWorkflowId('workflow-id')
+            ->setWorkflowType((new WorkflowType())->setName('PingSite'))
+            ->setTaskQueue((new TaskQueue())->setName('default'))
+            ->setHeader(new Header())
+            ->setUserMetadata(
+                (new UserMetadata())
+                    ->setSummary($converter->toPayload('summary'))
+                    ->setDetails($converter->toPayload('details')),
+            );
+    }
+
+    private function updateWithDescribedSchedule(NewWorkflowExecutionInfo $startWorkflow): NewWorkflowExecutionInfo
+    {
+        $testContext = new class {
+            public UpdateScheduleRequest $request;
+        };
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn((new DescribeScheduleResponse())->setSchedule(
+                (new ScheduleMessage())
+                    ->setAction((new ScheduleActionMessage())->setStartWorkflow($startWorkflow))
+                    ->setSpec(new ScheduleSpecMessage())
+                    ->setPolicies(new SchedulePoliciesMessage())
+                    ->setState(new ScheduleStateMessage()),
+            ));
+        $clientMock->expects($this->once())
+            ->method('UpdateSchedule')
+            ->willReturnCallback(static function (UpdateScheduleRequest $request) use ($testContext): UpdateScheduleResponse {
+                $testContext->request = $request;
+                return new UpdateScheduleResponse();
+            });
+
+        $this->createScheduleHandle(client: $clientMock)->update(
+            static fn(ScheduleUpdateInput $input): ScheduleUpdate => ScheduleUpdate::new($input->description->schedule),
+        );
+
+        return $testContext->request->getSchedule()->getAction()->getStartWorkflow();
     }
 
     private function createScheduleHandle(
