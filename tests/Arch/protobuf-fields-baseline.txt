@@ -1,0 +1,38 @@
+Temporal\Client\Activity\ActivityExecutionDescription: activity_id, run_id, activity_type, status, task_queue, execution_duration, schedule_time, close_time, state_transition_count, state_size_bytes, search_attributes, header, links, sdk_name, sdk_version, execution_time, propagated_nexus_serialization_context, eager_execution_accepted, started_by_principal, closed_by_principal, last_worker_principal
+Temporal\Client\Activity\ActivityExecutionInfo: state_transition_count, state_size_bytes
+Temporal\Client\Common\ServerCapabilities: server_scaled_deployments, server_scaled_provider_cloud_run
+Temporal\Client\Schedule\Action\ScheduleAction: start_workflow
+Temporal\Client\Schedule\Action\StartWorkflowAction: cron_schedule
+Temporal\Client\Schedule\Info\ScheduleActionResult: start_workflow_status
+Temporal\Client\Schedule\Info\ScheduleDescription:
+Temporal\Client\Schedule\Info\ScheduleInfo: buffer_dropped, buffer_size, state_size_bytes, time_skipping_info
+Temporal\Client\Schedule\Info\ScheduleListEntry:
+Temporal\Client\Schedule\Info\ScheduleListInfo: state_size_bytes
+Temporal\Client\Schedule\Policy\SchedulePolicies: keep_original_workflow_id
+Temporal\Client\Schedule\Schedule:
+Temporal\Client\Schedule\Spec\CalendarSpec:
+Temporal\Client\Schedule\Spec\IntervalSpec:
+Temporal\Client\Schedule\Spec\Range:
+Temporal\Client\Schedule\Spec\ScheduleSpec:
+Temporal\Client\Schedule\Spec\ScheduleState:
+Temporal\Client\Schedule\Spec\StructuredCalendarSpec:
+Temporal\Client\Update\WaitPolicy:
+Temporal\Client\Workflow\UserMetadata:
+Temporal\Client\Workflow\WorkflowExecutionDescription: execution_config, workflow_execution_info, pending_children, pending_workflow_task, callbacks, pending_nexus_operations, workflow_extended_info
+Temporal\Common\Priority:
+Temporal\Common\TaskQueue\TaskQueue: kind, normal_name
+Temporal\Common\Versioning\VersioningOverride:
+Temporal\Common\Versioning\WorkerDeploymentVersion:
+Temporal\Common\WorkerVersionStamp:
+Temporal\Interceptor\WorkflowClient\UpdateRef:
+Temporal\Internal\Client\OnConflictOptions:
+Temporal\Workflow\PendingActivityInfo:
+Temporal\Workflow\PendingActivityOptions: priority, start_delay
+Temporal\Workflow\PendingActivityPauseInfo:
+Temporal\Workflow\PendingActivityPauseInfoManual:
+Temporal\Workflow\PendingActivityPauseInfoRule:
+Temporal\Workflow\PendingActivityRetryPolicy:
+Temporal\Workflow\ResetPointInfo: build_id
+Temporal\Workflow\WorkflowExecution:
+Temporal\Workflow\WorkflowExecutionConfig:
+Temporal\Workflow\WorkflowExecutionInfo: versioning_info, worker_deployment_name, priority, external_payload_size_bytes, external_payload_count
