@@ -79,6 +79,8 @@ final class ScheduleMapper
                 $values['user_metadata'] = (new UserMetadata())
                     ->setSummary($this->converter->toPayload($action->userMetadata->summary))
                     ->setDetails($this->converter->toPayload($action->userMetadata->details));
+                $values['priority'] = $action->priority?->toProto();
+                $values['versioning_override'] = $action->versioningOverride?->toProto();
 
                 $result->setStartWorkflow(
                     new \Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo(self::cleanArray($values)),
