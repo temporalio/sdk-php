@@ -220,7 +220,7 @@ final class WorkflowOptions extends Options
             $self->retryOptions = ($self->retryOptions ?? RetryOptions::new())->mergeWith($retry);
         }
 
-        if ($cron !== null && $self->diff->isPresent($self, 'cronSchedule')) {
+        if ($cron !== null && $self->getDiff()->isPresent($self, 'cronSchedule')) {
             $self->cronSchedule = $cron->interval;
         }
 
