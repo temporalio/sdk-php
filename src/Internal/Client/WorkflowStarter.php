@@ -12,15 +12,13 @@ declare(strict_types=1);
 namespace Temporal\Internal\Client;
 
 use Temporal\Api\Common\V1\WorkflowType;
-use Temporal\Api\Deployment\V1\WorkerDeploymentVersion;
+use Temporal\Api\Workflow\V1\OnConflictOptions as OnConflictOptionsProto;
 use Temporal\Api\Errordetails\V1\MultiOperationExecutionFailure;
 use Temporal\Api\Errordetails\V1\WorkflowExecutionAlreadyStartedFailure;
 use Temporal\Api\Failure\V1\MultiOperationExecutionAborted;
 use Temporal\Api\Sdk\V1\UserMetadata;
 use Temporal\Api\Taskqueue\V1\TaskQueue;
 use Temporal\Api\Update\V1\Request as UpdateRequestMessage;
-use Temporal\Api\Workflow\V1\VersioningOverride;
-use Temporal\Api\Workflow\V1\VersioningOverride\PinnedOverride;
 use Temporal\Api\Workflowservice\V1\ExecuteMultiOperationRequest;
 use Temporal\Api\Workflowservice\V1\ExecuteMultiOperationRequest\Operation;
 use Temporal\Api\Workflowservice\V1\ExecuteMultiOperationResponse\Response;
@@ -33,7 +31,6 @@ use Temporal\Client\Update\UpdateHandle;
 use Temporal\Client\Update\UpdateOptions;
 use Temporal\Client\WorkflowOptions;
 use Temporal\Common\Uuid;
-use Temporal\Common\Versioning\VersioningBehavior;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\WorkflowSerializationContext;
@@ -285,6 +282,15 @@ final class WorkflowStarter
         );
     }
 
+    private static function onConflictOptionsToProto(OnConflictOptions $options): OnConflictOptionsProto
+    {
+        $proto = new OnConflictOptionsProto();
+        $proto->setAttachRequestId($options->attachRequestId);
+        $proto->setAttachCompletionCallbacks($options->attachCompletionCallbacks);
+        $proto->setAttachLinks($options->attachLinks);
+        return $proto;
+    }
+
     /**
      * @param StartWorkflowExecutionRequest|SignalWithStartWorkflowExecutionRequest $request
      *        use {@see configureExecutionRequest()} to prepare request
@@ -349,26 +355,7 @@ final class WorkflowStarter
 
         // Versioning override
         if ($options->versioningOverride !== null) {
-            $value = new VersioningOverride();
-
-            if ($options->versioningOverride->behavior === VersioningBehavior::Pinned) {
-                $version = $options->versioningOverride->version;
-                \assert($version !== null);
-
-                $value->setPinned(
-                    (new PinnedOverride())
-                        ->setBehavior(VersioningBehavior::Pinned->value)
-                        ->setVersion(
-                            (new WorkerDeploymentVersion())
-                                ->setBuildId($version->buildId)
-                                ->setDeploymentName($version->deploymentName),
-                        ),
-                );
-            } elseif ($options->versioningOverride->behavior === VersioningBehavior::AutoUpgrade) {
-                $value->setAutoUpgrade(true);
-            }
-
-            $req->setVersioningOverride($value);
+            $req->setVersioningOverride($options->versioningOverride->toProto());
         }
 
         // Retry Policy
@@ -405,6 +392,10 @@ final class WorkflowStarter
 
         if ($req instanceof StartWorkflowExecutionRequest) {
             $req->setRequestEagerExecution($options->eagerStart);
+
+            if ($options->onConflictOptions !== null) {
+                $req->setOnConflictOptions(self::onConflictOptionsToProto($options->onConflictOptions));
+            }
         }
 
         if (!$input->arguments->isEmpty()) {

@@ -81,7 +81,7 @@ final class Promise
 
         return new \React\Promise\Promise(
             static function (callable $resolve, callable $reject) use ($promises, $count, $cancellationQueue): void {
-                resolve($promises)->then(
+                resolve(self::collect($promises))->then(
                     static function (iterable $array) use ($count, $cancellationQueue, $resolve, $reject): void {
                         if (!\is_array($array) || $count < 1) {
                             $resolve([]);
@@ -164,7 +164,7 @@ final class Promise
 
         return new \React\Promise\Promise(
             static function (callable $resolve, callable $reject) use ($promises, $map, $cancellationQueue): void {
-                resolve($promises)
+                resolve(self::collect($promises))
                     ->then(static function (iterable $array) use ($map, $cancellationQueue, $resolve, $reject): void {
                         if (!\is_array($array) || !$array) {
                             $resolve([]);
@@ -215,7 +215,7 @@ final class Promise
 
         return new \React\Promise\Promise(
             static function (callable $resolve, callable $reject) use ($promises, $reduce, $initial, $cancellationQueue): void {
-                resolve($promises)
+                resolve(self::collect($promises))
                     ->then(
                         static function (iterable $array) use (
                             $reduce,
@@ -310,5 +310,13 @@ final class Promise
     public static function race(iterable $promisesOrValues): PromiseInterface
     {
         return race([...$promisesOrValues]);
+    }
+
+    /**
+     * @param iterable<array-key, mixed> $promises
+     */
+    private static function collect(iterable $promises): array
+    {
+        return \is_array($promises) ? $promises : [...$promises];
     }
 }
