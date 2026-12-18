@@ -25,6 +25,8 @@ use Temporal\DataConverter\ExternalStorage\StorageDriverWorkflowInfo;
 use Temporal\Exception\Client\ActivityCanceledException;
 use Temporal\Exception\Client\ActivityCompletionFailureException;
 use Temporal\Exception\Client\ActivityNotExistsException;
+use Temporal\Exception\Client\ActivityPausedException;
+use Temporal\Exception\Client\ActivityResetException;
 use Temporal\Exception\Client\ServiceClientException;
 use Temporal\Exception\Failure\FailureConverter;
 
@@ -211,9 +213,7 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
 
         try {
             $response = $this->targetedClient($workflowId, $runId, $activityId)->RecordActivityTaskHeartbeatById($r);
-            if ($response->getCancelRequested()) {
-                throw new ActivityCanceledException();
-            }
+            $this->checkHeartbeatResponse($response);
         } catch (ServiceClientException $e) {
             if ($e->getCode() === StatusCode::NOT_FOUND) {
                 throw ActivityNotExistsException::fromPreviousWithActivityId($activityId, $e);
@@ -238,15 +238,38 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
 
         try {
             $response = $this->targetedClient()->RecordActivityTaskHeartbeat($r);
-            if ($response->getCancelRequested()) {
-                throw new ActivityCanceledException();
-            }
+            $this->checkHeartbeatResponse($response);
         } catch (ServiceClientException $e) {
             if ($e->getCode() === StatusCode::NOT_FOUND) {
                 throw ActivityNotExistsException::fromPrevious($e);
             }
 
             throw ActivityCompletionFailureException::fromPrevious($e);
+        }
+    }
+
+    /**
+     * Throw an exception if the server reports that the activity is canceled, paused or reset.
+     *
+     * The order of the checks is the same as in {@see \Temporal\Internal\Activity\ActivityContext::heartbeat()}.
+     *
+     * @throws ActivityCanceledException
+     * @throws ActivityPausedException
+     * @throws ActivityResetException
+     */
+    private function checkHeartbeatResponse(
+        Proto\RecordActivityTaskHeartbeatResponse|Proto\RecordActivityTaskHeartbeatByIdResponse $response,
+    ): void {
+        if ($response->getCancelRequested()) {
+            throw new ActivityCanceledException();
+        }
+
+        if ($response->getActivityPaused()) {
+            throw new ActivityPausedException();
+        }
+
+        if ($response->getActivityReset()) {
+            throw new ActivityResetException();
         }
     }
 
