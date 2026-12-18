@@ -77,6 +77,8 @@ final class ScheduleMapper
                 $values['input'] = $action->input->toPayloads();
                 $values['retry_policy'] = $action->retryPolicy?->toWorkflowRetryPolicy();
                 $values['user_metadata'] = $this->prepareUserMetadata($action->userMetadata);
+                $values['priority'] = $action->priority?->toProto();
+                $values['versioning_override'] = $action->versioningOverride?->toProto();
 
                 $result->setStartWorkflow(
                     new \Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo(self::cleanArray($values)),

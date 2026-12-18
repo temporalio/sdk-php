@@ -194,9 +194,7 @@ final class WorkflowExecutionInfoMapperTestCase extends TestCase
         $this->assertSame('PingSite', $startWorkflow->getWorkflowType()->getName());
         $this->assertSame('default', $startWorkflow->getTaskQueue()->getName());
         // Retry Policy
-        $this->assertSame(0, $startWorkflow->getRetryPolicy()->getMaximumAttempts());
-        $this->assertNull($startWorkflow->getRetryPolicy()->getInitialInterval());
-        $this->assertNull($startWorkflow->getRetryPolicy()->getMaximumInterval());
+        $this->assertFalse($startWorkflow->hasRetryPolicy());
         // Header
         $this->assertSame(0, $startWorkflow->getHeader()->getFields()->count());
         $this->assertSame(0, $startWorkflow->getMemo()->getFields()->count());
@@ -257,6 +255,23 @@ final class WorkflowExecutionInfoMapperTestCase extends TestCase
 
         $this->assertNull($startWorkflow->getUserMetadata()->getSummary());
         $this->assertSame('"test details"', $startWorkflow->getUserMetadata()->getDetails()->getData());
+    }
+
+    public function testNewActionSendsNoRetryPolicy(): void
+    {
+        $startWorkflow = $this->mapAction(Schedule\Action\StartWorkflowAction::new('PingSite'));
+
+        $this->assertFalse($startWorkflow->hasRetryPolicy());
+    }
+
+    public function testExplicitRetryPolicyIsSent(): void
+    {
+        $startWorkflow = $this->mapAction(
+            Schedule\Action\StartWorkflowAction::new('PingSite')->withRetryPolicy(RetryOptions::new()),
+        );
+
+        $this->assertTrue($startWorkflow->hasRetryPolicy());
+        $this->assertSame(2.0, $startWorkflow->getRetryPolicy()->getBackoffCoefficient());
     }
 
     protected function setUp(): void

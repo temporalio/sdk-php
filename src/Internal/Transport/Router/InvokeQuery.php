@@ -86,7 +86,7 @@ final class InvokeQuery extends WorkflowProcessAwareRoute
                     $arguments = $request->getPayloads();
                     $context->applySerializationContext($arguments);
 
-                    $result = $handler(new QueryInput($name, $arguments, $info));
+                    $result = $handler(new QueryInput($name, $arguments, $info, $request->getHeader()));
 
                     $resultValues = EncodedValues::fromValues([$result]);
                     $context->applySerializationContext($resultValues);
