@@ -551,8 +551,7 @@ class ScheduleHandleTestCase extends TestCase
         );
 
         $action = $testContext->request->getSchedule()->getAction()->getStartWorkflow();
-        $this->assertSame('""', $action->getUserMetadata()->getSummary()->getData());
-        $this->assertSame('""', $action->getUserMetadata()->getDetails()->getData());
+        $this->assertNull($action->getUserMetadata());
     }
 
     public function testListScheduleMatchingTimes(): void

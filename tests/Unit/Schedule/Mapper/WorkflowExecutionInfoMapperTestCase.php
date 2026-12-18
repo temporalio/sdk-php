@@ -230,6 +230,33 @@ final class WorkflowExecutionInfoMapperTestCase extends TestCase
         $this->assertEmpty($state->getNotes());
     }
 
+    public function testToMessageSkipsEmptyUserMetadata(): void
+    {
+        $startWorkflow = $this->mapAction(Schedule\Action\StartWorkflowAction::new('PingSite'));
+
+        $this->assertNull($startWorkflow->getUserMetadata());
+    }
+
+    public function testToMessageSendsOnlySummary(): void
+    {
+        $startWorkflow = $this->mapAction(
+            Schedule\Action\StartWorkflowAction::new('PingSite')->withStaticSummary('test summary'),
+        );
+
+        $this->assertSame('"test summary"', $startWorkflow->getUserMetadata()->getSummary()->getData());
+        $this->assertNull($startWorkflow->getUserMetadata()->getDetails());
+    }
+
+    public function testToMessageSendsOnlyDetails(): void
+    {
+        $startWorkflow = $this->mapAction(
+            Schedule\Action\StartWorkflowAction::new('PingSite')->withStaticDetails('test details'),
+        );
+
+        $this->assertNull($startWorkflow->getUserMetadata()->getSummary());
+        $this->assertSame('"test details"', $startWorkflow->getUserMetadata()->getDetails()->getData());
+    }
+
     public function testNewActionSendsNoRetryPolicy(): void
     {
         $startWorkflow = $this->mapAction(Schedule\Action\StartWorkflowAction::new('PingSite'));
