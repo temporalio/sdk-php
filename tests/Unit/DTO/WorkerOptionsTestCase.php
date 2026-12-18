@@ -11,8 +11,12 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Unit\DTO;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Temporal\Common\Versioning\VersioningBehavior;
 use Temporal\Common\Versioning\WorkerDeploymentVersion;
+use Temporal\Worker\PollerBehavior;
+use Temporal\Worker\PollerBehaviorAutoscaling;
+use Temporal\Worker\PollerBehaviorSimpleMaximum;
 use Temporal\Worker\WorkerDeploymentOptions;
 use Temporal\Worker\WorkerOptions;
 use Temporal\Worker\WorkflowPanicPolicy;
@@ -37,6 +41,7 @@ class WorkerOptionsTestCase extends AbstractDTOMarshalling
             'MaxConcurrentWorkflowTaskPollers' => 0,
             'MaxConcurrentNexusTaskExecutionSize' => 0,
             'MaxConcurrentNexusTaskPollers' => 0,
+            'NexusTaskPollerBehavior' => null,
             'EnableLoggingInReplay' => false,
             'StickyScheduleToStartTimeout' => null,
             'WorkflowPanicPolicy' => 0,
@@ -199,6 +204,34 @@ class WorkerOptionsTestCase extends AbstractDTOMarshalling
         self::assertNotSame($dto, $result);
         self::assertSame(0, $dto->maxConcurrentNexusTaskPollers);
         self::assertSame(10, $result->maxConcurrentNexusTaskPollers);
+    }
+
+    public static function pollerBehaviors(): iterable
+    {
+        yield 'simple maximum' => [
+            new PollerBehaviorSimpleMaximum(7),
+            ['type' => 'simple_maximum', 'maximum' => 7],
+        ];
+        yield 'default autoscaling' => [
+            new PollerBehaviorAutoscaling(),
+            ['type' => 'autoscaling', 'minimum' => 1, 'maximum' => 100, 'initial' => 5],
+        ];
+        yield 'autoscaling' => [
+            new PollerBehaviorAutoscaling(minimum: 2, maximum: 9, initial: 3),
+            ['type' => 'autoscaling', 'minimum' => 2, 'maximum' => 9, 'initial' => 3],
+        ];
+    }
+
+    #[DataProvider('pollerBehaviors')]
+    public function testNexusTaskPollerBehavior(PollerBehavior $behavior, array $expected): void
+    {
+        $dto = new WorkerOptions();
+        $result = $dto->withNexusTaskPollerBehavior($behavior);
+
+        self::assertNotSame($dto, $result);
+        self::assertNull($dto->nexusTaskPollerBehavior);
+        self::assertSame($behavior, $result->nexusTaskPollerBehavior);
+        self::assertEquals($expected, $this->marshal($result)['NexusTaskPollerBehavior']);
     }
 
     public function testEnableLoggingInReplay(): void

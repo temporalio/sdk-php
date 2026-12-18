@@ -21,7 +21,10 @@ use Temporal\Exception\Client\ServiceClientException;
 use Temporal\Internal\Client\OnConflictOptions;
 use Temporal\Internal\Client\WorkflowStarter;
 use Temporal\Internal\Interceptor\Pipeline;
+use Temporal\Internal\Nexus\NexusLinkConverter;
 use Temporal\Internal\Support\DateInterval;
+use Temporal\Nexus\Link as NexusLink;
+use Temporal\Workflow\CompletionCallback;
 
 /**
  * @internal
@@ -154,6 +157,40 @@ final class WorkflowStarterTestCase extends TestCase
 
         $this->expectException(WorkflowExecutionAlreadyStartedException::class);
         $starter->start('test-workflow', $options, []);
+    }
+
+    public function testStartRequestCarriesTopLevelLinks(): void
+    {
+        $uri = 'temporal:///namespaces/n/workflows/w/r/history'
+            . '?referenceType=EventReference&eventID=1&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
+        $options = (new WorkflowOptions())
+            ->withLinks([new NexusLink($uri, NexusLinkConverter::TYPE_WORKFLOW_EVENT)]);
+
+        $request = $this->startRequest('test-workflow', $options);
+
+        $links = \iterator_to_array($request->getLinks());
+        self::assertCount(1, $links);
+        self::assertSame('w', $links[0]->getWorkflowEvent()->getWorkflowId());
+    }
+
+    public function testCompletionCallbackProtoIncludesLinks(): void
+    {
+        $uri = 'temporal:///namespaces/n/workflows/w/r/history'
+            . '?referenceType=EventReference&eventID=1&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
+        $callback = CompletionCallback::fromNexusLinks(
+            'http://cb',
+            [],
+            [new NexusLink($uri, NexusLinkConverter::TYPE_WORKFLOW_EVENT)],
+        );
+        $options = (new WorkflowOptions())->withCompletionCallbacks($callback);
+
+        $request = $this->startRequest('test-workflow', $options);
+
+        $callbacks = \iterator_to_array($request->getCompletionCallbacks());
+        self::assertCount(1, $callbacks);
+        $links = \iterator_to_array($callbacks[0]->getLinks());
+        self::assertCount(1, $links);
+        self::assertSame('w', $links[0]->getWorkflowEvent()->getWorkflowId());
     }
 
     private function alreadyStartedException(string $runId): ServiceClientException
