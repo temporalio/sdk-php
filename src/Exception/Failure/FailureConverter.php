@@ -281,7 +281,7 @@ final class FailureConverter
                 );
 
             default:
-                throw new \InvalidArgumentException('Failure info not set');
+                return new ApplicationFailure($failure->getMessage(), 'UnknownFailure', false, previous: $previous);
         }
     }
 
