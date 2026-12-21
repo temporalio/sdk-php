@@ -5,15 +5,19 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Internal\Client;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-use Temporal\Api\Common\V1\Payload;
-use Temporal\Api\Common\V1\Payloads;
 use Temporal\Api\Enums\V1\EventType;
+use Temporal\Api\Failure\V1\ApplicationFailureInfo;
+use Temporal\Api\Failure\V1\Failure;
 use Temporal\Api\History\V1\History;
 use Temporal\Api\History\V1\HistoryEvent;
 use Temporal\Api\History\V1\WorkflowExecutionCompletedEventAttributes;
 use Temporal\Api\History\V1\WorkflowExecutionContinuedAsNewEventAttributes;
+use Temporal\Api\History\V1\WorkflowExecutionFailedEventAttributes;
+use Temporal\Api\History\V1\WorkflowExecutionTimedOutEventAttributes;
+use Temporal\Api\Workflowservice\V1\GetWorkflowExecutionHistoryRequest;
 use Temporal\Api\Workflowservice\V1\GetWorkflowExecutionHistoryResponse;
 use Temporal\Api\Workflowservice\V1\RequestCancelWorkflowExecutionRequest;
 use Temporal\Api\Workflowservice\V1\RequestCancelWorkflowExecutionResponse;
@@ -23,9 +27,11 @@ use Temporal\Client\GRPC\Context;
 use Temporal\Client\GRPC\ContextInterface;
 use Temporal\Client\GRPC\ServiceClientInterface;
 use Temporal\Client\GRPC\StatusCode;
-use Temporal\DataConverter\DataConverterInterface;
+use Temporal\DataConverter\DataConverter;
+use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\Client\ServiceClientException;
 use Temporal\Exception\Client\TimeoutException;
+use Temporal\Exception\Client\WorkflowFailedException;
 use Temporal\Exception\Client\WorkflowNotFoundException;
 use Temporal\Exception\Client\WorkflowServiceException;
 use Temporal\Interceptor\WorkflowClientCallsInterceptor;
@@ -42,29 +48,32 @@ final class WorkflowStubTestCase extends TestCase
     private WorkflowStub $workflowStub;
     /** @var MockObject|ServiceClientInterface */
     private $serviceClient;
+    private ContextInterface $clientContext;
+    /** @var list<string> */
+    private array $polledRunIds = [];
+    /** @var list<ContextInterface|null> */
+    private array $polledContexts = [];
 
     protected function setUp(): void
     {
+        $this->clientContext = Context::default();
         $this->serviceClient = $this->createMock(ServiceClientInterface::class);
+        $this->serviceClient->method('getContext')->willReturnCallback(fn(): ContextInterface => $this->clientContext);
         $this->workflowStub = new WorkflowStub(
             $this->serviceClient,
             new ClientOptions(),
-            $this->createMock(DataConverterInterface::class),
+            DataConverter::createDefault(),
             (new PipelineProvider([]))->getPipeline(WorkflowClientCallsInterceptor::class),
         );
-        $this->workflowStub->setExecution(new WorkflowExecution());
+        $this->workflowStub->setExecution(new WorkflowExecution('workflow-id', 'first-run'));
     }
 
     public function testSignalThrowsWorkflowNotFoundException(): void
     {
-        $status = new \stdClass();
-        $status->details = 'status details';
-        $status->code = StatusCode::NOT_FOUND;
-        $serviceClientException = new ServiceClientException($status);
         $this->serviceClient
             ->expects(static::once())
             ->method('SignalWorkflowExecution')
-            ->willThrowException($serviceClientException);
+            ->willThrowException(self::serviceException(StatusCode::NOT_FOUND));
 
         static::expectException(WorkflowNotFoundException::class);
 
@@ -73,14 +82,10 @@ final class WorkflowStubTestCase extends TestCase
 
     public function testSignalThrowsWorkflowServiceException(): void
     {
-        $status = new \stdClass();
-        $status->details = 'status details';
-        $status->code = StatusCode::INTERNAL;
-        $serviceClientException = new ServiceClientException($status);
         $this->serviceClient
             ->expects(static::once())
             ->method('SignalWorkflowExecution')
-            ->willThrowException($serviceClientException);
+            ->willThrowException(self::serviceException(StatusCode::INTERNAL));
 
         static::expectException(WorkflowServiceException::class);
 
@@ -113,49 +118,24 @@ final class WorkflowStubTestCase extends TestCase
 
     public function testEmptyHistoryContinuesWaitingForHistoryEvents(): void
     {
-        $responseWithHistory = (new GetWorkflowExecutionHistoryResponse())
-            ->setHistory(
-                (new History)->setEvents(
-                    [
-                        (new HistoryEvent())
-                            ->setEventType(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED)
-                            ->setWorkflowExecutionCompletedEventAttributes(
-                                (new WorkflowExecutionCompletedEventAttributes())->setResult(
-                                    (new Payloads())->setPayloads([(new Payload())->setData('hello')])
-                                )
-                            )
-                    ]
-                )
-            );
+        $this->pollHistory(
+            new GetWorkflowExecutionHistoryResponse(),
+            self::closeResponse(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED, result: 'hello'),
+        );
 
-        $this->serviceClient
-            ->expects(static::exactly(2))
-            ->method('GetWorkflowExecutionHistory')
-            ->willReturnOnConsecutiveCalls(
-                new GetWorkflowExecutionHistoryResponse(),
-                $responseWithHistory
-            );
-
-        $result = $this->workflowStub->getResult();
-        $this->assertNull($result);
+        $this->assertSame('hello', $this->workflowStub->getResult());
     }
 
     public function testCloseEventReceivedAtDeadlineIsReturned(): void
     {
-        $this->serviceClient
-            ->expects(static::once())
-            ->method('GetWorkflowExecutionHistory')
-            ->willReturn(self::completedResponse());
+        $this->pollHistory(self::closeResponse(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED, result: 'hello'));
 
-        $this->assertNull($this->workflowStub->getResult(timeout: 0));
+        $this->assertSame('hello', $this->workflowStub->getResult(timeout: 0));
     }
 
     public function testEmptyHistoryAtDeadlineThrowsTimeoutException(): void
     {
-        $this->serviceClient
-            ->expects(static::once())
-            ->method('GetWorkflowExecutionHistory')
-            ->willReturn(new GetWorkflowExecutionHistoryResponse());
+        $this->pollHistory(new GetWorkflowExecutionHistoryResponse());
 
         static::expectException(TimeoutException::class);
 
@@ -164,8 +144,6 @@ final class WorkflowStubTestCase extends TestCase
 
     public function testEmptyHistoryAfterThePositiveTimeoutThrowsTimeoutException(): void
     {
-        $this->serviceClient->method('getContext')->willReturn(Context::default());
-
         $this->serviceClient
             ->expects(static::once())
             ->method('GetWorkflowExecutionHistory')
@@ -181,109 +159,69 @@ final class WorkflowStubTestCase extends TestCase
         $this->workflowStub->getResult(timeout: 1);
     }
 
-    public function testContinueAsNewKeepsTheDeadlineOfTheFirstPoll(): void
-    {
-        $this->serviceClient->method('getContext')->willReturn(Context::default());
-
-        $continuedAsNew = (new GetWorkflowExecutionHistoryResponse())
-            ->setHistory(
-                (new History())->setEvents([
-                    (new HistoryEvent())
-                        ->setEventType(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW)
-                        ->setWorkflowExecutionContinuedAsNewEventAttributes(
-                            (new WorkflowExecutionContinuedAsNewEventAttributes())->setNewExecutionRunId('next-run'),
-                        ),
-                ]),
-            );
-        $deadlines = [];
-        $this->serviceClient
-            ->expects(static::exactly(2))
-            ->method('GetWorkflowExecutionHistory')
-            ->with(
-                static::anything(),
-                static::callback(static function (ContextInterface $context) use (&$deadlines): bool {
-                    $deadlines[] = $context->getDeadline()->format('U.u');
-                    return true;
-                }),
-            )
-            ->willReturnOnConsecutiveCalls($continuedAsNew, self::completedResponse());
-
-        $this->workflowStub->getResult(timeout: 60);
-
-        $this->assertCount(2, $deadlines);
-        $this->assertSame($deadlines[0], $deadlines[1]);
-        $this->assertEqualsWithDelta(\microtime(true) + 60, (float) $deadlines[0], 5.0);
-    }
-
     public function testTimeoutKeepsTheContextOfTheClient(): void
     {
         $retryOptions = RpcRetryOptions::new();
-        $this->serviceClient
-            ->method('getContext')
-            ->willReturn(Context::default()->withMetadata(['x-client' => ['value']])->withRetryOptions($retryOptions));
-
-        $this->serviceClient
-            ->expects(static::once())
-            ->method('GetWorkflowExecutionHistory')
-            ->with(
-                static::anything(),
-                static::callback(
-                    static fn(ContextInterface $context): bool => $context->getMetadata() === ['x-client' => ['value']]
-                        && $context->getRetryOptions() === $retryOptions,
-                ),
-            )
-            ->willReturn(self::completedResponse());
+        $this->clientContext = Context::default()
+            ->withMetadata(['x-client' => ['value']])
+            ->withRetryOptions($retryOptions);
+        $this->pollHistory(self::closeResponse(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED));
 
         $this->workflowStub->getResult(timeout: 60);
+
+        $this->assertSame(['x-client' => ['value']], $this->polledContexts[0]->getMetadata());
+        $this->assertSame($retryOptions, $this->polledContexts[0]->getRetryOptions());
     }
 
-    private function assertServiceErrorsAreMapped(string $rpc, \Closure $call): void
+    public static function retryCloseEvents(): iterable
     {
-        $notFound = self::serviceClientException(StatusCode::NOT_FOUND);
-        $internal = self::serviceClientException(StatusCode::INTERNAL);
-        $exceptions = [$notFound, $internal];
-        $this->serviceClient
-            ->expects(static::exactly(2))
-            ->method($rpc)
-            ->willReturnCallback(static function () use (&$exceptions): never {
-                throw \array_shift($exceptions);
-            });
-
-        try {
-            $call();
-            static::fail('WorkflowNotFoundException expected');
-        } catch (WorkflowNotFoundException $e) {
-            static::assertSame($notFound, $e->getPrevious());
-        }
-
-        try {
-            $call();
-            static::fail('WorkflowServiceException expected');
-        } catch (WorkflowServiceException $e) {
-            static::assertSame(WorkflowServiceException::class, $e::class);
-            static::assertSame($internal, $e->getPrevious());
-        }
+        yield 'failed' => [EventType::EVENT_TYPE_WORKFLOW_EXECUTION_FAILED];
+        yield 'timed out' => [EventType::EVENT_TYPE_WORKFLOW_EXECUTION_TIMED_OUT];
     }
 
-    private static function serviceClientException(int $code): ServiceClientException
+    public static function nextRunCloseEvents(): iterable
     {
-        $status = new \stdClass();
-        $status->details = 'status details';
-        $status->code = $code;
-
-        return new ServiceClientException($status);
+        yield 'continued as new' => [EventType::EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW];
+        yield from self::retryCloseEvents();
+        yield 'cron completed' => [EventType::EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED];
     }
 
-    private static function completedResponse(): GetWorkflowExecutionHistoryResponse
+    #[DataProvider('nextRunCloseEvents')]
+    public function testResultFollowsTheNextRun(int $eventType): void
     {
-        return (new GetWorkflowExecutionHistoryResponse())
-            ->setHistory(
-                (new History())->setEvents([
-                    (new HistoryEvent())
-                        ->setEventType(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED)
-                        ->setWorkflowExecutionCompletedEventAttributes(new WorkflowExecutionCompletedEventAttributes()),
-                ]),
-            );
+        $this->pollHistory(
+            self::closeResponse($eventType, nextRunId: 'next-run'),
+            self::closeResponse(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED, result: 'next run result'),
+        );
+
+        $this->assertSame('next run result', $this->workflowStub->getResult());
+        $this->assertSame(['first-run', 'next-run'], $this->polledRunIds);
+        $this->assertSame('next-run', $this->workflowStub->getExecution()->getRunID());
+    }
+
+    #[DataProvider('nextRunCloseEvents')]
+    public function testNextRunKeepsTheDeadlineOfTheFirstPoll(int $eventType): void
+    {
+        $this->pollHistory(
+            self::closeResponse($eventType, nextRunId: 'next-run'),
+            self::closeResponse(EventType::EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED),
+        );
+
+        $this->workflowStub->getResult(timeout: 60);
+
+        $deadline = $this->polledContexts[0]->getDeadline();
+        $this->assertSame($deadline, $this->polledContexts[1]->getDeadline());
+        $this->assertEqualsWithDelta(\microtime(true) + 60, (float) $deadline->format('U.u'), 5.0);
+    }
+
+    #[DataProvider('retryCloseEvents')]
+    public function testResultWithoutRetryRunThrowsWorkflowFailedException(int $eventType): void
+    {
+        $this->pollHistory(self::closeResponse($eventType));
+
+        $this->expectException(WorkflowFailedException::class);
+
+        $this->workflowStub->getResult();
     }
 
     public function testCancelSendsReason(): void
@@ -312,5 +250,90 @@ final class WorkflowStubTestCase extends TestCase
             ->willReturn(new RequestCancelWorkflowExecutionResponse());
 
         $this->workflowStub->cancel();
+    }
+
+    private function assertServiceErrorsAreMapped(string $rpc, \Closure $call): void
+    {
+        $notFound = self::serviceException(StatusCode::NOT_FOUND);
+        $internal = self::serviceException(StatusCode::INTERNAL);
+        $exceptions = [$notFound, $internal];
+        $this->serviceClient
+            ->expects(static::exactly(2))
+            ->method($rpc)
+            ->willReturnCallback(static function () use (&$exceptions): never {
+                throw \array_shift($exceptions);
+            });
+
+        try {
+            $call();
+            static::fail('WorkflowNotFoundException expected');
+        } catch (WorkflowNotFoundException $e) {
+            static::assertSame($notFound, $e->getPrevious());
+        }
+
+        try {
+            $call();
+            static::fail('WorkflowServiceException expected');
+        } catch (WorkflowServiceException $e) {
+            static::assertSame(WorkflowServiceException::class, $e::class);
+            static::assertSame($internal, $e->getPrevious());
+        }
+    }
+
+    private function pollHistory(GetWorkflowExecutionHistoryResponse ...$responses): void
+    {
+        $this->serviceClient
+            ->expects(static::exactly(\count($responses)))
+            ->method('GetWorkflowExecutionHistory')
+            ->willReturnCallback(function (
+                GetWorkflowExecutionHistoryRequest $request,
+                ?ContextInterface $context,
+            ) use (&$responses): GetWorkflowExecutionHistoryResponse {
+                self::assertSame('workflow-id', $request->getExecution()->getWorkflowId());
+                $this->polledRunIds[] = $request->getExecution()->getRunId();
+                $this->polledContexts[] = $context;
+                return \array_shift($responses);
+            });
+    }
+
+    private static function closeResponse(
+        int $eventType,
+        string $nextRunId = '',
+        ?string $result = null,
+    ): GetWorkflowExecutionHistoryResponse {
+        $event = (new HistoryEvent())->setEventType($eventType);
+        match ($eventType) {
+            EventType::EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED => $event->setWorkflowExecutionCompletedEventAttributes(
+                (new WorkflowExecutionCompletedEventAttributes())
+                    ->setNewExecutionRunId($nextRunId)
+                    ->setResult($result === null ? null : EncodedValues::fromValues([$result], DataConverter::createDefault())->toPayloads()),
+            ),
+            EventType::EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW => $event
+                ->setWorkflowExecutionContinuedAsNewEventAttributes(
+                    (new WorkflowExecutionContinuedAsNewEventAttributes())->setNewExecutionRunId($nextRunId),
+                ),
+            EventType::EVENT_TYPE_WORKFLOW_EXECUTION_FAILED => $event->setWorkflowExecutionFailedEventAttributes(
+                (new WorkflowExecutionFailedEventAttributes())
+                    ->setNewExecutionRunId($nextRunId)
+                    ->setFailure(
+                        (new Failure())->setMessage('Attempt failed')
+                            ->setApplicationFailureInfo(new ApplicationFailureInfo()),
+                    ),
+            ),
+            EventType::EVENT_TYPE_WORKFLOW_EXECUTION_TIMED_OUT => $event->setWorkflowExecutionTimedOutEventAttributes(
+                (new WorkflowExecutionTimedOutEventAttributes())->setNewExecutionRunId($nextRunId),
+            ),
+        };
+
+        return (new GetWorkflowExecutionHistoryResponse())->setHistory((new History())->setEvents([$event]));
+    }
+
+    private static function serviceException(int $code): ServiceClientException
+    {
+        $status = new \stdClass();
+        $status->details = 'status details';
+        $status->code = $code;
+
+        return new ServiceClientException($status);
     }
 }

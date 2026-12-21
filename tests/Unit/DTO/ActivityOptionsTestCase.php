@@ -17,6 +17,7 @@ use Temporal\Activity\ActivityOptions;
 use Temporal\Common\MethodRetry;
 use Temporal\Common\RetryOptions;
 use Temporal\Common\Uuid;
+use Temporal\Workflow\WorkflowInfo;
 
 class ActivityOptionsTestCase extends AbstractDTOMarshalling
 {
@@ -167,5 +168,27 @@ class ActivityOptionsTestCase extends AbstractDTOMarshalling
         $dto = new ActivityOptions();
 
         $this->assertNotSame($dto, $dto->mergeWith(new MethodRetry(maximumAttempts: 5)));
+    }
+
+    public function testMergeWithMethodRetryKeepsInheritedRetryOptions(): void
+    {
+        $info = $this->unmarshal(['RetryPolicy' => ['MaximumAttempts' => 3]], new WorkflowInfo());
+
+        $dto = ActivityOptions::new()
+            ->withRetryOptions($info->retryOptions)
+            ->mergeWith(new MethodRetry(maximumAttempts: 5));
+
+        $this->assertSame(3, $dto->retryOptions->maximumAttempts);
+    }
+
+    public function testMergeWithMethodRetryFillsInheritedRetryOptions(): void
+    {
+        $info = $this->unmarshal(['RetryPolicy' => ['MaximumAttempts' => 3]], new WorkflowInfo());
+
+        $dto = ActivityOptions::new()
+            ->withRetryOptions($info->retryOptions)
+            ->mergeWith(new MethodRetry(backoffCoefficient: 3.0));
+
+        $this->assertSame(3.0, $dto->retryOptions->backoffCoefficient);
     }
 }
