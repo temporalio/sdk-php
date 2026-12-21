@@ -23,6 +23,7 @@ use Temporal\Exception\DataConverterException;
 use Temporal\Internal\Marshaller\Mapper\AttributeMapperFactory;
 use Temporal\Internal\Marshaller\Marshaller;
 use Temporal\Internal\Marshaller\MarshallerInterface;
+use Temporal\Internal\Support\DateTime;
 
 /**
  * Json converter with the ability to serialize/unserialize DTO objects using JSON.
@@ -135,10 +136,18 @@ class JsonConverter extends Converter
 
                 return Uuid::fromString($data);
 
-            case \DateTimeImmutable::class:
             case \DateTimeInterface::class:
-                \is_string($data) or throw $this->errorInvalidType($type, $data);
-                return new \DateTimeImmutable($data);
+            case \DateTimeImmutable::class:
+            case \DateTime::class:
+                if (!\is_string($data)) {
+                    throw $this->errorInvalidType($type, $data);
+                }
+
+                return DateTime::parse(
+                    $data,
+                    class: $type->getName() === \DateTimeInterface::class ? \DateTimeImmutable::class : $type->getName(),
+                );
+
             case Type::TYPE_OBJECT:
                 if (!\is_object($data)) {
                     throw $this->errorInvalidType($type, $data);

@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\DTO;
 
 use Temporal\Activity\ActivityInfo;
+use Temporal\Common\MethodRetry;
 
 class ActivityInfoTestCase extends AbstractDTOMarshalling
 {
@@ -48,5 +49,46 @@ class ActivityInfoTestCase extends AbstractDTOMarshalling
         ];
 
         $this->assertSame($expected, $this->marshal($dto));
+    }
+
+    public function testMergeWithKeepsUnmarshalledRetryOptions(): void
+    {
+        $info = $this->unmarshalWithRetryPolicy();
+
+        $merged = $info->retryOptions->mergeWith(new MethodRetry(
+            initialInterval: 5,
+            maximumInterval: 7,
+            maximumAttempts: 9,
+        ));
+
+        $this->assertSame(1.0, (float) $merged->initialInterval->totalSeconds);
+        $this->assertSame(60.0, (float) $merged->maximumInterval->totalSeconds);
+        $this->assertSame(3, $merged->maximumAttempts);
+    }
+
+    public function testMergeWithFillsDefaultUnmarshalledRetryOptions(): void
+    {
+        $info = $this->unmarshalWithRetryPolicy();
+
+        $merged = $info->retryOptions->mergeWith(new MethodRetry(
+            backoffCoefficient: 3.0,
+            nonRetryableExceptions: [\LogicException::class],
+        ));
+
+        $this->assertSame(3.0, $merged->backoffCoefficient);
+        $this->assertSame([\LogicException::class], $merged->nonRetryableExceptions);
+    }
+
+    private function unmarshalWithRetryPolicy(): ActivityInfo
+    {
+        return $this->unmarshal([
+            'RetryPolicy' => [
+                'InitialInterval' => 1_000_000_000,
+                'BackoffCoefficient' => 2.0,
+                'MaximumInterval' => 60_000_000_000,
+                'MaximumAttempts' => 3,
+                'NonRetryableErrorTypes' => null,
+            ],
+        ], new ActivityInfo());
     }
 }
