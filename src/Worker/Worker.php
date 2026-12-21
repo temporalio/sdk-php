@@ -115,6 +115,28 @@ class Worker implements WorkerInterface, EventListenerInterface, DispatcherInter
         return $this->services->activities;
     }
 
+    public function registerNexusServiceImplementation(object ...$services): WorkerInterface
+    {
+        if ($this->services->workflowClient === null) {
+            throw new \LogicException(
+                'Nexus services require a WorkflowClient. Pass it to the worker factory: WorkerFactory::create(client: $workflowClient).',
+            );
+        }
+
+        foreach ($services as $service) {
+            $prototype = $this->services->nexusServicesReader->fromHandler($service::class);
+
+            $this->services->nexusServices->add($prototype->withInstance($service), false);
+        }
+
+        return $this;
+    }
+
+    public function getNexusServices(): RepositoryInterface
+    {
+        return $this->services->nexusServices;
+    }
+
     protected function createRouter(): RouterInterface
     {
         $router = new Router();
@@ -131,6 +153,17 @@ class Worker implements WorkerInterface, EventListenerInterface, DispatcherInter
         $router->add(new Router\CancelWorkflow($this->services->running));
         $router->add(new Router\DestroyWorkflow($this->services->running, $this->services->loop));
         $router->add(new Router\StackTrace($this->services->running));
+
+        // Nexus routes
+        $router->add(new Router\InvokeNexusOperation(
+            $this->services->nexusTaskHandler,
+            $this->services->dataConverter,
+            $this->services->marshaller,
+        ));
+        $router->add(new Router\CancelNexusOperation(
+            $this->services->nexusTaskHandler,
+            $this->services->marshaller,
+        ));
 
         return $router;
     }

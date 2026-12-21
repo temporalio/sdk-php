@@ -20,6 +20,7 @@ use Temporal\Tests\Workflow\Interceptor\HeadersWorkflow;
 use Temporal\Tests\Workflow\Interceptor\QueryHeadersWorkflow;
 use Temporal\Tests\Workflow\Interceptor\SignalHeadersWorkflow;
 use Temporal\Tests\Workflow\Interceptor\UpdateHeadersWorkflow;
+use Temporal\Workflow\WorkflowStub;
 
 /**
  * @group client
@@ -136,6 +137,48 @@ final class InterceptorsTestCase extends AbstractClient
              */
             'execute' => '1',
         ], (array) $workflow->headers());
+    }
+
+    public function testQueryMethodHeaders(): void
+    {
+        $client = $this->createClient();
+        $workflow = $client->newWorkflowStub(
+            QueryHeadersWorkflow::class,
+            WorkflowOptions::new()
+                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(5)),
+        );
+
+        $client->start($workflow);
+        $result = $workflow->getHeaders();
+        $workflow->signal();
+
+        $this->assertEquals([
+            'start' => '1',
+            'execute' => '1',
+            'query' => '1',
+            'handleQuery' => '1',
+        ], $result);
+    }
+
+    public function testDynamicQueryHeaders(): void
+    {
+        $client = $this->createClient();
+        $workflow = $client->newWorkflowStub(
+            QueryHeadersWorkflow::class,
+            WorkflowOptions::new()
+                ->withWorkflowExecutionTimeout(CarbonInterval::seconds(5)),
+        );
+
+        $client->start($workflow);
+        $result = WorkflowStub::fromWorkflow($workflow)->query('dynamicHeaders')->getValue(0, 'array');
+        $workflow->signal();
+
+        $this->assertEquals([
+            'start' => '1',
+            'execute' => '1',
+            'query' => '1',
+            'handleQuery' => '1',
+        ], $result);
     }
 
     // todo: rewrite tests because there is no header in query call

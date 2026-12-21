@@ -49,6 +49,10 @@ final class ConfigProfileTestCase extends TestCase
             ['Authorization' => 'Bearer token', 'X-API-Key' => 'key123'],
             ['authorization' => ['Bearer token'], 'x-api-key' => ['key123']],
         ];
+        yield 'underscore keys normalized to hyphens' => [
+            ['X_Custom_Header' => 'value', 'my_other_header' => 'value2'],
+            ['x-custom-header' => ['value'], 'my-other-header' => ['value2']],
+        ];
     }
 
     public function testConstructorInitializesBasicProperties(): void
@@ -434,6 +438,35 @@ final class ConfigProfileTestCase extends TestCase
             'header1' => ['value1'],
             'header2' => ['new-value2'],
             'header3' => ['value3'],
+        ], $merged->grpcMeta);
+    }
+
+    public function testMergeWithOverridesUnderscoreGrpcMetaKeyWithHyphenatedKey(): void
+    {
+        // Arrange
+        $base = new ConfigProfile(
+            address: 'localhost:7233',
+            namespace: 'default',
+            apiKey: null,
+            grpcMeta: [
+                'X_Custom_Header' => ['toml-value'],
+            ],
+        );
+        $override = new ConfigProfile(
+            address: null,
+            namespace: null,
+            apiKey: null,
+            grpcMeta: [
+                'x-custom-header' => ['env-value'],
+            ],
+        );
+
+        // Act
+        $merged = $base->mergeWith($override);
+
+        // Assert
+        self::assertSame([
+            'x-custom-header' => ['env-value'],
         ], $merged->grpcMeta);
     }
 
