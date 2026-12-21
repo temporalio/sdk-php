@@ -151,13 +151,23 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
         $signalArguments = EncodedValues::fromValues($args, $this->converter);
         $signalArguments->setSerializationContext($this->getSerializationContext());
 
+        $converter = $this->converter;
         $this->interceptors->with(
-            static function (SignalInput $input) use ($request, $serviceClient): void {
+            static function (SignalInput $input) use ($request, $serviceClient, $converter): void {
                 $request->setWorkflowExecution($input->workflowExecution->toProtoWorkflowExecution());
                 $request->setSignalName($input->signalName);
 
                 if (!$input->arguments->isEmpty()) {
                     $request->setInput($input->arguments->toPayloads());
+                }
+
+                $header = $input->header;
+                \assert($header instanceof Header);
+                if ($header->getDataConverter() === null) {
+                    $header->setDataConverter($converter);
+                }
+                if (!$header->isEmpty()) {
+                    $request->setHeader($header->toHeader());
                 }
 
                 try {
@@ -181,6 +191,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             $this->workflowType,
             $name,
             $signalArguments,
+            Header::empty(),
         ));
     }
 
@@ -208,6 +219,15 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
 
                 if (!$input->arguments->isEmpty()) {
                     $q->setQueryArgs($input->arguments->toPayloads());
+                }
+
+                $header = $input->header;
+                \assert($header instanceof Header);
+                if ($header->getDataConverter() === null) {
+                    $header->setDataConverter($converter);
+                }
+                if (!$header->isEmpty()) {
+                    $q->setHeader($header->toHeader());
                 }
 
                 $request->setQuery($q);
@@ -254,6 +274,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             $this->workflowType,
             $name,
             $queryArguments,
+            Header::empty(),
         ));
     }
 
@@ -657,12 +678,22 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             /** @var HistoryEvent $closeEvent */
             $closeEvent = $events->offsetGet(0);
 
-            if ($closeEvent->getEventType() === EventType::EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW) {
+            $newRunId = match ($closeEvent->getEventType()) {
+                EventType::EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED => $closeEvent
+                    ->getWorkflowExecutionCompletedEventAttributes()->getNewExecutionRunId(),
+                EventType::EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW => $closeEvent
+                    ->getWorkflowExecutionContinuedAsNewEventAttributes()->getNewExecutionRunId(),
+                EventType::EVENT_TYPE_WORKFLOW_EXECUTION_FAILED => $closeEvent
+                    ->getWorkflowExecutionFailedEventAttributes()->getNewExecutionRunId(),
+                EventType::EVENT_TYPE_WORKFLOW_EXECUTION_TIMED_OUT => $closeEvent
+                    ->getWorkflowExecutionTimedOutEventAttributes()->getNewExecutionRunId(),
+                default => '',
+            };
+
+            if ($newRunId !== '') {
                 $this->execution = new WorkflowExecution(
                     $this->execution->getID(),
-                    $closeEvent
-                        ->getWorkflowExecutionContinuedAsNewEventAttributes()
-                        ->getNewExecutionRunId(),
+                    $newRunId,
                 );
 
                 $historyRequest->setExecution($this->execution->toProtoWorkflowExecution());

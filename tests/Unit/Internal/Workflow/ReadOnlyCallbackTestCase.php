@@ -48,7 +48,7 @@ final class ReadOnlyCallbackTestCase extends TestCase
         $error = null;
 
         try {
-            $handler(new QueryInput('sendsACommand', EncodedValues::empty(), $process->getContext()->getInfo()));
+            $handler(new QueryInput('sendsACommand', EncodedValues::empty(), $process->getContext()->getInfo(), Header::empty()));
         } catch (\Throwable $e) {
             $error = $e;
         } finally {
@@ -67,7 +67,7 @@ final class ReadOnlyCallbackTestCase extends TestCase
 
         try {
             $handler = $instance->getQueryDispatcher()->findQueryHandler('sendsACommand');
-            $handler(new QueryInput('sendsACommand', EncodedValues::empty(), $process->getContext()->getInfo()));
+            $handler(new QueryInput('sendsACommand', EncodedValues::empty(), $process->getContext()->getInfo(), Header::empty()));
         } catch (\Throwable) {
         } finally {
             Workflow::setCurrentContext(null);
@@ -148,7 +148,7 @@ final class ReadOnlyCallbackTestCase extends TestCase
         $handler = $instance->getQueryDispatcher()->findQueryHandler('harmless');
         self::assertNotNull($handler);
 
-        $handler(new QueryInput('harmless', EncodedValues::empty(), $process->getContext()->getInfo()));
+        $handler(new QueryInput('harmless', EncodedValues::empty(), $process->getContext()->getInfo(), Header::empty()));
 
         self::assertInstanceOf(IllegalStateException::class, $interceptor->error);
         self::assertSame('Workflow calls that send commands are not allowed inside read-only callbacks.', $interceptor->error->getMessage());

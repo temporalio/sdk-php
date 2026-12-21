@@ -100,6 +100,7 @@ final class FailureConverter
 
             case $e instanceof TimeoutFailure:
                 $info = new TimeoutFailureInfo();
+                $info->setTimeoutType($e->getTimeoutType());
 
                 if (!$e->getLastHeartbeatDetails()->isEmpty()) {
                     $info->setLastHeartbeatDetails($e->getLastHeartbeatDetails()->toPayloads());
@@ -123,7 +124,10 @@ final class FailureConverter
                 break;
 
             case $e instanceof ServerFailure:
-                $failure->setServerFailureInfo(new ServerFailureInfo());
+                $info = new ServerFailureInfo();
+                $info->setNonRetryable($e->isNonRetryable());
+
+                $failure->setServerFailureInfo($info);
                 break;
 
             case $e instanceof ActivityFailure:
