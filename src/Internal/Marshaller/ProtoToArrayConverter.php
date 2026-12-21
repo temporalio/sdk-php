@@ -91,6 +91,7 @@ final class ProtoToArrayConverter
             VersioningOverrideMessage::class => static function (VersioningOverrideMessage $override): ?VersioningOverride {
                 if ($override->getOverride() === 'pinned') {
                     $version = $override->getPinned()?->getVersion();
+                    /** @psalm-suppress ArgumentTypeCoercion */
                     return $version !== null
                         ? VersioningOverride::pinned(WorkerDeploymentVersion::new(
                             deploymentName: $version->getDeploymentName(),
