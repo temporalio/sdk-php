@@ -14,7 +14,7 @@ namespace Temporal\Worker\Transport\Codec\JsonCodec;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Exception\Failure\FailureConverter;
 use Temporal\Interceptor\Header;
-use Temporal\Worker\Transport\Command\Client\UpdateResponse;
+use Temporal\Worker\Transport\Command\Client\CommandResponse;
 use Temporal\Worker\Transport\Command\CommandInterface;
 use Temporal\Worker\Transport\Command\FailureResponseInterface;
 use Temporal\Worker\Transport\Command\RequestInterface;
@@ -36,7 +36,7 @@ class Encoder
         $payloads = match (true) {
             $cmd instanceof RequestInterface,
             $cmd instanceof SuccessResponseInterface,
-            $cmd instanceof UpdateResponse => $cmd->getPayloads(),
+            $cmd instanceof CommandResponse => $cmd->getPayloads(),
             default => null,
         };
         $context = $payloads?->getSerializationContext();
@@ -83,10 +83,15 @@ class Encoder
                 $result['payloads'] = \base64_encode($cmd->getPayloads()->toPayloads()->serializeToString());
                 return $result;
 
-            case $cmd instanceof UpdateResponse:
+            case $cmd instanceof CommandResponse:
+                $options = $cmd->getOptions();
+                if ($options === []) {
+                    $options = new \stdClass();
+                }
+
                 $result = [
                     'command' => $cmd->getCommand(),
-                    'options' => $cmd->getOptions(),
+                    'options' => $options,
                 ];
 
                 if ($cmd->getFailure() !== null) {

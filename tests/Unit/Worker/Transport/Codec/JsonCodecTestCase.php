@@ -9,13 +9,13 @@ use Temporal\Api\Failure\V1\Failure;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Worker\Transport\Codec\JsonCodec;
-use Temporal\Worker\Transport\Command\Client\UpdateResponse;
+use Temporal\Worker\Transport\Command\Client\CommandResponse;
 
 final class JsonCodecTestCase extends TestCase
 {
-    public function testEncodeUpdateResponseWithoutResult(): void
+    public function testEncodeCommandResponseWithoutResult(): void
     {
-        $command = new UpdateResponse(UpdateResponse::COMMAND_VALIDATED, null, null, 'update-id');
+        $command = new CommandResponse('UpdateValidated', ['id' => 'update-id']);
 
         self::assertSame(
             '[{"command":"UpdateValidated","options":{"id":"update-id"}}]',
@@ -23,13 +23,22 @@ final class JsonCodecTestCase extends TestCase
         );
     }
 
-    public function testEncodeUpdateResponseWithResult(): void
+    public function testEncodeCommandResponseWithoutOptions(): void
     {
-        $command = new UpdateResponse(
-            UpdateResponse::COMMAND_COMPLETED,
+        $command = new CommandResponse('NexusOperationStarted');
+
+        self::assertSame(
+            '[{"command":"NexusOperationStarted","options":{}}]',
+            $this->createCodec()->encode([$command]),
+        );
+    }
+
+    public function testEncodeCommandResponseWithResult(): void
+    {
+        $command = new CommandResponse(
+            'UpdateCompleted',
+            ['id' => 'update-id'],
             EncodedValues::fromValues(['done']),
-            null,
-            'update-id',
         );
 
         self::assertSame(
@@ -38,13 +47,12 @@ final class JsonCodecTestCase extends TestCase
         );
     }
 
-    public function testEncodeUpdateResponseWithFailure(): void
+    public function testEncodeCommandResponseWithFailure(): void
     {
-        $command = new UpdateResponse(
-            UpdateResponse::COMMAND_COMPLETED,
-            null,
-            new \RuntimeException('update failed'),
-            'update-id',
+        $command = new CommandResponse(
+            'UpdateCompleted',
+            ['id' => 'update-id'],
+            failure: new \RuntimeException('update failed'),
         );
 
         [$encoded] = \json_decode($this->createCodec()->encode([$command]), true, flags: \JSON_THROW_ON_ERROR);
