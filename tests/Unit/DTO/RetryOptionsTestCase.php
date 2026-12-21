@@ -13,6 +13,7 @@ namespace Temporal\Tests\Unit\DTO;
 
 use Temporal\Api\Common\V1\RetryPolicy;
 use Temporal\Common\RetryOptions;
+use Temporal\Workflow\WorkflowInfo;
 
 class RetryOptionsTestCase extends AbstractDTOMarshalling
 {
@@ -76,5 +77,28 @@ class RetryOptionsTestCase extends AbstractDTOMarshalling
         self::assertSame(15.0, (float)$unmarshalled->maximumInterval->totalSeconds);
         self::assertSame(3.0, $unmarshalled->backoffCoefficient);
         self::assertSame(5, $unmarshalled->maximumAttempts);
+    }
+
+    public function testDebugInfoOfUnmarshalledOptionsContainsDefaults(): void
+    {
+        $info = $this->unmarshal(['RetryPolicy' => ['MaximumAttempts' => 3]], new WorkflowInfo());
+
+        $this->assertSame(
+            [
+                'initialInterval' => null,
+                'backoffCoefficient' => 2.0,
+                'maximumInterval' => null,
+                'maximumAttempts' => 0,
+                'nonRetryableExceptions' => [],
+            ],
+            $info->retryOptions->__debugInfo()['#defaults'],
+        );
+    }
+
+    public function testDebugInfoOfUnmarshalledOptionsContainsChangedProperties(): void
+    {
+        $info = $this->unmarshal(['RetryPolicy' => ['MaximumAttempts' => 3]], new WorkflowInfo());
+
+        $this->assertSame(['maximumAttempts' => 0], $info->retryOptions->__debugInfo()['#changed']);
     }
 }

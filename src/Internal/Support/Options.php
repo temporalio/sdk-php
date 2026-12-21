@@ -15,7 +15,7 @@ use JetBrains\PhpStorm\Pure;
 
 abstract class Options
 {
-    protected Diff $diff;
+    protected ?Diff $diff = null;
 
     /**
      * Options constructor.
@@ -36,9 +36,16 @@ abstract class Options
         $properties = \get_object_vars($this);
         unset($properties['diff']);
 
-        $properties['#defaults'] = $this->diff->getDefaultProperties();
-        $properties['#changed'] = $this->diff->getChangedProperties($this);
+        $diff = $this->getDiff();
+        $properties['#defaults'] = $diff->getDefaultProperties();
+        $properties['#changed'] = $diff->getChangedProperties($this);
 
         return $properties;
+    }
+
+    #[Pure]
+    protected function getDiff(): Diff
+    {
+        return $this->diff ?? new Diff(static::new());
     }
 }

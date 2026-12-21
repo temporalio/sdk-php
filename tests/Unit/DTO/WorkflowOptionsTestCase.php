@@ -21,6 +21,8 @@ use Temporal\Common\TypedSearchAttributes;
 use Temporal\Common\Uuid;
 use Temporal\Common\WorkflowIdConflictPolicy;
 use Temporal\DataConverter\DataConverter;
+use Temporal\Internal\Nexus\NexusLinkConverter;
+use Temporal\Nexus\Link as NexusLink;
 
 class WorkflowOptionsTestCase extends AbstractDTOMarshalling
 {
@@ -55,10 +57,16 @@ class WorkflowOptionsTestCase extends AbstractDTOMarshalling
                 'fairness_weight' => 0.0,
             ],
             'VersioningOverride' => null,
+            'onConflictOptions' => null,
         ];
 
         $result = $this->marshal($dto);
-        unset($result['typedSearchAttributes']);
+        unset(
+            $result['typedSearchAttributes'],
+            $result['requestId'],
+            $result['completionCallbacks'],
+            $result['links'],
+        );
 
         $this->assertSame($expected, $result);
     }
@@ -242,6 +250,18 @@ class WorkflowOptionsTestCase extends AbstractDTOMarshalling
 
         $this->assertInstanceOf(SearchAttributes::class, $result);
         $this->assertCount(1, $result->getIndexedFields());
+    }
+
+    public function testWithLinksImmutability(): void
+    {
+        $uri = 'temporal:///namespaces/n/workflows/w/r/history'
+            . '?referenceType=EventReference&eventID=1&eventType=EVENT_TYPE_WORKFLOW_EXECUTION_STARTED';
+        $dto = new WorkflowOptions();
+        $newDto = $dto->withLinks([new NexusLink($uri, NexusLinkConverter::TYPE_WORKFLOW_EVENT)]);
+
+        $this->assertNotSame($dto, $newDto);
+        $this->assertSame([], $dto->links);
+        $this->assertCount(1, $newDto->links);
     }
 
     public function testMergeWithMethodRetryFillsDefaultRetryOptions(): void

@@ -27,15 +27,19 @@ use Temporal\Common\WorkflowIdConflictPolicy;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodedCollection;
 use Temporal\DataConverter\SerializationContext;
+use Temporal\Internal\Client\OnConflictOptions;
 use Temporal\Internal\Marshaller\Meta\Marshal;
 use Temporal\Internal\Marshaller\Type\ArrayType;
 use Temporal\Internal\Marshaller\Type\CronType;
 use Temporal\Internal\Marshaller\Type\DateIntervalType;
 use Temporal\Internal\Marshaller\Type\NullableType;
+use Temporal\Internal\Nexus\NexusLinkConverter;
 use Temporal\Internal\Support\DateInterval;
 use Temporal\Internal\Support\Options;
+use Temporal\Nexus\Link as NexusLink;
 use Temporal\Worker\Worker;
 use Temporal\Worker\WorkerFactoryInterface;
+use Temporal\Workflow\CompletionCallback;
 
 /**
  * WorkflowOptions configuration parameters for starting a workflow execution.
@@ -190,6 +194,17 @@ final class WorkflowOptions extends Options
     #[Marshal(name: 'VersioningOverride')]
     public ?VersioningOverride $versioningOverride = null;
 
+    public ?string $requestId = null;
+
+    /** @var list<CompletionCallback> */
+    public array $completionCallbacks = [];
+
+    /** @internal */
+    public ?OnConflictOptions $onConflictOptions = null;
+
+    /** @var list<\Temporal\Api\Common\V1\Link> */
+    public array $links = [];
+
     /**
      * @throws \Exception
      */
@@ -216,7 +231,7 @@ final class WorkflowOptions extends Options
             $self->retryOptions = ($self->retryOptions ?? RetryOptions::new())->mergeWith($retry);
         }
 
-        if ($cron !== null && $self->diff->isPresent($self, 'cronSchedule')) {
+        if ($cron !== null && $self->getDiff()->isPresent($self, 'cronSchedule')) {
             $self->cronSchedule = $cron->interval;
         }
 
@@ -600,6 +615,76 @@ final class WorkflowOptions extends Options
     {
         $self = clone $this;
         $self->priority = $priority;
+        return $self;
+    }
+
+    /**
+     * Pin gRPC `request_id`. `null` = fresh UUID per call.
+     *
+     * @return $this
+     */
+    #[Pure]
+    public function withRequestId(?string $requestId): self
+    {
+        $self = clone $this;
+        $self->requestId = $requestId;
+        return $self;
+    }
+
+    /**
+     * Append a Nexus completion callback. Use {@see self::withCompletionCallbacks()}
+     * with an empty argument list to clear.
+     *
+     * @param non-empty-string $url
+     * @param array<string, string> $headers
+     * @return $this
+     */
+    #[Pure]
+    public function withNexusCompletionCallback(string $url, array $headers = []): self
+    {
+        $self = clone $this;
+        $self->completionCallbacks = [...$this->completionCallbacks, new CompletionCallback($url, $headers)];
+        return $self;
+    }
+
+    /**
+     * Replace the full list of completion callbacks.
+     *
+     * @return $this
+     */
+    #[Pure]
+    public function withCompletionCallbacks(CompletionCallback ...$callbacks): self
+    {
+        $self = clone $this;
+        $self->completionCallbacks = \array_values($callbacks);
+        return $self;
+    }
+
+    /**
+     * @internal
+     * @return $this
+     */
+    #[Pure]
+    public function withOnConflictOptionsInternal(?OnConflictOptions $options): self
+    {
+        $self = clone $this;
+        $self->onConflictOptions = $options;
+        return $self;
+    }
+
+    /**
+     * Replace the link list with proto Link[] derived from Nexus-level URIs.
+     *
+     * @psalm-suppress ImpureMethodCall
+     *
+     * @param iterable<NexusLink> $nexusLinks
+     * @return $this
+     */
+    #[Pure]
+    public function withLinks(iterable $nexusLinks): self
+    {
+        $self = clone $this;
+        $self->links = NexusLinkConverter::toProtoLinks($nexusLinks);
         return $self;
     }
 }
