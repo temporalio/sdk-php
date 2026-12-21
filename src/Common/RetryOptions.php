@@ -117,7 +117,7 @@ class RetryOptions extends Options
         $self = clone $this;
 
         if ($retry !== null) {
-            foreach ($self->diff->getPresentPropertyNames($self) as $name) {
+            foreach ($self->getDiff()->getPresentPropertyNames($self) as $name) {
                 $self->$name = $retry->$name;
             }
         }

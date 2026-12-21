@@ -89,6 +89,7 @@ use Temporal\Workflow\ChildWorkflowStubInterface;
 use Temporal\Workflow\ContinueAsNewOptions;
 use Temporal\Workflow\ExternalWorkflowStubInterface;
 use Temporal\Workflow\Mutex;
+use Temporal\Workflow\NexusOperationOptions;
 use Temporal\Workflow\TimerOptions;
 use Temporal\Workflow\WorkflowContextInterface;
 use Temporal\Workflow\WorkflowExecution;
@@ -547,6 +548,51 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             $this,
             $this->callsInterceptor,
         );
+    }
+
+    /**
+     * @template T of object
+     * @param class-string<T> $class
+     * @return NexusServiceProxy<T>
+     */
+    public function newNexusServiceStub(
+        string $class,
+        NexusOperationOptions $options,
+    ): object {
+        $prototype = $this->services->nexusServicesReader->fromClass($class);
+
+        if ($options->service === '') {
+            $options = $options->withService($prototype->getID());
+        }
+
+        return new NexusServiceProxy(
+            $class,
+            $prototype,
+            $options,
+            $this,
+        );
+    }
+
+    public function newUntypedNexusServiceStub(
+        NexusOperationOptions $options,
+    ): NexusOperationStub {
+        return new NexusOperationStub(
+            $this->services->marshaller,
+            $options,
+            $this->getHeader(),
+            $this->callsInterceptor,
+        );
+    }
+
+    public function executeNexusOperation(
+        string $operation,
+        array $args = [],
+        ?NexusOperationOptions $options = null,
+        Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
+    ): PromiseInterface {
+        return $this
+            ->newUntypedNexusServiceStub($options ?? NexusOperationOptions::new())
+            ->execute($operation, $args, $returnType);
     }
 
     public function timer($interval, ?TimerOptions $options = null): PromiseInterface

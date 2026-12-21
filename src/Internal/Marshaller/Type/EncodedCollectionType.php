@@ -55,6 +55,7 @@ final class EncodedCollectionType extends Type implements DetectableTypeInterfac
     public function parse(mixed $value, mixed $current): EncodedCollection
     {
         return match (true) {
+            $value === null && $this->marshalTo === Header::class => \Temporal\Interceptor\Header::empty(),
             $value === null => EncodedCollection::empty(),
             \is_array($value) => EncodedCollection::fromValues($value),
             $value instanceof EncodedCollection => $value,
