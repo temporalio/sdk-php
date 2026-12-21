@@ -15,7 +15,7 @@ use RoadRunner\Temporal\DTO\V1\Message;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Exception\Failure\FailureConverter;
 use Temporal\Interceptor\Header;
-use Temporal\Worker\Transport\Command\Client\UpdateResponse;
+use Temporal\Worker\Transport\Command\Client\CommandResponse;
 use Temporal\Worker\Transport\Command\CommandInterface;
 use Temporal\Worker\Transport\Command\FailureResponseInterface;
 use Temporal\Worker\Transport\Command\RequestInterface;
@@ -38,7 +38,7 @@ class Encoder
         $payloads = match (true) {
             $cmd instanceof RequestInterface,
             $cmd instanceof SuccessResponseInterface,
-            $cmd instanceof UpdateResponse => $cmd->getPayloads(),
+            $cmd instanceof CommandResponse => $cmd->getPayloads(),
             default => null,
         };
         $context = $payloads?->getSerializationContext();
@@ -81,9 +81,14 @@ class Encoder
 
                 return $msg;
 
-            case $cmd instanceof UpdateResponse:
+            case $cmd instanceof CommandResponse:
+                $options = $cmd->getOptions();
+                if ($options === []) {
+                    $options = new \stdClass();
+                }
+
                 $msg->setCommand($cmd->getCommand());
-                $msg->setOptions(\json_encode($cmd->getOptions(), JSON_INVALID_UTF8_IGNORE | JSON_UNESCAPED_UNICODE));
+                $msg->setOptions(\json_encode($options, JSON_INVALID_UTF8_IGNORE | JSON_UNESCAPED_UNICODE));
 
                 $updatePayloads = $cmd->getPayloads();
                 if ($cmd->getFailure() !== null) {

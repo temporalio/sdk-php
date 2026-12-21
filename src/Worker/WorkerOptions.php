@@ -139,6 +139,9 @@ class WorkerOptions
     #[Marshal(name: 'MaxConcurrentNexusTaskPollers')]
     public int $maxConcurrentNexusTaskPollers = 0;
 
+    #[Marshal(name: 'NexusTaskPollerBehavior')]
+    public ?PollerBehavior $nexusTaskPollerBehavior = null;
+
     /**
      * Optional: Enable logging in replay.
      *
@@ -555,6 +558,14 @@ class WorkerOptions
 
         $self = clone $this;
         $self->maxConcurrentNexusTaskPollers = $pollers;
+        return $self;
+    }
+
+    #[Pure]
+    public function withNexusTaskPollerBehavior(PollerBehavior $behavior): self
+    {
+        $self = clone $this;
+        $self->nexusTaskPollerBehavior = $behavior;
         return $self;
     }
 

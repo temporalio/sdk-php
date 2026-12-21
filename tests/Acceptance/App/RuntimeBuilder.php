@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Acceptance\App;
 
+use Temporal\Nexus\Attribute\ServiceHandler;
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Activity\ActivityInterface;
 use Temporal\DataConverter\PayloadConverterInterface;
@@ -35,6 +36,10 @@ final class RuntimeBuilder
 
                     if ($class->getAttributes(ActivityInterface::class) !== []) {
                         $runtime->addActivity($feature, $classString);
+                    }
+
+                    if ($class->getAttributes(ServiceHandler::class) !== []) {
+                        $runtime->addNexusService($feature, $classString);
                     }
 
                     if ($class->implementsInterface(PayloadConverterInterface::class)) {
