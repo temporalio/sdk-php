@@ -44,4 +44,31 @@ final class VersioningOverride
             VersioningBehavior::AutoUpgrade,
         );
     }
+
+    /**
+     * @internal for internal use only
+     */
+    public function toProto(): \Temporal\Api\Workflow\V1\VersioningOverride
+    {
+        $value = new \Temporal\Api\Workflow\V1\VersioningOverride();
+
+        if ($this->behavior === VersioningBehavior::Pinned) {
+            $version = $this->version;
+            \assert($version !== null);
+
+            $value->setPinned(
+                (new \Temporal\Api\Workflow\V1\VersioningOverride\PinnedOverride())
+                    ->setBehavior(VersioningBehavior::Pinned->value)
+                    ->setVersion(
+                        (new \Temporal\Api\Deployment\V1\WorkerDeploymentVersion())
+                            ->setBuildId($version->buildId)
+                            ->setDeploymentName($version->deploymentName),
+                    ),
+            );
+        } elseif ($this->behavior === VersioningBehavior::AutoUpgrade) {
+            $value->setAutoUpgrade(true);
+        }
+
+        return $value;
+    }
 }

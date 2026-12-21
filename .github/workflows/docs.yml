@@ -21,10 +21,6 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
-        with:
-          node-version: 20
-
       - name: Create documentation directory
         run: mkdir -p docs/api
 
@@ -39,9 +35,3 @@ jobs:
 
       - name: Build with phpDocumentor
         run: docker run --rm --volume "$(pwd):/data" phpdoc/phpdoc:3.4 -vv --template default
-
-      - name: Upload documentation
-        env:
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-        run: npx vercel deploy docs/api -t ${{ secrets.VERCEL_TOKEN }} --prod --yes

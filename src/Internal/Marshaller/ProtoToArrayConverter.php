@@ -19,6 +19,9 @@ use Temporal\Api\Common\V1\SearchAttributes;
 use Temporal\Api\Schedule\V1\ScheduleAction;
 use Temporal\Api\Sdk\V1\UserMetadata;
 use Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo;
+use Temporal\Api\Workflow\V1\VersioningOverride as VersioningOverrideMessage;
+use Temporal\Common\Versioning\VersioningOverride;
+use Temporal\Common\Versioning\WorkerDeploymentVersion;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodedCollection;
 use Temporal\DataConverter\EncodedValues;
@@ -84,6 +87,25 @@ final class ProtoToArrayConverter
                 'summary' => $this->decodeString($metadata->getSummary()),
                 'details' => $this->decodeString($metadata->getDetails()),
             ],
+
+            VersioningOverrideMessage::class => static function (VersioningOverrideMessage $override): ?VersioningOverride {
+                if ($override->getOverride() === 'pinned') {
+                    $version = $override->getPinned()?->getVersion();
+                    /** @psalm-suppress ArgumentTypeCoercion */
+                    return $version !== null
+                        ? VersioningOverride::pinned(WorkerDeploymentVersion::new(
+                            deploymentName: $version->getDeploymentName(),
+                            buildId: $version->getBuildId(),
+                        ))
+                        : null;
+                }
+
+                if ($override->getOverride() === 'auto_upgrade' && $override->getAutoUpgrade()) {
+                    return VersioningOverride::autoUpgrade();
+                }
+
+                return null;
+            },
 
             default => null,
         };

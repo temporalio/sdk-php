@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Temporal\Interceptor\WorkflowInbound;
 
 use Temporal\DataConverter\ValuesInterface;
+use Temporal\Interceptor\HeaderInterface;
 use Temporal\Workflow\WorkflowInfo;
 
 /**
@@ -28,16 +29,19 @@ class QueryInput
         public readonly string $queryName,
         public readonly ValuesInterface $arguments,
         public readonly WorkflowInfo $info,
+        public readonly HeaderInterface $header,
     ) {}
 
     public function with(
         ?ValuesInterface $arguments = null,
         ?WorkflowInfo $info = null,
+        ?HeaderInterface $header = null,
     ): self {
         return new self(
             $this->queryName,
             $arguments ?? $this->arguments,
             $info ?? $this->info,
+            $header ?? $this->header,
         );
     }
 }
