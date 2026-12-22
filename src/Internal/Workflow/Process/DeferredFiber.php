@@ -15,6 +15,7 @@ use React\Promise\PromiseInterface;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Internal\Declaration\MethodHandler;
+use Temporal\Internal\Support\Facade;
 use Temporal\Workflow;
 
 /**
@@ -38,6 +39,7 @@ final class DeferredFiber
     private bool $started = false;
     private bool $returned = false;
     private mixed $return = null;
+    private ?object $exitContext = null;
 
     /** @var list<\Closure(\Throwable): mixed> */
     private array $catchers = [];
@@ -56,7 +58,9 @@ final class DeferredFiber
         $returned = &$self->returned;
         /** @psalm-suppress UnsupportedPropertyReferenceUsage */
         $return = &$self->return;
-        $self->task = static function () use ($handler, $values, &$returned, &$return): void {
+        /** @psalm-suppress UnsupportedPropertyReferenceUsage */
+        $exitContext = &$self->exitContext;
+        $self->task = static function () use ($handler, $values, &$returned, &$return, &$exitContext): void {
             try {
                 $result = $handler($values);
 
@@ -74,6 +78,7 @@ final class DeferredFiber
                 $return = $result;
                 $returned = true;
             } finally {
+                $exitContext = Facade::getCurrentContext();
                 Workflow::setCurrentContext(null);
             }
         };
@@ -178,6 +183,11 @@ final class DeferredFiber
         }
 
         return $this->return;
+    }
+
+    public function getExitContext(): ?object
+    {
+        return $this->exitContext;
     }
 
     /**

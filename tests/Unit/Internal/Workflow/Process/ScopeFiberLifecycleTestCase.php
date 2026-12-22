@@ -558,6 +558,45 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame($outer, $current);
     }
 
+    public function testWorkflowCompletionSeesTheLastCurrentScopeContextByDefault(): void
+    {
+        [$root, $child, $seen] = $this->completeAfterACancelledAsyncScope();
+
+        self::assertNotSame($root, $child);
+        self::assertSame($child, $seen);
+    }
+
+    public function testWorkflowFailureSeesTheLastCurrentScopeContextByDefault(): void
+    {
+        $child = null;
+        $seen = null;
+        $this->root->catch(static function () use (&$seen): void {
+            $seen = Workflow::getCurrentContext();
+        });
+
+        $this->startRoot(static function () use (&$child): never {
+            Workflow::async(static function () use (&$child): int {
+                $child = Workflow::getCurrentContext();
+                return 42;
+            })->cancel();
+
+            throw new \RuntimeException('failed');
+        });
+
+        self::assertNotNull($child);
+        self::assertSame($child, $seen);
+    }
+
+    public function testWorkflowCompletionSeesTheRootContextWithIsolatedScopeContexts(): void
+    {
+        FeatureFlags::$isolateScopeContexts = true;
+
+        [$root, $child, $seen] = $this->completeAfterACancelledAsyncScope();
+
+        self::assertNotSame($root, $child);
+        self::assertSame($root, $seen);
+    }
+
     public function testWorkflowFailsOnTypeErrorFromItsBodyAfterASuspension(): void
     {
         $gate = new Deferred();
@@ -672,9 +711,32 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         $this->scopeContext = $this->root->bind($context);
     }
 
+    private function completeAfterACancelledAsyncScope(): array
+    {
+        $root = null;
+        $child = null;
+        $seen = null;
+        $this->root->then(static function () use (&$seen): void {
+            $seen = Workflow::getCurrentContext();
+        });
+
+        $this->startRoot(static function () use (&$root, &$child): int {
+            $root = Workflow::getCurrentContext();
+            Workflow::async(static function () use (&$child): int {
+                $child = Workflow::getCurrentContext();
+                return 42;
+            })->cancel();
+
+            return 1;
+        });
+
+        return [$root, $child, $seen];
+    }
+
     protected function tearDown(): void
     {
         FeatureFlags::$keepHandlerBodyErrors = false;
+        FeatureFlags::$isolateScopeContexts = false;
         Workflow::setCurrentContext(null);
     }
 

@@ -118,7 +118,7 @@ class Scope implements CancellationScopeInterface, Destroyable
     public function start(MethodHandler|\Closure $handler, ValuesInterface $values, bool $deferred): void
     {
         $this->coroutine = DeferredFiber::fromHandler($handler, $values)
-            ->catch($this->onException(...));
+            ->catch($this->onCoroutineException(...));
 
         $deferred
             ? $this->services->loop->once($this->layer, fn(): mixed => Facade::usingContext($this->scopeContext, $this->next(...)))
@@ -508,6 +508,8 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     private function settleReturn(): void
     {
+        $this->restoreExitContext();
+
         try {
             $this->onResult($this->coroutine->getReturn());
         } catch (\Throwable $e) {
@@ -614,6 +616,8 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     private function onSignalOrUpdateException(\Throwable $e): void
     {
+        $this->restoreExitContext();
+
         if ($this->skipInvalidArguments && $this->isSkippedHandlerError($e)) {
             $this->skipInvalidArguments = false;
             $this->onResult(null);
@@ -632,6 +636,19 @@ class Scope implements CancellationScopeInterface, Destroyable
         return $e instanceof InvalidArgumentException;
     }
 
+    private function onCoroutineException(\Throwable $e): void
+    {
+        $this->restoreExitContext();
+        $this->onException($e);
+    }
+
+    private function restoreExitContext(): void
+    {
+        if (!FeatureFlags::$isolateScopeContexts) {
+            Workflow::setCurrentContext($this->coroutine->getExitContext());
+        }
+    }
+
     private function onException(\Throwable $e): void
     {
         if ($this->closed) {
@@ -639,8 +656,7 @@ class Scope implements CancellationScopeInterface, Destroyable
         }
 
         $this->closed = true;
-        $this->makeCurrent();
-        $this->deferred->reject($e);
+        $this->settle(fn() => $this->deferred->reject($e));
         $this->context->resolveConditions();
 
         $this->releaseExecutionState($e);
@@ -653,11 +669,22 @@ class Scope implements CancellationScopeInterface, Destroyable
         }
 
         $this->closed = true;
-        $this->makeCurrent();
-        $this->deferred->resolve($result);
+        $this->settle(fn() => $this->deferred->resolve($result));
         $this->context->resolveConditions();
 
         $this->releaseExecutionState($result);
+    }
+
+    private function settle(\Closure $settle): void
+    {
+        if (!FeatureFlags::$isolateScopeContexts) {
+            $settle();
+            $this->makeCurrent();
+            return;
+        }
+
+        $this->makeCurrent();
+        $settle();
     }
 
     private function releaseExecutionState(mixed $result): void
