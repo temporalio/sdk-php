@@ -22,7 +22,7 @@ class DirectStepsWorkflow
     #[WorkflowMethod(name: 'DirectStepsWorkflow')]
     public function handler(): string
     {
-        return $this->runSteps();
+        return Workflow::async(fn(): string => $this->runSteps())->await();
     }
 
     private function runSteps(): string

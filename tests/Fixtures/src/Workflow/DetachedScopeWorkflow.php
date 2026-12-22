@@ -22,11 +22,8 @@ class DetachedScopeWorkflow
     {
         Workflow::asyncDetached(
             static function (): void {
-                Workflow::asyncDetached(
-                    static function (): void {
-                        Workflow::timer(5000);
-                    },
-                );
+                $context = Workflow::getCurrentContext();
+                $context->await($context->timer(5000));
             },
         )->await();
 

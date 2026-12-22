@@ -17,6 +17,7 @@ use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
 use Temporal\Tests\Unit\Framework\WorkerMock;
 use Temporal\Worker\WorkerFactoryInterface;
 use Temporal\Workflow;
+use Temporal\Workflow\CancellationScopeInterface;
 use Temporal\Workflow\WorkflowMethod;
 
 use function React\Promise\all;
@@ -295,22 +296,22 @@ final class EvictionShapeWorkflow
         return Workflow::await($never);
     }
 
-    private static function nested(\Closure $timer): mixed
+    private static function nested(\Closure $timer): CancellationScopeInterface
     {
-        try {
-            Workflow::await($timer());
-        } catch (\Throwable) {
-            self::$observed[] = 'catch';
-        }
-
-        return null;
+        return Workflow::async(static function () use ($timer): void {
+            try {
+                Workflow::await($timer());
+            } catch (\Throwable) {
+                self::$observed[] = 'catch';
+            }
+        });
     }
 
-    private static function held(\Closure $never, mixed $held): mixed
+    private static function held(\Closure $never, mixed $held): CancellationScopeInterface
     {
-        Workflow::await($never);
-
-        return $held;
+        return Workflow::async(static function () use ($never, $held): void {
+            Workflow::await($never);
+        });
     }
 
     private static function captured(\Closure $timer, \Closure $observe): mixed

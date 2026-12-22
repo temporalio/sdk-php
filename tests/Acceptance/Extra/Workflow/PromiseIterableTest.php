@@ -148,6 +148,7 @@ class TestActivity
 
 function echoAsync(int $value): PromiseInterface
 {
-    return Workflow::newUntypedActivityStub(ActivityOptions::new()->withStartToCloseTimeout(10))
-        ->executeAsync('Extra_Workflow_PromiseIterable.echo', [$value], 'int');
+    $activity = Workflow::newActivityStub(TestActivity::class, ActivityOptions::new()->withStartToCloseTimeout(10));
+
+    return Workflow::async(static fn(): int => $activity->echo($value));
 }

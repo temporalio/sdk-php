@@ -13,6 +13,7 @@ use Temporal\Testing\TemporalServer;
 use Temporal\Tests\DTO\Message;
 use Temporal\Tests\DTO\User;
 use Temporal\Tests\TestCase;
+use Temporal\Tests\Workflow\DirectStepsWorkflow;
 use Temporal\Tests\Workflow\Inheritance\ExtendingWorkflow;
 use Temporal\Tests\Workflow\SimpleDTOWorkflow;
 use Temporal\Tests\Workflow\SimpleWorkflow;
@@ -101,6 +102,13 @@ final class SimpleWorkflowTestCase extends TestCase
         }
 
         $this->fail('LocalActivity not found in history');
+    }
+
+    public function testDirectSteps(): void
+    {
+        $workflow = $this->workflowClient->newWorkflowStub(DirectStepsWorkflow::class);
+        $run = $this->workflowClient->start($workflow);
+        $this->assertSame('bar', $run->getResult());
     }
 
     public function testWorkflowMethodInAbstractParent(): void

@@ -33,7 +33,9 @@ class TestContextLeakWorkflow
 
         $this->timer = new CustomTimer(Workflow::getInfo()->execution);
 
-        $timer = $this->timer->sleepUntil(new \DateTimeImmutable('@' . (Workflow::now()->getTimestamp() + 5)));
+        $timer = Workflow::async(
+            fn(): bool => $this->timer->sleepUntil(new \DateTimeImmutable('@' . (Workflow::now()->getTimestamp() + 5))),
+        )->await();
 
         $this->checkContext();
 
