@@ -1301,6 +1301,62 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame(['nested'], $worker->log);
     }
 
+    public function testAStaleClosureHandlerForwardsAnErrorOfAnInternalClassInTheScopeOfItsCaller(): void
+    {
+        $worker = new class {
+            public array $log = [];
+
+            public function install(): void
+            {
+                \set_error_handler([$this, 'onError']);
+            }
+
+            public function read(): void
+            {
+                (new \ArrayObject([]))->offsetGet('missing');
+            }
+
+            private function onError(int $type, string $message): bool
+            {
+                $this->log[] = $message;
+                return true;
+            }
+        };
+        $this->triggerAnErrorAfterASuspensionUnderTheErrorHandlerOf($worker, $worker, static function () use ($worker): void {
+            $worker->read();
+        });
+
+        self::assertSame(['Undefined array key "missing"'], $worker->log);
+    }
+
+    public function testAStaleClosureHandlerForwardsAnErrorOfAMethodNamedIncludeInTheScopeOfItsClass(): void
+    {
+        $logger = new class {
+            public array $log = [];
+
+            public function install(): void
+            {
+                \set_error_handler([$this, 'onError']);
+            }
+
+            public function include(): void
+            {
+                \trigger_error('in include', \E_USER_WARNING);
+            }
+
+            private function onError(int $type, string $message): bool
+            {
+                $this->log[] = $message;
+                return true;
+            }
+        };
+        $this->triggerAnErrorAfterASuspensionUnderTheErrorHandlerOf(new class {}, $logger, static function () use ($logger): void {
+            $logger->include();
+        });
+
+        self::assertSame(['in include'], $logger->log);
+    }
+
     public function testAStaleClosureHandlerForwardsAnErrorToAPrivateStaticErrorHandlerMethod(): void
     {
         $worker = new class {
@@ -1499,6 +1555,29 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         });
 
         return [$root, $child, $seen];
+    }
+
+    private function triggerAnErrorAfterASuspensionUnderTheErrorHandlerOf(object $workflow, object $handler, \Closure $raise): void
+    {
+        $pending = new Deferred();
+        $handler->install();
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler($workflow, new \ReflectionFunction(static function () use ($pending, $raise): void {
+                    \set_error_handler(static fn(): bool => true);
+                    Awaiter::await($pending->promise());
+                    \restore_error_handler();
+                    $raise();
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $pending->resolve(null);
+            $this->flush();
+        } finally {
+            \restore_error_handler();
+        }
     }
 
     private function triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(object $workflow, \Closure $install): void

@@ -26,7 +26,7 @@ use Temporal\Workflow;
 final class Awaiter
 {
     private const CALLBACK_SEARCH_DEPTH = 8;
-    private const ERROR_FORWARDING_CLASSES = [self::class, Dispatcher::class, \ReflectionFunction::class];
+    private const ERROR_FORWARDING_CLASSES = [self::class, Dispatcher::class];
     private const FILE_INCLUSION_FUNCTIONS = ['include', 'include_once', 'require', 'require_once', 'eval'];
 
     /** @var \WeakMap<\Fiber, true>|null */
@@ -293,17 +293,17 @@ final class Awaiter
     {
         foreach (\array_slice(\debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS), 3) as $frame) {
             $class = $frame['class'] ?? null;
-            if (\in_array($class, self::ERROR_FORWARDING_CLASSES, true)
-                || \in_array($frame['function'], self::FILE_INCLUSION_FUNCTIONS, true)) {
-                continue;
-            }
+            if ($class === null) {
+                if (\in_array($frame['function'], self::FILE_INCLUSION_FUNCTIONS, true)
+                    || \function_exists($frame['function']) && (new \ReflectionFunction($frame['function']))->isInternal()) {
+                    continue;
+                }
 
-            if ($class !== null) {
-                return (new \ReflectionClass($class))->isInternal() ? null : $class;
-            }
-
-            if (!\function_exists($frame['function']) || !(new \ReflectionFunction($frame['function']))->isInternal()) {
                 return null;
+            }
+
+            if (!\in_array($class, self::ERROR_FORWARDING_CLASSES, true) && !(new \ReflectionClass($class))->isInternal()) {
+                return $class;
             }
         }
 
