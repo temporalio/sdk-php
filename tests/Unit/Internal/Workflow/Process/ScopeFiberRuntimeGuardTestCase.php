@@ -293,6 +293,17 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         self::assertSame([['Panic', self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
     }
 
+    public function testScopeAwaitInACallbackPanicsTheTask(): void
+    {
+        $this->startRoot(static function (): void {
+            $scope = Workflow::async(static fn() => Workflow::await(static fn(): bool => false));
+            \React\Promise\resolve(null)->then(static fn() => $scope->await());
+        });
+        $this->flush();
+
+        self::assertSame([['Panic', self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
+    }
+
     #[DataProvider('readOnlyCallbacksProvider')]
     public function testConditionThatSuspendsFailsTheWorkflow(bool $readOnlyCallbacks): void
     {

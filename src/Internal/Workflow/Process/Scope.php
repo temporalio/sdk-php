@@ -248,6 +248,7 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     public function await(): mixed
     {
+        Awaiter::assertManaged();
         return Awaiter::await($this);
     }
 
