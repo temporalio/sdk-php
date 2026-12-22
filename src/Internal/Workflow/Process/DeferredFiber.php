@@ -146,16 +146,6 @@ final class DeferredFiber
         }
     }
 
-    public function isStarted(): bool
-    {
-        return $this->started;
-    }
-
-    public function isSuspended(): bool
-    {
-        return $this->fiber !== null && $this->fiber->isSuspended();
-    }
-
     public function isTerminated(): bool
     {
         return $this->fiber === null ? $this->started : $this->fiber->isTerminated();
