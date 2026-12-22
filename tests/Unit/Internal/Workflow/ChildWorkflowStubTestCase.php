@@ -32,12 +32,8 @@ final class ChildWorkflowStubTestCase extends TestCase
     public static function preStartCalls(): array
     {
         return [
-            'get execution' => ['getExecution', []],
-            'get execution async' => ['getExecutionAsync', []],
             'get result' => ['getResult', []],
             'get result async' => ['getResultAsync', []],
-            'signal' => ['signal', ['notify']],
-            'signal async' => ['signalAsync', ['notify']],
         ];
     }
 
@@ -68,6 +64,46 @@ final class ChildWorkflowStubTestCase extends TestCase
         $this->expectExceptionMessage('Child workflow has not been started');
 
         $this->stub()->{$method}(...$args);
+    }
+
+    public function testExecutionRequestedBeforeStartResolvesAfterTheStart(): void
+    {
+        $startup = new Deferred();
+        $stub = $this->createChildStub($startup);
+        $execution = null;
+
+        $stub->getExecutionAsync()->then(static function (WorkflowExecution $value) use (&$execution): void {
+            $execution = $value;
+        });
+        $stub->startAsync();
+        $startup->resolve(EncodedValues::fromValues([new WorkflowExecution('child', 'run')]));
+
+        self::assertInstanceOf(WorkflowExecution::class, $execution);
+        self::assertSame('run', $execution->getRunID());
+    }
+
+    public function testSignalQueuedBeforeStartIsSentAfterTheStart(): void
+    {
+        $startup = new Deferred();
+        $requests = [];
+        $context = $this->createStub(WorkflowContextInterface::class);
+        $context->method('request')->willReturnCallback(
+            static function (RequestInterface $request) use ($startup, &$requests): PromiseInterface {
+                $requests[] = $request->getName();
+
+                return $request instanceof GetChildWorkflowExecution
+                    ? $startup->promise()
+                    : (new Deferred())->promise();
+            },
+        );
+        Workflow::setCurrentContext($context);
+        $stub = $this->stub();
+
+        $stub->signalAsync('notify');
+        $stub->startAsync();
+        $startup->resolve(EncodedValues::fromValues([new WorkflowExecution('child', 'run')]));
+
+        self::assertSame(['ExecuteChildWorkflow', 'GetChildWorkflowExecution', 'SignalExternalWorkflow'], $requests);
     }
 
     public function testStartFailureRejectsExecutionAndDependentOperations(): void

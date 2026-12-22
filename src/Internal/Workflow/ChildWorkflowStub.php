@@ -70,7 +70,6 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
 
     public function getExecution(): WorkflowExecution
     {
-        $this->assertStarted();
         Awaiter::assertManaged();
 
         return Awaiter::await($this->getExecutionAsync());
@@ -78,8 +77,6 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
 
     public function getExecutionAsync(): PromiseInterface
     {
-        $this->assertStarted();
-
         return $this->execution->promise();
     }
 
@@ -184,7 +181,6 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
 
     public function signal(string $name, array $args = []): void
     {
-        $this->assertStarted();
         Awaiter::assertManaged();
 
         Awaiter::await($this->signalAsync($name, $args));
@@ -192,8 +188,6 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
 
     public function signalAsync(string $name, array $args = []): PromiseInterface
     {
-        $this->assertStarted();
-
         return $this->execution->promise()->then(
             function (WorkflowExecution $execution) use ($name, $args): PromiseInterface {
                 return $this->callsInterceptor->with(
