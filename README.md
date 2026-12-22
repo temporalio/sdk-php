@@ -171,6 +171,17 @@ $child->unblock('unblock');
 return $result->await();
 ```
 
+If a `Workflow::runLocked()` callable returned a promise before, return the promise of `executeAsync()`.
+A callable that waits inside runs in a nested scope and adds one loop step:
+
+```php
+// Before
+yield Workflow::runLocked($mutex, fn() => $this->activity->first());
+
+// After
+Workflow::runLocked($mutex, fn() => $stub->executeAsync('First'));
+```
+
 Do not give the results of sync calls to `Promise::all()`, `Promise::any()` or `Promise::race()`.
 The calls run in sequence before the combinator starts. Put each call in `Workflow::async()` and use `Workflow::all()`, `Workflow::any()` or `Workflow::race()`:
 
