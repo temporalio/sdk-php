@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 namespace Temporal\Workflow;
 
+use React\Promise\PromiseInterface;
 use Temporal\Exception\CompensationException;
 use Temporal\Workflow;
 
@@ -65,7 +66,7 @@ final class Saga
                 if ($this->parallelCompensation) {
                     $scopes = [];
                     foreach ($this->compensate as $handler) {
-                        $scopes[] = Workflow::asyncDetached($handler);
+                        $scopes[] = Workflow::asyncDetached(self::awaitResult($handler));
                     }
 
                     Workflow::all($scopes);
@@ -77,7 +78,7 @@ final class Saga
                 for ($i = \count($this->compensate) - 1; $i >= 0; $i--) {
                     $handler = $this->compensate[$i];
                     try {
-                        Workflow::asyncDetached($handler)->await();
+                        Workflow::asyncDetached(self::awaitResult($handler))->await();
                     } catch (\Throwable $e) {
                         if ($sagaException === null) {
                             $sagaException = new CompensationException($e->getMessage(), (int) $e->getCode(), $e);
@@ -96,5 +97,14 @@ final class Saga
                 }
             },
         );
+    }
+
+    private static function awaitResult(callable $handler): \Closure
+    {
+        return static function () use ($handler): mixed {
+            $result = $handler();
+
+            return $result instanceof PromiseInterface ? Workflow::await($result) : $result;
+        };
     }
 }

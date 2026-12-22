@@ -29,6 +29,7 @@ use Temporal\Worker\Logger\StderrLogger;
 use Temporal\Worker\LoopInterface;
 use Temporal\Workflow;
 use Temporal\Workflow\CancellationScopeInterface;
+use Temporal\Workflow\Saga;
 
 final class ScopeFiberFlowControlTestCase extends TestCase
 {
@@ -173,6 +174,34 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         $this->flush();
 
         self::assertInstanceOf(InvalidSuspendException::class, $callbackFailure);
+    }
+
+    public function testSagaAwaitsACompensationThatReturnsAScope(): void
+    {
+        $gate = new Deferred();
+        $log = [];
+
+        $this->startRoot(static function () use ($gate, &$log): string {
+            $saga = new Saga();
+            $saga->addCompensation(static function () use (&$log): void {
+                $log[] = 'older';
+            });
+            $saga->addCompensation(static function () use ($gate, &$log): CancellationScopeInterface {
+                return Workflow::asyncDetached(static function () use ($gate, &$log): void {
+                    Workflow::await($gate->promise());
+                    $log[] = 'refund';
+                });
+            });
+
+            $saga->compensate()->await();
+            $log[] = 'compensated';
+
+            return 'done';
+        });
+        $gate->resolve(null);
+        $this->flush();
+
+        self::assertSame(['refund', 'older', 'compensated'], $log);
     }
 
     public function testConditionThatThrowsAfterTheWorkflowReturnsRejectsTheWorkflow(): void
