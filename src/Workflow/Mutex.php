@@ -6,6 +6,7 @@ namespace Temporal\Workflow;
 
 use React\Promise\Deferred;
 use Temporal\Internal\Workflow\Process\Awaiter;
+use Temporal\Promise;
 
 /**
  * Use the mutex as an await condition when the Workflow should continue only
@@ -37,7 +38,10 @@ final class Mutex
      */
     public function lock(): self
     {
+        Awaiter::assertManaged();
+
         if ($this->tryLock()) {
+            Awaiter::await(Promise::resolve($this));
             return $this;
         }
 

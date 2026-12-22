@@ -6,10 +6,12 @@ namespace Temporal\Tests\Unit\Workflow;
 
 use Internal\Destroy\Destroyable;
 use PHPUnit\Framework\TestCase;
+use Temporal\Activity\ActivityOptions;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\ExceptionInterceptor;
+use Temporal\Exception\InvalidSuspendException;
 use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
 use Temporal\Internal\Declaration\WorkflowInstance\QueryDispatcher;
@@ -47,6 +49,49 @@ final class MutexTestCase extends TestCase
         self::assertSame(0, $this->context->pendingConditionCount());
 
         $mutex->unlock();
+        self::assertFalse($mutex->isLocked());
+    }
+
+    public function testUncontendedLockSuspendsOnceBeforeTheNextCommand(): void
+    {
+        $mutex = new Mutex();
+
+        $this->startRoot(static function () use ($mutex): void {
+            Workflow::getCurrentContext()->timer(9);
+            Workflow::async(static function () use ($mutex): void {
+                $mutex->lock();
+                Workflow::timer(1);
+            });
+            Workflow::async(static function (): void {
+                Workflow::newUntypedActivityStub(ActivityOptions::new()->withStartToCloseTimeout(5))
+                    ->execute('AfterLock');
+            });
+        });
+        $this->factory->tick();
+
+        $names = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $names[] = $command->getName();
+        }
+
+        self::assertSame(['NewTimer', 'ExecuteActivity', 'NewTimer'], $names);
+    }
+
+    public function testContendedLockOutsideAWorkflowFiberLeavesNoWaiter(): void
+    {
+        $mutex = new Mutex();
+        $this->startRoot(static function () use ($mutex): void {
+            $mutex->lock();
+        });
+        Workflow::setCurrentContext($this->context);
+
+        try {
+            $mutex->lock();
+        } catch (InvalidSuspendException) {
+        }
+
+        $mutex->unlock();
+
         self::assertFalse($mutex->isLocked());
     }
 
