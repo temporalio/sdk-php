@@ -25,9 +25,12 @@ use Temporal\Workflow;
 final class DeferredFiber
 {
     private const IDLE_FIBER_LIMIT = 1024;
+    private const MIN_IDLE_FIBERS = 8;
 
     /** @var list<\Fiber> */
     private static array $idleFibers = [];
+
+    private static int $fibersTakenInBatch = 0;
 
     private \Closure $task;
     private ?\Fiber $fiber = null;
@@ -85,6 +88,16 @@ final class DeferredFiber
         self::$idleFibers = [];
     }
 
+    public static function trimIdleFibers(): void
+    {
+        $keep = \max(self::MIN_IDLE_FIBERS, self::$fibersTakenInBatch);
+        self::$fibersTakenInBatch = 0;
+
+        if (\count(self::$idleFibers) > $keep) {
+            self::$idleFibers = \array_slice(self::$idleFibers, 0, $keep);
+        }
+    }
+
     public function start(): mixed
     {
         if ($this->started) {
@@ -92,6 +105,7 @@ final class DeferredFiber
         }
 
         $this->started = true;
+        ++self::$fibersTakenInBatch;
         $fiber = \array_pop(self::$idleFibers) ?? self::createFiber();
         $this->fiber = $fiber;
 

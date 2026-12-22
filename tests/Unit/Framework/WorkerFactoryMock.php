@@ -37,6 +37,7 @@ use Temporal\Worker\Environment\Environment;
 use Temporal\Worker\Environment\EnvironmentInterface;
 use Temporal\Worker\Logger\StderrLogger;
 use Temporal\Internal\Workflow\Process\Awaiter;
+use Temporal\Internal\Workflow\Process\DeferredFiber;
 use Temporal\Worker\LoopInterface;
 use Temporal\Worker\ServiceCredentials;
 use Temporal\Worker\Transport\Codec\CodecInterface;
@@ -178,6 +179,7 @@ class WorkerFactoryMock implements WorkerFactoryInterface, LoopInterface
         }
 
         $this->emit(LoopInterface::ON_FINALLY);
+        DeferredFiber::trimIdleFibers();
     }
 
     private function boot(): void

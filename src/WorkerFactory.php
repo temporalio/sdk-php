@@ -28,6 +28,7 @@ use Temporal\Interceptor\PipelineProvider;
 use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Internal\Events\EventEmitterTrait;
 use Temporal\Internal\Workflow\Process\Awaiter;
+use Temporal\Internal\Workflow\Process\DeferredFiber;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Plugin\CompositePipelineProvider;
 use Temporal\Plugin\PluginInterface;
@@ -291,6 +292,7 @@ class WorkerFactory implements WorkerFactoryInterface, LoopInterface
         }
 
         $this->emit(LoopInterface::ON_FINALLY);
+        DeferredFiber::trimIdleFibers();
     }
 
     protected function createReader(): ReaderInterface
