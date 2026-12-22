@@ -974,25 +974,7 @@ final class ScopeFiberLifecycleTestCase extends TestCase
                 return true;
             }
         };
-        $pending = new Deferred();
-        $worker->install();
-
-        try {
-            $this->root->startSignal(
-                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending): void {
-                    \set_error_handler(static fn(): bool => true);
-                    Awaiter::await($pending->promise());
-                    \restore_error_handler();
-                    \trigger_error('forwarded', \E_USER_WARNING);
-                })),
-                EncodedValues::empty(),
-                'signal',
-            );
-            $pending->resolve(null);
-            $this->flush();
-        } finally {
-            \restore_error_handler();
-        }
+        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(\Closure::fromCallable([$worker, 'install']));
 
         self::assertSame(['forwarded'], $worker->log);
     }
@@ -1026,6 +1008,80 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         }
 
         self::assertSame(['reinstalled'], $log);
+    }
+
+    public function testAStaleClosureHandlerThatUserCodeInstallsAgainStaysUntilUserCodeRestoresIt(): void
+    {
+        $first = new Deferred();
+        $second = new Deferred();
+        $log = [];
+        \set_error_handler(static function (int $type, string $message) use (&$log): bool {
+            $log[] = $message;
+            return true;
+        });
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($first, $second): void {
+                    $saved = \set_error_handler(static fn(): bool => true);
+                    \restore_error_handler();
+                    Awaiter::await($first->promise());
+                    \set_error_handler($saved);
+                    Awaiter::await($second->promise());
+                    \restore_error_handler();
+                    \trigger_error('after restore', \E_USER_WARNING);
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $first->resolve(null);
+            $this->flush();
+            $second->resolve(null);
+            $this->flush();
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(['after restore'], $log);
+    }
+
+    public function testAStaleClosureHandlerForwardsAnErrorToAPrivateStaticErrorHandlerMethod(): void
+    {
+        $worker = new class {
+            public static array $log = [];
+
+            public function install(): void
+            {
+                \set_error_handler(self::class . '::onError');
+            }
+
+            private static function onError(int $type, string $message): bool
+            {
+                self::$log[] = $message;
+                return true;
+            }
+        };
+        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(\Closure::fromCallable([$worker, 'install']));
+
+        self::assertSame(['forwarded'], $worker::$log);
+    }
+
+    public function testAStaleClosureHandlerForwardsAnErrorToAMagicErrorHandlerMethod(): void
+    {
+        $worker = new class {
+            public array $log = [];
+
+            public function __call(string $name, array $arguments): bool
+            {
+                $this->log[] = $name . ':' . $arguments[1];
+                return true;
+            }
+        };
+        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(static function () use ($worker): void {
+            \set_error_handler([$worker, 'report']);
+        });
+
+        self::assertSame(['report:forwarded'], $worker->log);
     }
 
     public function testAWarningInAScopeThatAClosureHandlerStartsIsConvertedWithAReusedFiber(): void
@@ -1187,6 +1243,29 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         });
 
         return [$root, $child, $seen];
+    }
+
+    private function triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(\Closure $install): void
+    {
+        $pending = new Deferred();
+        $install();
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending): void {
+                    \set_error_handler(static fn(): bool => true);
+                    Awaiter::await($pending->promise());
+                    \restore_error_handler();
+                    \trigger_error('forwarded', \E_USER_WARNING);
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $pending->resolve(null);
+            $this->flush();
+        } finally {
+            \restore_error_handler();
+        }
     }
 
     protected function tearDown(): void

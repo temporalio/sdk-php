@@ -41,7 +41,7 @@ final class Awaiter
     /** @var \WeakMap<\Fiber, list<\Closure>>|null */
     private static ?\WeakMap $errorHandlers = null;
 
-    /** @var \WeakMap<\Closure, true>|null */
+    /** @var \WeakMap<\Closure, bool>|null */
     private static ?\WeakMap $staleErrorHandlers = null;
 
     private function __construct() {}
@@ -195,19 +195,21 @@ final class Awaiter
             return;
         }
 
-        while (($handler = self::currentErrorHandler()) instanceof \Closure && isset($stale[$handler])) {
+        while (($handler = self::currentErrorHandler()) instanceof \Closure && ($stale[$handler] ?? false)) {
+            $stale[$handler] = false;
             \restore_error_handler();
         }
     }
 
     public static function forwardError(mixed $handler, int $type, string $message, string $file, int $line): bool
     {
+        $method = \is_string($handler) ? \explode('::', $handler, 2) : $handler;
         $closure = match (true) {
             $handler instanceof \Closure => $handler,
-            \is_array($handler) && \count($handler) === 2 && \is_string($handler[1])
-                && (\is_object($handler[0]) || \is_string($handler[0])) => (new \ReflectionMethod($handler[0], $handler[1]))
-                    ->getClosure(\is_object($handler[0]) ? $handler[0] : null),
             \is_callable($handler) => \Closure::fromCallable($handler),
+            \is_array($method) && \count($method) === 2 && \is_string($method[1])
+                && (\is_object($method[0]) || \is_string($method[0]) && \class_exists($method[0])) && \method_exists($method[0], $method[1])
+                => (new \ReflectionMethod($method[0], $method[1]))->getClosure(\is_object($method[0]) ? $method[0] : null),
             default => null,
         };
 
@@ -271,7 +273,7 @@ final class Awaiter
     private static function markErrorHandlerStale(\Closure $handler): void
     {
         if (self::$staleErrorHandlers === null) {
-            /** @var \WeakMap<\Closure, true> $handlers */
+            /** @var \WeakMap<\Closure, bool> $handlers */
             $handlers = new \WeakMap();
             self::$staleErrorHandlers = $handlers;
         }
