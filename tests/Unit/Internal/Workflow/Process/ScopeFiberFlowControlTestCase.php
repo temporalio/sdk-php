@@ -11,7 +11,6 @@ use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\ExceptionInterceptor;
-use Temporal\Exception\DestructMemorizedInstanceException;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Interceptor\SimplePipelineProvider;
@@ -376,7 +375,7 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         }
     }
 
-    public function testDestroyDeliversACatchableFailureToWorkflowCode(): void
+    public function testDestroyDoesNotThrowIntoWorkflowCode(): void
     {
         $caught = null;
         $gcWasEnabled = \gc_enabled();
@@ -393,7 +392,7 @@ final class ScopeFiberFlowControlTestCase extends TestCase
 
             $this->root->destroy();
 
-            self::assertInstanceOf(DestructMemorizedInstanceException::class, $caught);
+            self::assertNull($caught);
         } finally {
             $gcWasEnabled and \gc_enable();
         }

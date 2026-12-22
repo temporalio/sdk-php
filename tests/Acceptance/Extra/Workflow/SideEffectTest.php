@@ -80,6 +80,14 @@ class SideEffectTest extends TestCase
         self::assertSame(1, $markerCount, 'SideEffect marker must exist in the Workflow history');
     }
 
+    #[Test]
+    public static function failedCallbackRetriesTheWorkflowTask(
+        #[Stub('Extra_Workflow_SideEffect_FailedCallback')]
+        WorkflowStubInterface $stub,
+    ): void {
+        self::assertSame('second call', $stub->getResult());
+    }
+
     /**
      * @return list<string>
      */
@@ -160,5 +168,30 @@ class NoOptionsWorkflow
     public function run(): void
     {
         Workflow::sideEffect(static fn(): int => 42);
+    }
+}
+
+#[WorkflowInterface]
+class FailedCallbackWorkflow
+{
+    private static array $calledWorkflowIds = [];
+
+    #[WorkflowMethod('Extra_Workflow_SideEffect_FailedCallback')]
+    public function run()
+    {
+        $workflowId = Workflow::getInfo()->execution->getID();
+
+        try {
+            return Workflow::sideEffect(static function () use ($workflowId): string {
+                if (!isset(self::$calledWorkflowIds[$workflowId])) {
+                    self::$calledWorkflowIds[$workflowId] = true;
+                    throw new \RuntimeException('First call failed.');
+                }
+
+                return 'second call';
+            });
+        } catch (\Throwable) {
+            return 'caught';
+        }
     }
 }

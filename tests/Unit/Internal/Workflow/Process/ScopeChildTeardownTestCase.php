@@ -9,7 +9,6 @@ use PHPUnit\Framework\TestCase;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
-use Temporal\Exception\DestructMemorizedInstanceException;
 use Temporal\Exception\ExceptionInterceptor;
 use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
@@ -67,8 +66,8 @@ final class ScopeChildTeardownTestCase extends TestCase
             $this->root->destroy();
 
             self::assertSame(['child', 'root'], $torndown);
-            self::assertInstanceOf(DestructMemorizedInstanceException::class, $childFailure);
-            self::assertInstanceOf(DestructMemorizedInstanceException::class, $rootFailure);
+            self::assertNull($childFailure);
+            self::assertNull($rootFailure);
         } finally {
             $gcWasEnabled and \gc_enable();
         }

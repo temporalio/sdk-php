@@ -16,15 +16,16 @@ use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
-use Temporal\Exception\DestructMemorizedInstanceException;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\TemporalFailure;
 use Temporal\Exception\InvalidArgumentException;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Interceptor\WorkflowInbound\UpdateInput;
 use Temporal\Internal\Declaration\MethodHandler;
+use Temporal\Internal\Promise\Abandoned;
 use Temporal\Internal\ServiceContainer;
 use Temporal\Internal\Support\Facade;
+use Temporal\Internal\Transport\CompletableResult;
 use Temporal\Internal\Transport\Request\Cancel;
 use Temporal\Internal\Transport\Request\RejectedOnCancelInterface;
 use Temporal\Internal\Workflow\ScopeContext;
@@ -64,9 +65,6 @@ class Scope implements CancellationScopeInterface, Destroyable
     /** @var array<callable(mixed): mixed> */
     private array $onClose = [];
 
-    /** @var array<int, self> */
-    private array $children = [];
-
     private bool $detached = false;
     private bool $cancelled = false;
     private bool $closed = false;
@@ -74,12 +72,17 @@ class Scope implements CancellationScopeInterface, Destroyable
     private bool $skipInvalidArguments = false;
     private ?\Throwable $cancelReason = null;
     private ?int $suspensionCancelID = null;
+    private ?PromiseInterface $awaiting = null;
+    private \WeakMap $scopes;
+    private \WeakMap $owned;
 
     public function __construct(
         ServiceContainer $services,
     ) {
         $this->services = $services;
         $this->deferred = new Deferred();
+        $this->scopes = new \WeakMap();
+        $this->owned = new \WeakMap();
     }
 
     /**
@@ -177,6 +180,10 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     public function cancel(?\Throwable $reason = null): void
     {
+        if ($this->isEvicted()) {
+            return;
+        }
+
         if ($this->cancelled) {
             return;
         }
@@ -198,6 +205,10 @@ class Scope implements CancellationScopeInterface, Destroyable
      */
     public function startScope(callable $handler, bool $detached, ?string $layer = null): CancellationScopeInterface
     {
+        if ($this->isEvicted()) {
+            return new self($this->services);
+        }
+
         $savedContext = Facade::getCurrentContext();
         $scope = $this->createScope($detached, $layer);
 
@@ -254,6 +265,11 @@ class Scope implements CancellationScopeInterface, Destroyable
         return $this->finally($onFulfilledOrRejected);
     }
 
+    public function own(PromiseInterface $promise): void
+    {
+        $this->owned[$promise] = true;
+    }
+
     /**
      * Connects promise to scope context to be cancelled on promise cancel.
      */
@@ -275,38 +291,36 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     public function destroy(): void
     {
-        $children = $this->children;
-        $this->children = [];
+        $this->context->evict();
 
-        foreach ($children as $child) {
-            $child->destroy();
+        $scopes = [...\array_reverse(self::keysOf($this->scopes)), $this];
+
+        foreach ($scopes as $scope) {
+            $scope->closeCoroutine();
         }
 
-        /** @psalm-suppress RedundantPropertyInitializationCheck, RedundantCondition */
-        if (isset($this->coroutine) && $this->coroutine->isSuspended()) {
-            try {
-                $this->coroutine->throw(new DestructMemorizedInstanceException());
-            } catch (\Throwable) {
+        $owned = self::keysOf($this->owned);
+
+        foreach ([...\array_column($scopes, 'awaiting'), ...$owned] as $promise) {
+            if ($promise instanceof PromiseInterface && !$promise instanceof CompletableResult) {
+                Abandoned::dissolve($promise);
             }
         }
 
-        if ($this->ownsContext) {
-            // A Destroyable workflow instance may use the Workflow facade from its destroy().
-            Facade::usingContext($this->scopeContext, function (): void {
-                $this->context?->destroy();
-                $this->scopeContext?->destroy();
-            });
+        foreach ($owned as $promise) {
+            if ($promise instanceof CompletableResult) {
+                $promise->abandon();
+            }
         }
 
-        unset(
-            $this->coroutine,
-            $this->context,
-            $this->scopeContext,
-            $this->deferred,
-            $this->services,
-            $this->onCancel,
-            $this->onClose,
-        );
+        Facade::usingContext($this->scopeContext, function (): void {
+            $this->context?->destroy();
+            $this->scopeContext?->destroy();
+        });
+
+        foreach ($scopes as $scope) {
+            $scope->release();
+        }
     }
 
     /**
@@ -322,17 +336,19 @@ class Scope implements CancellationScopeInterface, Destroyable
         $scope->setContext($context ?? $this->context, $updateContext);
         $scope->detached = $detached;
         $scope->ownsContext = false;
+        $scope->scopes = $this->scopes;
+        $scope->owned = $this->owned;
+        $this->scopes[$scope] = true;
 
         if ($layer !== null) {
             $scope->layer = $layer;
         }
 
         $cancelID = $this->addOnCancel($scope->cancelFromParent(...));
-        $this->children[$cancelID] = $scope;
 
         $scope->onClose(
             function () use ($cancelID): void {
-                unset($this->onCancel[$cancelID], $this->children[$cancelID]);
+                unset($this->onCancel[$cancelID]);
             },
         );
 
@@ -365,13 +381,8 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     protected function onRequest(RequestInterface $request, PromiseInterface $promise, bool $cancellable = true): void
     {
-        $cancelID = $this->addOnCancel(function (?\Throwable $reason = null) use ($request, $cancellable): void {
+        $cancelID = $this->addOnCancel(function () use ($request, $cancellable): void {
             $client = $this->context->getClient();
-            if ($reason instanceof DestructMemorizedInstanceException) {
-                $client->reject($request, $reason);
-                return;
-            }
-
             if ($client->isQueued($request)) {
                 $client->cancel($request);
                 return;
@@ -416,6 +427,16 @@ class Scope implements CancellationScopeInterface, Destroyable
         }
 
         $this->advance($suspended);
+    }
+
+    private static function keysOf(\WeakMap $map): array
+    {
+        $keys = [];
+        foreach ($map as $key => $_) {
+            $keys[] = $key;
+        }
+
+        return $keys;
     }
 
     private function advance(mixed $suspended): void
@@ -561,7 +582,7 @@ class Scope implements CancellationScopeInterface, Destroyable
             throw $e;
         };
 
-        $promise
+        $this->awaiting = $promise
             ->then($onFulfilled, $onRejected)
             ->then(null, static fn(\Throwable $e) => null);
     }
@@ -642,7 +663,10 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     private function defer(\Closure $tick): void
     {
-        $this->services->loop->once($this->layer, fn(): mixed => Facade::usingContext($this->scopeContext, $tick));
+        $this->services->loop->once(
+            $this->layer,
+            fn(): mixed => $this->isEvicted() ? null : Facade::usingContext($this->scopeContext, $tick),
+        );
 
         if ($this->services->queue->count() === 0) {
             $this->services->loop->tick();
@@ -651,10 +675,42 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     private function cancelFromParent(?\Throwable $reason = null): void
     {
-        if ($this->detached && !$reason instanceof DestructMemorizedInstanceException) {
+        if ($this->detached) {
             return;
         }
 
         $this->cancel($reason);
+    }
+
+    /**
+     * @psalm-suppress TypeDoesNotContainType
+     */
+    private function isEvicted(): bool
+    {
+        return !isset($this->context) || $this->context->isEvicted();
+    }
+
+    private function closeCoroutine(): void
+    {
+        Facade::usingContext($this->scopeContext, function (): void {
+            try {
+                unset($this->coroutine);
+            } catch (\Throwable) {
+            }
+        });
+    }
+
+    private function release(): void
+    {
+        unset(
+            $this->coroutine,
+            $this->context,
+            $this->scopeContext,
+            $this->deferred,
+            $this->services,
+            $this->onCancel,
+            $this->onClose,
+        );
+        $this->awaiting = null;
     }
 }
