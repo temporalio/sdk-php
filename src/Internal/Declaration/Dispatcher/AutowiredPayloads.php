@@ -90,9 +90,14 @@ class AutowiredPayloads extends Dispatcher
         }
 
         $function = isset($frame['class']) ? $frame['class'] . '::' . $frame['function'] : $frame['function'];
+        $names = [$function, \explode("\0", $function, 2)[0]];
+        if (isset($frame['class'])) {
+            $names[] = \explode("\0", $frame['class'], 2)[0] . '::' . $frame['function'];
+        }
+
         $message = $error->getMessage();
 
-        foreach ([$function, \explode("\0", $function, 2)[0]] as $name) {
+        foreach ($names as $name) {
             if (\str_starts_with($message, $name . '(): Argument #')
                 || \str_starts_with($message, 'Too few arguments to function ' . $name . '(),')
             ) {

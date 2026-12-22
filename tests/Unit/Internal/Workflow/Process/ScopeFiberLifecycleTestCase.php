@@ -334,6 +334,25 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertNull($result);
     }
 
+    public function testSignalHandlerOfAnAnonymousClassSkipsMissingArguments(): void
+    {
+        $result = 'pending';
+        $this->root->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
+        $workflow = new class {
+            public function changed(int $value): void {}
+        };
+
+        $this->root->startSignal(
+            new MethodHandler($workflow, new \ReflectionMethod($workflow, 'changed')),
+            EncodedValues::empty(),
+            'signal',
+        );
+
+        self::assertNull($result);
+    }
+
     protected function setUp(): void
     {
         $this->factory = new WorkerFactoryMock(DataConverter::createDefault());
