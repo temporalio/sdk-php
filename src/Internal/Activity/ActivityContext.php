@@ -21,9 +21,11 @@ use Temporal\DataConverter\Type;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\Client\ActivityCanceledException;
 use Temporal\Exception\Client\ActivityCompletionException;
+use Temporal\Exception\Client\ActivityHeartbeatException;
 use Temporal\Exception\Client\ActivityPausedException;
 use Temporal\Exception\Client\ActivityResetException;
 use Temporal\Exception\Client\ServiceClientException;
+use Temporal\Exception\TemporalException;
 use Temporal\Interceptor\HeaderInterface;
 use Temporal\Internal\Interceptor\HeaderCarrier;
 use Temporal\Internal\Marshaller\Meta\Marshal;
@@ -157,6 +159,7 @@ final class ActivityContext implements ActivityContextInterface, HeaderCarrier
             $cancelled = (bool) ($response['canceled'] ?? false);
             $paused = (bool) ($response['paused'] ?? false);
             $reset = (bool) ($response['reset'] ?? false);
+            $error = (string) ($response['error'] ?? '');
 
             if ($cancelled || $paused || $reset) {
                 $this->cancellationDetails ??= new ActivityCancellationDetails(
@@ -166,6 +169,7 @@ final class ActivityContext implements ActivityContextInterface, HeaderCarrier
                 );
 
                 throw match (true) {
+                    $error !== '' => ActivityHeartbeatException::fromActivityInfo($this->info, new TemporalException($error)),
                     $cancelled => ActivityCanceledException::fromActivityInfo($this->info),
                     $paused => ActivityPausedException::fromActivityInfo($this->info),
                     $reset => ActivityResetException::fromActivityInfo($this->info),
