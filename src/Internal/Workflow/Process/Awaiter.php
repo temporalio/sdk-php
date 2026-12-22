@@ -302,6 +302,10 @@ final class Awaiter
                 return null;
             }
 
+            if ($class === \Closure::class && \str_contains($frame['function'], '{closure')) {
+                return null;
+            }
+
             if (!\in_array($class, self::ERROR_FORWARDING_CLASSES, true) && !(new \ReflectionClass($class))->isInternal()) {
                 return $class;
             }

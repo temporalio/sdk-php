@@ -1357,6 +1357,40 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame(['in include'], $logger->log);
     }
 
+    public function testAStaleClosureHandlerForwardsAnErrorOfAClosureWithoutAScopeAsFromNoClass(): void
+    {
+        $logger = new class {
+            public array $log = [];
+
+            public function install(): void
+            {
+                \set_error_handler([$this, 'onError']);
+            }
+
+            public function warn(): void
+            {
+                \Closure::bind(fn() => \trigger_error('unscoped', \E_USER_WARNING), $this, null)();
+            }
+
+            public function __call(string $name, array $arguments): bool
+            {
+                $this->log[] = '__call:' . $arguments[1];
+                return true;
+            }
+
+            private function onError(int $type, string $message): bool
+            {
+                $this->log[] = $message;
+                return true;
+            }
+        };
+        $this->triggerAnErrorAfterASuspensionUnderTheErrorHandlerOf(new class {}, $logger, static function () use ($logger): void {
+            $logger->warn();
+        });
+
+        self::assertSame(['__call:unscoped'], $logger->log);
+    }
+
     public function testAStaleClosureHandlerForwardsAnErrorToAPrivateStaticErrorHandlerMethod(): void
     {
         $worker = new class {
