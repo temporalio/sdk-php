@@ -102,6 +102,36 @@ final class DeferredFiberTestCase extends TestCase
         self::assertCount(8, $reused);
     }
 
+    public function testABatchThatReturnsFibersKeepsThemAfterTheDemandDecays(): void
+    {
+        DeferredFiber::releaseIdleFibers();
+        $context = $this->context();
+        $burst = [];
+        $handlers = [];
+        for ($i = 0; $i < 20; ++$i) {
+            $handlers[$i] = DeferredFiber::fromHandler(
+                static function () use (&$burst): void {
+                    $burst[] = \Fiber::getCurrent();
+                    Awaiter::await(Promise::resolve(null));
+                },
+                EncodedValues::empty(),
+            );
+            Workflow::setCurrentContext($context);
+            $handlers[$i]->start();
+        }
+        for ($batch = 0; $batch <= 100; ++$batch) {
+            DeferredFiber::trimIdleFibers();
+        }
+        foreach ($handlers as $handler) {
+            $handler->resume(null);
+        }
+        DeferredFiber::trimIdleFibers();
+        $next = $this->runSuspendingHandlersAtOnce(20);
+
+        $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
+        self::assertCount(20, $reused);
+    }
+
     public function testEqualBurstBatchesKeepThePoolSize(): void
     {
         DeferredFiber::releaseIdleFibers();

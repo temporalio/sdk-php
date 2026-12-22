@@ -31,6 +31,7 @@ final class DeferredFiber
     private static array $idleFibers = [];
 
     private static int $fibersTakenInBatch = 0;
+    private static int $fibersReturnedInBatch = 0;
     private static int $fiberDemand = 0;
     private \Closure $task;
     private ?\Fiber $fiber = null;
@@ -85,15 +86,16 @@ final class DeferredFiber
         self::$idleFibers = [];
         self::$fiberDemand = 0;
         self::$fibersTakenInBatch = 0;
+        self::$fibersReturnedInBatch = 0;
     }
 
     public static function trimIdleFibers(): void
     {
-        self::$fiberDemand = \max(
-            self::$fibersTakenInBatch,
-            self::$fiberDemand - \max(1, self::$fiberDemand >> 4),
-        );
+        self::$fiberDemand = self::$fibersReturnedInBatch > 0
+            ? \max(self::$fibersTakenInBatch, self::$fiberDemand, \count(self::$idleFibers))
+            : \max(self::$fibersTakenInBatch, self::$fiberDemand - \max(1, self::$fiberDemand >> 4));
         self::$fibersTakenInBatch = 0;
+        self::$fibersReturnedInBatch = 0;
         $keep = \max(self::MIN_IDLE_FIBERS, self::$fiberDemand);
 
         if (\count(self::$idleFibers) > $keep) {
@@ -229,6 +231,7 @@ final class DeferredFiber
 
         if (\count(self::$idleFibers) < self::IDLE_FIBER_LIMIT) {
             self::$idleFibers[] = $fiber;
+            ++self::$fibersReturnedInBatch;
         }
 
         $this->fiber = null;
