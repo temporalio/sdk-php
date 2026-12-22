@@ -232,7 +232,7 @@ final class Awaiter
         \restore_error_handler();
     }
 
-    public static function currentErrorHandler(): ?callable
+    public static function currentErrorHandler(): mixed
     {
         $handler = \set_error_handler(null);
         \restore_error_handler();

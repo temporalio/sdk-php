@@ -653,6 +653,73 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame(['inner', 'inner', 'outer'], $log);
     }
 
+    public function testAPrivateErrorHandlerMethodKeepsAClosureUpdateBody(): void
+    {
+        $worker = new class {
+            public function install(): void
+            {
+                \set_error_handler([$this, 'onError']);
+            }
+
+            private function onError(): bool
+            {
+                return true;
+            }
+        };
+        $resolver = new Deferred();
+        $result = 'pending';
+        $resolver->promise()->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
+        $worker->install();
+
+        try {
+            $this->root->startUpdate(
+                new MethodHandler(new class {}, new \ReflectionFunction(static fn(): int => 42)),
+                $this->updateInput(),
+                $resolver,
+            );
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(42, $result);
+    }
+
+    public function testADestroyedClosureHandlerReleasesItsFiberUnderAUserErrorHandler(): void
+    {
+        $pending = new Deferred();
+        $cleaned = false;
+        $outer = static fn(): bool => true;
+        \set_error_handler($outer);
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending, &$cleaned): void {
+                    \set_error_handler(static fn(): bool => true);
+
+                    try {
+                        Awaiter::await($pending->promise());
+                    } finally {
+                        \restore_error_handler();
+                        $cleaned = true;
+                    }
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $this->flush();
+            Workflow::setCurrentContext(null);
+            $this->root->destroy();
+            \gc_collect_cycles();
+
+            self::assertTrue($cleaned);
+            self::assertSame($outer, Awaiter::currentErrorHandler());
+        } finally {
+            \restore_error_handler();
+        }
+    }
+
     public function testAWarningInAScopeThatAClosureHandlerStartsIsConvertedWithAReusedFiber(): void
     {
         $warm = new Deferred();

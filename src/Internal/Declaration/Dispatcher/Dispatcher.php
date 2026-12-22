@@ -127,12 +127,13 @@ class Dispatcher implements DispatcherInterface
             }
 
             $fiber = \Fiber::getCurrent();
+            $handlerFiber = $fiber === null ? null : \WeakReference::create($fiber);
             $suspensions = Awaiter::suspensionCount();
             $previous = Awaiter::currentErrorHandler();
             Awaiter::setErrorHandlerUntilSuspension(
-                static function (int $type, string $message, string $file, int $line) use ($fiber, $suspensions, $previous): bool {
-                    if (Awaiter::keepsBodyError($suspensions, $fiber)) {
-                        return $previous === null ? false : (bool) $previous($type, $message, $file, $line);
+                static function (int $type, string $message, string $file, int $line) use ($handlerFiber, $suspensions, $previous): bool {
+                    if (Awaiter::keepsBodyError($suspensions, $handlerFiber?->get())) {
+                        return \is_callable($previous) ? (bool) $previous($type, $message, $file, $line) : false;
                     }
 
                     throw new \BadMethodCallException($message, $type, new \ErrorException($message, $type, $type, $file, $line));
