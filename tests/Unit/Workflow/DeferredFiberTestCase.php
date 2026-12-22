@@ -40,6 +40,17 @@ final class DeferredFiberTestCase extends TestCase
         self::assertSame(42, $fiber->getReturn());
     }
 
+    public function testHandlerThatReturnsGivesItsFiberToTheNextHandler(): void
+    {
+        $first = DeferredFiber::fromHandler(static fn(): ?\Fiber => \Fiber::getCurrent(), EncodedValues::empty(), $this->context());
+        $second = DeferredFiber::fromHandler(static fn(): ?\Fiber => \Fiber::getCurrent(), EncodedValues::empty(), $this->context());
+
+        $first->start();
+        $second->start();
+
+        self::assertSame($first->getReturn(), $second->getReturn());
+    }
+
     public function testAwaiterSuspendsAndResumeReturnsValueToHandler(): void
     {
         $deferred = new Deferred();
