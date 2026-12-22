@@ -78,10 +78,7 @@ final class ContinueAsNewProxy extends Proxy
             $args = Reflection::orderArguments($handler, $args);
         }
 
-        return Awaiter::await(
-            $this->context->continueAsNew($this->workflow->getID(), $args, $this->options),
-            interruptOnCancel: false,
-        );
+        return Awaiter::await($this->context->continueAsNew($this->workflow->getID(), $args, $this->options));
     }
 
     private function isContinued(): bool

@@ -127,6 +127,58 @@ final class ScopeCancelCommandOrderTestCase extends TestCase
         self::assertSame(['Cancel'], $queuedOnCompletion);
     }
 
+    public function testCommandsAfterCancelAreQueuedBeforeCommandsFromTheCancelledScope(): void
+    {
+        $released = false;
+
+        $this->startRoot(static function () use (&$released): string {
+            $scope = Workflow::async(static function (): void {
+                try {
+                    Workflow::await(static fn(): bool => false);
+                } catch (CanceledFailure) {
+                    Workflow::asyncDetached(static fn() => Workflow::timer(7));
+                }
+            });
+
+            Workflow::await(static function () use (&$released): bool {
+                return $released;
+            });
+            $scope->cancel();
+            Workflow::newUntypedActivityStub(ActivityOptions::new()->withStartToCloseTimeout(5))
+                ->executeAsync('AfterCancel');
+            Workflow::await(static fn(): bool => false);
+
+            return 'done';
+        });
+        $this->flush();
+
+        $released = true;
+        $this->root->getContext()->resolveConditions();
+        $this->flush();
+
+        self::assertSame(['ExecuteActivity', 'NewTimer'], $this->queuedCommandNames());
+    }
+
+    public function testCancelledScopeWaitingForAllWaitsForItsChildScope(): void
+    {
+        $this->startRoot(static function (): string {
+            try {
+                Workflow::all([Workflow::async(static fn() => Workflow::timer(5))]);
+            } catch (CanceledFailure) {
+                Workflow::asyncDetached(static fn() => Workflow::timer(7));
+            }
+
+            return 'done';
+        });
+        $this->flush();
+        $this->sendQueuedCommands();
+
+        $this->root->cancel(new CanceledFailure('operator asked'));
+        $this->flush();
+
+        self::assertSame(['Cancel'], $this->queuedCommandNames());
+    }
+
     protected function setUp(): void
     {
         $this->factory = new WorkerFactoryMock(DataConverter::createDefault());

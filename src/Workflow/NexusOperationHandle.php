@@ -47,7 +47,7 @@ final class NexusOperationHandle
     {
         Awaiter::assertManaged();
 
-        return Awaiter::await($this->resultPromise, interruptOnCancel: false);
+        return Awaiter::await($this->resultPromise);
     }
 
     /**

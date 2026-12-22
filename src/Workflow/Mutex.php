@@ -43,7 +43,7 @@ final class Mutex
 
         $waiter = new Deferred();
         $this->waiters[] = $waiter;
-        Awaiter::await($waiter->promise(), interruptOnCancel: false);
+        Awaiter::await($waiter->promise());
 
         return $this;
     }

@@ -59,10 +59,7 @@ class NexusOperationStub implements NexusServiceStubInterface
     ): mixed {
         Awaiter::assertManaged();
 
-        return Awaiter::await(
-            $this->executeAsync($operation, $args, $returnType, $nexusHeaders),
-            interruptOnCancel: false,
-        );
+        return Awaiter::await($this->executeAsync($operation, $args, $returnType, $nexusHeaders));
     }
 
     public function executeAsync(
@@ -84,10 +81,7 @@ class NexusOperationStub implements NexusServiceStubInterface
     ): NexusOperationHandle {
         Awaiter::assertManaged();
 
-        return Awaiter::await(
-            $this->startAsync($operation, $args, $returnType, $nexusHeaders),
-            interruptOnCancel: false,
-        );
+        return Awaiter::await($this->startAsync($operation, $args, $returnType, $nexusHeaders));
     }
 
     public function startAsync(

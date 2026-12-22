@@ -92,7 +92,6 @@ class CancelPropagationTest extends TestCase
     ): void {
         $this->assertSame(
             [
-                'detached cleanup',
                 'detached cancellation observed',
                 'detached cancelled: true',
             ],

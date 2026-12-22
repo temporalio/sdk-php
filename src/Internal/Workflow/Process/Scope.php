@@ -71,7 +71,6 @@ class Scope implements CancellationScopeInterface, Destroyable
     private bool $ownsContext = true;
     private bool $skipInvalidArguments = false;
     private ?\Throwable $cancelReason = null;
-    private ?int $suspensionCancelID = null;
     private ?PromiseInterface $awaiting = null;
     private \WeakMap $scopes;
     private \WeakMap $owned;
@@ -192,7 +191,7 @@ class Scope implements CancellationScopeInterface, Destroyable
         $this->cancelReason = $reason;
 
         Facade::usingContext($this->scopeContext, function () use ($reason): void {
-            foreach ($this->orderedCancelHandlers() as $i => $handler) {
+            foreach ($this->onCancel as $i => $handler) {
                 $this->makeCurrent();
                 unset($this->onCancel[$i]);
                 $handler($reason);
@@ -228,7 +227,7 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     public function await(): mixed
     {
-        return Awaiter::await($this, interruptOnCancel: false);
+        return Awaiter::await($this);
     }
 
     public function then(
@@ -464,22 +463,7 @@ class Scope implements CancellationScopeInterface, Destroyable
             return;
         }
 
-        $this->nextPromise($suspended->promise, $suspended->interruptOnCancel);
-    }
-
-    private function orderedCancelHandlers(): array
-    {
-        $handlers = $this->onCancel;
-        $suspensionID = $this->suspensionCancelID;
-
-        if ($suspensionID === null || !isset($handlers[$suspensionID])) {
-            return $handlers;
-        }
-
-        $suspension = $handlers[$suspensionID];
-        unset($handlers[$suspensionID]);
-
-        return $handlers + [$suspensionID => $suspension];
+        $this->nextPromise($suspended->promise);
     }
 
     private function addOnCancel(callable $handler, bool $cancellable = true): int
@@ -503,7 +487,7 @@ class Scope implements CancellationScopeInterface, Destroyable
         return $id;
     }
 
-    private function nextPromise(PromiseInterface $promise, bool $interruptOnCancel): void
+    private function nextPromise(PromiseInterface $promise): void
     {
         if ($promise instanceof CancellationScopeInterface && $promise->isCancelled()) {
             $reason = FeatureFlags::$propagateCancellationToNewScopes && $promise instanceof self
@@ -513,38 +497,7 @@ class Scope implements CancellationScopeInterface, Destroyable
             return;
         }
 
-        $settled = false;
-        $cancelID = null;
-
-        if ($interruptOnCancel) {
-            $cancelID = $this->addOnCancel(function (?\Throwable $reason = null) use (&$settled): void {
-                if ($settled) {
-                    return;
-                }
-
-                $settled = true;
-                $this->handleError($reason ?? new CanceledFailure(''));
-            });
-            $this->suspensionCancelID = $cancelID;
-        }
-
-        $cleanup = function () use (&$cancelID): void {
-            if ($cancelID !== null) {
-                unset($this->onCancel[$cancelID]);
-                if ($this->suspensionCancelID === $cancelID) {
-                    $this->suspensionCancelID = null;
-                }
-                $cancelID = null;
-            }
-        };
-
-        $onFulfilled = function (mixed $result) use (&$settled, $cleanup): mixed {
-            if ($settled) {
-                return $result;
-            }
-
-            $settled = true;
-            $cleanup();
+        $onFulfilled = function (mixed $result): mixed {
             $this->defer(
                 function () use ($result): void {
                     $this->makeCurrent();
@@ -562,13 +515,7 @@ class Scope implements CancellationScopeInterface, Destroyable
             return $result;
         };
 
-        $onRejected = function (\Throwable $e) use (&$settled, $cleanup): void {
-            if ($settled) {
-                throw $e;
-            }
-
-            $settled = true;
-            $cleanup();
+        $onRejected = function (\Throwable $e): void {
             $this->defer(
                 function () use ($e): void {
                     if ($e instanceof TemporalFailure && !$e->hasOriginalStackTrace()) {

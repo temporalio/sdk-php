@@ -177,7 +177,10 @@ class InnerScopeCancelWorkflow
     #[WorkflowMethod('Harness_ChildWorkflow_CancelAbandon_InnerScopeCancel')]
     public function run(string $input): string
     {
-        $this->scope = Workflow::async(static function () use ($input): string {
+        $timer = null;
+        $this->scope = Workflow::async(static function () use ($input, &$timer): string {
+            $timer = Workflow::async(static fn() => Workflow::timer(5));
+
             /** @see ChildWorkflow */
             $stub = Workflow::newUntypedChildWorkflowStub(
                 'Harness_ChildWorkflow_CancelAbandon_Child',
@@ -193,7 +196,7 @@ class InnerScopeCancelWorkflow
 
         try {
             Workflow::race([
-                Workflow::async(static fn() => Workflow::timer(5)),
+                $timer,
                 $this->scope,
             ]);
             return 'timer';

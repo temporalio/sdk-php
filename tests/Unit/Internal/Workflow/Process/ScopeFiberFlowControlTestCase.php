@@ -63,12 +63,12 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         $this->flush();
 
         self::assertSame(
-            ['child suspended', 'child cleanup', 'parent observed cancellation'],
+            ['child suspended', 'parent observed cancellation', 'child cleanup'],
             $log,
         );
     }
 
-    public function testSuspendingInsideFinallyOfACancelledScopeIsInterrupted(): void
+    public function testSuspendingInsideFinallyOfACancelledScopeWaitsForThePromise(): void
     {
         $log = [];
         $gate = new Deferred();
@@ -101,8 +101,8 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         $gate->resolve(null);
         $this->flush();
 
-        self::assertSame(['cleanup started', 'cleanup finished'], $log);
-        self::assertInstanceOf(CanceledFailure::class, $cleanupFailure);
+        self::assertSame(['cleanup started', 'cleanup awaited', 'cleanup finished'], $log);
+        self::assertNull($cleanupFailure);
     }
 
     public function testForeignFiberSuspensionFailsTheScope(): void
@@ -213,9 +213,7 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         });
         $this->flush();
 
-        self::assertContains('inner cleanup', $log);
-        self::assertContains('outer cleanup', $log);
-        self::assertSame('parent observed cancellation', $log[\count($log) - 1]);
+        self::assertSame(['parent observed cancellation', 'inner cleanup', 'outer cleanup'], $log);
     }
 
     public function testDetachedScopeIgnoresParentCancellationButHonoursItsOwn(): void

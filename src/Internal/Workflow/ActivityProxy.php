@@ -119,7 +119,7 @@ final class ActivityProxy extends Proxy
                 )
             );
 
-        return Awaiter::await($result, interruptOnCancel: false);
+        return Awaiter::await($result);
     }
 
     private function findPrototypeByHandlerNameOrFail(string $name): ActivityPrototype

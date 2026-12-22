@@ -34,7 +34,7 @@ final class Awaiter
      * @param PromiseInterface<T> $promise
      * @return T
      */
-    public static function await(PromiseInterface $promise, bool $interruptOnCancel = true): mixed
+    public static function await(PromiseInterface $promise): mixed
     {
         self::assertManaged();
 
@@ -42,7 +42,7 @@ final class Awaiter
 
         try {
             /** @var T $result */
-            $result = \Fiber::suspend(new FiberSuspension($promise, $interruptOnCancel));
+            $result = \Fiber::suspend(new FiberSuspension($promise));
             return $result;
         } finally {
             Workflow::setCurrentContext($context);

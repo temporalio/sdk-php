@@ -59,7 +59,6 @@ final class DeferredFiberTestCase extends TestCase
         $suspension = $fiber->start();
         self::assertInstanceOf(FiberSuspension::class, $suspension);
         self::assertSame($deferred->promise(), $suspension->promise);
-        self::assertTrue($suspension->interruptOnCancel);
         self::assertTrue($fiber->isSuspended());
 
         self::assertNull($fiber->resume('ready'));

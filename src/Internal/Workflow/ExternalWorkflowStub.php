@@ -45,7 +45,7 @@ final class ExternalWorkflowStub implements ExternalWorkflowStubInterface
     {
         Awaiter::assertManaged();
 
-        Awaiter::await($this->signalAsync($name, $args), interruptOnCancel: false);
+        Awaiter::await($this->signalAsync($name, $args));
     }
 
     public function signalAsync(string $name, array $args = []): PromiseInterface
@@ -81,7 +81,7 @@ final class ExternalWorkflowStub implements ExternalWorkflowStubInterface
     {
         Awaiter::assertManaged();
 
-        Awaiter::await($this->cancelAsync($reason), interruptOnCancel: false);
+        Awaiter::await($this->cancelAsync($reason));
     }
 
     public function cancelAsync(?string $reason = null): PromiseInterface

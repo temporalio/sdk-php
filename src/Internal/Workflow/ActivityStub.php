@@ -65,10 +65,7 @@ final class ActivityStub implements ActivityStubInterface
     ): mixed {
         Awaiter::assertManaged();
 
-        return Awaiter::await(
-            $this->executeAsync($name, $args, $returnType, $isLocalActivity),
-            interruptOnCancel: false,
-        );
+        return Awaiter::await($this->executeAsync($name, $args, $returnType, $isLocalActivity));
     }
 
     public function executeAsync(

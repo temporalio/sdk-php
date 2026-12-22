@@ -29,7 +29,6 @@ use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\Transport\Command\RequestInterface;
 use Temporal\Workflow;
-use Temporal\Workflow\ChildWorkflowCancellationType;
 use Temporal\Workflow\ChildWorkflowOptions;
 use Temporal\Workflow\ChildWorkflowStubInterface;
 use Temporal\Workflow\ParentClosePolicy;
@@ -74,7 +73,7 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
         $this->assertStarted();
         Awaiter::assertManaged();
 
-        return Awaiter::await($this->getExecutionAsync(), interruptOnCancel: false);
+        return Awaiter::await($this->getExecutionAsync());
     }
 
     public function getExecutionAsync(): PromiseInterface
@@ -88,7 +87,7 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
     {
         Awaiter::assertManaged();
 
-        return Awaiter::await($this->startAsync(...$args), interruptOnCancel: false);
+        return Awaiter::await($this->startAsync(...$args));
     }
 
     public function startAsync(...$args): PromiseInterface
@@ -150,7 +149,7 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
         $this->assertStarted();
         Awaiter::assertManaged();
 
-        return Awaiter::await($this->getResultAsync($returnType), $this->reportsCancellationImmediately());
+        return Awaiter::await($this->getResultAsync($returnType));
     }
 
     public function getResultAsync($returnType = null): PromiseInterface
@@ -170,7 +169,7 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
     {
         Awaiter::assertManaged();
 
-        return Awaiter::await($this->executeAsync($args, $returnType), $this->reportsCancellationImmediately());
+        return Awaiter::await($this->executeAsync($args, $returnType));
     }
 
     public function executeAsync(array $args = [], $returnType = null): PromiseInterface
@@ -188,7 +187,7 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
         $this->assertStarted();
         Awaiter::assertManaged();
 
-        Awaiter::await($this->signalAsync($name, $args), interruptOnCancel: false);
+        Awaiter::await($this->signalAsync($name, $args));
     }
 
     public function signalAsync(string $name, array $args = []): PromiseInterface
@@ -234,11 +233,6 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
         \assert($context instanceof WorkflowContext);
 
         return $context->generateChildWorkflowId();
-    }
-
-    private function reportsCancellationImmediately(): bool
-    {
-        return $this->options->cancellationType !== ChildWorkflowCancellationType::WAIT_CANCELLATION_COMPLETED;
     }
 
     private function resolveNamespace(): string

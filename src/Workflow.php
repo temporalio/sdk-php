@@ -618,10 +618,7 @@ final class Workflow extends Facade
     public static function getVersion(string $changeId, int $minSupported, int $maxSupported): int
     {
         Awaiter::assertManaged();
-        return Awaiter::await(
-            self::getCurrentContext()->getVersion($changeId, $minSupported, $maxSupported),
-            interruptOnCancel: false,
-        );
+        return Awaiter::await(self::getCurrentContext()->getVersion($changeId, $minSupported, $maxSupported));
     }
 
     /**
@@ -653,10 +650,7 @@ final class Workflow extends Facade
     {
         Awaiter::assertManaged();
         /** @psalm-suppress TooManyArguments */
-        return Awaiter::await(
-            self::getCurrentContext()->sideEffect($value, $options),
-            interruptOnCancel: false,
-        );
+        return Awaiter::await(self::getCurrentContext()->sideEffect($value, $options));
     }
 
     /**
@@ -688,10 +682,7 @@ final class Workflow extends Facade
     public static function timer($interval, ?TimerOptions $options = null): void
     {
         Awaiter::assertManaged();
-        Awaiter::await(
-            self::getCurrentContext()->timer($interval, $options),
-            interruptOnCancel: false,
-        );
+        Awaiter::await(self::getCurrentContext()->timer($interval, $options));
     }
 
     /**
@@ -733,10 +724,7 @@ final class Workflow extends Facade
         ?ContinueAsNewOptions $options = null,
     ): mixed {
         Awaiter::assertManaged();
-        return Awaiter::await(
-            self::getCurrentContext()->continueAsNew($type, $args, $options),
-            interruptOnCancel: false,
-        );
+        return Awaiter::await(self::getCurrentContext()->continueAsNew($type, $args, $options));
     }
 
     /**
@@ -835,10 +823,7 @@ final class Workflow extends Facade
         mixed $returnType = null,
     ): mixed {
         Awaiter::assertManaged();
-        return Awaiter::await(
-            self::getCurrentContext()->executeChildWorkflow($type, $args, $options, $returnType),
-            interruptOnCancel: false,
-        );
+        return Awaiter::await(self::getCurrentContext()->executeChildWorkflow($type, $args, $options, $returnType));
     }
 
     /**
@@ -1029,10 +1014,7 @@ final class Workflow extends Facade
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
     ): mixed {
         Awaiter::assertManaged();
-        return Awaiter::await(
-            self::getCurrentContext()->executeActivity($type, $args, $options, $returnType),
-            interruptOnCancel: false,
-        );
+        return Awaiter::await(self::getCurrentContext()->executeActivity($type, $args, $options, $returnType));
     }
 
     /**
@@ -1143,10 +1125,7 @@ final class Workflow extends Facade
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
     ): mixed {
         Awaiter::assertManaged();
-        return Awaiter::await(
-            self::getCurrentContext()->executeNexusOperation($operation, $args, $options, $returnType),
-            interruptOnCancel: false,
-        );
+        return Awaiter::await(self::getCurrentContext()->executeNexusOperation($operation, $args, $options, $returnType));
     }
 
     /**
@@ -1259,7 +1238,7 @@ final class Workflow extends Facade
         Awaiter::assertManaged();
         $context = self::getCurrentContext();
 
-        return Awaiter::await($context->uuid(), interruptOnCancel: false);
+        return Awaiter::await($context->uuid());
     }
 
     /**
@@ -1270,7 +1249,7 @@ final class Workflow extends Facade
         Awaiter::assertManaged();
         $context = self::getCurrentContext();
 
-        return Awaiter::await($context->uuid4(), interruptOnCancel: false);
+        return Awaiter::await($context->uuid4());
     }
 
     /**
@@ -1285,7 +1264,7 @@ final class Workflow extends Facade
         Awaiter::assertManaged();
         $context = self::getCurrentContext();
 
-        return Awaiter::await($context->uuid7($dateTime), interruptOnCancel: false);
+        return Awaiter::await($context->uuid7($dateTime));
     }
 
     /**
@@ -1307,10 +1286,12 @@ final class Workflow extends Facade
             $mutex->lock();
 
             try {
-                $result = $callable();
-                return $result instanceof PromiseInterface
-                    ? Awaiter::await($result)
-                    : $result;
+                return Workflow::async(static function () use ($callable): mixed {
+                    $result = $callable();
+                    return $result instanceof PromiseInterface
+                        ? Awaiter::await($result)
+                        : $result;
+                })->await();
             } finally {
                 $mutex->unlock();
             }

@@ -130,7 +130,7 @@ final class ScopeFiberLifecycleTestCase extends TestCase
      * @param \Closure(): never $suspend
      */
     #[DataProvider('pendingSuspensionProvider')]
-    public function testCancelledPendingScopeSettlesAndAwaitReceivesCanceledFailure(
+    public function testCancelledPendingScopeStaysPendingAndAwaitReceivesCanceledFailure(
         \Closure $suspend,
     ): void {
         $child = null;
@@ -171,7 +171,7 @@ final class ScopeFiberLifecycleTestCase extends TestCase
 
         self::assertInstanceOf(CancellationScopeInterface::class, $child);
         self::assertTrue($child->isCancelled());
-        self::assertInstanceOf(CanceledFailure::class, $childFailure);
+        self::assertNull($childFailure);
         self::assertInstanceOf(CanceledFailure::class, $awaitFailure);
         self::assertSame('root completed', $rootResult);
     }

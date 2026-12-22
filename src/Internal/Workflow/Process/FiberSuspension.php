@@ -23,6 +23,5 @@ final class FiberSuspension
 {
     public function __construct(
         public readonly PromiseInterface $promise,
-        public readonly bool $interruptOnCancel,
     ) {}
 }

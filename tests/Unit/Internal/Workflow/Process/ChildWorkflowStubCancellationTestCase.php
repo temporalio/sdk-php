@@ -39,11 +39,11 @@ final class ChildWorkflowStubCancellationTestCase extends TestCase
         self::assertNull($observed);
     }
 
-    public function testBlockingChildStubExecuteReportsTryCancelImmediately(): void
+    public function testBlockingChildStubExecuteWaitsForTheChildOutcomeOnTryCancel(): void
     {
         $observed = $this->executeChildAndCancel(ChildWorkflowCancellationType::TryCancel);
 
-        self::assertSame('operator asked', $observed);
+        self::assertNull($observed);
     }
 
     private function executeChildAndCancel(ChildWorkflowCancellationType $type): ?string
