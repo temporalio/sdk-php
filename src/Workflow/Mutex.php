@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Temporal\Workflow;
 
 use React\Promise\Deferred;
+use React\Promise\PromiseInterface;
 use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Promise;
 
@@ -39,17 +40,24 @@ final class Mutex
     public function lock(): self
     {
         Awaiter::assertManaged();
+        Awaiter::await($this->lockAsync());
 
+        return $this;
+    }
+
+    /**
+     * @return PromiseInterface<self> A promise that resolves when the lock is acquired.
+     */
+    public function lockAsync(): PromiseInterface
+    {
         if ($this->tryLock()) {
-            Awaiter::await(Promise::resolve($this));
-            return $this;
+            return Promise::resolve($this);
         }
 
         $waiter = new Deferred();
         $this->waiters[] = $waiter;
-        Awaiter::await($waiter->promise());
 
-        return $this;
+        return $waiter->promise();
     }
 
     /**

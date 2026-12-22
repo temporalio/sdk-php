@@ -45,7 +45,7 @@ class SagaWorkflow
 
             $simple->fail();
         } catch (\Throwable $e) {
-            $saga->compensate()->await();
+            $saga->compensate();
             throw $e;
         }
     }

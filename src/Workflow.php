@@ -1269,6 +1269,19 @@ final class Workflow extends Facade
      * Run a function when the mutex is released.
      * The mutex is locked for the duration of the function.
      *
+     * @template T
+     * @param Mutex $mutex Mutex name or instance.
+     * @param callable(): T $callable Function to run.
+     *
+     * @return T
+     */
+    public static function runLocked(Mutex $mutex, callable $callable): mixed
+    {
+        Awaiter::assertManaged();
+        return Awaiter::await(self::runLockedAsync($mutex, $callable));
+    }
+
+    /**
      * Note that calling the method creates a non-detached asynchronous context {@see Workflow::async()}.
      * Closing the context using the `cancel()` method will reject the returned promise with a {@see CanceledFailure}.
      *
@@ -1278,7 +1291,7 @@ final class Workflow extends Facade
      *
      * @return CancellationScopeInterface<T>
      */
-    public static function runLocked(Mutex $mutex, callable $callable): CancellationScopeInterface
+    public static function runLockedAsync(Mutex $mutex, callable $callable): CancellationScopeInterface
     {
         $scope = null;
 

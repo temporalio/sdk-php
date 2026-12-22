@@ -72,7 +72,7 @@ class TestWorkflow
         $result = null;
         $exception = null;
         try {
-            $result = ($this->scope = Workflow::runLocked($this->mutex, $this->runLocked(...)))->await();
+            $result = ($this->scope = Workflow::runLockedAsync($this->mutex, $this->runLocked(...)))->await();
         } catch (\Throwable $e) {
             $exception = $e::class;
         }
@@ -80,7 +80,7 @@ class TestWorkflow
         $trailed = false;
         Workflow::await(
             fn() => $this->exit,
-            Workflow::runLocked($this->mutex, static function () use (&$trailed): void {
+            Workflow::runLockedAsync($this->mutex, static function () use (&$trailed): void {
                 $trailed = true;
             }),
         );
@@ -109,7 +109,7 @@ class TestWorkflow
     private function runLocked(): bool
     {
         // Permanently lock mutex
-        Workflow::runLocked($this->mutex, function (): void {
+        Workflow::runLockedAsync($this->mutex, function (): void {
             $this->unlocked = true;
             Workflow::await(static fn() => false);
         });

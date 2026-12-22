@@ -201,7 +201,7 @@ final class ScopeFiberFlowControlTestCase extends TestCase
                 });
             });
 
-            $saga->compensate()->await();
+            $saga->compensateAsync()->await();
             $log[] = 'compensated';
 
             return 'done';
@@ -229,7 +229,7 @@ final class ScopeFiberFlowControlTestCase extends TestCase
                 return $job;
             });
 
-            $saga->compensate()->await();
+            $saga->compensateAsync()->await();
             $log[] = 'compensated';
         });
         $this->flush();
@@ -250,7 +250,7 @@ final class ScopeFiberFlowControlTestCase extends TestCase
                 Workflow::getCurrentContext()->timer(2);
             });
             $saga->addCompensation(static fn(): PromiseInterface => resolve(42));
-            $compensation = $saga->compensate();
+            $compensation = $saga->compensateAsync();
 
             Workflow::async(static function (): void {
                 Workflow::await(resolve(1));
@@ -409,6 +409,148 @@ final class ScopeFiberFlowControlTestCase extends TestCase
             'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. This one was called from a promise callback or another unmanaged context.',
             $callbackFailure->getMessage(),
         );
+    }
+
+    public function testAsyncDetachedInsideACatchCallbackStartsAScope(): void
+    {
+        $gate = new Deferred();
+
+        $this->startRoot(static function () use ($gate): void {
+            Workflow::async(static function () use ($gate): void {
+                Workflow::await($gate->promise());
+                throw new \RuntimeException('failed');
+            })->catch(static fn(): CancellationScopeInterface => Workflow::asyncDetached(
+                static fn() => Workflow::timer(9),
+            ));
+        });
+        $this->flush();
+        $gate->resolve(null);
+        $this->flush();
+
+        $options = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $options[] = [$command->getName(), $command->getOptions()];
+        }
+
+        self::assertSame([['NewTimer', ['ms' => 9000]]], $options);
+    }
+
+    public function testAsyncInsideAThenCallbackStartsAScope(): void
+    {
+        $gate = new Deferred();
+
+        $this->startRoot(static function () use ($gate): void {
+            Workflow::async(static fn(): mixed => Workflow::await($gate->promise()))->then(static fn(): CancellationScopeInterface => Workflow::async(
+                static fn() => Workflow::timer(9),
+            ));
+        });
+        $this->flush();
+        $gate->resolve(null);
+        $this->flush();
+
+        $options = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $options[] = [$command->getName(), $command->getOptions()];
+        }
+
+        self::assertSame([['NewTimer', ['ms' => 9000]]], $options);
+    }
+
+    public function testSagaCompensateWaitsForTheCompensations(): void
+    {
+        $gate = new Deferred();
+        $log = [];
+
+        $this->startRoot(static function () use ($gate, &$log): void {
+            $saga = new Saga();
+            $saga->addCompensation(static function () use ($gate, &$log): void {
+                Workflow::await($gate->promise());
+                $log[] = 'compensated';
+            });
+            $saga->compensate();
+            $log[] = 'after compensate';
+        });
+        $this->flush();
+
+        self::assertSame([], $log);
+
+        $gate->resolve(null);
+        $this->flush();
+
+        self::assertSame(['compensated', 'after compensate'], $log);
+    }
+
+    public function testSagaCompensateAsyncReturnsTheScopeBeforeTheCompensationsComplete(): void
+    {
+        $gate = new Deferred();
+        $log = [];
+
+        $this->startRoot(static function () use ($gate, &$log): void {
+            $saga = new Saga();
+            $saga->addCompensation(static function () use ($gate, &$log): void {
+                Workflow::await($gate->promise());
+                $log[] = 'compensated';
+            });
+            $log[] = $saga->compensateAsync() instanceof CancellationScopeInterface;
+        });
+        $this->flush();
+
+        self::assertSame([true], $log);
+
+        $gate->resolve(null);
+        $this->flush();
+
+        self::assertSame([true, 'compensated'], $log);
+    }
+
+    public function testAsyncLeavesTheChildContextCurrentByDefault(): void
+    {
+        $gate = new Deferred();
+        $second = null;
+
+        $this->startRoot(static function () use ($gate, &$second): void {
+            $first = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+            $second = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+            $first->cancel();
+        });
+        $this->flush();
+
+        self::assertTrue($second->isCancelled());
+    }
+
+    public function testAsyncRestoresTheCallerContextWhenScopeContextsAreIsolated(): void
+    {
+        FeatureFlags::$isolateScopeContexts = true;
+        $gate = new Deferred();
+        $second = null;
+
+        $this->startRoot(static function () use ($gate, &$second): void {
+            $first = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+            $second = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+            $first->cancel();
+        });
+        $this->flush();
+
+        self::assertFalse($second->isCancelled());
+    }
+
+    public function testResumeMakesTheOwnScopeContextCurrentByDefault(): void
+    {
+        $gate = new Deferred();
+        $resume = new Deferred();
+        $second = null;
+
+        $this->startRoot(static function () use ($gate, $resume, &$second): void {
+            $first = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+            Workflow::await($resume->promise());
+            $second = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+            $first->cancel();
+        });
+        $this->flush();
+        $resume->resolve(null);
+        $this->flush();
+
+        self::assertFalse($second->isCancelled());
     }
 
     public function testFailureInsideNestedScopesPropagatesToTheOutermostAwait(): void
@@ -749,6 +891,7 @@ final class ScopeFiberFlowControlTestCase extends TestCase
     {
         FeatureFlags::$readOnlyWorkflowCallbacks = true;
         FeatureFlags::$cancelDetachedScopesExplicitly = false;
+        FeatureFlags::$isolateScopeContexts = false;
         Workflow::setCurrentContext(null);
     }
 

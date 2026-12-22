@@ -110,4 +110,10 @@ final class FeatureFlags
      * @since SDK 2.23.0
      */
     public static bool $cancelDetachedScopesExplicitly = false;
+
+    /**
+     * @experimental
+     * @since SDK 2.23.0
+     */
+    public static bool $isolateScopeContexts = false;
 }
