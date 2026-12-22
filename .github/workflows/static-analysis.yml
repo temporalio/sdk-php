@@ -69,3 +69,46 @@ jobs:
 
       - name: 🔍 Run Tests
         run: composer test:arch
+
+  mago:
+    permissions:
+      contents: read
+    name: Mago (PHP ${{ matrix.php }}, OS ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        php: [8.3]
+        os: [ubuntu-latest]
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Set up PHP ${{ matrix.php }}
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: dom
+
+      - name: Check Out Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Install dependencies with composer
+        uses: ramsey/composer-install@5c2bcf28d7b060ef3c601d7b476d5430a7b46c27 # v4
+        with:
+          dependency-versions: ${{ matrix.dependencies }}
+
+      - name: 🔍 Lint
+        run: composer mago:lint
+
+      - name: 🔍 Analyze
+        if: success() || failure()
+        run: composer mago:analyze
+
+      - name: 🔍 Guard
+        if: success() || failure()
+        run: composer mago:guard
+
+      - name: 🔍 Format
+        if: success() || failure()
+        run: composer mago:format
