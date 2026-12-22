@@ -13,7 +13,7 @@ use Temporal\WorkerFactory;
 
 final class WorkerFactoryLoopTestCase extends TestCase
 {
-    public function testQueryAndFinallyLayersAreWithheldWhileAManagedFiberIsCurrent(): void
+    public function testFinallyLayerIsWithheldWhileAManagedFiberIsCurrent(): void
     {
         $drained = [];
         $factory = $this->factory();
@@ -38,7 +38,7 @@ final class WorkerFactoryLoopTestCase extends TestCase
             Awaiter::unregister($fiber);
         }
 
-        self::assertSame([LoopInterface::ON_TICK], $drained);
+        self::assertSame([LoopInterface::ON_QUERY, LoopInterface::ON_TICK], $drained);
     }
 
     public function testEveryLayerIsDrainedOutsideAManagedFiber(): void

@@ -117,10 +117,113 @@ These APIs do not wait. They return a scope or a promise:
   `ChildWorkflowStubInterface::executeAsync()`, `startAsync()`, `getExecutionAsync()`, `getResultAsync()`, `signalAsync()`,
   `ExternalWorkflowStubInterface::signalAsync()`, `cancelAsync()`,
   `NexusServiceStubInterface::executeAsync()`, `startAsync()` and `NexusOperationHandle::getResultAsync()`.
-- The methods of `WorkflowContextInterface` that send a command or wait return promises, for example `timer()`, `sideEffect()`, `getVersion()` and `await()`. The `Temporal\Workflow` facade waits for them.
+- The methods of `WorkflowContextInterface` that wait return promises, for example `timer()`, `sideEffect()`, `getVersion()` and `await()`. The `Temporal\Workflow` facade waits for them.
 
 To wait for a scope or a promise, use `Workflow::await()` or `$scope->await()`.
 `Workflow::runLocked()` waits and returns the result of the callable. `Saga::compensate()` waits until the compensations complete.
+
+#### Migration rules
+
+Replace `yield $this->helper()` with `Workflow::async(fn() => $this->helper())->await()` when the command order must stay the same as before.
+A plain call of the helper sends the commands of other scopes in a different order:
+
+```php
+// Before
+$result = yield $this->helper();
+
+// After
+$result = Workflow::async(fn() => $this->helper())->await();
+```
+
+For parallel activities, `executeAsync()` and `Workflow::all()` give the same commands as before.
+`Workflow::all([Workflow::async(...)])` adds one loop step for each scope:
+
+```php
+// Before
+[$first, $second] = yield Promise::all([
+    $this->activity->first(),
+    $this->activity->second(),
+]);
+
+// After
+$stub = Workflow::newUntypedActivityStub($options);
+[$first, $second] = Workflow::all([
+    $stub->executeAsync('First'),
+    $stub->executeAsync('Second'),
+]);
+```
+
+The typed proxies of child workflows, external workflows and activities wait for the result.
+To send a signal without a wait, or to start a child workflow and then signal it,
+use `startAsync()`, `executeAsync()` or `signalAsync()` of an untyped stub, or put the call in `Workflow::async()`:
+
+```php
+// Before
+$ext->ping(1);
+$result = $child->run();
+yield $child->unblock('unblock');
+return yield $result;
+
+// After
+Workflow::async(fn() => $ext->ping(1));
+$result = Workflow::async(fn() => $child->run());
+$child->unblock('unblock');
+return $result->await();
+```
+
+If a `Workflow::runLocked()` callable returned a promise before, return the promise of `executeAsync()`.
+The callable runs in a nested scope. The outer scope waits for a returned promise, as before. A wait inside the callable adds one loop step:
+
+```php
+// Before
+yield Workflow::runLocked($mutex, fn() => $this->activity->first());
+
+// After
+$stub = Workflow::newUntypedActivityStub($options);
+Workflow::runLocked($mutex, fn() => $stub->executeAsync('First'));
+```
+
+Do not give the results of sync calls to `Promise::all()`, `Promise::any()` or `Promise::race()`.
+The calls run in sequence before the combinator starts. Put each call in `Workflow::async()` and use `Workflow::all()`, `Workflow::any()` or `Workflow::race()`:
+
+```php
+// Before
+$winner = yield Promise::race([$this->activity->first(), $this->activity->second()]);
+
+// After
+$winner = Workflow::race([
+    Workflow::async(fn() => $this->activity->first()),
+    Workflow::async(fn() => $this->activity->second()),
+]);
+```
+
+Replace `yield $scope` with `$scope->await()`:
+
+```php
+// Before
+$result = yield $scope;
+
+// After
+$result = $scope->await();
+```
+
+A generator helper that you call without `yield` does not run. Remove its `\Generator` return type and its `yield` keywords:
+
+```php
+// Before
+private function helper(): \Generator
+{
+    return yield $this->activity->first();
+}
+
+// After
+private function helper(): string
+{
+    return $this->activity->first();
+}
+```
+
+A `scoped` OpenTelemetry span in `handleUpdate` stays active while the fiber of the update is suspended.
 
 A suspended Fiber uses about 17 KB of heap and 33 KB of RSS. A suspended generator uses about 0.8 KB.
 Set `memory_limit` and the workflow cache size (`temporal.cache_size` in the RoadRunner config) to match.

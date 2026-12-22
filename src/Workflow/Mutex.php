@@ -9,17 +9,6 @@ use React\Promise\PromiseInterface;
 use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Promise;
 
-/**
- * Use the mutex as an await condition when the Workflow should continue only
- * after the current owner releases it.
- *
- * ```
- *  $this->mutex = new Mutex();
- *
- *  // Continue only when the lock is released
- *  Workflow::await($this->mutex);
- * ```
- */
 final class Mutex
 {
     private bool $locked = false;

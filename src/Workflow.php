@@ -275,15 +275,6 @@ final class Workflow extends Facade
     }
 
     /**
-     * Suspend until all workflow tasks complete.
-     *
-     * ```php
-     *  [$first, $second] = Workflow::all([
-     *      Workflow::async(fn() => Workflow::executeActivity('first')),
-     *      Workflow::async(fn() => Workflow::executeActivity('second')),
-     *  ]);
-     * ```
-     *
      * @template T
      * @param iterable<array-key, PromiseInterface<T>|T> $tasks
      * @return array<array-key, T>
@@ -295,8 +286,6 @@ final class Workflow extends Facade
     }
 
     /**
-     * Suspend until the first workflow task completes successfully.
-     *
      * @template T
      * @param iterable<array-key, PromiseInterface<T>|T> $tasks
      * @return T
@@ -308,8 +297,6 @@ final class Workflow extends Facade
     }
 
     /**
-     * Suspend until the first workflow task settles, whether it is fulfilled or rejected.
-     *
      * @template T
      * @param iterable<array-key, PromiseInterface<T>|T> $tasks
      * @return T
@@ -783,9 +770,6 @@ final class Workflow extends Facade
      *  }
      * ```
      *
-     * For untyped child workflows, pass the expected result type explicitly
-     * when it cannot be inferred from a PHP workflow contract.
-     *
      * ```php
      *  // External child workflow handler method with a native return type-hint
      *  public function handle(): int
@@ -894,8 +878,6 @@ final class Workflow extends Facade
      *  }
      * ```
      *
-     * To start an abandoned child workflow, call `start()`:
-     *
      * ```php
      *  #[WorkflowMethod]
      *  public function handler()
@@ -984,20 +966,6 @@ final class Workflow extends Facade
      *  {
      *      $result1 = Workflow::executeActivity('activityName');
      *      $result2 = Workflow::executeActivity('anotherActivityName');
-     *  }
-     * ```
-     *
-     * Run independent activities concurrently by putting each direct call in
-     * an async scope and waiting for all scopes:
-     *
-     * ```php
-     *  #[WorkflowMethod]
-     *  public function handler(string $existingWorkflowId)
-     *  {
-     *      [$first, $second] = Workflow::all([
-     *          Workflow::async(fn() => Workflow::executeActivity('activityName')),
-     *          Workflow::async(fn() => Workflow::executeActivity('anotherActivityName')),
-     *      ]);
      *  }
      * ```
      *
