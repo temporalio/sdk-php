@@ -116,7 +116,7 @@ class Scope implements CancellationScopeInterface, Destroyable
      */
     public function start(MethodHandler|\Closure $handler, ValuesInterface $values, bool $deferred): void
     {
-        $this->coroutine = DeferredFiber::fromHandler($handler, $values, $this->scopeContext)
+        $this->coroutine = DeferredFiber::fromHandler($handler, $values)
             ->catch($this->onException(...));
 
         $deferred
@@ -394,7 +394,7 @@ class Scope implements CancellationScopeInterface, Destroyable
     {
         $this->skipInvalidArguments = true;
 
-        return DeferredFiber::fromHandler($handler(...), $values, $this->scopeContext)
+        return DeferredFiber::fromHandler($handler(...), $values)
             ->catch($this->onSignalOrUpdateException(...));
     }
 

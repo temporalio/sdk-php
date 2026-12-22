@@ -27,7 +27,6 @@ final class DeferredFiberTestCase extends TestCase
                 return 42;
             },
             EncodedValues::empty(),
-            $this->context(),
         );
 
         self::assertFalse($called);
@@ -40,8 +39,8 @@ final class DeferredFiberTestCase extends TestCase
 
     public function testHandlerThatReturnsGivesItsFiberToTheNextHandler(): void
     {
-        $first = DeferredFiber::fromHandler(static fn(): ?\Fiber => \Fiber::getCurrent(), EncodedValues::empty(), $this->context());
-        $second = DeferredFiber::fromHandler(static fn(): ?\Fiber => \Fiber::getCurrent(), EncodedValues::empty(), $this->context());
+        $first = DeferredFiber::fromHandler(static fn(): ?\Fiber => \Fiber::getCurrent(), EncodedValues::empty());
+        $second = DeferredFiber::fromHandler(static fn(): ?\Fiber => \Fiber::getCurrent(), EncodedValues::empty());
 
         $first->start();
         $second->start();
@@ -62,9 +61,9 @@ final class DeferredFiberTestCase extends TestCase
                 return \strtoupper($value);
             },
             EncodedValues::empty(),
-            $context,
         );
 
+        Workflow::setCurrentContext($context);
         $suspension = $fiber->start();
         self::assertInstanceOf(FiberSuspension::class, $suspension);
         self::assertSame($deferred->promise(), $suspension->promise);
@@ -91,9 +90,9 @@ final class DeferredFiberTestCase extends TestCase
                 return 'not-thrown';
             },
             EncodedValues::empty(),
-            $this->context(),
         );
 
+        Workflow::setCurrentContext($this->context());
         self::assertInstanceOf(FiberSuspension::class, $fiber->start());
         self::assertNull($fiber->throw($expected));
         self::assertSame('rejected', $fiber->getReturn());
@@ -106,7 +105,6 @@ final class DeferredFiberTestCase extends TestCase
         $fiber = DeferredFiber::fromHandler(
             static fn() => throw $expected,
             EncodedValues::empty(),
-            $this->context(),
         )->catch(static function (\Throwable $e) use (&$caught): void {
             $caught[] = $e;
         });
@@ -128,7 +126,6 @@ final class DeferredFiberTestCase extends TestCase
                 yield 1;
             })(),
             EncodedValues::empty(),
-            $this->context(),
         );
 
         $this->expectException(InvalidSuspendException::class);
@@ -142,7 +139,6 @@ final class DeferredFiberTestCase extends TestCase
         $fiber = DeferredFiber::fromHandler(
             static fn() => Promise::resolve(42),
             EncodedValues::empty(),
-            $this->context(),
         );
 
         $this->expectException(InvalidSuspendException::class);
@@ -156,7 +152,6 @@ final class DeferredFiberTestCase extends TestCase
         $fiber = DeferredFiber::fromHandler(
             static fn(): int => 42,
             EncodedValues::empty(),
-            $this->context(),
         );
 
         $this->expectException(\LogicException::class);
@@ -170,7 +165,6 @@ final class DeferredFiberTestCase extends TestCase
         $fiber = DeferredFiber::fromHandler(
             static fn(): int => 42,
             EncodedValues::empty(),
-            $this->context(),
         );
 
         $this->expectException(\LogicException::class);
@@ -184,7 +178,6 @@ final class DeferredFiberTestCase extends TestCase
         $fiber = DeferredFiber::fromHandler(
             static fn(): int => 42,
             EncodedValues::empty(),
-            $this->context(),
         );
 
         $fiber->start();

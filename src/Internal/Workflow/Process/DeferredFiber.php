@@ -16,7 +16,6 @@ use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Internal\Declaration\MethodHandler;
 use Temporal\Workflow;
-use Temporal\Workflow\WorkflowContextInterface;
 
 /**
  * @internal
@@ -47,16 +46,13 @@ final class DeferredFiber
     public static function fromHandler(
         MethodHandler|\Closure $handler,
         ValuesInterface $values,
-        WorkflowContextInterface $context,
     ): self {
         $self = new self();
         /** @psalm-suppress UnsupportedPropertyReferenceUsage */
         $returned = &$self->returned;
         /** @psalm-suppress UnsupportedPropertyReferenceUsage */
         $return = &$self->return;
-        $self->task = static function () use ($handler, $values, $context, &$returned, &$return): void {
-            Workflow::setCurrentContext($context);
-
+        $self->task = static function () use ($handler, $values, &$returned, &$return): void {
             try {
                 $result = $handler($values);
 
