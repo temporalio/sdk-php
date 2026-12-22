@@ -22,7 +22,10 @@ class SuspendingQueryTest extends TestCase
             $stub->query('suspending')?->getValue(0);
             self::fail('A suspending query handler must not succeed.');
         } catch (\Throwable $error) {
-            self::assertStringContainsString('Workflow calls that send commands are not allowed inside read-only callbacks.', self::chainMessage($error));
+            self::assertSame(
+                'workflow_process_handle_query: Workflow calls that send commands are not allowed inside read-only callbacks. (type: Temporal\\Exception\\IllegalStateException, retryable: true) (code: 3)',
+                $error->getPrevious()->getMessage(),
+            );
         } finally {
             $stub->signal('exit');
         }
@@ -43,17 +46,6 @@ class SuspendingQueryTest extends TestCase
 
         $stub->signal('exit');
         self::assertSame('done', $stub->getResult('string'));
-    }
-
-    private static function chainMessage(\Throwable $error): string
-    {
-        $messages = [];
-
-        for ($current = $error; $current !== null; $current = $current->getPrevious()) {
-            $messages[] = $current->getMessage();
-        }
-
-        return \implode(' | ', $messages);
     }
 }
 

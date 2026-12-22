@@ -83,8 +83,8 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         $this->startRoot(static fn() => $pending->promise());
 
         self::assertInstanceOf(InvalidSuspendException::class, $failure);
-        self::assertStringContainsString(
-            'Promise-returning workflow handlers are not supported',
+        self::assertSame(
+            'Promise-returning workflow handlers are not supported. Call direct workflow APIs, or await an async scope explicitly.',
             $failure->getMessage(),
         );
         self::assertSame(1, $closeCount);
@@ -104,8 +104,8 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         })());
 
         self::assertInstanceOf(InvalidSuspendException::class, $failure);
-        self::assertStringContainsString(
-            'Generator workflow handlers are no longer supported',
+        self::assertSame(
+            'Generator workflow handlers are no longer supported. Call Temporal workflow APIs directly instead of yielding them.',
             $failure->getMessage(),
         );
     }
@@ -259,7 +259,9 @@ final class ScopeFiberLifecycleTestCase extends TestCase
 
             self::assertNull($reference->get());
         } finally {
-            $gcWasEnabled and \gc_enable();
+            if ($gcWasEnabled) {
+                \gc_enable();
+            }
         }
     }
 

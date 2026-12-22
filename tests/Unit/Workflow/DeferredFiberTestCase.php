@@ -124,7 +124,7 @@ final class DeferredFiberTestCase extends TestCase
         );
 
         $this->expectException(InvalidSuspendException::class);
-        $this->expectExceptionMessage('Generator workflow handlers are no longer supported');
+        $this->expectExceptionMessage('Generator workflow handlers are no longer supported. Call Temporal workflow APIs directly instead of yielding them.');
 
         $fiber->start();
     }
@@ -138,7 +138,7 @@ final class DeferredFiberTestCase extends TestCase
         );
 
         $this->expectException(InvalidSuspendException::class);
-        $this->expectExceptionMessage('Promise-returning workflow handlers are not supported');
+        $this->expectExceptionMessage('Promise-returning workflow handlers are not supported. Call direct workflow APIs, or await an async scope explicitly.');
 
         $fiber->start();
     }
@@ -152,7 +152,7 @@ final class DeferredFiberTestCase extends TestCase
         );
 
         $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage('has not terminated');
+        $this->expectExceptionMessage('Cannot get the return value of a workflow Fiber that has not terminated.');
 
         $fiber->getReturn();
     }
@@ -166,7 +166,7 @@ final class DeferredFiberTestCase extends TestCase
         );
 
         $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage('not suspended');
+        $this->expectExceptionMessage('Cannot resume a workflow Fiber that is not suspended.');
 
         $fiber->resume(null);
     }
@@ -182,7 +182,7 @@ final class DeferredFiberTestCase extends TestCase
         $fiber->start();
 
         $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage('more than once');
+        $this->expectExceptionMessage('Cannot start a workflow Fiber more than once.');
 
         $fiber->start();
     }
@@ -192,7 +192,7 @@ final class DeferredFiberTestCase extends TestCase
         Workflow::setCurrentContext($this->context());
 
         $this->expectException(InvalidSuspendException::class);
-        $this->expectExceptionMessage('inside a managed workflow Fiber');
+        $this->expectExceptionMessage('Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. This one was called from a promise callback or another unmanaged context.');
 
         Awaiter::await(Promise::resolve(null));
     }

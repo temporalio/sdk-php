@@ -19,8 +19,6 @@ use Temporal\Workflow;
 use Temporal\Workflow\WorkflowContextInterface;
 
 /**
- * Lazily starts a workflow handler inside a managed Fiber.
- *
  * @internal
  * @psalm-internal Temporal
  * @psalm-suppress PropertyNotSetInConstructor
