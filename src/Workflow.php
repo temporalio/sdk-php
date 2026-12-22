@@ -1293,9 +1293,10 @@ final class Workflow extends Facade
      */
     public static function runLockedAsync(Mutex $mutex, callable $callable): CancellationScopeInterface
     {
-        $scope = null;
+        $lockScope = null;
+        $callableScope = null;
 
-        return Workflow::async(static function () use ($mutex, $callable, &$scope): mixed {
+        $lockScope = Workflow::async(static function () use ($mutex, $callable, &$lockScope, &$callableScope): mixed {
             $mutex->lock();
 
             try {
@@ -1317,13 +1318,27 @@ final class Workflow extends Facade
 
                 $result = \is_array($outcome) ? $outcome[0] : $scope->await()[0];
 
-                return $result instanceof PromiseInterface ? Awaiter::await($result) : $result;
+                if (!$result instanceof PromiseInterface) {
+                    return $result;
+                }
+
+                if ($lockScope instanceof CancellationScopeInterface) {
+                    self::forwardCancel($lockScope, $scope);
+                } else {
+                    $callableScope = $scope;
+                }
+
+                return Awaiter::await($result);
             } finally {
                 $mutex->unlock();
             }
-        })->onCancel(static function () use (&$scope): void {
-            $scope?->cancel();
         });
+
+        if ($callableScope !== null) {
+            self::forwardCancel($lockScope, $callableScope);
+        }
+
+        return $lockScope;
     }
 
     /**
@@ -1348,5 +1363,17 @@ final class Workflow extends Facade
     public static function getInstance(): object
     {
         return self::getCurrentContext()->getInstance();
+    }
+
+    private static function forwardCancel(CancellationScopeInterface $from, CancellationScopeInterface $to): void
+    {
+        if ($from->isCancelled()) {
+            $to->cancel();
+            return;
+        }
+
+        $from->onCancel(static function () use ($to): void {
+            $to->cancel();
+        });
     }
 }

@@ -13,6 +13,7 @@ use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\ExceptionInterceptor;
+use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
@@ -142,6 +143,57 @@ final class MutexTestCase extends TestCase
         $this->factory->tick();
 
         self::assertSame(['Cancel'], $this->queuedCommandNames());
+    }
+
+    public function testCancellingRunLockedRunsAUserCancelHookBeforeTheRequestCancel(): void
+    {
+        $scope = null;
+
+        $this->startRoot(static function () use (&$scope): void {
+            Workflow::getCurrentContext()->timer(9);
+            $scope = Workflow::runLockedAsync(
+                new Mutex(),
+                static fn(): PromiseInterface => Workflow::getCurrentContext()->timer(5),
+            );
+            $scope->onCancel(static function (): void {
+                Workflow::asyncDetached(static fn() => Workflow::timer(7));
+            });
+            $scope->catch(static fn(): null => null);
+            Workflow::await(static fn(): bool => false);
+        });
+        $this->flushConditions();
+        $this->pullQueuedCommands();
+
+        $scope->cancel();
+        $this->factory->tick();
+
+        self::assertSame(['NewTimer', 'Cancel'], $this->queuedCommandNames());
+    }
+
+    public function testRunLockedCancelledWhileWaitingForTheLockSendsNoRequestFromTheCallable(): void
+    {
+        $mutex = new Mutex();
+        $scope = null;
+        $error = null;
+
+        $this->startRoot(static function () use ($mutex, &$scope, &$error): void {
+            $mutex->tryLock();
+            $scope = Workflow::runLockedAsync(
+                $mutex,
+                static fn(): PromiseInterface => Workflow::getCurrentContext()->timer(5),
+            );
+            $scope->catch(static function (\Throwable $reason) use (&$error): void {
+                $error = $reason;
+            });
+            Workflow::await(static fn(): bool => false);
+        });
+        $this->factory->tick();
+        $scope->cancel();
+        $mutex->unlock();
+        $this->flushConditions();
+
+        self::assertSame([], $this->queuedCommandNames());
+        self::assertInstanceOf(CanceledFailure::class, $error);
     }
 
     public function testRunLockedReleasesTheMutexBeforeConditionsSeeTheSettledPromise(): void
