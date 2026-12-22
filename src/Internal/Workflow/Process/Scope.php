@@ -18,9 +18,9 @@ use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\TemporalFailure;
-use Temporal\Exception\InvalidArgumentException;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Interceptor\WorkflowInbound\UpdateInput;
+use Temporal\Internal\Declaration\Dispatcher\ArgumentsMismatchException;
 use Temporal\Internal\Declaration\MethodHandler;
 use Temporal\Internal\Promise\Abandoned;
 use Temporal\Internal\ServiceContainer;
@@ -559,7 +559,7 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     private function onSignalOrUpdateException(\Throwable $e): void
     {
-        if ($this->skipInvalidArguments && $e instanceof InvalidArgumentException) {
+        if ($this->skipInvalidArguments && $e instanceof ArgumentsMismatchException) {
             $this->skipInvalidArguments = false;
             $this->onResult(null);
             return;
