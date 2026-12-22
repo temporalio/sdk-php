@@ -96,6 +96,7 @@ final class RuntimeBuilder
         FeatureFlags::$propagateCancellationToNewScopes = true;
         FeatureFlags::$cancelDetachedScopesExplicitly = true;
         FeatureFlags::$isolateScopeContexts = true;
+        FeatureFlags::$skipOnlyArgumentBindingErrors = true;
     }
 
     /**

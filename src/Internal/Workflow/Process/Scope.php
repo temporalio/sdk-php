@@ -18,6 +18,7 @@ use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\TemporalFailure;
+use Temporal\Exception\InvalidArgumentException;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Interceptor\WorkflowInbound\UpdateInput;
 use Temporal\Internal\Declaration\Dispatcher\AutowiredPayloads;
@@ -612,13 +613,26 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     private function onSignalOrUpdateException(\Throwable $e): void
     {
-        if ($this->skipInvalidArguments && AutowiredPayloads::isArgumentError($e)) {
+        if ($this->skipInvalidArguments && $this->isSkippedHandlerError($e)) {
             $this->skipInvalidArguments = false;
             $this->onResult(null);
             return;
         }
 
         $this->onException($e);
+    }
+
+    private function isSkippedHandlerError(\Throwable $e): bool
+    {
+        if (AutowiredPayloads::isArgumentError($e)) {
+            return true;
+        }
+
+        if (FeatureFlags::$skipOnlyArgumentBindingErrors) {
+            return false;
+        }
+
+        return $e instanceof InvalidArgumentException || $e instanceof \TypeError;
     }
 
     private function onException(\Throwable $e): void

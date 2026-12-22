@@ -29,6 +29,7 @@ use Temporal\Internal\Workflow\Process\Scope;
 use Temporal\Internal\Workflow\ScopeContext;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
+use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\Logger\StderrLogger;
 use Temporal\Worker\Transport\Command\Server\SuccessResponse;
 use Temporal\Worker\Transport\Command\Server\TickInfo;
@@ -286,8 +287,39 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertTrue($finishedWhenReady);
     }
 
+    public function testSignalHandlerSkipsInvalidArgumentExceptionFromItsBodyByDefault(): void
+    {
+        $result = 'pending';
+        $this->root->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
+
+        $this->root->startSignal(static function (): never {
+            throw new InvalidArgumentException('rejected by the handler body');
+        }, EncodedValues::empty(), 'signal');
+
+        self::assertNull($result);
+    }
+
+    public function testSignalHandlerSkipsTypeErrorFromItsBodyByDefault(): void
+    {
+        $result = 'pending';
+        $this->root->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
+
+        $this->root->startSignal(
+            new MethodHandler(new class {}, new \ReflectionFunction(static fn(int $value): int => \strlen([]))),
+            EncodedValues::fromValues([1]),
+            'signal',
+        );
+
+        self::assertNull($result);
+    }
+
     public function testSignalHandlerFailsOnInvalidArgumentExceptionFromItsBody(): void
     {
+        FeatureFlags::$skipOnlyArgumentBindingErrors = true;
         $failure = null;
         $this->root->catch(static function (\Throwable $error) use (&$failure): void {
             $failure = $error;
@@ -303,6 +335,7 @@ final class ScopeFiberLifecycleTestCase extends TestCase
 
     public function testSignalHandlerFailsOnTypeErrorFromItsBody(): void
     {
+        FeatureFlags::$skipOnlyArgumentBindingErrors = true;
         $failure = null;
         $this->root->catch(static function (\Throwable $error) use (&$failure): void {
             $failure = $error;
@@ -435,6 +468,7 @@ final class ScopeFiberLifecycleTestCase extends TestCase
 
     protected function tearDown(): void
     {
+        FeatureFlags::$skipOnlyArgumentBindingErrors = false;
         Workflow::setCurrentContext(null);
     }
 
