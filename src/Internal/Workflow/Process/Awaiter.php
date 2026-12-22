@@ -28,6 +28,9 @@ final class Awaiter
     /** @var list<int|null> */
     private static array $running = [];
 
+    /** @var list<int|null> */
+    private static array $cancelling = [];
+
     private function __construct() {}
 
     /**
@@ -38,6 +41,13 @@ final class Awaiter
     public static function await(PromiseInterface $promise): mixed
     {
         self::assertManaged();
+
+        if (\in_array(\end(self::$running), self::$cancelling, true)) {
+            throw new InvalidSuspendException(
+                'Temporal workflow APIs that suspend execution cannot be called inside an onCancel handler. '
+                . 'Start the cleanup that must wait with Workflow::asyncDetached().',
+            );
+        }
 
         $context = Workflow::getCurrentContext();
 
@@ -86,6 +96,17 @@ final class Awaiter
     public static function leave(): void
     {
         \array_pop(self::$running);
+    }
+
+    public static function enterCancelHandlers(): void
+    {
+        $fiber = \Fiber::getCurrent();
+        self::$cancelling[] = $fiber === null ? null : \spl_object_id($fiber);
+    }
+
+    public static function leaveCancelHandlers(): void
+    {
+        \array_pop(self::$cancelling);
     }
 
     public static function register(\Fiber $fiber): void

@@ -198,7 +198,7 @@ class Scope implements CancellationScopeInterface, Destroyable
         $this->cancelled = true;
         $this->cancelReason = $reason;
 
-        Awaiter::enter(null);
+        Awaiter::enterCancelHandlers();
 
         try {
             Facade::usingContext($this->scopeContext(), function () use ($reason): void {
@@ -209,7 +209,7 @@ class Scope implements CancellationScopeInterface, Destroyable
                 }
             });
         } finally {
-            Awaiter::leave();
+            Awaiter::leaveCancelHandlers();
         }
     }
 
@@ -229,6 +229,10 @@ class Scope implements CancellationScopeInterface, Destroyable
             $scope->start($handler(...), EncodedValues::empty(), false);
         } finally {
             Workflow::setCurrentContext($savedContext);
+        }
+
+        if ($scope->closed) {
+            self::rethrowInvalidSuspend($scope);
         }
 
         return $scope;
@@ -457,6 +461,20 @@ class Scope implements CancellationScopeInterface, Destroyable
         return $keys;
     }
 
+    private static function rethrowInvalidSuspend(self $scope): void
+    {
+        $invalidSuspend = null;
+        $scope->catch(static function (\Throwable $e) use (&$invalidSuspend): void {
+            if ($e instanceof InvalidSuspendException) {
+                $invalidSuspend = $e;
+            }
+        });
+
+        if ($invalidSuspend !== null) {
+            throw $invalidSuspend;
+        }
+    }
+
     private function advance(mixed $suspended): void
     {
         $this->skipInvalidArguments = false;
@@ -496,13 +514,13 @@ class Scope implements CancellationScopeInterface, Destroyable
 
         if (FeatureFlags::$propagateCancellationToNewScopes && $this->cancelled && $cancellable) {
             $savedContext = Facade::getCurrentContext();
-            Awaiter::enter(null);
+            Awaiter::enterCancelHandlers();
 
             try {
                 $this->makeCurrent();
                 $handler($this->cancelReason);
             } finally {
-                Awaiter::leave();
+                Awaiter::leaveCancelHandlers();
                 Workflow::setCurrentContext($savedContext);
             }
 

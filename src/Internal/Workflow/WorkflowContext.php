@@ -77,6 +77,7 @@ use Temporal\Internal\Transport\Request\SignalExternalWorkflow;
 use Temporal\Internal\Transport\Request\UpsertMemo;
 use Temporal\Internal\Transport\Request\UpsertSearchAttributes;
 use Temporal\Internal\Transport\Request\UpsertTypedSearchAttributes;
+use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Internal\Workflow\Process\HandlerState;
 use Temporal\Promise;
 use Temporal\Worker\FeatureFlags;
@@ -223,16 +224,22 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
      */
     public function runReadOnly(callable $callback): mixed
     {
-        if ($this->inReadOnlyCallback || !FeatureFlags::$readOnlyWorkflowCallbacks) {
-            return $callback();
-        }
-
-        $this->inReadOnlyCallback = true;
+        Awaiter::enter(null);
 
         try {
-            return $callback();
+            if ($this->inReadOnlyCallback || !FeatureFlags::$readOnlyWorkflowCallbacks) {
+                return $callback();
+            }
+
+            $this->inReadOnlyCallback = true;
+
+            try {
+                return $callback();
+            } finally {
+                $this->inReadOnlyCallback = false;
+            }
         } finally {
-            $this->inReadOnlyCallback = false;
+            Awaiter::leave();
         }
     }
 
