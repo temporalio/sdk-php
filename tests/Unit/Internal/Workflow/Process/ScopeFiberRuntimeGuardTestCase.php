@@ -171,6 +171,31 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         self::assertNull($released->get());
     }
 
+    public function testScopeBodyStartsInTheContextThatTheConditionsLeft(): void
+    {
+        FeatureFlags::$readOnlyWorkflowCallbacks = false;
+        $this->startRoot(static function (): void {
+            $trigger = false;
+            $done = false;
+            Workflow::async(static function () use (&$trigger, &$done): void {
+                Workflow::await(static function () use (&$trigger, &$done): bool {
+                    if ($trigger && !$done) {
+                        $done = true;
+                        Workflow::asyncDetached(static fn() => Workflow::timer(100));
+                    }
+
+                    return false;
+                });
+            });
+            $trigger = true;
+            Workflow::async(static fn() => Workflow::timer(50))->cancel();
+            Workflow::await(static fn(): bool => false);
+        });
+        $this->flush();
+
+        self::assertSame(['NewTimer', 'NewTimer'], $this->queuedCommandNames());
+    }
+
     #[DataProvider('readOnlyCallbacksProvider')]
     public function testConditionThatSuspendsFailsTheWorkflow(bool $readOnlyCallbacks): void
     {
