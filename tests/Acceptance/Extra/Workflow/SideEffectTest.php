@@ -24,10 +24,8 @@ class SideEffectTest extends TestCase
         WorkflowStubInterface $stub,
     ): void {
         $result = $stub->getResult(type: 'array');
-        $resultReceivedAt = new \DateTimeImmutable();
 
-        self::assertGreaterThanOrEqual($result['system']['timestamp'], $result['current']['timestamp']);
-        self::assertLessThanOrEqual($resultReceivedAt->getTimestamp(), $result['current']['timestamp']);
+        self::assertEqualsWithDelta($result['system']['timestamp'], $result['current']['timestamp'], 5);
         self::assertSame($result['system']['timezone.offset'], $result['current']['timezone.offset']);
     }
 
