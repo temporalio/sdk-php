@@ -255,7 +255,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         });
         $this->flush();
 
-        self::assertSame([['Panic', self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
+        self::assertSame([['Panic', InvalidSuspendException::class, self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
     }
 
     public function testBlockingCallbackPanicsTheTaskWhenTheResolverScopeIsCancelled(): void
@@ -267,7 +267,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         });
         $this->flush();
 
-        self::assertSame([['Panic', self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
+        self::assertSame([['Panic', InvalidSuspendException::class, self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
     }
 
     public function testBlockingCallbackOfAMutexThatAnotherFiberUnlocksPanicsTheTask(): void
@@ -280,7 +280,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         });
         $this->flush();
 
-        self::assertSame([['Panic', self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
+        self::assertSame([['Panic', InvalidSuspendException::class, self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
     }
 
     public function testBlockingCallbackOfASettledPromisePanicsTheTask(): void
@@ -290,7 +290,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         });
         $this->flush();
 
-        self::assertSame([['Panic', self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
+        self::assertSame([['Panic', InvalidSuspendException::class, self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
     }
 
     public function testScopeAwaitInACallbackPanicsTheTask(): void
@@ -301,7 +301,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         });
         $this->flush();
 
-        self::assertSame([['Panic', self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
+        self::assertSame([['Panic', InvalidSuspendException::class, self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
     }
 
     #[DataProvider('readOnlyCallbacksProvider')]
@@ -393,7 +393,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
     {
         $commands = [];
         foreach ($this->factory->getQueue() as $command) {
-            $commands[] = [$command->getName(), $command->getFailure()?->getMessage()];
+            $commands[] = [$command->getName(), $command->getFailure()::class, $command->getFailure()->getMessage()];
         }
 
         return $commands;

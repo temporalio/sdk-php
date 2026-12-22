@@ -7,6 +7,7 @@ namespace Temporal\Tests\Unit\Workflow;
 use PHPUnit\Framework\TestCase;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Exception\OutOfContextException;
@@ -14,6 +15,8 @@ use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Internal\Workflow\Process\DeferredFiber;
 use Temporal\Internal\Workflow\Process\FiberSuspension;
 use Temporal\Promise;
+use Temporal\Worker\Transport\RPCConnectionInterface;
+use Temporal\WorkerFactory;
 use Temporal\Workflow;
 use Temporal\Workflow\WorkflowContextInterface;
 
@@ -130,6 +133,23 @@ final class DeferredFiberTestCase extends TestCase
 
         $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
         self::assertCount(20, $reused);
+    }
+
+    public function testTheWorkerTrimsTheIdlePoolAtTheEndOfEachTick(): void
+    {
+        $factory = WorkerFactory::create(
+            DataConverter::createDefault(),
+            $this->createStub(RPCConnectionInterface::class),
+        );
+        DeferredFiber::releaseIdleFibers();
+        $burst = $this->runSuspendingHandlersAtOnce(20);
+        for ($tick = 0; $tick <= 100; ++$tick) {
+            $factory->tick();
+        }
+        $next = $this->runSuspendingHandlersAtOnce(20);
+
+        $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
+        self::assertCount(8, $reused);
     }
 
     public function testEqualBurstBatchesKeepThePoolSize(): void
