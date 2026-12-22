@@ -181,6 +181,8 @@ final class MutexTestCase extends TestCase
         }
 
         self::assertSame(['after runLocked'], $log);
+    }
+
     public function testRunLockedWaitsForTheCallableAndReturnsItsResult(): void
     {
         $mutex = new Mutex();
