@@ -197,6 +197,8 @@ $winner = Workflow::race([
 ]);
 ```
 
+A typed Nexus stub waits for the result, and `Workflow::async()` around it adds one loop step: to keep the winner of a race with an untyped `executeAsync()`, use `executeAsync()` of an untyped stub for each operation.
+
 Replace `yield $scope` with `$scope->await()`:
 
 ```php
