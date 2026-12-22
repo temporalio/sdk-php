@@ -107,7 +107,7 @@ final class DeferredFiberTestCase extends TestCase
     public function testBatchesThatOnlyTakeFibersKeepThePool(): void
     {
         DeferredFiber::releaseIdleFibers();
-        $burst = $this->runSuspendingHandlersAtOnce(128);
+        $burst = $this->runSuspendingHandlersAtOnce(512);
         DeferredFiber::trimIdleFibers();
         $context = $this->context();
         $waiting = [];
@@ -120,10 +120,10 @@ final class DeferredFiberTestCase extends TestCase
             $waiting[$batch]->start();
             DeferredFiber::trimIdleFibers();
         }
-        $next = $this->runSuspendingHandlersAtOnce(118);
+        $next = $this->runSuspendingHandlersAtOnce(502);
 
         $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
-        self::assertCount(118, $reused);
+        self::assertCount(502, $reused);
     }
 
     public function testSteadyBatchesAfterABurstTrimThePoolTo8Fibers(): void
