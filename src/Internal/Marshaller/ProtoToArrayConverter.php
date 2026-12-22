@@ -13,10 +13,15 @@ use Google\Protobuf\RepeatedField;
 use Google\Protobuf\Timestamp;
 use Temporal\Api\Common\V1\Header;
 use Temporal\Api\Common\V1\Memo;
+use Temporal\Api\Common\V1\Payload;
 use Temporal\Api\Common\V1\Payloads;
 use Temporal\Api\Common\V1\SearchAttributes;
 use Temporal\Api\Schedule\V1\ScheduleAction;
 use Temporal\Api\Sdk\V1\UserMetadata;
+use Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo;
+use Temporal\Api\Workflow\V1\VersioningOverride as VersioningOverrideMessage;
+use Temporal\Common\Versioning\VersioningOverride;
+use Temporal\Common\Versioning\WorkerDeploymentVersion;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodedCollection;
 use Temporal\DataConverter\EncodedValues;
@@ -67,17 +72,36 @@ final class ProtoToArrayConverter
                 \Temporal\Interceptor\Header::fromPayloadCollection($input->getFields(), $this->converter),
 
             ScheduleAction::class => fn(ScheduleAction $scheduleAction): array => [
-                'action' => $this->convert(
-                    // Use getter for `oneOf` field
-                    $scheduleAction->{'get' . \str_replace('_', '', \ucwords($scheduleAction->getAction(), '_'))}(),
-                ),
                 'start_workflow' => $this->convert($scheduleAction->getStartWorkflow()),
             ],
 
+            NewWorkflowExecutionInfo::class => fn(NewWorkflowExecutionInfo $info): array => [
+                'user_metadata' => $this->convert($info->getUserMetadata() ?? new UserMetadata()),
+            ] + $this->toArray($info),
+
             UserMetadata::class => fn(UserMetadata $metadata) => [
-                'summary' => $this->converter->fromPayload($metadata->getSummary(), 'string'),
-                'details' => $this->converter->fromPayload($metadata->getDetails(), 'string'),
+                'summary' => $this->decodeString($metadata->getSummary()),
+                'details' => $this->decodeString($metadata->getDetails()),
             ],
+
+            VersioningOverrideMessage::class => static function (VersioningOverrideMessage $override): ?VersioningOverride {
+                if ($override->getOverride() === 'pinned') {
+                    $version = $override->getPinned()?->getVersion();
+                    /** @psalm-suppress ArgumentTypeCoercion */
+                    return $version !== null
+                        ? VersioningOverride::pinned(WorkerDeploymentVersion::new(
+                            deploymentName: $version->getDeploymentName(),
+                            buildId: $version->getBuildId(),
+                        ))
+                        : null;
+                }
+
+                if ($override->getOverride() === 'auto_upgrade' && $override->getAutoUpgrade()) {
+                    return VersioningOverride::autoUpgrade();
+                }
+
+                return null;
+            },
 
             default => null,
         };
@@ -89,6 +113,11 @@ final class ProtoToArrayConverter
 
         // Default mapper
         return $this->toArray(...);
+    }
+
+    private function decodeString(?Payload $payload): string
+    {
+        return $payload === null ? '' : $this->converter->fromPayload($payload, 'string');
     }
 
     private function toArray(Message $input): array

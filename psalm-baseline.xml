@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<files psalm-version="6.16.1@f1f5de594dc76faf8784e02d3dc4716c91c6f6ac">
+<files psalm-version="6.21.4@72023213487628df0bc5b2e02d68cbac614b7ef5">
   <file src="src/Activity/ActivityInterface.php">
     <DeprecatedClass>
       <code><![CDATA[NamedArgumentConstructor]]></code>
@@ -376,11 +376,6 @@
     </PossiblyNullReference>
   </file>
   <file src="src/Internal/Client/WorkflowStub.php">
-    <ArgumentTypeCoercion>
-      <code><![CDATA[$closeEvent
-                        ->getWorkflowExecutionContinuedAsNewEventAttributes()
-                        ->getNewExecutionRunId()]]></code>
-    </ArgumentTypeCoercion>
     <PossiblyInvalidArgument>
       <code><![CDATA[$closeEvent->getTaskId()]]></code>
     </PossiblyInvalidArgument>
@@ -400,6 +395,9 @@
     </PossiblyNullArgument>
     <PossiblyNullReference>
       <code><![CDATA[getFailure]]></code>
+      <code><![CDATA[getNewExecutionRunId]]></code>
+      <code><![CDATA[getNewExecutionRunId]]></code>
+      <code><![CDATA[getNewExecutionRunId]]></code>
       <code><![CDATA[getNewExecutionRunId]]></code>
       <code><![CDATA[getReason]]></code>
       <code><![CDATA[getRetryState]]></code>
@@ -523,7 +521,7 @@
   </file>
   <file src="src/Internal/Declaration/WorkflowInstance/SignalDispatcher.php">
     <InvalidReturnStatement>
-      <code><![CDATA[$this->push($name, $values)]]></code>
+      <code><![CDATA[$this->push(new SignalQueueItem($name, $values, $header))]]></code>
     </InvalidReturnStatement>
     <PropertyNotSetInConstructor>
       <code><![CDATA[$onSignal]]></code>
@@ -546,9 +544,6 @@
     </PropertyNotSetInConstructor>
   </file>
   <file src="src/Internal/Mapper/ScheduleMapper.php">
-    <PossiblyNullArgument>
-      <code><![CDATA[$dto->action]]></code>
-    </PossiblyNullArgument>
     <UndefinedInterfaceMethod>
       <code><![CDATA[setDataConverter]]></code>
     </UndefinedInterfaceMethod>
@@ -656,10 +651,6 @@
     <NullableReturnStatement>
       <code><![CDATA[$mapper]]></code>
     </NullableReturnStatement>
-    <PossiblyNullArgument>
-      <code><![CDATA[$metadata->getDetails()]]></code>
-      <code><![CDATA[$metadata->getSummary()]]></code>
-    </PossiblyNullArgument>
     <TypeDoesNotContainNull>
       <code><![CDATA[parse]]></code>
     </TypeDoesNotContainNull>
@@ -811,9 +802,6 @@
     <MissingClosureParamType>
       <code><![CDATA[$_]]></code>
     </MissingClosureParamType>
-    <PropertyTypeCoercion>
-      <code><![CDATA[$reflection->getName()]]></code>
-    </PropertyTypeCoercion>
   </file>
   <file src="src/Internal/Support/Inheritance.php">
     <PossiblyFalseArgument>
@@ -928,6 +916,13 @@
       <code><![CDATA[$header ?? Header::empty()]]></code>
     </PropertyTypeCoercion>
   </file>
+  <file src="src/Internal/Workflow/NexusOperationStub.php">
+    <ArgumentTypeCoercion>
+      <code><![CDATA[$endpoint]]></code>
+      <code><![CDATA[$operation]]></code>
+      <code><![CDATA[$service]]></code>
+    </ArgumentTypeCoercion>
+  </file>
   <file src="src/Internal/Workflow/Process/Process.php">
     <PropertyNotSetInConstructor>
       <code><![CDATA[Process]]></code>
@@ -982,6 +977,7 @@
       <code><![CDATA[$input->maxSupported]]></code>
       <code><![CDATA[$input->minSupported]]></code>
       <code><![CDATA[$input->type]]></code>
+      <code><![CDATA[$operation]]></code>
       <code><![CDATA[$type]]></code>
       <code><![CDATA[$type]]></code>
     </ArgumentTypeCoercion>
@@ -1023,6 +1019,49 @@
       <code><![CDATA[$clone->childWorkflowSequence = &$this->childWorkflowSequence]]></code>
       <code><![CDATA[$clone->trace = &$this->trace]]></code>
     </UnsupportedPropertyReferenceUsage>
+  </file>
+  <file src="src/Nexus/Attribute/Operation.php">
+    <DeprecatedClass>
+      <code><![CDATA[NamedArgumentConstructor]]></code>
+    </DeprecatedClass>
+  </file>
+  <file src="src/Nexus/Attribute/Service.php">
+    <DeprecatedClass>
+      <code><![CDATA[NamedArgumentConstructor]]></code>
+    </DeprecatedClass>
+  </file>
+  <file src="src/Nexus/Attribute/ServiceHandler.php">
+    <DeprecatedClass>
+      <code><![CDATA[NamedArgumentConstructor]]></code>
+    </DeprecatedClass>
+  </file>
+  <file src="src/Nexus/Handler/LinkCollection.php">
+    <RedundantFunctionCall>
+      <code><![CDATA[\array_values]]></code>
+    </RedundantFunctionCall>
+  </file>
+  <file src="src/Nexus/Header.php">
+    <DocblockTypeContradiction>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+    </DocblockTypeContradiction>
+    <RedundantConditionGivenDocblockType>
+      <code><![CDATA[parse]]></code>
+    </RedundantConditionGivenDocblockType>
+  </file>
+  <file src="src/Nexus/NexusClient.php">
+    <DeprecatedConstant>
+      <code><![CDATA[Header::OPERATION_ID]]></code>
+      <code><![CDATA[Header::OPERATION_ID]]></code>
+    </DeprecatedConstant>
+  </file>
+  <file src="src/Nexus/WorkflowRunOperation.php">
+    <ArgumentTypeCoercion>
+      <code><![CDATA[$decoded->workflowId]]></code>
+    </ArgumentTypeCoercion>
   </file>
   <file src="src/Promise.php">
     <InvalidArgument>
@@ -1136,8 +1175,7 @@
   </file>
   <file src="src/Worker/Transport/Codec/ProtoCodec/Encoder.php">
     <PossiblyFalseArgument>
-      <code><![CDATA[\json_encode($cmd->getOptions(), JSON_INVALID_UTF8_IGNORE | JSON_UNESCAPED_UNICODE)]]></code>
-      <code><![CDATA[\json_encode($options)]]></code>
+      <code><![CDATA[\json_encode($options, JSON_INVALID_UTF8_IGNORE | JSON_UNESCAPED_UNICODE)]]></code>
     </PossiblyFalseArgument>
     <PossiblyNullArgument>
       <code><![CDATA[$cmd->getFailure()]]></code>
@@ -1281,6 +1319,16 @@
     <UndefinedInterfaceMethod>
       <code><![CDATA[getUpdateContext]]></code>
     </UndefinedInterfaceMethod>
+  </file>
+  <file src="src/Workflow/NexusOperationOptions.php">
+    <ImpureMethodCall>
+      <code><![CDATA[assert]]></code>
+      <code><![CDATA[assert]]></code>
+      <code><![CDATA[assert]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+      <code><![CDATA[parse]]></code>
+    </ImpureMethodCall>
   </file>
   <file src="src/Workflow/QueryMethod.php">
     <DeprecatedClass>

@@ -28,6 +28,7 @@ use Temporal\Internal\Workflow\ActivityProxy;
 use Temporal\Internal\Workflow\ChildWorkflowProxy;
 use Temporal\Internal\Workflow\ContinueAsNewProxy;
 use Temporal\Internal\Workflow\ExternalWorkflowProxy;
+use Temporal\Internal\Workflow\NexusServiceProxy;
 use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Worker\FeatureFlags;
 use Temporal\Workflow\ActivityStubInterface;
@@ -1099,6 +1100,53 @@ final class Workflow extends Facade
         ?ActivityOptionsInterface $options = null,
     ): ActivityStubInterface {
         return self::getCurrentContext()->newUntypedActivityStub($options);
+    }
+
+    /**
+     * Returns a typed proxy for a Nexus service interface.
+     * Method calls on the returned object will execute Nexus operations.
+     *
+     * @template T of object
+     *
+     * @param class-string<T> $class Nexus service interface annotated with #[Service]
+     *
+     * @return NexusServiceProxy<T>
+     * @throws OutOfContextException in the absence of the workflow execution context.
+     */
+    public static function newNexusServiceStub(
+        string $class,
+        Workflow\NexusOperationOptions $options,
+    ): object {
+        return self::getCurrentContext()->newNexusServiceStub($class, $options);
+    }
+
+    /**
+     * Returns an untyped Nexus service stub.
+     *
+     * @throws OutOfContextException in the absence of the workflow execution context.
+     */
+    public static function newUntypedNexusServiceStub(
+        Workflow\NexusOperationOptions $options,
+    ): Workflow\NexusServiceStubInterface {
+        return self::getCurrentContext()->newUntypedNexusServiceStub($options);
+    }
+
+    /**
+     * Execute a Nexus operation directly without a typed stub.
+     *
+     * @throws OutOfContextException in the absence of the workflow execution context.
+     */
+    public static function executeNexusOperation(
+        string $operation,
+        array $args = [],
+        ?Workflow\NexusOperationOptions $options = null,
+        Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
+    ): mixed {
+        Awaiter::assertManaged();
+        return Awaiter::await(
+            self::getCurrentContext()->executeNexusOperation($operation, $args, $options, $returnType),
+            interruptOnCancel: false,
+        );
     }
 
     /**

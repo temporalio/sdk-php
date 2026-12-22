@@ -26,6 +26,7 @@ use Temporal\Internal\Declaration\MethodHandler;
 use Temporal\Internal\ServiceContainer;
 use Temporal\Internal\Support\Facade;
 use Temporal\Internal\Transport\Request\Cancel;
+use Temporal\Internal\Transport\Request\RejectedOnCancelInterface;
 use Temporal\Internal\Workflow\ScopeContext;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Worker\FeatureFlags;
@@ -377,6 +378,11 @@ class Scope implements CancellationScopeInterface, Destroyable
             }
 
             if (!$cancellable) {
+                if ($request instanceof RejectedOnCancelInterface) {
+                    $client->request(new Cancel($request->getID()), $this->scopeContext);
+                    $client->reject($request, new CanceledFailure('nexus operation cancelled'));
+                }
+
                 return;
             }
 

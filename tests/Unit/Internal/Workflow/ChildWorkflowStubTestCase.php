@@ -5,17 +5,27 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Internal\Workflow;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
+use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use Spiral\Attributes\AttributeReader;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
+use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Interceptor\Header;
+use Temporal\Internal\Interceptor\Pipeline;
+use Temporal\Internal\Marshaller\Mapper\AttributeMapperFactory;
+use Temporal\Internal\Marshaller\Marshaller;
 use Temporal\Internal\Marshaller\MarshallerInterface;
+use Temporal\Internal\Transport\Request\GetChildWorkflowExecution;
 use Temporal\Internal\Workflow\ChildWorkflowStub;
 use Temporal\Promise;
+use Temporal\Worker\Transport\Command\RequestInterface;
 use Temporal\Workflow;
 use Temporal\Workflow\ChildWorkflowOptions;
 use Temporal\Workflow\WorkflowContextInterface;
+use Temporal\Workflow\WorkflowExecution;
 
 final class ChildWorkflowStubTestCase extends TestCase
 {
@@ -28,6 +38,26 @@ final class ChildWorkflowStubTestCase extends TestCase
             'get result async' => ['getResultAsync', []],
             'signal' => ['signal', ['notify']],
             'signal async' => ['signalAsync', ['notify']],
+        ];
+    }
+
+    public static function startupResults(): iterable
+    {
+        yield 'started' => [
+            static fn(Deferred $startup) => $startup->resolve(
+                EncodedValues::fromValues([new WorkflowExecution('child', 'run')]),
+            ),
+            ['execution fulfilled', 'start fulfilled'],
+        ];
+        yield 'failed' => [
+            static fn(Deferred $startup) => $startup->reject(
+                new ApplicationFailure(
+                    'child workflow execution already started',
+                    'ChildWorkflowExecutionAlreadyStartedError',
+                    false,
+                ),
+            ),
+            ['execution rejected', 'start rejected'],
         ];
     }
 
@@ -47,15 +77,11 @@ final class ChildWorkflowStubTestCase extends TestCase
         $context->method('request')->willReturn(Promise::reject($error));
         Workflow::setCurrentContext($context);
 
-        try {
-            $stub = $this->stub();
-            $this->assertRejectedWith($stub->startAsync(), $error);
-            $this->assertRejectedWith($stub->getExecutionAsync(), $error);
-            $this->assertRejectedWith($stub->getResultAsync(), $error);
-            $this->assertRejectedWith($stub->signalAsync('notify'), $error);
-        } finally {
-            Workflow::setCurrentContext(null);
-        }
+        $stub = $this->stub();
+        $this->assertRejectedWith($stub->startAsync(), $error);
+        $this->assertRejectedWith($stub->getExecutionAsync(), $error);
+        $this->assertRejectedWith($stub->getResultAsync(), $error);
+        $this->assertRejectedWith($stub->signalAsync('notify'), $error);
     }
 
     public function testSynchronousStartFailureLeavesAConsistentlyFailedStub(): void
@@ -65,22 +91,18 @@ final class ChildWorkflowStubTestCase extends TestCase
         $context->method('request')->willThrowException($error);
         Workflow::setCurrentContext($context);
 
+        $stub = $this->stub();
+
         try {
-            $stub = $this->stub();
-
-            try {
-                $stub->startAsync();
-                self::fail('Expected child start setup to fail.');
-            } catch (\RuntimeException $actual) {
-                self::assertSame($error, $actual);
-            }
-
-            $this->assertRejectedWith($stub->getExecutionAsync(), $error);
-            $this->assertRejectedWith($stub->getResultAsync(), $error);
-            $this->assertRejectedWith($stub->signalAsync('notify'), $error);
-        } finally {
-            Workflow::setCurrentContext(null);
+            $stub->startAsync();
+            self::fail('Expected child start setup to fail.');
+        } catch (\RuntimeException $actual) {
+            self::assertSame($error, $actual);
         }
+
+        $this->assertRejectedWith($stub->getExecutionAsync(), $error);
+        $this->assertRejectedWith($stub->getResultAsync(), $error);
+        $this->assertRejectedWith($stub->signalAsync('notify'), $error);
     }
 
     public function testExecutionDecodeFailureRejectsAllDependentOperations(): void
@@ -96,15 +118,47 @@ final class ChildWorkflowStubTestCase extends TestCase
         );
         Workflow::setCurrentContext($context);
 
-        try {
-            $stub = $this->stub();
-            $this->assertRejectedWith($stub->startAsync(), $error);
-            $this->assertRejectedWith($stub->getExecutionAsync(), $error);
-            $this->assertRejectedWith($stub->getResultAsync(), $error);
-            $this->assertRejectedWith($stub->signalAsync('notify'), $error);
-        } finally {
-            Workflow::setCurrentContext(null);
-        }
+        $stub = $this->stub();
+        $this->assertRejectedWith($stub->startAsync(), $error);
+        $this->assertRejectedWith($stub->getExecutionAsync(), $error);
+        $this->assertRejectedWith($stub->getResultAsync(), $error);
+        $this->assertRejectedWith($stub->signalAsync('notify'), $error);
+    }
+
+    #[Test]
+    #[DataProvider('startupResults')]
+    public function executionObserverRunsBeforeStartConsumer(\Closure $settle, array $expectedOrder): void
+    {
+        $startup = new Deferred();
+        $stub = $this->createChildStub($startup);
+        $order = [];
+        $start = $stub->startAsync();
+        $stub->getExecutionAsync()->then(
+            static function () use (&$order): void {
+                $order[] = 'execution fulfilled';
+            },
+            static function () use (&$order): void {
+                $order[] = 'execution rejected';
+            },
+        );
+        $start->then(
+            static function () use (&$order): void {
+                $order[] = 'start fulfilled';
+            },
+            static function () use (&$order): void {
+                $order[] = 'start rejected';
+            },
+        );
+
+        $settle($startup);
+
+        self::assertSame($expectedOrder, $order);
+    }
+
+    protected function tearDown(): void
+    {
+        Workflow::setCurrentContext(null);
+        parent::tearDown();
     }
 
     private function stub(): ChildWorkflowStub
@@ -117,6 +171,26 @@ final class ChildWorkflowStubTestCase extends TestCase
             'TestChildWorkflow',
             ChildWorkflowOptions::new()->withWorkflowId('child-id')->withNamespace('default'),
             Header::empty(),
+            Pipeline::prepare([]),
+        );
+    }
+
+    private function createChildStub(Deferred $startup): ChildWorkflowStub
+    {
+        $context = $this->createMock(WorkflowContextInterface::class);
+        $context->method('request')->willReturnCallback(
+            static fn(RequestInterface $request): PromiseInterface => $request instanceof GetChildWorkflowExecution
+                ? $startup->promise()
+                : (new Deferred())->promise(),
+        );
+        Workflow::setCurrentContext($context);
+
+        return new ChildWorkflowStub(
+            new Marshaller(new AttributeMapperFactory(new AttributeReader())),
+            'ChildWorkflow',
+            ChildWorkflowOptions::new()->withWorkflowId('child')->withNamespace('default'),
+            [],
+            Pipeline::prepare([]),
         );
     }
 

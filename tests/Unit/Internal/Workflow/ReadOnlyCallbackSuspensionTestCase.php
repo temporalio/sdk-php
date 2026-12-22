@@ -10,6 +10,7 @@ use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\ExceptionInterceptor;
 use React\Promise\Deferred;
 use Temporal\Exception\IllegalStateException;
+use Temporal\Interceptor\Header;
 use Temporal\Interceptor\SimplePipelineProvider;
 use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
 use Temporal\Internal\Declaration\WorkflowInstance;
@@ -45,7 +46,7 @@ final class ReadOnlyCallbackSuspensionTestCase extends TestCase
         $instance = $this->start($workflow);
 
         $instance->getSignalDispatcher()->addSignalHandler('release', $workflow->release(...), '');
-        $instance->getSignalDispatcher()->getSignalHandler('release')(EncodedValues::empty());
+        $instance->getSignalDispatcher()->getSignalHandler('release')(EncodedValues::empty(), Header::empty());
         $this->factory->tick();
 
         self::assertTrue($workflow->signalHandled);

@@ -18,6 +18,9 @@ use Temporal\DataConverter\Type;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Interceptor\Header;
 use Temporal\Interceptor\HeaderInterface;
+use Temporal\Interceptor\WorkflowOutboundCalls\SignalExternalWorkflowInput;
+use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
+use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Transport\Request\ExecuteChildWorkflow;
 use Temporal\Internal\Transport\Request\GetChildWorkflowExecution;
@@ -48,12 +51,14 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
 
     /**
      * @param MarshallerInterface<array> $marshaller
+     * @param Pipeline<WorkflowOutboundCallsInterceptor, PromiseInterface> $callsInterceptor
      */
     public function __construct(
         private readonly MarshallerInterface $marshaller,
         private readonly string $workflow,
         private readonly ChildWorkflowOptions $options,
         HeaderInterface|array $header,
+        private readonly Pipeline $callsInterceptor,
     ) {
         $this->execution = new Deferred();
         $this->header = \is_array($header) ? Header::fromValues($header) : $header;
@@ -191,17 +196,29 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
         $this->assertStarted();
 
         return $this->execution->promise()->then(
-            function (WorkflowExecution $execution) use ($name, $args) {
-                return $this->request(
-                    new SignalExternalWorkflow(
-                        $this->resolveNamespace(),
-                        $execution->getID(),
-                        null,
-                        $name,
-                        EncodedValues::fromValues($args),
-                        true,
+            function (WorkflowExecution $execution) use ($name, $args): PromiseInterface {
+                return $this->callsInterceptor->with(
+                    fn(SignalExternalWorkflowInput $input): PromiseInterface => $this->request(
+                        new SignalExternalWorkflow(
+                            $input->namespace,
+                            $input->workflowId,
+                            $input->runId,
+                            $input->signal,
+                            $input->input,
+                            $input->childWorkflowOnly,
+                            $input->header,
+                        ),
                     ),
-                );
+                    'signalExternalWorkflow',
+                )(new SignalExternalWorkflowInput(
+                    $this->resolveNamespace(),
+                    $execution->getID(),
+                    null,
+                    $name,
+                    EncodedValues::fromValues($args),
+                    true,
+                    Header::empty(),
+                ));
             },
         );
     }

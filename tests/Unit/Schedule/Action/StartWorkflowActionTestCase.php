@@ -180,8 +180,7 @@ class StartWorkflowActionTestCase extends TestCase
         $new = $init->withRetryPolicy(RetryOptions::new()->withMaximumAttempts(10));
 
         $this->assertNotSame($init, $new, 'immutable method clones object');
-        $this->assertNotSame($init->retryPolicy, $new->retryPolicy);
-        $this->assertSame(0, $init->retryPolicy->maximumAttempts);
+        $this->assertNull($init->retryPolicy, 'init value was not changed');
         $this->assertSame(10, $new->retryPolicy->maximumAttempts);
     }
 

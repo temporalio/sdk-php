@@ -22,6 +22,10 @@ class QueryHeadersWorkflow
     #[WorkflowMethod(name: 'InterceptorQueryHeadersWorkflow')]
     public function handler(): mixed
     {
+        Workflow::registerDynamicQuery(
+            static fn(): array => \iterator_to_array(Workflow::getCurrentContext()->getHeader()->getIterator()),
+        );
+
         Workflow::await(fn() => $this->signalled);
     }
 
