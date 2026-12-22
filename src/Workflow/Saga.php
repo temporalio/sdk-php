@@ -110,7 +110,8 @@ final class Saga
     private static function awaitResult(callable $handler, ?array &$returned = null): \Closure
     {
         return static function () use ($handler, &$returned): mixed {
-            $returned = [$handler()];
+            $result = $handler();
+            $returned = [$result instanceof PromiseInterface ? $result->then() : $result];
 
             return $returned[0] instanceof PromiseInterface ? Workflow::await($returned[0]) : $returned[0];
         };

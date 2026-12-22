@@ -211,6 +211,33 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         self::assertSame(['refund', 'older', 'compensated'], $log);
     }
 
+    public function testSagaWaitsForACancelledScopeThatACompensationReturns(): void
+    {
+        $gate = new Deferred();
+        $log = [];
+
+        $this->startRoot(static function () use ($gate, &$log): void {
+            $saga = new Saga();
+            $saga->addCompensation(static function () use (&$log): void {
+                $log[] = 'older';
+            });
+            $saga->addCompensation(static function () use ($gate): CancellationScopeInterface {
+                $job = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+                $job->cancel();
+
+                return $job;
+            });
+
+            $saga->compensate()->await();
+            $log[] = 'compensated';
+        });
+        $this->flush();
+        $gate->resolve(42);
+        $this->flush();
+
+        self::assertSame(['older', 'compensated'], $log);
+    }
+
     public function testSagaStartsTheOlderCompensationInTheTurnThatSettlesAReturnedPromise(): void
     {
         $this->startRoot(static function (): void {
