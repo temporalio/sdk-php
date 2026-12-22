@@ -1280,34 +1280,36 @@ final class Workflow extends Facade
      */
     public static function runLocked(Mutex $mutex, callable $callable): CancellationScopeInterface
     {
-        return Workflow::async(static function () use ($mutex, $callable): mixed {
+        $scope = null;
+
+        return Workflow::async(static function () use ($mutex, $callable, &$scope): mixed {
             $mutex->lock();
 
             try {
-                $returned = null;
-                $scope = Workflow::async(static function () use ($callable, &$returned): mixed {
-                    $returned = [$callable()];
+                $scope = Workflow::async(static fn(): array => [$callable()]);
 
-                    return $returned[0] instanceof PromiseInterface ? Awaiter::await($returned[0]) : $returned[0];
-                });
+                $outcome = null;
+                $scope->then(
+                    static function (array $value) use (&$outcome): void {
+                        $outcome = $value;
+                    },
+                    static function (\Throwable $error) use (&$outcome): void {
+                        $outcome = $error;
+                    },
+                );
 
-                $failure = null;
-                $scope->catch(static function (\Throwable $error) use (&$failure): void {
-                    $failure = $error;
-                });
-
-                if ($failure !== null) {
-                    throw $failure;
+                if ($outcome instanceof \Throwable) {
+                    throw $outcome;
                 }
 
-                if ($returned === null) {
-                    return $scope->await();
-                }
+                $result = \is_array($outcome) ? $outcome[0] : $scope->await()[0];
 
-                return $returned[0] instanceof PromiseInterface ? Awaiter::await($returned[0]) : $returned[0];
+                return $result instanceof PromiseInterface ? Awaiter::await($result) : $result;
             } finally {
                 $mutex->unlock();
             }
+        })->onCancel(static function () use (&$scope): void {
+            $scope?->cancel();
         });
     }
 

@@ -25,6 +25,8 @@ use Temporal\Internal\Workflow\Process\Scope;
 use Temporal\Internal\Workflow\ScopeContext;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
+use Temporal\Worker\Transport\Command\Server\SuccessResponse;
+use Temporal\Worker\Transport\Command\Server\TickInfo;
 use Temporal\Worker\Logger\StderrLogger;
 use Temporal\Workflow;
 use Temporal\Workflow\CancellationScopeInterface;
@@ -139,6 +141,45 @@ final class MutexTestCase extends TestCase
         $this->factory->tick();
 
         self::assertSame(['Cancel'], $this->queuedCommandNames());
+    }
+
+    public function testRunLockedReleasesTheMutexBeforeConditionsSeeTheSettledPromise(): void
+    {
+        $mutex = new Mutex();
+        $ready = false;
+        $log = [];
+
+        $this->startRoot(static function () use ($mutex, &$ready, &$log): void {
+            Workflow::getCurrentContext()->timer(9);
+            Workflow::async(static function () use ($mutex, &$ready, &$log): void {
+                Workflow::await(static function () use ($mutex, &$ready): bool {
+                    return $ready && $mutex->isLocked();
+                });
+                $log[] = 'condition';
+            });
+            Workflow::runLocked($mutex, static function () use (&$ready): PromiseInterface {
+                return Workflow::getCurrentContext()->timer(5)->then(static function () use (&$ready): void {
+                    $ready = true;
+                });
+            })->await();
+            $log[] = 'after runLocked';
+        });
+        $this->factory->tick();
+        $timerIds = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $timerIds[] = $command->getID();
+        }
+        $timerId = $timerIds[1];
+        $this->pullQueuedCommands();
+
+        $this->factory->getClient()->dispatch(
+            new SuccessResponse(EncodedValues::empty(), $timerId, new TickInfo(new \DateTimeImmutable())),
+        );
+        for ($i = 0; $i < 5; ++$i) {
+            $this->factory->tick();
+        }
+
+        self::assertSame(['after runLocked'], $log);
     }
 
     public function testContendedLockOutsideAWorkflowFiberLeavesNoWaiter(): void
