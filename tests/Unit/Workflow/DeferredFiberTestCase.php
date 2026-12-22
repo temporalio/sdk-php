@@ -226,8 +226,8 @@ final class DeferredFiberTestCase extends TestCase
                     Awaiter::await(Promise::resolve(null));
                 },
                 EncodedValues::empty(),
-                $context,
             );
+            Workflow::setCurrentContext($context);
             $handlers[$i]->start();
         }
 
