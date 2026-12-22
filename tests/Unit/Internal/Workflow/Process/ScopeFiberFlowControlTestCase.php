@@ -26,6 +26,7 @@ use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
 use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\Logger\StderrLogger;
+use Temporal\Worker\LoopInterface;
 use Temporal\Workflow;
 use Temporal\Workflow\CancellationScopeInterface;
 
@@ -143,6 +144,36 @@ final class ScopeFiberFlowControlTestCase extends TestCase
 
         $gate->resolve(null);
         $this->flush();
+
+        self::assertInstanceOf(InvalidSuspendException::class, $callbackFailure);
+    }
+
+    public function testSuspendingFromACallbackThatRunsInsideAnotherFiberIsRejected(): void
+    {
+        $resumeOwner = new Deferred();
+        $gate = new Deferred();
+        $callbackFailure = null;
+
+        $this->startRoot(static function () use ($resumeOwner, $gate): void {
+            Workflow::getCurrentContext()->timer(9);
+            Workflow::async(static function () use ($gate): void {
+                Workflow::await($gate->promise());
+            });
+            Workflow::async(static function () use ($resumeOwner, $gate): void {
+                Workflow::await($resumeOwner->promise());
+                $gate->resolve(null);
+            });
+        });
+        $resumeOwner->resolve(null);
+        $this->factory->once(LoopInterface::ON_TICK, static function () use (&$callbackFailure): void {
+            try {
+                Workflow::await(static fn(): bool => true);
+            } catch (\Throwable $error) {
+                $callbackFailure = $error;
+            }
+        });
+        $this->sendQueuedCommands();
+        $this->factory->tick();
 
         self::assertInstanceOf(InvalidSuspendException::class, $callbackFailure);
     }
@@ -424,6 +455,23 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         }
     }
 
+    public function testDestroyLetsAFinallyBlockStartAScope(): void
+    {
+        $started = null;
+
+        $this->startRoot(static function () use (&$started): void {
+            try {
+                Workflow::await(static fn(): bool => false);
+            } finally {
+                $started = Workflow::async(static fn(): null => null) instanceof CancellationScopeInterface;
+            }
+        });
+
+        $this->root->destroy();
+
+        self::assertTrue($started);
+    }
+
     public function testAwaitPredicateIsAllowedToSuspendTheEnclosingFiberWithoutReadOnlyCallbacks(): void
     {
         FeatureFlags::$readOnlyWorkflowCallbacks = false;
@@ -510,6 +558,19 @@ final class ScopeFiberFlowControlTestCase extends TestCase
             EncodedValues::empty(),
             false,
         );
+    }
+
+    private function sendQueuedCommands(): void
+    {
+        $queue = $this->factory->getQueue();
+        $ids = [];
+        foreach ($queue as $command) {
+            $ids[] = $command->getID();
+        }
+
+        foreach ($ids as $id) {
+            $queue->pull($id);
+        }
     }
 
     private function flush(): void
