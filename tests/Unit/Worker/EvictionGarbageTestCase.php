@@ -198,7 +198,7 @@ final class EvictionShapeWorkflow
                 'await_with_timeout' => $context->awaitWithTimeout(50, $never, $timer()),
                 'async' => Workflow::async(static fn() => Workflow::timer(100)),
                 'async_detached' => self::detached($timer, $never),
-                'nested_generator' => self::nested($timer),
+                'nested_generator' => self::nested(),
                 'held_combinator' => self::held($never, Promise::all([$timer(), $timer()])),
                 'held_any' => self::held($never, Promise::any([$timer(), $timer()])),
                 'held_some' => self::held($never, Promise::some([$timer(), $timer()], 1)),
@@ -296,11 +296,11 @@ final class EvictionShapeWorkflow
         return Workflow::await($never);
     }
 
-    private static function nested(\Closure $timer): CancellationScopeInterface
+    private static function nested(): CancellationScopeInterface
     {
-        return Workflow::async(static function () use ($timer): void {
+        return Workflow::async(static function (): void {
             try {
-                Workflow::await($timer());
+                Workflow::await(Workflow::getCurrentContext()->timer(100));
             } catch (\Throwable) {
                 self::$observed[] = 'catch';
             }
