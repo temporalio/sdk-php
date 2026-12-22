@@ -34,15 +34,15 @@ class UpdateContractTest extends TestCase
 
         $commands = [];
         foreach ($client->getWorkflowHistory($stub->getExecution()) as $event) {
-            if ($event->hasUpsertWorkflowPropertiesEventAttributes()) {
-                $commands[] = 'UpsertWorkflowProperties';
+            if ($event->hasWorkflowPropertiesModifiedEventAttributes()) {
+                $commands[] = 'WorkflowPropertiesModified';
             }
             if ($event->hasTimerStartedEventAttributes()) {
                 $commands[] = 'TimerStarted';
             }
         }
 
-        self::assertSame(['UpsertWorkflowProperties', 'TimerStarted'], $commands);
+        self::assertSame(['WorkflowPropertiesModified', 'TimerStarted'], $commands);
     }
 }
 
