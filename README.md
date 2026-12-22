@@ -121,6 +121,7 @@ These APIs do not wait. They return a scope or a promise:
 
 To wait for a scope or a promise, use `Workflow::await()` or `$scope->await()`.
 `Workflow::runLocked()` waits and returns the result of the callable. `Saga::compensate()` waits until the compensations complete.
+These methods returned a promise before and now wait: `ChildWorkflowStubInterface::getExecution()`, `Mutex::lock()`, `NexusServiceStubInterface::start()` and `execute()`, `NexusOperationHandle::getResult()` and `ActivityStubInterface::execute()`. Code that calls them sends its commands at a different time.
 
 #### Migration rules
 
