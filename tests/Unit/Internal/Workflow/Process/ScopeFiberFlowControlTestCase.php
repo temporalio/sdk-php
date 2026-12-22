@@ -123,6 +123,30 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         self::assertStringContainsString('string', $failure->getMessage());
     }
 
+    public function testForeignFiberSuspensionFailsTheScopeWhenItsFinallyBlockSuspends(): void
+    {
+        $log = [];
+        $failure = null;
+
+        $this->startRoot(static function () use (&$log, &$failure): void {
+            $child = Workflow::async(static function (): void {
+                try {
+                    \Fiber::suspend('not a workflow suspension');
+                } finally {
+                    Workflow::timer(1);
+                }
+            });
+            $child->catch(static function (\Throwable $error) use (&$failure): void {
+                $failure = $error;
+            });
+            $log[] = 'after async';
+        });
+        $this->flush();
+
+        self::assertSame(['after async'], $log);
+        self::assertInstanceOf(InvalidSuspendException::class, $failure);
+    }
+
     public function testSuspendingFromAPromiseCallbackIsRejected(): void
     {
         $gate = new Deferred();

@@ -600,7 +600,11 @@ class Scope implements CancellationScopeInterface, Destroyable
     {
         $onClose = $this->onClose;
         $this->onClose = [];
-        unset($this->coroutine);
+
+        try {
+            unset($this->coroutine);
+        } catch (\Throwable) {
+        }
 
         try {
             foreach ($onClose as $close) {
