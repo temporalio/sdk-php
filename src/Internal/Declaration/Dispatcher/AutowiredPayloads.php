@@ -12,7 +12,6 @@ declare(strict_types=1);
 namespace Temporal\Internal\Declaration\Dispatcher;
 
 use Temporal\DataConverter\ValuesInterface;
-use Temporal\Exception\InvalidArgumentException;
 
 /**
  * @psalm-type FunctionExecutor = \Closure(object|null, array): mixed
@@ -34,7 +33,7 @@ class AutowiredPayloads extends Dispatcher
         try {
             return parent::dispatch($ctx, $arguments);
         } catch (\TypeError $e) {
-            throw new InvalidArgumentException($e->getMessage(), $e->getCode(), $e);
+            throw new ArgumentsMismatchException($e->getMessage(), $e->getCode(), $e);
         }
     }
 
@@ -48,7 +47,7 @@ class AutowiredPayloads extends Dispatcher
                 $arguments[] = $values->getValue($i, $i < $declared ? $types[$i] : $this->variadicType);
             }
         } catch (\Throwable $e) {
-            throw new InvalidArgumentException($e->getMessage(), $e->getCode(), $e);
+            throw new ArgumentsMismatchException($e->getMessage(), $e->getCode(), $e);
         }
         return $arguments;
     }

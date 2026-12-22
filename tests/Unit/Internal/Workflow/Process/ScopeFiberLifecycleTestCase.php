@@ -13,8 +13,10 @@ use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\ExceptionInterceptor;
 use Temporal\Exception\Failure\CanceledFailure;
+use Temporal\Exception\InvalidArgumentException;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Interceptor\SimplePipelineProvider;
+use Temporal\Internal\Declaration\MethodHandler;
 use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
 use Temporal\Internal\Declaration\WorkflowInstance\QueryDispatcher;
 use Temporal\Internal\Declaration\WorkflowInstance\SignalDispatcher;
@@ -259,6 +261,37 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         } finally {
             $gcWasEnabled and \gc_enable();
         }
+    }
+
+    public function testSignalHandlerFailsOnInvalidArgumentExceptionFromItsBody(): void
+    {
+        $failure = null;
+        $this->root->catch(static function (\Throwable $error) use (&$failure): void {
+            $failure = $error;
+        });
+
+        $this->root->startSignal(static function (): never {
+            throw new InvalidArgumentException('rejected by the handler body');
+        }, EncodedValues::empty(), 'signal');
+
+        self::assertInstanceOf(InvalidArgumentException::class, $failure);
+        self::assertSame('rejected by the handler body', $failure->getMessage());
+    }
+
+    public function testSignalHandlerSkipsArgumentsThatCannotBeDecoded(): void
+    {
+        $result = 'pending';
+        $this->root->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
+
+        $this->root->startSignal(
+            new MethodHandler(new class {}, new \ReflectionFunction(static fn(int $value): int => $value)),
+            EncodedValues::fromValues(['not an integer']),
+            'signal',
+        );
+
+        self::assertNull($result);
     }
 
     protected function setUp(): void
