@@ -91,9 +91,11 @@ final class DeferredFiber
 
     public static function trimIdleFibers(): void
     {
-        self::$fiberDemand = self::$fibersReturnedInBatch > self::$fibersTakenInBatch
-            ? \max(self::$fibersTakenInBatch, self::$fiberDemand, \count(self::$idleFibers))
-            : \max(self::$fibersTakenInBatch, self::$fiberDemand - \max(1, self::$fiberDemand >> 6));
+        self::$fiberDemand = match (true) {
+            self::$fibersReturnedInBatch > self::$fibersTakenInBatch => \max(self::$fiberDemand, \count(self::$idleFibers)),
+            self::$fibersTakenInBatch > self::$fibersReturnedInBatch => \max(self::$fibersTakenInBatch, self::$fiberDemand),
+            default => \max(self::$fibersTakenInBatch, self::$fiberDemand - \max(1, self::$fiberDemand >> 8)),
+        };
         self::$fibersTakenInBatch = 0;
         self::$fibersReturnedInBatch = 0;
         $keep = \max(self::MIN_IDLE_FIBERS, self::$fiberDemand);

@@ -92,7 +92,7 @@ final class DeferredFiberTestCase extends TestCase
         self::assertCount(19, $reused);
     }
 
-    public function testOneQuietBatchAfterABurstOf128FibersKeeps126(): void
+    public function testOneQuietBatchAfterABurstOf128FibersKeeps127(): void
     {
         DeferredFiber::releaseIdleFibers();
         $burst = $this->runSuspendingHandlersAtOnce(128);
@@ -101,7 +101,29 @@ final class DeferredFiberTestCase extends TestCase
         $next = $this->runSuspendingHandlersAtOnce(128);
 
         $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
-        self::assertCount(126, $reused);
+        self::assertCount(127, $reused);
+    }
+
+    public function testBatchesThatOnlyTakeFibersKeepThePool(): void
+    {
+        DeferredFiber::releaseIdleFibers();
+        $burst = $this->runSuspendingHandlersAtOnce(128);
+        DeferredFiber::trimIdleFibers();
+        $context = $this->context();
+        $waiting = [];
+        for ($batch = 0; $batch < 10; ++$batch) {
+            $waiting[$batch] = DeferredFiber::fromHandler(
+                static fn(): mixed => Awaiter::await((new Deferred())->promise()),
+                EncodedValues::empty(),
+            );
+            Workflow::setCurrentContext($context);
+            $waiting[$batch]->start();
+            DeferredFiber::trimIdleFibers();
+        }
+        $next = $this->runSuspendingHandlersAtOnce(118);
+
+        $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
+        self::assertCount(118, $reused);
     }
 
     public function testSteadyBatchesAfterABurstTrimThePoolTo8Fibers(): void
