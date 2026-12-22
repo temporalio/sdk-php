@@ -445,6 +445,10 @@ class Scope implements CancellationScopeInterface, Destroyable
             return;
         }
 
+        if (FeatureFlags::$isolateScopeContexts) {
+            $this->makeCurrent();
+        }
+
         if ($this->coroutine->isTerminated()) {
             $this->settleReturn();
             return;
@@ -480,7 +484,6 @@ class Scope implements CancellationScopeInterface, Destroyable
     private function advance(mixed $suspended): void
     {
         $this->skipInvalidArguments = false;
-        $this->makeCurrent();
         $this->context->resolveConditions();
 
         if ($this->coroutine->isTerminated()) {
@@ -523,7 +526,9 @@ class Scope implements CancellationScopeInterface, Destroyable
                 $handler($this->cancelReason);
             } finally {
                 Awaiter::leaveCancelHandlers();
-                Workflow::setCurrentContext($savedContext);
+                if (FeatureFlags::$isolateScopeContexts) {
+                    Workflow::setCurrentContext($savedContext);
+                }
             }
 
             return $id;
@@ -553,6 +558,8 @@ class Scope implements CancellationScopeInterface, Destroyable
                     } catch (\Throwable) {
                         return;
                     }
+
+                    $this->makeCurrent();
 
                     try {
                         $this->advance($suspended);
@@ -599,6 +606,7 @@ class Scope implements CancellationScopeInterface, Destroyable
             return;
         }
 
+        $this->makeCurrent();
         $this->advance($suspended);
     }
 

@@ -27,6 +27,8 @@ use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
 use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\Logger\StderrLogger;
+use Temporal\Worker\Transport\Command\Server\SuccessResponse;
+use Temporal\Worker\Transport\Command\Server\TickInfo;
 use Temporal\Workflow;
 
 final class ScopeFiberRuntimeGuardTestCase extends TestCase
@@ -196,6 +198,50 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         self::assertSame(['NewTimer', 'NewTimer'], $this->queuedCommandNames());
     }
 
+    public function testAsyncLeavesTheDeepestContextOfItsStartCurrent(): void
+    {
+        $this->startRoot(static function (): void {
+            Workflow::async(static function (): void {
+                Workflow::asyncDetached(static fn() => Workflow::timer(100));
+                Workflow::timer(200);
+            });
+            Workflow::getCurrentContext()->timer(300);
+            Workflow::await(static fn(): bool => false);
+        });
+        $this->flush();
+        $this->root->cancel();
+        $this->flush();
+
+        self::assertSame(
+            [['NewTimer', ['ms' => 100000]], ['NewTimer', ['ms' => 200000]], ['NewTimer', ['ms' => 300000]]],
+            $this->queuedCommands(),
+        );
+    }
+
+    public function testOnCancelOfACancelledScopeLeavesItsContextCurrent(): void
+    {
+        FeatureFlags::$propagateCancellationToNewScopes = true;
+        $this->startRoot(static function (): void {
+            $scope = Workflow::async(static fn() => Workflow::timer(100));
+            Workflow::timer(1);
+            $scope->cancel();
+            $scope->onCancel(static fn() => null);
+            Workflow::getCurrentContext()->timer(300);
+            Workflow::await(static fn(): bool => false);
+        });
+        $this->flush();
+        [$scopeTimer, $rootTimer] = $this->queuedCommandIds();
+        $this->factory->getClient()->dispatch(new SuccessResponse(
+            EncodedValues::fromValues([null]),
+            $rootTimer,
+            new TickInfo(new \DateTimeImmutable()),
+        ));
+        $this->flush();
+
+        self::assertSame([['Cancel', ['ids' => [$scopeTimer]]]], $this->queuedCommands());
+        self::assertSame('Attempt to send request to cancelled scope', $this->rootFailure?->getMessage());
+    }
+
     #[DataProvider('readOnlyCallbacksProvider')]
     public function testConditionThatSuspendsFailsTheWorkflow(bool $readOnlyCallbacks): void
     {
@@ -269,6 +315,26 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         }
 
         return $names;
+    }
+
+    private function queuedCommands(): array
+    {
+        $commands = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $commands[] = [$command->getName(), $command->getOptions()];
+        }
+
+        return $commands;
+    }
+
+    private function queuedCommandIds(): array
+    {
+        $ids = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $ids[] = $command->getID();
+        }
+
+        return $ids;
     }
 
     private function flush(): void

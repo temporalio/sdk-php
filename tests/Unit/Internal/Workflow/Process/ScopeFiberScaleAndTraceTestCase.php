@@ -184,6 +184,7 @@ final class ScopeFiberScaleAndTraceTestCase extends TestCase
             EncodedValues::empty(),
             false,
         );
+        Workflow::setCurrentContext(null);
     }
 
     private function flush(): void
