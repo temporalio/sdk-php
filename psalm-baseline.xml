@@ -261,7 +261,7 @@
   </file>
   <file src="src/Exception/ExceptionInterceptor.php">
     <LessSpecificReturnStatement>
-      <code><![CDATA[new self([\Error::class])]]></code>
+      <code><![CDATA[new self([\Error::class, InvalidSuspendException::class])]]></code>
     </LessSpecificReturnStatement>
     <MoreSpecificReturnType>
       <code><![CDATA[static]]></code>
