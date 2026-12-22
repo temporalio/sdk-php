@@ -633,7 +633,13 @@ class Scope implements CancellationScopeInterface, Destroyable
         );
 
         if ($this->services->queue->count() === 0) {
-            $this->services->loop->tick();
+            Awaiter::enter(null);
+
+            try {
+                $this->services->loop->tick();
+            } finally {
+                Awaiter::leave();
+            }
         }
     }
 

@@ -80,11 +80,14 @@ final class DeferredFiber
 
         Awaiter::register($this->fiber);
 
+        Awaiter::enter($this->fiber);
+
         try {
             return $this->fiber->start();
         } catch (\Throwable $e) {
             $this->handleException($e);
         } finally {
+            Awaiter::leave();
             $this->unregisterIfTerminated();
         }
     }
@@ -95,11 +98,14 @@ final class DeferredFiber
             throw new \LogicException('Cannot resume a workflow Fiber that is not suspended.');
         }
 
+        Awaiter::enter($this->fiber);
+
         try {
             return $this->fiber->resume($value);
         } catch (\Throwable $e) {
             $this->handleException($e);
         } finally {
+            Awaiter::leave();
             $this->unregisterIfTerminated();
         }
     }
@@ -110,11 +116,14 @@ final class DeferredFiber
             throw new \LogicException('Cannot throw an exception into a workflow Fiber that is not suspended.');
         }
 
+        Awaiter::enter($this->fiber);
+
         try {
             return $this->fiber->throw($exception);
         } catch (\Throwable $e) {
             $this->handleException($e);
         } finally {
+            Awaiter::leave();
             $this->unregisterIfTerminated();
         }
     }
@@ -150,6 +159,17 @@ final class DeferredFiber
     {
         $this->catchers[] = $handler(...);
         return $this;
+    }
+
+    public function __destruct()
+    {
+        Awaiter::enter($this->fiber);
+
+        try {
+            unset($this->fiber);
+        } finally {
+            Awaiter::leave();
+        }
     }
 
     private function unregisterIfTerminated(): void

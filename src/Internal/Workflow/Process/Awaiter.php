@@ -27,6 +27,9 @@ final class Awaiter
     /** @var \WeakMap<\Fiber, true>|null */
     private static ?\WeakMap $managedFibers = null;
 
+    /** @var list<int|null> */
+    private static array $running = [];
+
     private function __construct() {}
 
     /**
@@ -52,8 +55,9 @@ final class Awaiter
     public static function assertManaged(): void
     {
         $context = Workflow::getCurrentContext();
+        $fiber = \Fiber::getCurrent();
 
-        if (!self::isManaged()) {
+        if ($fiber === null || !self::isManaged() || \end(self::$running) !== \spl_object_id($fiber)) {
             if ($context instanceof WorkflowContext) {
                 $context->assertWritable();
             }
@@ -74,6 +78,16 @@ final class Awaiter
         $fiber = \Fiber::getCurrent();
 
         return $fiber !== null && self::$managedFibers !== null && isset(self::$managedFibers[$fiber]);
+    }
+
+    public static function enter(?\Fiber $fiber): void
+    {
+        self::$running[] = $fiber === null ? null : \spl_object_id($fiber);
+    }
+
+    public static function leave(): void
+    {
+        \array_pop(self::$running);
     }
 
     public static function register(\Fiber $fiber): void
