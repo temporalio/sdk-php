@@ -265,6 +265,27 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         }
     }
 
+    public function testSignalThatReturnsAtOnceFinishesBeforeConditionsAreChecked(): void
+    {
+        $ready = false;
+        $finishedWhenReady = null;
+        $this->scopeContext->async(static function () use (&$ready, &$finishedWhenReady): void {
+            Workflow::await(static function () use (&$ready, &$finishedWhenReady): bool {
+                if ($ready) {
+                    $finishedWhenReady ??= Workflow::allHandlersFinished();
+                }
+
+                return $ready;
+            });
+        });
+
+        $this->root->startSignal(static function () use (&$ready): void {
+            $ready = true;
+        }, EncodedValues::empty(), 'signal');
+
+        self::assertTrue($finishedWhenReady);
+    }
+
     public function testSignalHandlerFailsOnInvalidArgumentExceptionFromItsBody(): void
     {
         $failure = null;

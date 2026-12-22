@@ -439,6 +439,11 @@ class Scope implements CancellationScopeInterface, Destroyable
             return;
         }
 
+        if ($this->coroutine->isTerminated()) {
+            $this->settleReturn();
+            return;
+        }
+
         $this->advance($suspended);
     }
 
@@ -459,11 +464,7 @@ class Scope implements CancellationScopeInterface, Destroyable
         $this->context->resolveConditions();
 
         if ($this->coroutine->isTerminated()) {
-            try {
-                $this->onResult($this->coroutine->getReturn());
-            } catch (\Throwable $e) {
-                $this->onException($e);
-            }
+            $this->settleReturn();
             return;
         }
 
@@ -478,6 +479,15 @@ class Scope implements CancellationScopeInterface, Destroyable
         }
 
         $this->nextPromise($suspended->promise);
+    }
+
+    private function settleReturn(): void
+    {
+        try {
+            $this->onResult($this->coroutine->getReturn());
+        } catch (\Throwable $e) {
+            $this->onException($e);
+        }
     }
 
     private function addOnCancel(callable $handler, bool $cancellable = true): int
