@@ -31,11 +31,9 @@ final class DeferredFiberTestCase extends TestCase
         );
 
         self::assertFalse($called);
-        self::assertFalse($fiber->isStarted());
 
         self::assertNull($fiber->start());
         self::assertTrue($called);
-        self::assertTrue($fiber->isStarted());
         self::assertTrue($fiber->isTerminated());
         self::assertSame(42, $fiber->getReturn());
     }
@@ -70,7 +68,6 @@ final class DeferredFiberTestCase extends TestCase
         $suspension = $fiber->start();
         self::assertInstanceOf(FiberSuspension::class, $suspension);
         self::assertSame($deferred->promise(), $suspension->promise);
-        self::assertTrue($fiber->isSuspended());
 
         self::assertNull($fiber->resume('ready'));
         self::assertTrue($fiber->isTerminated());

@@ -125,9 +125,16 @@ final class ScopeFiberScaleAndTraceTestCase extends TestCase
         $this->flush();
 
         self::assertIsString($rendered);
-        self::assertStringNotContainsString('Internal/Workflow/Process/Scope.php', $rendered);
-        self::assertStringNotContainsString('Internal/Workflow/Process/DeferredFiber.php', $rendered);
-        self::assertStringContainsString('ScopeFiberScaleAndTraceTestCase.php', $rendered);
+        self::assertSame(
+            [
+                __FILE__ . ':117',
+                __FILE__ . ':183',
+                '  ... skipped 5 internal frames',
+                __FILE__ . ':182',
+                __FILE__ . ':116',
+            ],
+            \array_slice(\explode("\n", $rendered), 0, 5),
+        );
     }
 
     protected function setUp(): void
