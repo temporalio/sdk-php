@@ -209,17 +209,17 @@ final class Awaiter
         }
     }
 
-    public static function forwardError(mixed $handler, int $type, string $message, string $file, int $line): bool
+    /**
+     * @param class-string $scope
+     */
+    public static function forwardError(mixed $handler, string $scope, int $type, string $message, string $file, int $line): bool
     {
-        $method = \is_string($handler) ? \explode('::', $handler, 2) : $handler;
-        $closure = match (true) {
-            $handler instanceof \Closure => $handler,
-            \is_array($method) && \count($method) === 2 && \is_string($method[1])
-                && (\is_object($method[0]) || \is_string($method[0]) && \class_exists($method[0])) && \method_exists($method[0], $method[1])
-                => (new \ReflectionMethod($method[0], $method[1]))->getClosure(\is_object($method[0]) ? $method[0] : null),
-            \is_callable($handler) => \Closure::fromCallable($handler),
-            default => null,
-        };
+        $resolve = \Closure::bind(
+            static fn(): ?\Closure => \is_callable($handler) ? \Closure::fromCallable($handler) : null,
+            null,
+            $scope,
+        );
+        $closure = $handler instanceof \Closure ? $handler : $resolve?->__invoke();
 
         return $closure !== null && (new \ReflectionFunction($closure))->invoke($type, $message, $file, $line) !== false;
     }

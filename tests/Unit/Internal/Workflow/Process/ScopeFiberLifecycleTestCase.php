@@ -974,7 +974,7 @@ final class ScopeFiberLifecycleTestCase extends TestCase
                 return true;
             }
         };
-        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(\Closure::fromCallable([$worker, 'install']));
+        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf($worker, \Closure::fromCallable([$worker, 'install']));
 
         self::assertSame(['forwarded'], $worker->log);
     }
@@ -1102,9 +1102,36 @@ final class ScopeFiberLifecycleTestCase extends TestCase
                 return true;
             }
         };
-        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(\Closure::fromCallable([$worker, 'install']));
+        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf($worker, \Closure::fromCallable([$worker, 'install']));
 
         self::assertSame(['forwarded'], $worker->log);
+    }
+
+    public function testAStaleClosureHandlerForwardsAnErrorToCallForAProtectedErrorHandlerMethodOfAnotherClass(): void
+    {
+        $logger = new class {
+            public array $log = [];
+
+            public function install(): void
+            {
+                \set_error_handler([$this, 'onError']);
+            }
+
+            public function __call(string $name, array $arguments): bool
+            {
+                $this->log[] = '__call:' . $arguments[1];
+                return true;
+            }
+
+            protected function onError(int $type, string $message): bool
+            {
+                $this->log[] = $message;
+                return true;
+            }
+        };
+        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(new class {}, \Closure::fromCallable([$logger, 'install']));
+
+        self::assertSame(['__call:forwarded'], $logger->log);
     }
 
     public function testAStaleClosureHandlerForwardsAnErrorToAPrivateStaticErrorHandlerMethod(): void
@@ -1123,7 +1150,7 @@ final class ScopeFiberLifecycleTestCase extends TestCase
                 return true;
             }
         };
-        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(\Closure::fromCallable([$worker, 'install']));
+        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf($worker, \Closure::fromCallable([$worker, 'install']));
 
         self::assertSame(['forwarded'], $worker::$log);
     }
@@ -1139,7 +1166,7 @@ final class ScopeFiberLifecycleTestCase extends TestCase
                 return true;
             }
         };
-        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(static function () use ($worker): void {
+        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(new class {}, static function () use ($worker): void {
             \set_error_handler([$worker, 'report']);
         });
 
@@ -1307,14 +1334,14 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         return [$root, $child, $seen];
     }
 
-    private function triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(\Closure $install): void
+    private function triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(object $workflow, \Closure $install): void
     {
         $pending = new Deferred();
         $install();
 
         try {
             $this->root->startSignal(
-                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending): void {
+                new MethodHandler($workflow, new \ReflectionFunction(static function () use ($pending): void {
                     \set_error_handler(static fn(): bool => true);
                     Awaiter::await($pending->promise());
                     \restore_error_handler();
