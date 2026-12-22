@@ -92,6 +92,7 @@ final class DeferredFiberTestCase extends TestCase
             EncodedValues::empty(),
         );
 
+        Workflow::setCurrentContext($this->context());
         self::assertInstanceOf(FiberSuspension::class, $fiber->start());
         self::assertNull($fiber->throw($expected));
         self::assertSame('rejected', $fiber->getReturn());
