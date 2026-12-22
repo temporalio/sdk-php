@@ -1134,6 +1134,50 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame(['__call:forwarded'], $logger->log);
     }
 
+    public function testAStaleClosureHandlerForwardsAnErrorOfAnotherClassToAPrivateErrorHandlerMethodOfThatClass(): void
+    {
+        $logger = new class {
+            public array $log = [];
+
+            public function install(): void
+            {
+                \set_error_handler([$this, 'onError']);
+            }
+
+            public function warn(): void
+            {
+                \trigger_error('in logger', \E_USER_WARNING);
+            }
+
+            private function onError(int $type, string $message): bool
+            {
+                $this->log[] = $message;
+                return true;
+            }
+        };
+        $pending = new Deferred();
+        $logger->install();
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending, $logger): void {
+                    \set_error_handler(static fn(): bool => true);
+                    Awaiter::await($pending->promise());
+                    \restore_error_handler();
+                    $logger->warn();
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $pending->resolve(null);
+            $this->flush();
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(['in logger'], $logger->log);
+    }
+
     public function testAStaleClosureHandlerForwardsAnErrorToAPrivateStaticErrorHandlerMethod(): void
     {
         $worker = new class {

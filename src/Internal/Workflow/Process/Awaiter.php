@@ -209,17 +209,17 @@ final class Awaiter
         }
     }
 
-    /**
-     * @param class-string $scope
-     */
-    public static function forwardError(mixed $handler, string $scope, int $type, string $message, string $file, int $line): bool
+    public static function forwardError(mixed $handler, int $type, string $message, string $file, int $line): bool
     {
-        $resolve = \Closure::bind(
-            static fn(): ?\Closure => \is_callable($handler) ? \Closure::fromCallable($handler) : null,
+        if ($handler === null) {
+            return false;
+        }
+
+        $closure = $handler instanceof \Closure ? $handler : \Closure::bind(
+            static fn(): \Closure => \Closure::fromCallable($handler),
             null,
-            $scope,
-        );
-        $closure = $handler instanceof \Closure ? $handler : $resolve?->__invoke();
+            self::errorScope(),
+        )?->__invoke();
 
         return $closure !== null && (new \ReflectionFunction($closure))->invoke($type, $message, $file, $line) !== false;
     }
@@ -284,6 +284,21 @@ final class Awaiter
         \restore_error_handler();
 
         return $handler;
+    }
+
+    private static function errorScope(): ?string
+    {
+        foreach (\array_slice(\debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS), 3) as $frame) {
+            if (isset($frame['class'])) {
+                return $frame['class'];
+            }
+
+            if (!\function_exists($frame['function']) || !(new \ReflectionFunction($frame['function']))->isInternal()) {
+                return null;
+            }
+        }
+
+        return null;
     }
 
     private static function markErrorHandlerStale(\Closure $handler): void

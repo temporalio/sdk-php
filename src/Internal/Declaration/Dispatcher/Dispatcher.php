@@ -130,20 +130,19 @@ class Dispatcher implements DispatcherInterface
             $keepsErrors = Awaiter::keepsBodyError(Awaiter::suspensionCount());
             if (!$keepsErrors) {
                 $previous = Awaiter::currentErrorHandler();
-                $scope = $ctx::class;
                 /** @var \WeakReference<\Closure>|null $self */
                 $self = null;
-                $handler = static function (int $type, string $message, string $file, int $line) use (&$self, $previous, $scope): bool {
+                $handler = static function (int $type, string $message, string $file, int $line) use (&$self, $previous): bool {
                     $handler = $self?->get();
                     if ($handler !== null && Awaiter::isStaleErrorHandler($handler)) {
-                        return Awaiter::forwardError($previous, $scope, $type, $message, $file, $line);
+                        return Awaiter::forwardError($previous, $type, $message, $file, $line);
                     }
 
                     throw new \BadMethodCallException($message, $type, new \ErrorException($message, $type, $type, $file, $line));
                 };
                 $self = \WeakReference::create($handler);
                 Awaiter::setErrorHandlerUntilSuspension($handler, $previous);
-                unset($previous, $handler, $scope);
+                unset($previous, $handler);
             }
 
             try {
