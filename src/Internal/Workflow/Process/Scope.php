@@ -72,6 +72,7 @@ class Scope implements CancellationScopeInterface, Destroyable
     private bool $skipInvalidArguments = false;
     private ?\Throwable $cancelReason = null;
     private ?PromiseInterface $awaiting = null;
+    /** @var \WeakReference<ScopeContext>|null */
     private ?\WeakReference $releasedScopeContext = null;
     private \WeakMap $scopes;
     private \WeakMap $owned;
@@ -618,6 +619,9 @@ class Scope implements CancellationScopeInterface, Destroyable
         }
     }
 
+    /**
+     * @psalm-suppress RedundantPropertyInitializationCheck
+     */
     private function scopeContext(): ScopeContext
     {
         $scopeContext = $this->scopeContext ?? $this->releasedScopeContext?->get();
