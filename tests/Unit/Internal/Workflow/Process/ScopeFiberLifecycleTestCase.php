@@ -176,7 +176,7 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame('root completed', $rootResult);
     }
 
-    public function testCancelCompletedScopeIsNoOp(): void
+    public function testCancelCompletedScopeRunsItsCancelHandlers(): void
     {
         $child = null;
         $childResult = null;
@@ -200,8 +200,8 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         $child->cancel();
         $this->flush();
 
-        self::assertFalse($child->isCancelled());
-        self::assertFalse($cancelFired);
+        self::assertTrue($child->isCancelled());
+        self::assertTrue($cancelFired);
         self::assertSame('completed', $childResult);
     }
 

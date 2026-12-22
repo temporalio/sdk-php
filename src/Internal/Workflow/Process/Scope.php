@@ -177,7 +177,7 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     public function cancel(?\Throwable $reason = null): void
     {
-        if ($this->cancelled || $this->closed) {
+        if ($this->cancelled) {
             return;
         }
 
@@ -627,7 +627,6 @@ class Scope implements CancellationScopeInterface, Destroyable
     {
         $onClose = $this->onClose;
         $this->onClose = [];
-        $this->onCancel = [];
         unset($this->coroutine);
 
         try {
