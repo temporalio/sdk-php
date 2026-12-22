@@ -1284,17 +1284,12 @@ final class Workflow extends Facade
             $mutex->lock();
 
             try {
-                $scope = Workflow::async(static function () use ($callable): mixed {
-                    $result = $callable();
-                    return $result instanceof PromiseInterface
-                        ? Awaiter::await($result)
-                        : $result;
-                });
+                $scope = Workflow::async(static fn(): array => [$callable()]);
 
                 $outcome = null;
                 $scope->then(
-                    static function (mixed $value) use (&$outcome): void {
-                        $outcome = [$value];
+                    static function (array $value) use (&$outcome): void {
+                        $outcome = $value;
                     },
                     static function (\Throwable $error) use (&$outcome): void {
                         $outcome = $error;
@@ -1305,11 +1300,9 @@ final class Workflow extends Facade
                     throw $outcome;
                 }
 
-                if (\is_array($outcome)) {
-                    return $outcome[0];
-                }
+                $result = \is_array($outcome) ? $outcome[0] : $scope->await()[0];
 
-                return $scope->await();
+                return $result instanceof PromiseInterface ? Awaiter::await($result) : $result;
             } finally {
                 $mutex->unlock();
             }

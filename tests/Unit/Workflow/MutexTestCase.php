@@ -6,6 +6,7 @@ namespace Temporal\Tests\Unit\Workflow;
 
 use Internal\Destroy\Destroyable;
 use PHPUnit\Framework\TestCase;
+use React\Promise\PromiseInterface;
 use Temporal\Activity\ActivityOptions;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
@@ -28,6 +29,8 @@ use Temporal\Worker\Logger\StderrLogger;
 use Temporal\Workflow;
 use Temporal\Workflow\CancellationScopeInterface;
 use Temporal\Workflow\Mutex;
+
+use function React\Promise\resolve;
 
 final class MutexTestCase extends TestCase
 {
@@ -93,6 +96,28 @@ final class MutexTestCase extends TestCase
         $this->factory->tick();
 
         self::assertFalse($firstLockedInSecond);
+    }
+
+    public function testRunLockedReleasesTheMutexInTheTurnThatSettlesAReturnedPromise(): void
+    {
+        $mutex = new Mutex();
+        $locked = [];
+
+        $this->startRoot(static function () use ($mutex, &$locked): void {
+            Workflow::getCurrentContext()->timer(9);
+            Workflow::runLocked($mutex, static fn(): PromiseInterface => resolve(42));
+            Workflow::async(static function () use ($mutex, &$locked): void {
+                for ($i = 0; $i < 3; ++$i) {
+                    Workflow::await(resolve($i));
+                    $locked[] = $mutex->isLocked();
+                }
+            });
+        });
+        for ($i = 0; $i < 5; ++$i) {
+            $this->factory->tick();
+        }
+
+        self::assertSame([true, false, false], $locked);
     }
 
     public function testContendedLockOutsideAWorkflowFiberLeavesNoWaiter(): void
