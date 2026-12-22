@@ -1318,9 +1318,7 @@ final class Workflow extends Facade
                     } catch (\Throwable $error) {
                         $outcome = $error;
                     }
-                }
-
-                if ($lockScope instanceof CancellationScopeInterface) {
+                } elseif ($lockScope instanceof CancellationScopeInterface) {
                     self::forwardCancel($lockScope, $scope);
                 } else {
                     $callableScope = $scope;
