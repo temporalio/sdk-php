@@ -38,8 +38,11 @@ final class Awaiter
     /** @var \WeakMap<\Fiber, int>|null */
     private static ?\WeakMap $suspensions = null;
 
-    /** @var \WeakMap<\Fiber, list<callable>>|null */
+    /** @var \WeakMap<\Fiber, list<\Closure>>|null */
     private static ?\WeakMap $errorHandlers = null;
+
+    /** @var \WeakMap<\Closure, true>|null */
+    private static ?\WeakMap $staleErrorHandlers = null;
 
     private function __construct() {}
 
@@ -72,20 +75,19 @@ final class Awaiter
         }
     }
 
-    public static function keepsBodyError(int $suspensionsAtStart, ?\Fiber $handlerFiber = null): bool
+    public static function keepsBodyError(int $suspensionsAtStart): bool
     {
         $fiber = \Fiber::getCurrent();
         if ($fiber === null || !self::isManaged() || \end(self::$running) !== \spl_object_id($fiber)) {
             return false;
         }
 
-        return FeatureFlags::$keepHandlerBodyErrors
-            || self::suspensionCount($handlerFiber ?? $fiber) !== $suspensionsAtStart;
+        return FeatureFlags::$keepHandlerBodyErrors || self::suspensionCount() !== $suspensionsAtStart;
     }
 
-    public static function suspensionCount(?\Fiber $fiber = null): int
+    public static function suspensionCount(): int
     {
-        $fiber ??= \Fiber::getCurrent();
+        $fiber = \Fiber::getCurrent();
         if ($fiber === null || self::$suspensions === null || !isset(self::$suspensions[$fiber])) {
             return 0;
         }
@@ -169,25 +171,37 @@ final class Awaiter
 
         self::$suspensions[$fiber] = (isset(self::$suspensions[$fiber]) ? (int) self::$suspensions[$fiber] : 0) + 1;
 
-        if (self::$errorHandlers === null || !isset(self::$errorHandlers[$fiber])) {
+        if (self::$errorHandlers !== null && isset(self::$errorHandlers[$fiber])) {
+            /** @var list<\Closure> $handlers */
+            $handlers = self::$errorHandlers[$fiber] ?? [];
+            unset(self::$errorHandlers[$fiber]);
+            foreach ($handlers as $handler) {
+                self::markErrorHandlerStale($handler);
+            }
+        }
+
+        self::popStaleErrorHandlers();
+    }
+
+    public static function isStaleErrorHandler(\Closure $handler): bool
+    {
+        return self::$staleErrorHandlers !== null && isset(self::$staleErrorHandlers[$handler]);
+    }
+
+    public static function popStaleErrorHandlers(): void
+    {
+        $stale = self::$staleErrorHandlers;
+        if ($stale === null || \count($stale) === 0) {
             return;
         }
 
-        /** @var list<callable> $handlers */
-        $handlers = self::$errorHandlers[$fiber] ?? [];
-        while ($handlers !== [] && self::currentErrorHandler() === \end($handlers)) {
-            \array_pop($handlers);
+        while (($handler = self::currentErrorHandler()) instanceof \Closure && isset($stale[$handler])) {
+            unset($stale[$handler]);
             \restore_error_handler();
-        }
-
-        if ($handlers === []) {
-            unset(self::$errorHandlers[$fiber]);
-        } else {
-            self::$errorHandlers[$fiber] = $handlers;
         }
     }
 
-    public static function setErrorHandlerUntilSuspension(callable $handler): void
+    public static function setErrorHandlerUntilSuspension(\Closure $handler): void
     {
         \set_error_handler($handler);
 
@@ -197,12 +211,12 @@ final class Awaiter
         }
 
         if (self::$errorHandlers === null) {
-            /** @var \WeakMap<\Fiber, list<callable>> $handlers */
+            /** @var \WeakMap<\Fiber, list<\Closure>> $handlers */
             $handlers = new \WeakMap();
             self::$errorHandlers = $handlers;
         }
 
-        /** @var list<callable> $handlers */
+        /** @var list<\Closure> $handlers */
         $handlers = self::$errorHandlers[$fiber] ?? [];
         $handlers[] = $handler;
         self::$errorHandlers[$fiber] = $handlers;
@@ -216,20 +230,22 @@ final class Awaiter
             return;
         }
 
-        if (self::$errorHandlers === null || !isset(self::$errorHandlers[$fiber])) {
-            return;
+        if (self::$errorHandlers !== null && isset(self::$errorHandlers[$fiber])) {
+            /** @var list<\Closure> $handlers */
+            $handlers = self::$errorHandlers[$fiber] ?? [];
+            $handler = \array_pop($handlers);
+            if ($handlers === []) {
+                unset(self::$errorHandlers[$fiber]);
+            } else {
+                self::$errorHandlers[$fiber] = $handlers;
+            }
+
+            if ($handler !== null) {
+                self::markErrorHandlerStale($handler);
+            }
         }
 
-        /** @var list<callable> $handlers */
-        $handlers = self::$errorHandlers[$fiber] ?? [];
-        \array_pop($handlers);
-        if ($handlers === []) {
-            unset(self::$errorHandlers[$fiber]);
-        } else {
-            self::$errorHandlers[$fiber] = $handlers;
-        }
-
-        \restore_error_handler();
+        self::popStaleErrorHandlers();
     }
 
     public static function currentErrorHandler(): mixed
@@ -238,6 +254,17 @@ final class Awaiter
         \restore_error_handler();
 
         return $handler;
+    }
+
+    private static function markErrorHandlerStale(\Closure $handler): void
+    {
+        if (self::$staleErrorHandlers === null) {
+            /** @var \WeakMap<\Closure, true> $handlers */
+            $handlers = new \WeakMap();
+            self::$staleErrorHandlers = $handlers;
+        }
+
+        self::$staleErrorHandlers[$handler] = true;
     }
 
     private static function assertManagedFiber(): void

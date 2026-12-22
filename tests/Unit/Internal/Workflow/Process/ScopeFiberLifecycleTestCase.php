@@ -720,6 +720,94 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         }
     }
 
+    public function testASuspendedClosureHandlerLeavesNoErrorHandlerAfterItsScopeRestoresItsOwn(): void
+    {
+        $scopeWait = new Deferred();
+        $handlerWait = new Deferred();
+        $log = [];
+        \set_error_handler(static function () use (&$log): bool {
+            $log[] = 'outer';
+            return true;
+        });
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($scopeWait, $handlerWait): void {
+                    Workflow::async(static function () use ($scopeWait): void {
+                        \set_error_handler(static fn(): bool => true);
+                        Awaiter::await($scopeWait->promise());
+                        \restore_error_handler();
+                    });
+                    Awaiter::await($handlerWait->promise());
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $scopeWait->resolve(null);
+            $this->flush();
+            \trigger_error('after', \E_USER_WARNING);
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(['outer'], $log);
+    }
+
+    public function testAClosureHandlerThatEndsKeepsTheErrorHandlerOfItsSuspendedScope(): void
+    {
+        $scopeWait = new Deferred();
+        $log = [];
+
+        $this->root->startSignal(
+            new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($scopeWait, &$log): void {
+                Workflow::async(static function () use ($scopeWait, &$log): void {
+                    \set_error_handler(static function () use (&$log): bool {
+                        $log[] = 'scope';
+                        return true;
+                    });
+
+                    try {
+                        Awaiter::await($scopeWait->promise());
+                        \trigger_error('resumed', \E_USER_WARNING);
+                    } finally {
+                        \restore_error_handler();
+                    }
+                });
+            })),
+            EncodedValues::empty(),
+            'signal',
+        );
+        $scopeWait->resolve(null);
+        $this->flush();
+
+        self::assertSame(['scope'], $log);
+    }
+
+    public function testAKeptBodyErrorGoesOnlyToTheErrorHandlerBeforeTheClosureHandler(): void
+    {
+        FeatureFlags::$keepHandlerBodyErrors = true;
+        $log = [];
+        \set_error_handler(static function () use (&$log): void {
+            $log[] = 'outer';
+        });
+        \error_clear_last();
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function (): void {
+                    \trigger_error('kept', \E_USER_WARNING);
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(['outer'], $log);
+        self::assertNull(\error_get_last());
+    }
+
     public function testAWarningInAScopeThatAClosureHandlerStartsIsConvertedWithAReusedFiber(): void
     {
         $warm = new Deferred();

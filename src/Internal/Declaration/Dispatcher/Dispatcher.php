@@ -126,19 +126,19 @@ class Dispatcher implements DispatcherInterface
                 \restore_error_handler();
             }
 
-            $fiber = \Fiber::getCurrent();
-            $handlerFiber = $fiber === null ? null : \WeakReference::create($fiber);
-            $suspensions = Awaiter::suspensionCount();
-            $previous = Awaiter::currentErrorHandler();
-            Awaiter::setErrorHandlerUntilSuspension(
-                static function (int $type, string $message, string $file, int $line) use ($handlerFiber, $suspensions, $previous): bool {
-                    if (Awaiter::keepsBodyError($suspensions, $handlerFiber?->get())) {
-                        return \is_callable($previous) ? (bool) $previous($type, $message, $file, $line) : false;
+            $keepsErrors = Awaiter::keepsBodyError(Awaiter::suspensionCount());
+            if (!$keepsErrors) {
+                $previous = Awaiter::currentErrorHandler();
+                $handler = static function (int $type, string $message, string $file, int $line) use (&$handler, $previous): bool {
+                    if (Awaiter::isStaleErrorHandler($handler)) {
+                        \restore_error_handler();
+                        return \is_callable($previous) && $previous($type, $message, $file, $line) !== false;
                     }
 
                     throw new \BadMethodCallException($message, $type, new \ErrorException($message, $type, $type, $file, $line));
-                },
-            );
+                };
+                Awaiter::setErrorHandlerUntilSuspension($handler);
+            }
 
             try {
                 if (!$fun->isStatic()) {
@@ -149,7 +149,9 @@ class Dispatcher implements DispatcherInterface
                     ? $closure(...$arguments)
                     : $bound(...$arguments);
             } finally {
-                Awaiter::restoreErrorHandlerBeforeSuspension();
+                if (!$keepsErrors) {
+                    Awaiter::restoreErrorHandlerBeforeSuspension();
+                }
             }
         };
     }

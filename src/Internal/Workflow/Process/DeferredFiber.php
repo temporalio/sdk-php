@@ -240,6 +240,7 @@ final class DeferredFiber
         }
 
         $this->fiber = null;
+        Awaiter::popStaleErrorHandlers();
 
         return null;
     }
