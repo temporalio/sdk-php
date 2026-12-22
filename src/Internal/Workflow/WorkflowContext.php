@@ -946,7 +946,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
         }
 
         $result = [];
-        $conditionGroupId = Uuid::v4();
+        $conditionGroupId = null;
         $this->recordTrace();
 
         foreach ($conditions as $condition) {
@@ -959,6 +959,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             }
 
             if ($condition instanceof \Closure) {
+                $conditionGroupId ??= Uuid::v4();
                 $callableResult = $this->runReadOnly(
                     static fn(): mixed => $condition($conditionGroupId),
                 );
@@ -983,6 +984,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             return $result[0];
         }
 
+        $conditionGroupId ??= Uuid::v4();
         $onResolved = function (mixed $result) use ($conditionGroupId): mixed {
             $this->resolveConditionGroup($conditionGroupId);
             return $result;
