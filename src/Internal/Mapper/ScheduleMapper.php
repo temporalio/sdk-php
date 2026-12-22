@@ -30,6 +30,10 @@ final class ScheduleMapper
 
     public function toMessage(Schedule $dto, ?string $namespace = null): \Temporal\Api\Schedule\V1\Schedule
     {
+        if ($dto->action === null) {
+            throw new \InvalidArgumentException('Schedule action is required.');
+        }
+
         if ($dto->action instanceof StartWorkflowAction) {
             $action = $dto->action;
 
