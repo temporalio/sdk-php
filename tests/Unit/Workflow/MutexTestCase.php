@@ -120,6 +120,27 @@ final class MutexTestCase extends TestCase
         self::assertSame([true, false, false], $locked);
     }
 
+    public function testCancellingRunLockedCancelsARequestReturnedByTheCallable(): void
+    {
+        $scope = null;
+
+        $this->startRoot(static function () use (&$scope): void {
+            $scope = Workflow::runLocked(
+                new Mutex(),
+                static fn(): PromiseInterface => Workflow::getCurrentContext()->timer(5),
+            );
+            $scope->catch(static fn(): null => null);
+            Workflow::await(static fn(): bool => false);
+        });
+        $this->factory->tick();
+        $this->pullQueuedCommands();
+
+        $scope->cancel();
+        $this->factory->tick();
+
+        self::assertSame(['Cancel'], $this->queuedCommandNames());
+    }
+
     public function testContendedLockOutsideAWorkflowFiberLeavesNoWaiter(): void
     {
         $mutex = new Mutex();
@@ -309,6 +330,32 @@ final class MutexTestCase extends TestCase
             EncodedValues::empty(),
             false,
         );
+    }
+
+    private function pullQueuedCommands(): void
+    {
+        $queue = $this->factory->getQueue();
+        $ids = [];
+        foreach ($queue as $command) {
+            $ids[] = $command->getID();
+        }
+
+        foreach ($ids as $id) {
+            $queue->pull($id);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function queuedCommandNames(): array
+    {
+        $names = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $names[] = $command->getName();
+        }
+
+        return $names;
     }
 
     private function flushConditions(): void
