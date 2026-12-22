@@ -80,6 +80,11 @@ final class DeferredFiber
         return $self;
     }
 
+    public static function releaseIdleFibers(): void
+    {
+        self::$idleFibers = [];
+    }
+
     public function start(): mixed
     {
         if ($this->started) {
