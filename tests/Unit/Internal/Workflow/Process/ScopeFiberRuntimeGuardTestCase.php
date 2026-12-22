@@ -156,6 +156,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
 
     public function testCancelOfFinishedScopeLeavesNoCycle(): void
     {
+        FeatureFlags::$isolateScopeContexts = true;
         $child = null;
         $this->startRoot(static function () use (&$child): void {
             $child = Workflow::async(static fn(): string => 'finished');
@@ -226,6 +227,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
     {
         FeatureFlags::$readOnlyWorkflowCallbacks = $this->readOnlyCallbacksBackup;
         FeatureFlags::$propagateCancellationToNewScopes = $this->propagateCancellationBackup;
+        FeatureFlags::$isolateScopeContexts = false;
         Workflow::setCurrentContext(null);
     }
 
