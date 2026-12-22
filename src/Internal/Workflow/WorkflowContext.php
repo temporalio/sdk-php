@@ -89,6 +89,7 @@ use Temporal\Workflow\ChildWorkflowStubInterface;
 use Temporal\Workflow\ContinueAsNewOptions;
 use Temporal\Workflow\ExternalWorkflowStubInterface;
 use Temporal\Workflow\Mutex;
+use Temporal\Workflow\NexusOperationOptions;
 use Temporal\Workflow\TimerOptions;
 use Temporal\Workflow\WorkflowContextInterface;
 use Temporal\Workflow\WorkflowExecution;
@@ -115,6 +116,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
     protected bool $continueAsNew = false;
     protected bool $readonly = true;
     protected bool $inReadOnlyCallback = false;
+    protected bool $evicted = false;
     protected ?string $currentDetails = null;
     protected int $childWorkflowSequence = 0;
     private ?WorkflowSerializationContext $serializationContext = null;
@@ -235,6 +237,8 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
         $clone->awaits = &$this->awaits;
         /** @psalm-suppress UnsupportedPropertyReferenceUsage */
         $clone->inReadOnlyCallback = &$this->inReadOnlyCallback;
+        /** @psalm-suppress UnsupportedPropertyReferenceUsage */
+        $clone->evicted = &$this->evicted;
         $clone->trace = &$this->trace;
         $clone->input = $input;
         $clone->serializationContext = null;
@@ -330,7 +334,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
                 );
             }
         } catch (\Throwable $e) {
-            return reject($e);
+            return $this->panic($e);
         }
 
         $returnType = null;
@@ -354,7 +358,17 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
 
     public function isReplaying(): bool
     {
-        return $this->services->env->isReplaying();
+        return $this->evicted || $this->services->env->isReplaying();
+    }
+
+    public function evict(): void
+    {
+        $this->evicted = true;
+    }
+
+    public function isEvicted(): bool
+    {
+        return $this->evicted;
     }
 
     public function complete(?array $result = null, ?\Throwable $failure = null): PromiseInterface
@@ -549,6 +563,51 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
         );
     }
 
+    /**
+     * @template T of object
+     * @param class-string<T> $class
+     * @return NexusServiceProxy<T>
+     */
+    public function newNexusServiceStub(
+        string $class,
+        NexusOperationOptions $options,
+    ): object {
+        $prototype = $this->services->nexusServicesReader->fromClass($class);
+
+        if ($options->service === '') {
+            $options = $options->withService($prototype->getID());
+        }
+
+        return new NexusServiceProxy(
+            $class,
+            $prototype,
+            $options,
+            $this,
+        );
+    }
+
+    public function newUntypedNexusServiceStub(
+        NexusOperationOptions $options,
+    ): NexusOperationStub {
+        return new NexusOperationStub(
+            $this->services->marshaller,
+            $options,
+            $this->getHeader(),
+            $this->callsInterceptor,
+        );
+    }
+
+    public function executeNexusOperation(
+        string $operation,
+        array $args = [],
+        ?NexusOperationOptions $options = null,
+        Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
+    ): PromiseInterface {
+        return $this
+            ->newUntypedNexusServiceStub($options ?? NexusOperationOptions::new())
+            ->execute($operation, $args, $returnType);
+    }
+
     public function timer($interval, ?TimerOptions $options = null): PromiseInterface
     {
         $dateInterval = DateInterval::parse($interval, DateInterval::FORMAT_SECONDS);
@@ -567,6 +626,10 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
         bool $cancellable = true,
         bool $waitResponse = true,
     ): PromiseInterface {
+        if ($this->evicted) {
+            return self::inertPromise();
+        }
+
         $this->assertWritable();
         $this->recordTrace();
 
@@ -866,8 +929,17 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
         $values->setSerializationContext($this->getSerializationContext());
     }
 
+    protected static function inertPromise(): PromiseInterface
+    {
+        return new \React\Promise\Promise(static function (): void {});
+    }
+
     protected function awaitRequest(callable|Mutex|PromiseInterface ...$conditions): PromiseInterface
     {
+        if ($this->evicted) {
+            return self::inertPromise();
+        }
+
         $result = [];
         $conditionGroupId = Uuid::v4();
         $this->recordTrace();
