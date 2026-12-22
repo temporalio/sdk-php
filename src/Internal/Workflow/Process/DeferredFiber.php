@@ -97,7 +97,7 @@ final class DeferredFiber
         Awaiter::enter($fiber);
 
         try {
-            return $this->collect($fiber, $fiber->isStarted() ? $fiber->resume($this->task) : $fiber->start($this->task));
+            return $this->collect($fiber, $fiber->resume($this->task));
         } catch (\Throwable $e) {
             $this->handleException($e);
         } finally {
@@ -196,13 +196,16 @@ final class DeferredFiber
 
     private static function createFiber(): \Fiber
     {
-        $fiber = new \Fiber(static function (\Closure $task): void {
+        $fiber = new \Fiber(static function (): void {
+            $task = \Fiber::suspend();
+
             while (true) {
                 $task();
                 unset($task);
                 $task = \Fiber::suspend();
             }
         });
+        $fiber->start();
 
         Awaiter::register($fiber);
 
