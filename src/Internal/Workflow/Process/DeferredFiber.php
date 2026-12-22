@@ -25,14 +25,10 @@ use Temporal\Workflow;
 final class DeferredFiber
 {
     private const IDLE_FIBER_LIMIT = 1024;
-    private const MIN_IDLE_FIBERS = 8;
 
     /** @var list<\Fiber> */
     private static array $idleFibers = [];
 
-    private static int $fibersTakenInBatch = 0;
-    private static int $fibersReturnedInBatch = 0;
-    private static int $fiberDemand = 0;
     private \Closure $task;
     private ?\Fiber $fiber = null;
     private bool $started = false;
@@ -84,25 +80,6 @@ final class DeferredFiber
     public static function releaseIdleFibers(): void
     {
         self::$idleFibers = [];
-        self::$fiberDemand = 0;
-        self::$fibersTakenInBatch = 0;
-        self::$fibersReturnedInBatch = 0;
-    }
-
-    public static function trimIdleFibers(): void
-    {
-        self::$fiberDemand = match (true) {
-            self::$fibersReturnedInBatch > self::$fibersTakenInBatch => \max(self::$fiberDemand, \count(self::$idleFibers)),
-            self::$fibersTakenInBatch > self::$fibersReturnedInBatch => \max(self::$fibersTakenInBatch, self::$fiberDemand),
-            default => \max(self::$fibersTakenInBatch, self::$fiberDemand - \max(1, self::$fiberDemand >> 8)),
-        };
-        self::$fibersTakenInBatch = 0;
-        self::$fibersReturnedInBatch = 0;
-        $keep = \max(self::MIN_IDLE_FIBERS, self::$fiberDemand);
-
-        if (\count(self::$idleFibers) > $keep) {
-            self::$idleFibers = \array_slice(self::$idleFibers, 0, $keep);
-        }
     }
 
     public function start(): mixed
@@ -112,7 +89,6 @@ final class DeferredFiber
         }
 
         $this->started = true;
-        ++self::$fibersTakenInBatch;
         $fiber = \array_pop(self::$idleFibers) ?? self::createFiber();
         $this->fiber = $fiber;
 
@@ -238,7 +214,6 @@ final class DeferredFiber
 
         if (\count(self::$idleFibers) < self::IDLE_FIBER_LIMIT) {
             self::$idleFibers[] = $fiber;
-            ++self::$fibersReturnedInBatch;
         }
 
         $this->fiber = null;

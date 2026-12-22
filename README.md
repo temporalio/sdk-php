@@ -243,6 +243,7 @@ In `handleUpdate`, the code after `$next()` runs after the update body, as for a
 Before its first suspension, a migrated generator handler treats errors as a plain handler on master: a signal or update handler skips an `InvalidArgumentException`, and a `TypeError` or `ReflectionException` from a workflow method is wrapped. Set `FeatureFlags::$keepHandlerBodyErrors` to keep these errors.
 
 A suspended Fiber uses about 17 KB of heap and 33 KB of RSS. A suspended generator uses about 0.8 KB.
+After a burst, the worker keeps up to 1024 idle fibers: about 17 MB of heap and 33 MB of RSS.
 Set `memory_limit` and the workflow cache size (`temporal.cache_size` in the RoadRunner config) to match.
 
 ## Testing

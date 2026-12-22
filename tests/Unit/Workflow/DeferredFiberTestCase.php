@@ -7,7 +7,6 @@ namespace Temporal\Tests\Unit\Workflow;
 use PHPUnit\Framework\TestCase;
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
-use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Exception\OutOfContextException;
@@ -15,8 +14,6 @@ use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Internal\Workflow\Process\DeferredFiber;
 use Temporal\Internal\Workflow\Process\FiberSuspension;
 use Temporal\Promise;
-use Temporal\Worker\Transport\RPCConnectionInterface;
-use Temporal\WorkerFactory;
 use Temporal\Workflow;
 use Temporal\Workflow\WorkflowContextInterface;
 
@@ -78,138 +75,6 @@ final class DeferredFiberTestCase extends TestCase
 
         $reused = \array_filter($second, static fn(\Fiber $fiber): bool => \in_array($fiber, $first, true));
         self::assertSame([], $reused);
-    }
-
-    public function testOneQuietBatchAfterABurstKeepsThePool(): void
-    {
-        DeferredFiber::releaseIdleFibers();
-        $burst = $this->runSuspendingHandlersAtOnce(20);
-        DeferredFiber::trimIdleFibers();
-        DeferredFiber::trimIdleFibers();
-        $next = $this->runSuspendingHandlersAtOnce(20);
-
-        $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
-        self::assertCount(19, $reused);
-    }
-
-    public function testOneQuietBatchAfterABurstOf128FibersKeeps127(): void
-    {
-        DeferredFiber::releaseIdleFibers();
-        $burst = $this->runSuspendingHandlersAtOnce(128);
-        DeferredFiber::trimIdleFibers();
-        DeferredFiber::trimIdleFibers();
-        $next = $this->runSuspendingHandlersAtOnce(128);
-
-        $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
-        self::assertCount(127, $reused);
-    }
-
-    public function testBatchesThatOnlyTakeFibersKeepThePool(): void
-    {
-        DeferredFiber::releaseIdleFibers();
-        $burst = $this->runSuspendingHandlersAtOnce(512);
-        DeferredFiber::trimIdleFibers();
-        $context = $this->context();
-        $waiting = [];
-        for ($batch = 0; $batch < 10; ++$batch) {
-            $waiting[$batch] = DeferredFiber::fromHandler(
-                static fn(): mixed => Awaiter::await((new Deferred())->promise()),
-                EncodedValues::empty(),
-            );
-            Workflow::setCurrentContext($context);
-            $waiting[$batch]->start();
-            DeferredFiber::trimIdleFibers();
-        }
-        $next = $this->runSuspendingHandlersAtOnce(502);
-
-        $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
-        self::assertCount(502, $reused);
-    }
-
-    public function testSteadyBatchesAfterABurstTrimThePoolTo8Fibers(): void
-    {
-        DeferredFiber::releaseIdleFibers();
-        $burst = $this->runSuspendingHandlersAtOnce(20);
-        for ($batch = 0; $batch <= 100; ++$batch) {
-            DeferredFiber::fromHandler(static fn(): int => 1, EncodedValues::empty())->start();
-            DeferredFiber::trimIdleFibers();
-        }
-        $next = $this->runSuspendingHandlersAtOnce(20);
-
-        $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
-        self::assertCount(8, $reused);
-    }
-
-    public function testAHundredQuietBatchesAfterABurstTrimThePoolTo8Fibers(): void
-    {
-        DeferredFiber::releaseIdleFibers();
-        $burst = $this->runSuspendingHandlersAtOnce(20);
-        for ($batch = 0; $batch <= 100; ++$batch) {
-            DeferredFiber::trimIdleFibers();
-        }
-        $next = $this->runSuspendingHandlersAtOnce(20);
-
-        $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
-        self::assertCount(8, $reused);
-    }
-
-    public function testABatchThatReturnsFibersKeepsThemAfterTheDemandDecays(): void
-    {
-        DeferredFiber::releaseIdleFibers();
-        $context = $this->context();
-        $burst = [];
-        $handlers = [];
-        for ($i = 0; $i < 20; ++$i) {
-            $handlers[$i] = DeferredFiber::fromHandler(
-                static function () use (&$burst): void {
-                    $burst[] = \Fiber::getCurrent();
-                    Awaiter::await(Promise::resolve(null));
-                },
-                EncodedValues::empty(),
-            );
-            Workflow::setCurrentContext($context);
-            $handlers[$i]->start();
-        }
-        for ($batch = 0; $batch <= 100; ++$batch) {
-            DeferredFiber::trimIdleFibers();
-        }
-        foreach ($handlers as $handler) {
-            $handler->resume(null);
-        }
-        DeferredFiber::trimIdleFibers();
-        $next = $this->runSuspendingHandlersAtOnce(20);
-
-        $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
-        self::assertCount(20, $reused);
-    }
-
-    public function testTheWorkerTrimsTheIdlePoolAtTheEndOfEachTick(): void
-    {
-        $factory = WorkerFactory::create(
-            DataConverter::createDefault(),
-            $this->createStub(RPCConnectionInterface::class),
-        );
-        DeferredFiber::releaseIdleFibers();
-        $burst = $this->runSuspendingHandlersAtOnce(20);
-        for ($tick = 0; $tick <= 100; ++$tick) {
-            $factory->tick();
-        }
-        $next = $this->runSuspendingHandlersAtOnce(20);
-
-        $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
-        self::assertCount(8, $reused);
-    }
-
-    public function testEqualBurstBatchesKeepThePoolSize(): void
-    {
-        DeferredFiber::releaseIdleFibers();
-        $this->runSuspendingHandlersAtOnce(20);
-        DeferredFiber::trimIdleFibers();
-        $second = $this->runSuspendingHandlersAtOnce(20);
-        DeferredFiber::trimIdleFibers();
-        $third = $this->runSuspendingHandlersAtOnce(20);
-
-        self::assertSame(\array_reverse($second), $third);
     }
 
     public function testAwaiterSuspendsAndResumeReturnsValueToHandler(): void
