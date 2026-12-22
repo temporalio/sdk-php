@@ -172,7 +172,8 @@ return $result->await();
 ```
 
 If a `Workflow::runLocked()` callable returned a promise before, return the promise of `executeAsync()`.
-The callable runs in a nested scope. The outer scope waits for a returned promise, as before. A wait inside the callable adds one loop step:
+The callable runs in a nested scope. The outer scope waits for a returned promise, as before. A wait inside the callable adds one loop step.
+A callable that returns without a wait unlocks the mutex at once, as a plain callable on master. A migrated generator callable that returned before its first `yield` unlocked one loop step later:
 
 ```php
 // Before

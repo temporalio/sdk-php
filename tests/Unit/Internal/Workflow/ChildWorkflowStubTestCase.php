@@ -63,8 +63,8 @@ final class ChildWorkflowStubTestCase extends TestCase
         try {
             $this->stub()->{$method}(...$args);
             self::fail('Expected a call before start to fail.');
-        } catch (\LogicException $error) {
-            self::assertSame(\LogicException::class, $error::class);
+        } catch (\Error $error) {
+            self::assertSame(\Error::class, $error::class);
             self::assertSame('Child workflow has not been started', $error->getMessage());
         }
     }
@@ -121,6 +121,25 @@ final class ChildWorkflowStubTestCase extends TestCase
         $this->assertRejectedWith($stub->getExecutionAsync(), $error);
         $this->assertRejectedWith($stub->getResultAsync(), $error);
         $this->assertRejectedWith($stub->signalAsync('notify'), $error);
+    }
+
+    public function testAStartResponseWithoutAnExecutionRejectsTheExecutionObservers(): void
+    {
+        $startup = new Deferred();
+        $stub = $this->createChildStub($startup);
+        $execution = 'pending';
+        $stub->getExecutionAsync()->then(null, static function (\Throwable $error) use (&$execution): void {
+            $execution = $error::class;
+        });
+        $start = 'pending';
+        $stub->startAsync()->then(null, static function (\Throwable $error) use (&$start): void {
+            $start = $error::class;
+        });
+
+        $startup->resolve(EncodedValues::fromValues([null]));
+
+        self::assertSame(\TypeError::class, $execution);
+        self::assertSame(\TypeError::class, $start);
     }
 
     public function testSynchronousStartFailureLeavesAConsistentlyFailedStub(): void

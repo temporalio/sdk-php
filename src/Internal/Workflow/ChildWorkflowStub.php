@@ -119,12 +119,11 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
                     function (ValuesInterface $values): mixed {
                         try {
                             $execution = $values->getValue(0, WorkflowExecution::class);
+                            $this->resolveExecution($execution);
                         } catch (\Throwable $error) {
                             $this->failStart($error);
                             throw $error;
                         }
-
-                        $this->resolveExecution($execution);
 
                         return $execution;
                     },
@@ -239,7 +238,7 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
     private function assertStarted(): void
     {
         if (!$this->started) {
-            throw new \LogicException('Child workflow has not been started');
+            throw new \Error('Child workflow has not been started');
         }
     }
 
