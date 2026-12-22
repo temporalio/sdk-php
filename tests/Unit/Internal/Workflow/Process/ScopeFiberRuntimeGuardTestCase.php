@@ -38,6 +38,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
     private RuntimeGuardRootScope $root;
     private ?\Throwable $rootFailure = null;
     private bool $readOnlyCallbacksBackup;
+    private bool $propagateCancellationBackup;
 
     public static function readOnlyCallbacksProvider(): array
     {
@@ -79,6 +80,29 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
                 Workflow::await($gate->promise());
             });
             $child->cancel();
+
+            return 'done';
+        });
+        $this->flush();
+
+        self::assertInstanceOf(InvalidSuspendException::class, $this->rootFailure);
+        self::assertSame(
+            'Temporal workflow APIs that suspend execution cannot be called inside an onCancel handler. '
+            . 'Start the cleanup that must wait with Workflow::asyncDetached().',
+            $this->rootFailure->getMessage(),
+        );
+    }
+
+    public function testLateOnCancelHandlerThatSuspendsFailsTheCaller(): void
+    {
+        FeatureFlags::$propagateCancellationToNewScopes = true;
+        $gate = new Deferred();
+        $this->startRoot(static function () use ($gate): string {
+            $child = Workflow::async(static fn() => Workflow::await(static fn(): bool => false));
+            $child->cancel();
+            $child->onCancel(static function () use ($gate): void {
+                Workflow::await($gate->promise());
+            });
 
             return 'done';
         });
@@ -170,6 +194,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
     protected function setUp(): void
     {
         $this->readOnlyCallbacksBackup = FeatureFlags::$readOnlyWorkflowCallbacks;
+        $this->propagateCancellationBackup = FeatureFlags::$propagateCancellationToNewScopes;
         $this->factory = new WorkerFactoryMock(DataConverter::createDefault());
         $services = ServiceContainer::fromWorkerFactory(
             $this->factory,
@@ -200,6 +225,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
     protected function tearDown(): void
     {
         FeatureFlags::$readOnlyWorkflowCallbacks = $this->readOnlyCallbacksBackup;
+        FeatureFlags::$propagateCancellationToNewScopes = $this->propagateCancellationBackup;
         Workflow::setCurrentContext(null);
     }
 

@@ -504,11 +504,13 @@ class Scope implements CancellationScopeInterface, Destroyable
 
         if (FeatureFlags::$propagateCancellationToNewScopes && $this->cancelled && $cancellable) {
             $savedContext = Facade::getCurrentContext();
+            Awaiter::enterCancelHandlers();
 
             try {
                 $this->makeCurrent();
                 $handler($this->cancelReason);
             } finally {
+                Awaiter::leaveCancelHandlers();
                 Workflow::setCurrentContext($savedContext);
             }
 
