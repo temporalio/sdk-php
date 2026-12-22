@@ -91,7 +91,7 @@ final class DeferredFiber
 
     public static function trimIdleFibers(): void
     {
-        self::$fiberDemand = self::$fibersReturnedInBatch > 0
+        self::$fiberDemand = self::$fibersReturnedInBatch > self::$fibersTakenInBatch
             ? \max(self::$fibersTakenInBatch, self::$fiberDemand, \count(self::$idleFibers))
             : \max(self::$fibersTakenInBatch, self::$fiberDemand - \max(1, self::$fiberDemand >> 6));
         self::$fibersTakenInBatch = 0;
