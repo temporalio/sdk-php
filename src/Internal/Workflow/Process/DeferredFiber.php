@@ -25,7 +25,16 @@ use Temporal\Workflow\WorkflowContextInterface;
  */
 final class DeferredFiber
 {
-    private \Fiber $fiber;
+    private const IDLE_FIBER_LIMIT = 8;
+
+    /** @var list<\Fiber> */
+    private static array $idleFibers = [];
+
+    private \Closure $task;
+    private ?\Fiber $fiber = null;
+    private bool $started = false;
+    private bool $returned = false;
+    private mixed $return = null;
 
     /** @var list<\Closure(\Throwable): mixed> */
     private array $catchers = [];
@@ -41,7 +50,11 @@ final class DeferredFiber
         WorkflowContextInterface $context,
     ): self {
         $self = new self();
-        $self->fiber = new \Fiber(static function () use ($handler, $values, $context): mixed {
+        /** @psalm-suppress UnsupportedPropertyReferenceUsage */
+        $returned = &$self->returned;
+        /** @psalm-suppress UnsupportedPropertyReferenceUsage */
+        $return = &$self->return;
+        $self->task = static function () use ($handler, $values, $context, &$returned, &$return): void {
             Workflow::setCurrentContext($context);
 
             try {
@@ -61,27 +74,30 @@ final class DeferredFiber
                     );
                 }
 
-                return $result;
+                $return = $result;
+                $returned = true;
             } finally {
                 Workflow::setCurrentContext(null);
             }
-        });
+        };
 
         return $self;
     }
 
     public function start(): mixed
     {
-        if ($this->fiber->isStarted()) {
+        if ($this->started) {
             throw new \LogicException('Cannot start a workflow Fiber more than once.');
         }
 
-        Awaiter::register($this->fiber);
+        $this->started = true;
+        $fiber = \array_pop(self::$idleFibers) ?? self::createFiber();
+        $this->fiber = $fiber;
 
-        Awaiter::enter($this->fiber);
+        Awaiter::enter($fiber);
 
         try {
-            return $this->fiber->start();
+            return $this->collect($fiber, $fiber->isStarted() ? $fiber->resume($this->task) : $fiber->start($this->task));
         } catch (\Throwable $e) {
             $this->handleException($e);
         } finally {
@@ -92,14 +108,16 @@ final class DeferredFiber
 
     public function resume(mixed $value): mixed
     {
-        if (!$this->fiber->isSuspended()) {
+        $fiber = $this->fiber;
+
+        if ($fiber === null || !$fiber->isSuspended()) {
             throw new \LogicException('Cannot resume a workflow Fiber that is not suspended.');
         }
 
-        Awaiter::enter($this->fiber);
+        Awaiter::enter($fiber);
 
         try {
-            return $this->fiber->resume($value);
+            return $this->collect($fiber, $fiber->resume($value));
         } catch (\Throwable $e) {
             $this->handleException($e);
         } finally {
@@ -110,14 +128,16 @@ final class DeferredFiber
 
     public function throw(\Throwable $exception): mixed
     {
-        if (!$this->fiber->isSuspended()) {
+        $fiber = $this->fiber;
+
+        if ($fiber === null || !$fiber->isSuspended()) {
             throw new \LogicException('Cannot throw an exception into a workflow Fiber that is not suspended.');
         }
 
-        Awaiter::enter($this->fiber);
+        Awaiter::enter($fiber);
 
         try {
-            return $this->fiber->throw($exception);
+            return $this->collect($fiber, $fiber->throw($exception));
         } catch (\Throwable $e) {
             $this->handleException($e);
         } finally {
@@ -128,26 +148,26 @@ final class DeferredFiber
 
     public function isStarted(): bool
     {
-        return $this->fiber->isStarted();
+        return $this->started;
     }
 
     public function isSuspended(): bool
     {
-        return $this->fiber->isSuspended();
+        return $this->fiber !== null && $this->fiber->isSuspended();
     }
 
     public function isTerminated(): bool
     {
-        return $this->fiber->isTerminated();
+        return $this->fiber === null ? $this->started : $this->fiber->isTerminated();
     }
 
     public function getReturn(): mixed
     {
-        if (!$this->fiber->isTerminated()) {
+        if (!$this->isTerminated()) {
             throw new \LogicException('Cannot get the return value of a workflow Fiber that has not terminated.');
         }
 
-        return $this->fiber->getReturn();
+        return $this->return;
     }
 
     /**
@@ -161,18 +181,52 @@ final class DeferredFiber
 
     public function __destruct()
     {
+        if ($this->fiber === null) {
+            return;
+        }
+
         Awaiter::enter($this->fiber);
 
         try {
-            unset($this->fiber);
+            $this->fiber = null;
         } finally {
             Awaiter::leave();
         }
     }
 
+    private static function createFiber(): \Fiber
+    {
+        $fiber = new \Fiber(static function (\Closure $task): void {
+            while (true) {
+                $task();
+                unset($task);
+                $task = \Fiber::suspend();
+            }
+        });
+
+        Awaiter::register($fiber);
+
+        return $fiber;
+    }
+
+    private function collect(\Fiber $fiber, mixed $suspended): mixed
+    {
+        if (!$this->returned) {
+            return $suspended;
+        }
+
+        if (\count(self::$idleFibers) < self::IDLE_FIBER_LIMIT) {
+            self::$idleFibers[] = $fiber;
+        }
+
+        $this->fiber = null;
+
+        return null;
+    }
+
     private function unregisterIfTerminated(): void
     {
-        if ($this->fiber->isTerminated()) {
+        if ($this->fiber !== null && $this->fiber->isTerminated()) {
             Awaiter::unregister($this->fiber);
         }
     }
