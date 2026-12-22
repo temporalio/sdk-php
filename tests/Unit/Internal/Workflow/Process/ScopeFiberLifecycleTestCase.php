@@ -1178,6 +1178,129 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame(['in logger'], $logger->log);
     }
 
+    public function testAStaleClosureHandlerForwardsAnErrorOfAnInternalClassToAPublicErrorHandlerMethod(): void
+    {
+        $worker = new class {
+            public array $log = [];
+
+            public function onError(int $type, string $message): bool
+            {
+                $this->log[] = $message;
+                return true;
+            }
+        };
+        $pending = new Deferred();
+        \set_error_handler([$worker, 'onError']);
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending): void {
+                    \set_error_handler(static fn(): bool => true);
+                    Awaiter::await($pending->promise());
+                    \restore_error_handler();
+                    (new \ArrayObject([]))->offsetGet('missing');
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $pending->resolve(null);
+            $this->flush();
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(['Undefined array key "missing"'], $worker->log);
+    }
+
+    public function testAStaleClosureHandlerForwardsAnErrorOfEvaluatedCodeInTheScopeOfItsCaller(): void
+    {
+        $worker = new class {
+            public array $log = [];
+
+            public function install(): void
+            {
+                \set_error_handler([$this, 'onError']);
+            }
+
+            private function onError(int $type, string $message): bool
+            {
+                $this->log[] = $message;
+                return true;
+            }
+        };
+        $pending = new Deferred();
+        $worker->install();
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler($worker, new \ReflectionFunction(static function () use ($pending): void {
+                    \set_error_handler(static fn(): bool => true);
+                    Awaiter::await($pending->promise());
+                    \restore_error_handler();
+                    eval('\\trigger_error("evaluated", \\E_USER_WARNING);');
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $pending->resolve(null);
+            $this->flush();
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(['evaluated'], $worker->log);
+    }
+
+    public function testAStaleClosureHandlerForwardsAnErrorThroughTheStaleHandlerOfAnOuterClosureHandler(): void
+    {
+        $worker = new class {
+            public array $log = [];
+
+            public function install(): void
+            {
+                \set_error_handler([$this, 'onError']);
+            }
+
+            private function onError(int $type, string $message): bool
+            {
+                $this->log[] = $message;
+                return true;
+            }
+        };
+        $outer = new Deferred();
+        $inner = new Deferred();
+        $root = $this->root;
+        $worker->install();
+
+        try {
+            $root->startSignal(
+                new MethodHandler($worker, new \ReflectionFunction(static function () use ($outer, $inner, $root, $worker): void {
+                    $root->startSignal(
+                        new MethodHandler($worker, new \ReflectionFunction(static function () use ($inner): void {
+                            \set_error_handler(static fn(): bool => true);
+                            Awaiter::await($inner->promise());
+                            \restore_error_handler();
+                            \trigger_error('nested', \E_USER_WARNING);
+                        })),
+                        EncodedValues::empty(),
+                        'inner',
+                    );
+                    Awaiter::await($outer->promise());
+                })),
+                EncodedValues::empty(),
+                'outer',
+            );
+            $inner->resolve(null);
+            $this->flush();
+            $outer->resolve(null);
+            $this->flush();
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(['nested'], $worker->log);
+    }
+
     public function testAStaleClosureHandlerForwardsAnErrorToAPrivateStaticErrorHandlerMethod(): void
     {
         $worker = new class {

@@ -13,6 +13,7 @@ namespace Temporal\Internal\Workflow\Process;
 
 use React\Promise\PromiseInterface;
 use Temporal\Exception\InvalidSuspendException;
+use Temporal\Internal\Declaration\Dispatcher\Dispatcher;
 use Temporal\Internal\Transport\Request\Panic;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Worker\FeatureFlags;
@@ -25,6 +26,8 @@ use Temporal\Workflow;
 final class Awaiter
 {
     private const CALLBACK_SEARCH_DEPTH = 8;
+    private const ERROR_FORWARDING_CLASSES = [self::class, Dispatcher::class, \ReflectionFunction::class];
+    private const FILE_INCLUSION_FUNCTIONS = ['include', 'include_once', 'require', 'require_once', 'eval'];
 
     /** @var \WeakMap<\Fiber, true>|null */
     private static ?\WeakMap $managedFibers = null;
@@ -289,8 +292,14 @@ final class Awaiter
     private static function errorScope(): ?string
     {
         foreach (\array_slice(\debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS), 3) as $frame) {
-            if (isset($frame['class'])) {
-                return $frame['class'];
+            $class = $frame['class'] ?? null;
+            if (\in_array($class, self::ERROR_FORWARDING_CLASSES, true)
+                || \in_array($frame['function'], self::FILE_INCLUSION_FUNCTIONS, true)) {
+                continue;
+            }
+
+            if ($class !== null) {
+                return (new \ReflectionClass($class))->isInternal() ? null : $class;
             }
 
             if (!\function_exists($frame['function']) || !(new \ReflectionFunction($frame['function']))->isInternal()) {
