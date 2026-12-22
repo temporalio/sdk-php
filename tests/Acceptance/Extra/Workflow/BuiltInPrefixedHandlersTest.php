@@ -70,16 +70,15 @@ class BuiltInPrefixedHandlersTest extends TestCase
         $stack = $enhancedStackTrace->getStacks()[0];
         self::assertInstanceOf(StackTrace::class, $stack);
 
-        $found = false;
+        $functions = [];
         foreach ($stack->getLocations() as $location) {
             self::assertInstanceOf(StackTraceFileLocation::class, $location);
             if ($location->getFilePath() === __FILE__) {
-                $found = true;
-                self::assertSame(Workflow::class . '::await', $location->getFunctionName());
+                $functions[] = $location->getFunctionName();
             }
         }
 
-        self::assertTrue($found, 'Expected to find a stack trace location for the current file.');
+        self::assertSame([Workflow::class . '::await', TestWorkflow::class . '->onExit'], $functions);
 
         $stub->signal('exit');
         $stub->getResult();
