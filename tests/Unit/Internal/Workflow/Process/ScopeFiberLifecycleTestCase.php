@@ -28,6 +28,8 @@ use Temporal\Internal\Workflow\ScopeContext;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
 use Temporal\Worker\Logger\StderrLogger;
+use Temporal\Worker\Transport\Command\Server\SuccessResponse;
+use Temporal\Worker\Transport\Command\Server\TickInfo;
 use Temporal\Workflow;
 use Temporal\Workflow\CancellationScopeInterface;
 
@@ -203,6 +205,39 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertTrue($child->isCancelled());
         self::assertTrue($cancelFired);
         self::assertSame('completed', $childResult);
+    }
+
+    public function testCallbackOfACompletedScopeCanSendARequest(): void
+    {
+        $this->startRoot(static function (): void {
+            Workflow::async(static function (): void {
+                Workflow::getCurrentContext()->timer(1)->then(static function (): void {
+                    Workflow::getCurrentContext()->timer(2);
+                });
+            });
+            Workflow::await(static fn(): bool => false);
+        });
+        $this->flush();
+
+        $timerIds = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $timerIds[] = $command->getID();
+        }
+        foreach ($timerIds as $id) {
+            $this->factory->getQueue()->pull($id);
+        }
+
+        $this->factory->getClient()->dispatch(
+            new SuccessResponse(null, $timerIds[0], new TickInfo(new \DateTimeImmutable())),
+        );
+        $this->flush();
+
+        $options = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $options[] = $command->getOptions();
+        }
+
+        self::assertSame([['ms' => 2000]], $options);
     }
 
     public function testCompletedChildScopeIsReleasedWithoutCycleCollection(): void

@@ -134,11 +134,6 @@ class ScopeContext extends WorkflowContext implements ScopedContextInterface
         return $this->updateContext;
     }
 
-    public function releaseScope(): void
-    {
-        unset($this->scope, $this->onRequest);
-    }
-
     public function resolveConditions(): void
     {
         $this->parent->resolveConditions();
@@ -158,8 +153,7 @@ class ScopeContext extends WorkflowContext implements ScopedContextInterface
     public function destroy(): void
     {
         parent::destroy();
-        $this->releaseScope();
-        unset($this->parent);
+        unset($this->scope, $this->parent, $this->onRequest);
     }
 
     protected function addCondition(string $conditionGroupId, callable $condition): PromiseInterface

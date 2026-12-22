@@ -72,6 +72,7 @@ class Scope implements CancellationScopeInterface, Destroyable
     private bool $skipInvalidArguments = false;
     private ?\Throwable $cancelReason = null;
     private ?PromiseInterface $awaiting = null;
+    private ?\WeakReference $releasedScopeContext = null;
     private \WeakMap $scopes;
     private \WeakMap $owned;
 
@@ -136,7 +137,7 @@ class Scope implements CancellationScopeInterface, Destroyable
             $resolver->resolve(...),
             function (\Throwable $error) use ($resolver): void {
                 $this->services->exceptionInterceptor->isRetryable($error)
-                    ? $this->scopeContext->panic($error)
+                    ? $this->scopeContext()->panic($error)
                     : $resolver->reject($error);
             },
         );
@@ -190,7 +191,7 @@ class Scope implements CancellationScopeInterface, Destroyable
         $this->cancelled = true;
         $this->cancelReason = $reason;
 
-        Facade::usingContext($this->scopeContext, function () use ($reason): void {
+        Facade::usingContext($this->scopeContext(), function () use ($reason): void {
             foreach ($this->onCancel as $i => $handler) {
                 $this->makeCurrent();
                 unset($this->onCancel[$i]);
@@ -279,7 +280,7 @@ class Scope implements CancellationScopeInterface, Destroyable
         });
 
         $cleanup = function () use ($cancelID): void {
-            Facade::usingContext($this->scopeContext, function () use ($cancelID): void {
+            Facade::usingContext($this->scopeContext(), function () use ($cancelID): void {
                 $this->context->resolveConditions();
                 unset($this->onCancel[$cancelID]);
             });
@@ -389,18 +390,18 @@ class Scope implements CancellationScopeInterface, Destroyable
 
             if (!$cancellable) {
                 if ($request instanceof RejectedOnCancelInterface) {
-                    $client->request(new Cancel($request->getID()), $this->scopeContext);
+                    $client->request(new Cancel($request->getID()), $this->scopeContext());
                     $client->reject($request, new CanceledFailure('nexus operation cancelled'));
                 }
 
                 return;
             }
 
-            $client->request(new Cancel($request->getID()), $this->scopeContext);
+            $client->request(new Cancel($request->getID()), $this->scopeContext());
         }, $cancellable);
 
         $cleanup = function () use ($cancelID): void {
-            Facade::usingContext($this->scopeContext, function () use ($cancelID): void {
+            Facade::usingContext($this->scopeContext(), function () use ($cancelID): void {
                 $this->context->resolveConditions();
                 unset($this->onCancel[$cancelID]);
             });
@@ -411,7 +412,7 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     protected function makeCurrent(): void
     {
-        Workflow::setCurrentContext($this->scopeContext);
+        Workflow::setCurrentContext($this->scopeContext());
     }
 
     protected function next(): void
@@ -603,16 +604,28 @@ class Scope implements CancellationScopeInterface, Destroyable
             }
         } finally {
             if (!$this->ownsContext) {
-                $this->scopeContext->releaseScope();
+                $this->releasedScopeContext = \WeakReference::create($this->scopeContext);
+                unset($this->scopeContext);
             }
         }
+    }
+
+    private function scopeContext(): ScopeContext
+    {
+        $scopeContext = $this->scopeContext ?? $this->releasedScopeContext?->get();
+        if ($scopeContext === null) {
+            $this->setContext($this->context);
+            $scopeContext = $this->scopeContext;
+        }
+
+        return $scopeContext;
     }
 
     private function defer(\Closure $tick): void
     {
         $this->services->loop->once(
             $this->layer,
-            fn(): mixed => $this->isEvicted() ? null : Facade::usingContext($this->scopeContext, $tick),
+            fn(): mixed => $this->isEvicted() ? null : Facade::usingContext($this->scopeContext(), $tick),
         );
 
         if ($this->services->queue->count() === 0) {
@@ -639,7 +652,7 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     private function closeCoroutine(): void
     {
-        Facade::usingContext($this->scopeContext, function (): void {
+        Facade::usingContext($this->scopeContext(), function (): void {
             try {
                 unset($this->coroutine);
             } catch (\Throwable) {
