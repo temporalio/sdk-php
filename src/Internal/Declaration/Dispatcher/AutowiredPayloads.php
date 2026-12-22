@@ -13,6 +13,7 @@ namespace Temporal\Internal\Declaration\Dispatcher;
 
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\InvalidArgumentException;
+use Temporal\Internal\Workflow\Process\Awaiter;
 
 /**
  * @psalm-type FunctionExecutor = \Closure(object|null, array): mixed
@@ -44,8 +45,13 @@ class AutowiredPayloads extends Dispatcher
         try {
             return parent::dispatch($ctx, $arguments);
         } catch (\TypeError $e) {
+            $bindingError = self::isBindingError($e);
+            if (!$bindingError && Awaiter::isManaged()) {
+                throw $e;
+            }
+
             $error = new InvalidArgumentException($e->getMessage(), $e->getCode(), $e);
-            if (self::isBindingError($e)) {
+            if ($bindingError) {
                 self::markArgumentError($error);
             }
 

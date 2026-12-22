@@ -6,6 +6,8 @@ namespace Temporal\Tests\Unit\Internal\Declaration;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Temporal\Exception\InvalidArgumentException;
+use Temporal\Internal\Declaration\Dispatcher\AutowiredPayloads;
 use Temporal\Internal\Declaration\Dispatcher\Dispatcher;
 
 #[CoversClass(Dispatcher::class)]
@@ -37,5 +39,18 @@ final class DispatcherTestCase extends TestCase
             [1, 2, 3],
             [$dispatcher->dispatch($this, []), $dispatcher->dispatch($this, []), $dispatcher->dispatch($this, [])],
         );
+    }
+
+    public function testAutowiredPayloadsWrapsATypeErrorFromTheBodyOutsideAWorkflowFiber(): void
+    {
+        $dispatcher = new AutowiredPayloads(new \ReflectionFunction(static fn(int $value): int => \strlen([])));
+
+        try {
+            $dispatcher->dispatch($this, [1]);
+            self::fail('Expected the TypeError to be wrapped.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('strlen(): Argument #1 ($string) must be of type string, array given', $error->getMessage());
+            self::assertInstanceOf(\TypeError::class, $error->getPrevious());
+        }
     }
 }

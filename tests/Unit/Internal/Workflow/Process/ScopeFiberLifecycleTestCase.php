@@ -314,8 +314,32 @@ final class ScopeFiberLifecycleTestCase extends TestCase
             'signal',
         );
 
-        self::assertInstanceOf(InvalidArgumentException::class, $failure);
-        self::assertSame(InvalidArgumentException::class, $failure::class);
+        self::assertInstanceOf(\TypeError::class, $failure);
+        self::assertSame(\TypeError::class, $failure::class);
+        self::assertSame('strlen(): Argument #1 ($string) must be of type string, array given', $failure->getMessage());
+    }
+
+    public function testWorkflowFailsOnTypeErrorFromItsBodyAfterASuspension(): void
+    {
+        $gate = new Deferred();
+        $failure = null;
+        $this->root->catch(static function (\Throwable $error) use (&$failure): void {
+            $failure = $error;
+        });
+
+        $this->root->start(
+            new MethodHandler(new class {}, new \ReflectionFunction(static function (int $value) use ($gate): int {
+                Workflow::await($gate->promise());
+
+                return \strlen([]);
+            })),
+            EncodedValues::fromValues([1]),
+            false,
+        );
+        $gate->resolve(null);
+
+        self::assertInstanceOf(\TypeError::class, $failure);
+        self::assertSame(\TypeError::class, $failure::class);
         self::assertSame('strlen(): Argument #1 ($string) must be of type string, array given', $failure->getMessage());
     }
 
