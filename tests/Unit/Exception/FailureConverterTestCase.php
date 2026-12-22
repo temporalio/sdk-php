@@ -208,6 +208,57 @@ final class FailureConverterTestCase extends AbstractUnit
         $this->assertSame(ApplicationErrorCategory::Benign, $newException->getApplicationErrorCategory());
     }
 
+    public function testFailureWithoutKnownInfoMapsToRetryableApplicationFailure(): void
+    {
+        $failure = (new Failure())->setMessage('failure message');
+
+        $exception = FailureConverter::mapFailureToException($failure, DataConverter::createDefault());
+
+        self::assertInstanceOf(ApplicationFailure::class, $exception);
+        self::assertSame('failure message', $exception->getOriginalMessage());
+        self::assertSame('UnknownFailure: failure message', $exception->getMessage());
+        self::assertSame('UnknownFailure', $exception->getType());
+        self::assertFalse($exception->isNonRetryable());
+        self::assertNull($exception->getPrevious());
+    }
+
+    public function testFailureWithoutKnownInfoKeepsItsCause(): void
+    {
+        $failure = (new Failure())->setCause(
+            (new Failure())
+                ->setMessage('cause message')
+                ->setApplicationFailureInfo((new ApplicationFailureInfo())->setType('CauseType')),
+        );
+
+        $previous = FailureConverter::mapFailureToException($failure, DataConverter::createDefault())->getPrevious();
+
+        self::assertInstanceOf(ApplicationFailure::class, $previous);
+        self::assertSame('cause message', $previous->getOriginalMessage());
+        self::assertSame('CauseType: cause message', $previous->getMessage());
+        self::assertSame('CauseType', $previous->getType());
+    }
+
+    public function testApplicationFailureKeepsCauseWithoutKnownInfo(): void
+    {
+        $cause = (new Failure())->setMessage('cause message');
+        $failure = (new Failure())
+            ->setMessage('failure message')
+            ->setApplicationFailureInfo((new ApplicationFailureInfo())->setType('OriginalType'))
+            ->setCause($cause);
+
+        $exception = FailureConverter::mapFailureToException($failure, DataConverter::createDefault());
+        $previous = $exception->getPrevious();
+
+        self::assertInstanceOf(ApplicationFailure::class, $exception);
+        self::assertSame('failure message', $exception->getOriginalMessage());
+        self::assertSame('OriginalType: failure message', $exception->getMessage());
+        self::assertSame('OriginalType', $exception->getType());
+        self::assertInstanceOf(ApplicationFailure::class, $previous);
+        self::assertSame('cause message', $previous->getOriginalMessage());
+        self::assertSame('UnknownFailure: cause message', $previous->getMessage());
+        self::assertSame('UnknownFailure', $previous->getType());
+    }
+
     /** @return iterable<string, array{0: NexusErrorType, 1: NexusRetryBehavior, 2: int}> */
     public static function nexusHandlerRoundTripMatrix(): iterable
     {

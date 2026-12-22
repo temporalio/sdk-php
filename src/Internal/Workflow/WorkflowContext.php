@@ -334,7 +334,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
                 );
             }
         } catch (\Throwable $e) {
-            return reject($e);
+            return $this->panic($e);
         }
 
         $returnType = null;

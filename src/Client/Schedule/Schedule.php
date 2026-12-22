@@ -28,7 +28,7 @@ final class Schedule
     #[MarshalOneOf(
         cases: ['start_workflow' => StartWorkflowAction::class],
         of: ScheduleAction::class,
-        nullable: true,
+        nullable: false,
     )]
     public readonly ?ScheduleAction $action;
 
