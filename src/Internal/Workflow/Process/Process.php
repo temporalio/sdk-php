@@ -116,11 +116,20 @@ class Process extends Scope implements ProcessInterface
 
                     $scope->startUpdate(
                         static function () use ($handler, $inboundPipeline, $input): mixed {
-                            return $inboundPipeline->with(
-                                static fn(UpdateInput $input): mixed => $handler($input->arguments),
+                            $body = null;
+                            $result = $inboundPipeline->with(
+                                static function (UpdateInput $input) use ($handler, &$body): \Closure {
+                                    return $body = static fn(): mixed => $handler($input->arguments);
+                                },
                                 /** @see WorkflowInboundCallsInterceptor::handleUpdate() */
                                 'handleUpdate',
                             )($input);
+
+                            if ($body !== null && $result === $body) {
+                                return $body();
+                            }
+
+                            return $result;
                         },
                         $input,
                         $resolver,

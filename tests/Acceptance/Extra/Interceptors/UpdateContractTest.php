@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Temporal\Tests\Acceptance\Extra\Interceptors\UpdateContract;
 
 use PHPUnit\Framework\Attributes\Test;
+use Temporal\Client\WorkflowClientInterface;
 use Temporal\Client\WorkflowStubInterface;
 use Temporal\Interceptor\PipelineProvider;
 use Temporal\Interceptor\SimplePipelineProvider;
@@ -22,21 +23,26 @@ use Temporal\Workflow\WorkflowMethod;
 class UpdateContractTest extends TestCase
 {
     #[Test]
-    public function interceptorObservesResolvedUpdateResult(
+    public function interceptorCodeAfterNextRunsBeforeTheUpdateBody(
         #[Stub('Extra_Interceptors_UpdateContract')] WorkflowStubInterface $stub,
+        WorkflowClientInterface $client,
     ): void {
-        $handle = $stub->startUpdate('suspendingUpdate', 'payload');
-
-        $stub->signal('release');
-
-        self::assertSame('handled:payload', $handle->getResult());
+        self::assertSame('handled:payload', $stub->update('suspendingUpdate', 'payload')->getValue(0));
 
         $stub->signal('exit');
+        $stub->getResult();
 
-        self::assertSame(
-            ['string:handled:payload'],
-            $stub->getResult('array'),
-        );
+        $commands = [];
+        foreach ($client->getWorkflowHistory($stub->getExecution()) as $event) {
+            if ($event->hasUpsertWorkflowPropertiesEventAttributes()) {
+                $commands[] = 'UpsertWorkflowProperties';
+            }
+            if ($event->hasTimerStartedEventAttributes()) {
+                $commands[] = 'TimerStarted';
+            }
+        }
+
+        self::assertSame(['UpsertWorkflowProperties', 'TimerStarted'], $commands);
     }
 }
 
@@ -45,22 +51,22 @@ class WorkerServices
     public static function interceptors(): PipelineProvider
     {
         return new SimplePipelineProvider([
-            new UpdateResultRecordingInterceptor(),
+            new MemoAfterUpdateInterceptor(),
         ]);
     }
 }
 
-class UpdateResultRecordingInterceptor implements WorkflowInboundCallsInterceptor
+class MemoAfterUpdateInterceptor implements WorkflowInboundCallsInterceptor
 {
     use WorkflowInboundCallsInterceptorTrait;
 
     public function handleUpdate(UpdateInput $input, callable $next): mixed
     {
-        $result = $next($input);
-
-        Workflow::getInstance()->record(\get_debug_type($result) . ':' . $result);
-
-        return $result;
+        try {
+            return $next($input);
+        } finally {
+            Workflow::upsertMemo(['update' => $input->updateId]);
+        }
     }
 }
 
@@ -68,36 +74,19 @@ class UpdateResultRecordingInterceptor implements WorkflowInboundCallsIntercepto
 class TestWorkflow
 {
     private bool $exit = false;
-    private bool $released = false;
-
-    /** @var list<string> */
-    private array $observed = [];
 
     #[WorkflowMethod(name: 'Extra_Interceptors_UpdateContract')]
-    public function handle(): array
+    public function handle(): void
     {
         Workflow::await(fn(): bool => $this->exit);
-
-        return $this->observed;
-    }
-
-    public function record(string $value): void
-    {
-        $this->observed[] = $value;
     }
 
     #[Workflow\UpdateMethod(name: 'suspendingUpdate')]
     public function suspendingUpdate(string $value): string
     {
-        Workflow::await(fn(): bool => $this->released);
+        Workflow::timer(1);
 
         return 'handled:' . $value;
-    }
-
-    #[Workflow\SignalMethod(name: 'release')]
-    public function release(): void
-    {
-        $this->released = true;
     }
 
     #[Workflow\SignalMethod(name: 'exit')]
