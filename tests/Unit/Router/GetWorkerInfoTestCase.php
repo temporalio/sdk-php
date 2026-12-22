@@ -7,6 +7,7 @@ namespace Temporal\Tests\Unit\Router;
 use React\Promise\Deferred;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Api\Common\V1\Payload;
+use Temporal\Common\SdkVersion;
 use Temporal\DataConverter\BinaryConverter;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
@@ -72,6 +73,36 @@ final class GetWorkerInfoTestCase extends AbstractUnit
         );
         self::assertSame(true, $response->Workflows[0]->dynamic);
         self::assertSame(false, $response->Workflows[1]->dynamic);
+    }
+
+    public function testWorkerInfoReportsPhpSdkVersion(): void
+    {
+        $worker = $this->createMock(WorkerInterface::class);
+        $worker->method('getID')->willReturn('test-queue');
+        $worker->method('getOptions')->willReturn(WorkerOptions::new());
+        $worker->method('getWorkflows')->willReturn([]);
+        $worker->method('getActivities')->willReturn([]);
+
+        $marshaller = $this->createMock(MarshallerInterface::class);
+        $marshaller->method('marshal')->willReturn([]);
+
+        $router = new GetWorkerInfo(
+            new ArrayRepository([$worker]),
+            $marshaller,
+            ServiceCredentials::create(),
+            new PluginRegistry(),
+        );
+        $resolver = new Deferred();
+        $response = null;
+        $resolver->promise()->then(static function (EncodedValues $values) use (&$response): void {
+            $response = $values->getValue(0);
+        });
+
+        $router->handle(new GetWorkerInfoRequest(), [], $resolver);
+
+        self::assertInstanceOf(RawValue::class, $response);
+        $info = DataConverter::createDefault()->fromPayload($response->getPayload(), Type::TYPE_ANY);
+        self::assertSame(SdkVersion::getSdkVersion(), $info->PhpSdkVersion);
     }
 
     public function testWorkerInfoStaysPlainUnderCustomConverter(): void
