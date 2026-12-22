@@ -168,11 +168,7 @@ final class Promise
             static function (callable $resolve, callable $reject) use ($promises, $map, $cancellationQueue): void {
                 resolve(self::collect($promises))
                     ->then(static function (iterable $array) use ($map, $cancellationQueue, $resolve, $reject): void {
-                        if (!\is_array($array)) {
-                            $array = \iterator_to_array($array);
-                        }
-
-                        if (!$array) {
+                        if (!\is_array($array) || !$array) {
                             $resolve([]);
                             return;
                         }
@@ -197,8 +193,7 @@ final class Promise
                                     $reject,
                                 );
                         }
-                    }, $reject)
-                    ->then(null, $reject);
+                    }, $reject);
             },
             $cancellationQueue,
         );
@@ -232,7 +227,7 @@ final class Promise
                             $reject,
                         ): void {
                             if (!\is_array($array)) {
-                                $array = \iterator_to_array($array);
+                                $array = [];
                             }
 
                             $total = \count($array);
@@ -263,8 +258,7 @@ final class Promise
                                 ->then($resolve, $reject);
                         },
                         $reject,
-                    )
-                    ->then(null, $reject);
+                    );
             },
             $cancellationQueue,
         );
