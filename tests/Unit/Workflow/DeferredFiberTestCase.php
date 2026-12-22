@@ -76,12 +76,25 @@ final class DeferredFiberTestCase extends TestCase
         self::assertSame([], $reused);
     }
 
-    public function testAQuietBatchAfterABurstTrimsThePoolTo8Fibers(): void
+    public function testOneQuietBatchAfterABurstKeepsThePool(): void
     {
         DeferredFiber::releaseIdleFibers();
         $burst = $this->runSuspendingHandlersAtOnce(20);
         DeferredFiber::trimIdleFibers();
         DeferredFiber::trimIdleFibers();
+        $next = $this->runSuspendingHandlersAtOnce(20);
+
+        $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));
+        self::assertCount(19, $reused);
+    }
+
+    public function testAHundredQuietBatchesAfterABurstTrimThePoolTo8Fibers(): void
+    {
+        DeferredFiber::releaseIdleFibers();
+        $burst = $this->runSuspendingHandlersAtOnce(20);
+        for ($batch = 0; $batch <= 100; ++$batch) {
+            DeferredFiber::trimIdleFibers();
+        }
         $next = $this->runSuspendingHandlersAtOnce(20);
 
         $reused = \array_filter($next, static fn(\Fiber $fiber): bool => \in_array($fiber, $burst, true));

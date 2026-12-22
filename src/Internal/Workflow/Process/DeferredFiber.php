@@ -31,6 +31,7 @@ final class DeferredFiber
     private static array $idleFibers = [];
 
     private static int $fibersTakenInBatch = 0;
+    private static int $fiberDemand = 0;
     private \Closure $task;
     private ?\Fiber $fiber = null;
     private bool $started = false;
@@ -85,12 +86,18 @@ final class DeferredFiber
     public static function releaseIdleFibers(): void
     {
         self::$idleFibers = [];
+        self::$fiberDemand = 0;
+        self::$fibersTakenInBatch = 0;
     }
 
     public static function trimIdleFibers(): void
     {
-        $keep = \max(self::MIN_IDLE_FIBERS, self::$fibersTakenInBatch);
+        self::$fiberDemand = \max(
+            self::$fibersTakenInBatch,
+            self::$fiberDemand - \max(1, self::$fiberDemand >> 4),
+        );
         self::$fibersTakenInBatch = 0;
+        $keep = \max(self::MIN_IDLE_FIBERS, self::$fiberDemand);
 
         if (\count(self::$idleFibers) > $keep) {
             self::$idleFibers = \array_slice(self::$idleFibers, 0, $keep);
