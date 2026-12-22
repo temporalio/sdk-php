@@ -20,7 +20,7 @@ use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\TemporalFailure;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Interceptor\WorkflowInbound\UpdateInput;
-use Temporal\Internal\Declaration\Dispatcher\ArgumentsMismatchException;
+use Temporal\Internal\Declaration\Dispatcher\AutowiredPayloads;
 use Temporal\Internal\Declaration\MethodHandler;
 use Temporal\Internal\Promise\Abandoned;
 use Temporal\Internal\ServiceContainer;
@@ -72,6 +72,7 @@ class Scope implements CancellationScopeInterface, Destroyable
     private bool $skipInvalidArguments = false;
     private ?\Throwable $cancelReason = null;
     private ?PromiseInterface $awaiting = null;
+    /** @var \WeakReference<ScopeContext>|null */
     private ?\WeakReference $releasedScopeContext = null;
     private \WeakMap $scopes;
     private \WeakMap $owned;
@@ -585,7 +586,7 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     private function onSignalOrUpdateException(\Throwable $e): void
     {
-        if ($this->skipInvalidArguments && $e instanceof ArgumentsMismatchException) {
+        if ($this->skipInvalidArguments && AutowiredPayloads::isArgumentError($e)) {
             $this->skipInvalidArguments = false;
             $this->onResult(null);
             return;
@@ -644,6 +645,9 @@ class Scope implements CancellationScopeInterface, Destroyable
         }
     }
 
+    /**
+     * @psalm-suppress RedundantPropertyInitializationCheck
+     */
     private function scopeContext(): ScopeContext
     {
         $scopeContext = $this->scopeContext ?? $this->releasedScopeContext?->get();

@@ -126,7 +126,9 @@ class StackRenderer
                 }
             }
 
-            isset($line['line']) and $location->setLine($line['line']);
+            if (isset($line['line'])) {
+                $location->setLine($line['line']);
+            }
 
             if (isset($line['function'])) {
                 $location->setFunctionName(\sprintf(
@@ -139,7 +141,6 @@ class StackRenderer
 
             $locations[] = $location->setInternalCode($isInternal);
 
-            // Store source code for non-internal files
             if (!$isInternal && $file !== null && !\array_key_exists($file, $sources)) {
                 try {
                     $code = @\file_get_contents($file);

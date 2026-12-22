@@ -14,7 +14,9 @@ namespace Temporal\Tests\Unit\Worker;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestDox;
 use Temporal\DataConverter\DataConverter;
+use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\JsonConverter;
+use Temporal\Exception\InvalidArgumentException;
 use Temporal\Internal\Declaration\Dispatcher\AutowiredPayloads;
 
 function global_function(): int
@@ -87,5 +89,22 @@ class AutowiringTestCase extends AbstractWorker
 
         $this->assertNull($handler->dispatch($this, []));
         $this->assertSame(1, $calls);
+    }
+
+    public function testUndecodableArgumentFailsWithThePublicExceptionClass(): void
+    {
+        $converter = DataConverter::createDefault();
+        $values = EncodedValues::fromPayloadCollection(
+            EncodedValues::fromValues(['not an integer'], $converter)->toPayloads()->getPayloads(),
+            $converter,
+        );
+        $handler = new AutowiredPayloads(new \ReflectionFunction(static fn(int $value): int => $value));
+
+        try {
+            $handler->resolveArguments($values);
+            $this->fail('Expected the argument decoding to fail.');
+        } catch (InvalidArgumentException $error) {
+            $this->assertSame(InvalidArgumentException::class, $error::class);
+        }
     }
 }

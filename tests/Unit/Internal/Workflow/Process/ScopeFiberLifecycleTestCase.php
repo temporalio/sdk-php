@@ -280,7 +280,45 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame('rejected by the handler body', $failure->getMessage());
     }
 
+    public function testSignalHandlerFailsOnTypeErrorFromItsBody(): void
+    {
+        $failure = null;
+        $this->root->catch(static function (\Throwable $error) use (&$failure): void {
+            $failure = $error;
+        });
+
+        $this->root->startSignal(
+            new MethodHandler(new class {}, new \ReflectionFunction(static fn(int $value): int => \strlen([]))),
+            EncodedValues::fromValues([1]),
+            'signal',
+        );
+
+        self::assertInstanceOf(InvalidArgumentException::class, $failure);
+        self::assertSame(InvalidArgumentException::class, $failure::class);
+        self::assertSame('strlen(): Argument #1 ($string) must be of type string, array given', $failure->getMessage());
+    }
+
     public function testSignalHandlerSkipsArgumentsThatCannotBeDecoded(): void
+    {
+        $result = 'pending';
+        $this->root->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
+        $converter = DataConverter::createDefault();
+
+        $this->root->startSignal(
+            new MethodHandler(new class {}, new \ReflectionFunction(static fn(int $value): int => $value)),
+            EncodedValues::fromPayloadCollection(
+                EncodedValues::fromValues(['not an integer'], $converter)->toPayloads()->getPayloads(),
+                $converter,
+            ),
+            'signal',
+        );
+
+        self::assertNull($result);
+    }
+
+    public function testSignalHandlerSkipsArgumentsThatDoNotMatchItsParameters(): void
     {
         $result = 'pending';
         $this->root->then(static function (mixed $value) use (&$result): void {
@@ -290,6 +328,25 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         $this->root->startSignal(
             new MethodHandler(new class {}, new \ReflectionFunction(static fn(int $value): int => $value)),
             EncodedValues::fromValues(['not an integer']),
+            'signal',
+        );
+
+        self::assertNull($result);
+    }
+
+    public function testSignalHandlerOfAnAnonymousClassSkipsMissingArguments(): void
+    {
+        $result = 'pending';
+        $this->root->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
+        $workflow = new class {
+            public function changed(int $value): void {}
+        };
+
+        $this->root->startSignal(
+            new MethodHandler($workflow, new \ReflectionMethod($workflow, 'changed')),
+            EncodedValues::empty(),
             'signal',
         );
 

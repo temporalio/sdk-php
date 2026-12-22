@@ -63,8 +63,9 @@ final class Awaiter
     public static function assertManaged(): void
     {
         $context = Workflow::getCurrentContext();
+        $fiber = \Fiber::getCurrent();
 
-        if (!self::isManaged() || \end(self::$running) !== \spl_object_id(\Fiber::getCurrent())) {
+        if ($fiber === null || !self::isManaged() || \end(self::$running) !== \spl_object_id($fiber)) {
             if ($context instanceof WorkflowContext) {
                 $context->assertWritable();
             }
