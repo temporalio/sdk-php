@@ -34,6 +34,7 @@ use Temporal\Exception\Client\TimeoutException;
 use Temporal\Exception\Client\WorkflowFailedException;
 use Temporal\Exception\Client\WorkflowNotFoundException;
 use Temporal\Exception\Client\WorkflowServiceException;
+use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Interceptor\WorkflowClientCallsInterceptor;
 use Temporal\Internal\Client\WorkflowStub;
 use Temporal\Tests\Fixtures\PipelineProvider;
@@ -200,6 +201,24 @@ final class WorkflowStubTestCase extends TestCase
         $this->workflowStub->getResult();
     }
 
+    public function testResultOfFailureWithoutKnownInfoThrowsWorkflowFailedException(): void
+    {
+        $this->pollHistory(self::closeResponse(
+            EventType::EVENT_TYPE_WORKFLOW_EXECUTION_FAILED,
+            failure: (new Failure())->setMessage('failure message'),
+        ));
+
+        try {
+            $this->workflowStub->getResult();
+            self::fail('The failed workflow must throw an exception.');
+        } catch (WorkflowFailedException $exception) {
+            $previous = $exception->getPrevious();
+            self::assertInstanceOf(ApplicationFailure::class, $previous);
+            self::assertSame('failure message', $previous->getOriginalMessage());
+            self::assertSame('UnknownFailure: failure message', $previous->getMessage());
+        }
+    }
+
     public function testCancelSendsReason(): void
     {
         $this->serviceClient
@@ -248,6 +267,7 @@ final class WorkflowStubTestCase extends TestCase
         int $eventType,
         string $nextRunId = '',
         ?string $result = null,
+        ?Failure $failure = null,
     ): GetWorkflowExecutionHistoryResponse {
         $event = (new HistoryEvent())->setEventType($eventType);
         match ($eventType) {
@@ -264,7 +284,7 @@ final class WorkflowStubTestCase extends TestCase
                 (new WorkflowExecutionFailedEventAttributes())
                     ->setNewExecutionRunId($nextRunId)
                     ->setFailure(
-                        (new Failure())->setMessage('Attempt failed')
+                        $failure ?? (new Failure())->setMessage('Attempt failed')
                             ->setApplicationFailureInfo(new ApplicationFailureInfo()),
                     ),
             ),
