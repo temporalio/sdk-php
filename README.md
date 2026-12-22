@@ -226,6 +226,17 @@ private function helper(): string
 }
 ```
 
+Do not call an API that waits in a `then()` callback, a `Promise::map()` mapper or a `new Promise()` resolver.
+The workflow task fails with an `InvalidSuspendException`. Use an `*Async()` method or `Workflow::async()`:
+
+```php
+// Before
+$promise->then(fn($id) => $this->activity->notify($id));
+
+// After
+$promise->then(fn($id) => Workflow::async(fn() => $this->activity->notify($id)));
+```
+
 A `scoped` OpenTelemetry span in `handleUpdate` stays active while the fiber of the update is suspended.
 In `handleUpdate`, the code after `$next()` runs after the update body, as for a plain handler on master. A migrated generator handler gets the other order.
 Before its first suspension, a migrated generator handler treats errors as a plain handler on master: a signal or update handler skips an `InvalidArgumentException`, and a `TypeError` or `ReflectionException` from a workflow method is wrapped. Set `FeatureFlags::$keepHandlerBodyErrors` to keep these errors.
