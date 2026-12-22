@@ -238,7 +238,7 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
     private function assertStarted(): void
     {
         if (!$this->started) {
-            throw new \Error('Child workflow has not been started');
+            throw new \TypeError('Child workflow has not been started');
         }
     }
 

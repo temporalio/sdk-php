@@ -71,7 +71,8 @@ final class Awaiter
 
     public static function keepsBodyError(int $suspensionsAtStart): bool
     {
-        if (!self::isManaged()) {
+        $fiber = \Fiber::getCurrent();
+        if ($fiber === null || !self::isManaged() || \end(self::$running) !== \spl_object_id($fiber)) {
             return false;
         }
 

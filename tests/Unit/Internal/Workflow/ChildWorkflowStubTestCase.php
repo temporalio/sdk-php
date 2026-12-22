@@ -63,8 +63,8 @@ final class ChildWorkflowStubTestCase extends TestCase
         try {
             $this->stub()->{$method}(...$args);
             self::fail('Expected a call before start to fail.');
-        } catch (\Error $error) {
-            self::assertSame(\Error::class, $error::class);
+        } catch (\TypeError $error) {
+            self::assertSame(\TypeError::class, $error::class);
             self::assertSame('Child workflow has not been started', $error->getMessage());
         }
     }

@@ -446,6 +446,47 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame('strlen(): Argument #1 ($string) must be of type string, array given', $failure->getMessage());
     }
 
+    public function testAReadOnlyCallbackInsideAWorkflowFiberKeepsTheWrapWithTheFlag(): void
+    {
+        FeatureFlags::$keepHandlerBodyErrors = true;
+        $scopeContext = $this->scopeContext;
+        $error = null;
+
+        $this->startRoot(static function () use ($scopeContext, &$error): void {
+            try {
+                $scopeContext->runReadOnly(static fn(): mixed => (new MethodHandler(
+                    new class {},
+                    new \ReflectionFunction(static fn(): int => \strlen([])),
+                ))(EncodedValues::empty()));
+            } catch (\Throwable $caught) {
+                $error = $caught;
+            }
+        });
+
+        self::assertSame(InvalidArgumentException::class, $error::class);
+        self::assertSame('strlen(): Argument #1 ($string) must be of type string, array given', $error->getMessage());
+    }
+
+    public function testWorkflowFailsOnAWrappedTypeErrorWhenItReadsAChildResultBeforeTheStart(): void
+    {
+        $failure = null;
+        $this->root->catch(static function (\Throwable $error) use (&$failure): void {
+            $failure = $error;
+        });
+
+        $this->root->start(
+            new MethodHandler(new class {}, new \ReflectionFunction(
+                static fn(): mixed => Workflow::newUntypedChildWorkflowStub('Child')->getResult(),
+            )),
+            EncodedValues::empty(),
+            false,
+        );
+
+        self::assertSame(InvalidArgumentException::class, $failure::class);
+        self::assertSame('Child workflow has not been started', $failure->getMessage());
+        self::assertSame(\TypeError::class, $failure->getPrevious()::class);
+    }
+
     public function testWorkflowFailsOnTypeErrorFromItsBodyAfterASuspension(): void
     {
         $gate = new Deferred();
