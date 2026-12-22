@@ -24,7 +24,7 @@ use Temporal\Workflow;
  */
 final class DeferredFiber
 {
-    private const IDLE_FIBER_LIMIT = 8;
+    private const IDLE_FIBER_LIMIT = 1024;
 
     /** @var list<\Fiber> */
     private static array $idleFibers = [];
