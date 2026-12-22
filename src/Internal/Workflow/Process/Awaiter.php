@@ -38,6 +38,9 @@ final class Awaiter
     /** @var \WeakMap<\Fiber, int>|null */
     private static ?\WeakMap $suspensions = null;
 
+    /** @var \WeakMap<\Fiber, int>|null */
+    private static ?\WeakMap $errorHandlers = null;
+
     private function __construct() {}
 
     /**
@@ -164,6 +167,56 @@ final class Awaiter
         }
 
         self::$suspensions[$fiber] = (isset(self::$suspensions[$fiber]) ? (int) self::$suspensions[$fiber] : 0) + 1;
+
+        if (self::$errorHandlers === null || !isset(self::$errorHandlers[$fiber])) {
+            return;
+        }
+
+        for ($handlers = (int) self::$errorHandlers[$fiber]; $handlers > 0; --$handlers) {
+            \restore_error_handler();
+        }
+
+        unset(self::$errorHandlers[$fiber]);
+    }
+
+    public static function setErrorHandlerUntilSuspension(callable $handler): void
+    {
+        \set_error_handler($handler);
+
+        $fiber = \Fiber::getCurrent();
+        if ($fiber === null || !self::isManaged()) {
+            return;
+        }
+
+        if (self::$errorHandlers === null) {
+            /** @var \WeakMap<\Fiber, int> $handlers */
+            $handlers = new \WeakMap();
+            self::$errorHandlers = $handlers;
+        }
+
+        self::$errorHandlers[$fiber] = (isset(self::$errorHandlers[$fiber]) ? (int) self::$errorHandlers[$fiber] : 0) + 1;
+    }
+
+    public static function restoreErrorHandlerBeforeSuspension(): void
+    {
+        $fiber = \Fiber::getCurrent();
+        if ($fiber === null || !self::isManaged()) {
+            \restore_error_handler();
+            return;
+        }
+
+        if (self::$errorHandlers === null || !isset(self::$errorHandlers[$fiber])) {
+            return;
+        }
+
+        $handlers = (int) self::$errorHandlers[$fiber] - 1;
+        if ($handlers === 0) {
+            unset(self::$errorHandlers[$fiber]);
+        } else {
+            self::$errorHandlers[$fiber] = $handlers;
+        }
+
+        \restore_error_handler();
     }
 
     private static function assertManagedFiber(): void

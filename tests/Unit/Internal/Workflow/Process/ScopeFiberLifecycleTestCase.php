@@ -28,6 +28,7 @@ use Temporal\Internal\Declaration\WorkflowInstanceInterface;
 use Temporal\Internal\ServiceContainer;
 use Temporal\Internal\Transport\Request\CompleteWorkflow;
 use Temporal\Internal\Workflow\Input;
+use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Internal\Workflow\Process\Scope;
 use Temporal\Internal\Workflow\ScopeContext;
 use Temporal\Internal\Workflow\WorkflowContext;
@@ -506,6 +507,55 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame(InvalidArgumentException::class, $failure::class);
         self::assertSame('Child workflow has not been started', $failure->getMessage());
         self::assertSame(\TypeError::class, $failure->getPrevious()::class);
+    }
+
+    public function testAWarningInAClosureWorkflowBodyFailsItWithBadMethodCallException(): void
+    {
+        $failure = null;
+        $this->root->catch(static function (\Throwable $error) use (&$failure): void {
+            $failure = $error;
+        });
+
+        $this->root->start(
+            new MethodHandler(new class {}, new \ReflectionFunction(static function (): mixed {
+                $values = [];
+                return $values['missing'];
+            })),
+            EncodedValues::empty(),
+            false,
+        );
+
+        self::assertSame(\BadMethodCallException::class, $failure::class);
+        self::assertSame('Undefined array key "missing"', $failure->getMessage());
+        self::assertSame(\ErrorException::class, $failure->getPrevious()::class);
+    }
+
+    public function testAClosureWorkflowBodyRemovesItsErrorHandlerWhenItSuspends(): void
+    {
+        $pending = new Deferred();
+        $entered = false;
+        $outer = static fn(): bool => false;
+        \set_error_handler($outer);
+
+        try {
+            $this->root->start(
+                new MethodHandler(new class {}, new \ReflectionFunction(
+                    static function () use ($pending, &$entered): mixed {
+                        $entered = true;
+                        return Awaiter::await($pending->promise());
+                    },
+                )),
+                EncodedValues::empty(),
+                false,
+            );
+            $current = \set_error_handler(null);
+            \restore_error_handler();
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertTrue($entered);
+        self::assertSame($outer, $current);
     }
 
     public function testWorkflowFailsOnTypeErrorFromItsBodyAfterASuspension(): void

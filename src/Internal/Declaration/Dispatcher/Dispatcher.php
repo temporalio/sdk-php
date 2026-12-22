@@ -126,13 +126,28 @@ class Dispatcher implements DispatcherInterface
                 \restore_error_handler();
             }
 
-            if (!$fun->isStatic()) {
-                return $closure->call($ctx, ...$arguments);
-            }
+            $suspensions = Awaiter::suspensionCount();
+            Awaiter::setErrorHandlerUntilSuspension(
+                static function (int $type, string $message, string $file, int $line) use ($suspensions): bool {
+                    if (Awaiter::keepsBodyError($suspensions)) {
+                        return false;
+                    }
 
-            return $bound === null
-                ? $closure(...$arguments)
-                : $bound(...$arguments);
+                    throw new \BadMethodCallException($message, $type, new \ErrorException($message, $type, $type, $file, $line));
+                },
+            );
+
+            try {
+                if (!$fun->isStatic()) {
+                    return $closure->call($ctx, ...$arguments);
+                }
+
+                return $bound === null
+                    ? $closure(...$arguments)
+                    : $bound(...$arguments);
+            } finally {
+                Awaiter::restoreErrorHandlerBeforeSuspension();
+            }
         };
     }
 
