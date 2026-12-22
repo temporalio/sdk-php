@@ -154,6 +154,22 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         self::assertSame(['NewTimer'], $this->queuedCommandNames());
     }
 
+    public function testCancelOfFinishedScopeLeavesNoCycle(): void
+    {
+        $child = null;
+        $this->startRoot(static function () use (&$child): void {
+            $child = Workflow::async(static fn(): string => 'finished');
+            Workflow::await(static fn(): bool => false);
+        });
+        $this->flush();
+
+        $child->cancel();
+        $released = \WeakReference::create($child);
+        $child = null;
+
+        self::assertNull($released->get());
+    }
+
     #[DataProvider('readOnlyCallbacksProvider')]
     public function testConditionThatSuspendsFailsTheWorkflow(bool $readOnlyCallbacks): void
     {

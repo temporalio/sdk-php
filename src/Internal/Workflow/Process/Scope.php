@@ -667,9 +667,16 @@ class Scope implements CancellationScopeInterface, Destroyable
     private function scopeContext(): ScopeContext
     {
         $scopeContext = $this->scopeContext ?? $this->releasedScopeContext?->get();
-        if ($scopeContext === null) {
-            $this->setContext($this->context);
-            $scopeContext = $this->scopeContext;
+        if ($scopeContext !== null) {
+            return $scopeContext;
+        }
+
+        $this->setContext($this->context);
+        $scopeContext = $this->scopeContext;
+
+        if ($this->closed && !$this->ownsContext) {
+            $this->releasedScopeContext = \WeakReference::create($scopeContext);
+            unset($this->scopeContext);
         }
 
         return $scopeContext;
