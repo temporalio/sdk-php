@@ -7,6 +7,7 @@ namespace Temporal\Tests\Unit\Internal\Workflow\Process;
 use Internal\Destroy\Destroyable;
 use PHPUnit\Framework\TestCase;
 use React\Promise\Deferred;
+use React\Promise\PromiseInterface;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
@@ -30,6 +31,8 @@ use Temporal\Worker\LoopInterface;
 use Temporal\Workflow;
 use Temporal\Workflow\CancellationScopeInterface;
 use Temporal\Workflow\Saga;
+
+use function React\Promise\resolve;
 
 final class ScopeFiberFlowControlTestCase extends TestCase
 {
@@ -206,6 +209,36 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         $this->flush();
 
         self::assertSame(['refund', 'older', 'compensated'], $log);
+    }
+
+    public function testSagaStartsTheOlderCompensationInTheTurnThatSettlesAReturnedPromise(): void
+    {
+        $this->startRoot(static function (): void {
+            $context = Workflow::getCurrentContext();
+            $context->timer(9);
+
+            $saga = new Saga();
+            $saga->addCompensation(static function (): void {
+                Workflow::getCurrentContext()->timer(2);
+            });
+            $saga->addCompensation(static fn(): PromiseInterface => resolve(42));
+            $compensation = $saga->compensate();
+
+            Workflow::async(static function (): void {
+                Workflow::await(resolve(1));
+                Workflow::getCurrentContext()->timer(3);
+            });
+
+            $compensation->await();
+        });
+        $this->flush();
+
+        $timers = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $timers[] = $command->getOptions()['ms'];
+        }
+
+        self::assertSame([9000, 2000, 3000], $timers);
     }
 
     public function testConditionThatThrowsAfterTheWorkflowReturnsRejectsTheWorkflow(): void

@@ -78,7 +78,15 @@ final class Saga
                 for ($i = \count($this->compensate) - 1; $i >= 0; $i--) {
                     $handler = $this->compensate[$i];
                     try {
-                        Workflow::asyncDetached(self::awaitResult($handler))->await();
+                        $returned = null;
+                        $scope = Workflow::asyncDetached(self::awaitResult($handler, $returned));
+
+                        if (\is_array($returned) && $returned[0] instanceof PromiseInterface) {
+                            $scope->catch(static fn(): null => null);
+                            Workflow::await($returned[0]);
+                        } else {
+                            $scope->await();
+                        }
                     } catch (\Throwable $e) {
                         if ($sagaException === null) {
                             $sagaException = new CompensationException($e->getMessage(), (int) $e->getCode(), $e);
@@ -99,12 +107,12 @@ final class Saga
         );
     }
 
-    private static function awaitResult(callable $handler): \Closure
+    private static function awaitResult(callable $handler, ?array &$returned = null): \Closure
     {
-        return static function () use ($handler): mixed {
-            $result = $handler();
+        return static function () use ($handler, &$returned): mixed {
+            $returned = [$handler()];
 
-            return $result instanceof PromiseInterface ? Workflow::await($result) : $result;
+            return $returned[0] instanceof PromiseInterface ? Workflow::await($returned[0]) : $returned[0];
         };
     }
 }
