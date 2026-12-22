@@ -30,6 +30,10 @@ final class ScheduleMapper
 
     public function toMessage(Schedule $dto, ?string $namespace = null): \Temporal\Api\Schedule\V1\Schedule
     {
+        if ($dto->action === null) {
+            throw new \InvalidArgumentException('Schedule action is required.');
+        }
+
         if ($dto->action instanceof StartWorkflowAction) {
             $action = $dto->action;
 
@@ -76,9 +80,9 @@ final class ScheduleMapper
                 $values['task_queue'] = new TaskQueue($values['task_queue']);
                 $values['input'] = $action->input->toPayloads();
                 $values['retry_policy'] = $action->retryPolicy?->toWorkflowRetryPolicy();
-                $values['user_metadata'] = (new UserMetadata())
-                    ->setSummary($this->converter->toPayload($action->userMetadata->summary))
-                    ->setDetails($this->converter->toPayload($action->userMetadata->details));
+                $values['user_metadata'] = $this->prepareUserMetadata($action->userMetadata);
+                $values['priority'] = $action->priority?->toProto();
+                $values['versioning_override'] = $action->versioningOverride?->toProto();
 
                 $result->setStartWorkflow(
                     new \Temporal\Api\Workflow\V1\NewWorkflowExecutionInfo(self::cleanArray($values)),
@@ -89,6 +93,23 @@ final class ScheduleMapper
         }
 
         return $result;
+    }
+
+    private function prepareUserMetadata(\Temporal\Client\Workflow\UserMetadata $dto): ?UserMetadata
+    {
+        if ($dto->summary === '' && $dto->details === '') {
+            return null;
+        }
+
+        $metadata = new UserMetadata();
+        if ($dto->summary !== '') {
+            $metadata->setSummary($this->converter->toPayload($dto->summary));
+        }
+        if ($dto->details !== '') {
+            $metadata->setDetails($this->converter->toPayload($dto->details));
+        }
+
+        return $metadata;
     }
 
     private function prepareSpec(array $result): ScheduleSpec

@@ -11,7 +11,13 @@ declare(strict_types=1);
 
 namespace Temporal\Exception\Failure;
 
+use Temporal\Nexus\Exception\HandlerException as NexusHandlerException;
+use Temporal\Nexus\Exception\OperationException as NexusOperationException;
+use Temporal\Nexus\Exception\RetryBehavior as NexusRetryBehavior;
+use Temporal\Nexus\OperationState;
+use Temporal\Nexus\Internal\Failure\NexusFailureConverter;
 use Temporal\Api\Common\V1\ActivityType;
+use Temporal\Api\Enums\V1\NexusHandlerErrorRetryBehavior;
 use Temporal\Api\Common\V1\WorkflowExecution;
 use Temporal\Api\Common\V1\WorkflowType;
 use Temporal\Api\Failure\V1\ActivityFailureInfo;
@@ -19,6 +25,8 @@ use Temporal\Api\Failure\V1\ApplicationFailureInfo;
 use Temporal\Api\Failure\V1\CanceledFailureInfo;
 use Temporal\Api\Failure\V1\ChildWorkflowExecutionFailureInfo;
 use Temporal\Api\Failure\V1\Failure;
+use Temporal\Api\Failure\V1\NexusHandlerFailureInfo;
+use Temporal\Api\Failure\V1\NexusOperationFailureInfo;
 use Temporal\Api\Failure\V1\ServerFailureInfo;
 use Temporal\Api\Failure\V1\TerminatedFailureInfo;
 use Temporal\Api\Failure\V1\TimeoutFailureInfo;
@@ -30,6 +38,8 @@ use Temporal\Internal\Support\DateInterval;
 
 final class FailureConverter
 {
+    public const NEXUS_OPERATION_ERROR_TYPE = 'OperationError';
+
     public static function mapFailureToException(
         Failure $failure,
         DataConverterInterface $converter,
@@ -167,6 +177,40 @@ final class FailureConverter
                 $failure->setCanceledFailureInfo(new CanceledFailureInfo());
                 break;
 
+            case $e instanceof NexusHandlerException:
+                $info = new NexusHandlerFailureInfo();
+                $info->setType($e->rawErrorType);
+                $info->setRetryBehavior(NexusFailureConverter::mapRetryBehavior($e->retryBehavior));
+
+                $failure->setNexusHandlerFailureInfo($info);
+                break;
+
+            case $e instanceof NexusOperationException && $e->state === OperationState::Canceled:
+                $failure->setCanceledFailureInfo(new CanceledFailureInfo());
+                break;
+
+            case $e instanceof NexusOperationException:
+                $info = new ApplicationFailureInfo();
+                $info->setType(self::NEXUS_OPERATION_ERROR_TYPE);
+                $info->setNonRetryable(true);
+
+                $failure->setApplicationFailureInfo($info);
+                break;
+
+            case $e instanceof NexusOperationFailure:
+                $info = new NexusOperationFailureInfo();
+                /** @psalm-suppress DeprecatedMethod */
+                $info
+                    ->setScheduledEventId($e->getScheduledEventId())
+                    ->setEndpoint($e->getEndpoint())
+                    ->setService($e->getService())
+                    ->setOperation($e->getOperation())
+                    ->setOperationId($e->getOperationToken())
+                    ->setOperationToken($e->getOperationToken());
+
+                $failure->setNexusOperationExecutionFailureInfo($info);
+                break;
+
             default:
                 $info = new ApplicationFailureInfo();
                 $info->setType($e::class);
@@ -280,8 +324,44 @@ final class FailureConverter
                     $previous,
                 );
 
+            case $failure->hasNexusHandlerFailureInfo():
+                $info = $failure->getNexusHandlerFailureInfo();
+                \assert($info instanceof NexusHandlerFailureInfo);
+
+                return NexusHandlerException::create(
+                    $info->getType(),
+                    $failure->getMessage(),
+                    $previous,
+                    match ($info->getRetryBehavior()) {
+                        NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_RETRYABLE => NexusRetryBehavior::Retryable,
+                        NexusHandlerErrorRetryBehavior::NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_NON_RETRYABLE => NexusRetryBehavior::NonRetryable,
+                        default => NexusRetryBehavior::Unspecified,
+                    },
+                );
+
+            case $failure->hasNexusOperationExecutionFailureInfo():
+                $info = $failure->getNexusOperationExecutionFailureInfo();
+                \assert($info instanceof NexusOperationFailureInfo);
+
+                // Fall back to deprecated operation_id for older servers.
+                $token = $info->getOperationToken();
+                if ($token === '') {
+                    /** @psalm-suppress DeprecatedMethod */
+                    $token = $info->getOperationId();
+                }
+
+                return new NexusOperationFailure(
+                    $failure->getMessage(),
+                    (int) $info->getScheduledEventId(),
+                    $info->getEndpoint(),
+                    $info->getService(),
+                    $info->getOperation(),
+                    $token,
+                    $previous,
+                );
+
             default:
-                throw new \InvalidArgumentException('Failure info not set');
+                return new ApplicationFailure($failure->getMessage(), 'UnknownFailure', false, previous: $previous);
         }
     }
 

@@ -16,6 +16,8 @@ use React\Promise\PromiseInterface;
 use Temporal\Internal\Promise\CancellationQueue;
 use Temporal\Internal\Promise\Reasons;
 use Temporal\Internal\Promise\RejectedValue;
+use Temporal\Internal\Support\Facade;
+use Temporal\Internal\Workflow\ScopeContext;
 
 use function React\Promise\race;
 use function React\Promise\reject;
@@ -81,7 +83,7 @@ final class Promise
 
         return new \React\Promise\Promise(
             static function (callable $resolve, callable $reject) use ($promises, $count, $cancellationQueue): void {
-                resolve($promises)->then(
+                resolve(self::collect($promises))->then(
                     static function (iterable $array) use ($count, $cancellationQueue, $resolve, $reject): void {
                         if (!\is_array($array) || $count < 1) {
                             $resolve([]);
@@ -164,7 +166,7 @@ final class Promise
 
         return new \React\Promise\Promise(
             static function (callable $resolve, callable $reject) use ($promises, $map, $cancellationQueue): void {
-                resolve($promises)
+                resolve(self::collect($promises))
                     ->then(static function (iterable $array) use ($map, $cancellationQueue, $resolve, $reject): void {
                         if (!\is_array($array) || !$array) {
                             $resolve([]);
@@ -213,9 +215,9 @@ final class Promise
         $cancellationQueue = new CancellationQueue();
         $cancellationQueue->enqueue($promises);
 
-        return new \React\Promise\Promise(
+        $promise = new \React\Promise\Promise(
             static function (callable $resolve, callable $reject) use ($promises, $reduce, $initial, $cancellationQueue): void {
-                resolve($promises)
+                resolve(self::collect($promises))
                     ->then(
                         static function (iterable $array) use (
                             $reduce,
@@ -260,6 +262,13 @@ final class Promise
             },
             $cancellationQueue,
         );
+
+        $context = Facade::getCurrentContext();
+        if ($context instanceof ScopeContext) {
+            $context->own($promise);
+        }
+
+        return $promise;
     }
 
     /**
@@ -310,5 +319,13 @@ final class Promise
     public static function race(iterable $promisesOrValues): PromiseInterface
     {
         return race([...$promisesOrValues]);
+    }
+
+    /**
+     * @param iterable<array-key, mixed> $promises
+     */
+    private static function collect(iterable $promises): array
+    {
+        return \is_array($promises) ? $promises : [...$promises];
     }
 }

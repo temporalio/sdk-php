@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Temporal\Tests\Interceptor;
 
 use React\Promise\PromiseInterface;
+use Temporal\DataConverter\EncodedValues;
 use Temporal\Interceptor\ActivityInbound\ActivityInput;
 use Temporal\Interceptor\ActivityInboundInterceptor;
 use Temporal\Interceptor\HeaderInterface;
@@ -19,11 +20,13 @@ use Temporal\Interceptor\Trait\ActivityInboundInterceptorTrait;
 use Temporal\Interceptor\Trait\WorkflowClientCallsInterceptorTrait;
 use Temporal\Interceptor\Trait\WorkflowInboundCallsInterceptorTrait;
 use Temporal\Interceptor\Trait\WorkflowOutboundRequestInterceptorTrait;
+use Temporal\Interceptor\WorkflowClient\QueryInput as ClientQueryInput;
 use Temporal\Interceptor\WorkflowClient\SignalWithStartInput;
 use Temporal\Interceptor\WorkflowClient\StartInput;
 use Temporal\Interceptor\WorkflowClient\UpdateWithStartInput;
 use Temporal\Interceptor\WorkflowClient\UpdateWithStartOutput;
 use Temporal\Interceptor\WorkflowClientCallsInterceptor;
+use Temporal\Interceptor\WorkflowInbound\QueryInput;
 use Temporal\Interceptor\WorkflowInbound\SignalInput;
 use Temporal\Interceptor\WorkflowInbound\UpdateInput;
 use Temporal\Interceptor\WorkflowInbound\WorkflowInput;
@@ -78,6 +81,16 @@ final class InterceptorCallsCounter implements
     public function handleSignal(SignalInput $input, callable $next): void
     {
         $next($input->with(header: $this->increment($input->header, __FUNCTION__)));
+    }
+
+    public function handleQuery(QueryInput $input, callable $next): mixed
+    {
+        return $next($input->with(header: $this->increment($input->header, __FUNCTION__)));
+    }
+
+    public function query(ClientQueryInput $input, callable $next): ?EncodedValues
+    {
+        return $next($input->with(header: $this->increment($input->header, __FUNCTION__)));
     }
 
     public function start(StartInput $input, callable $next): WorkflowExecution

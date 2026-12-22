@@ -14,6 +14,7 @@ namespace Temporal\Worker\Transport\Codec\JsonCodec;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\Exception\Failure\FailureConverter;
 use Temporal\Interceptor\Header;
+use Temporal\Worker\Transport\Command\Client\CommandResponse;
 use Temporal\Worker\Transport\Command\CommandInterface;
 use Temporal\Worker\Transport\Command\FailureResponseInterface;
 use Temporal\Worker\Transport\Command\RequestInterface;
@@ -34,7 +35,8 @@ class Encoder
     {
         $payloads = match (true) {
             $cmd instanceof RequestInterface,
-            $cmd instanceof SuccessResponseInterface => $cmd->getPayloads(),
+            $cmd instanceof SuccessResponseInterface,
+            $cmd instanceof CommandResponse => $cmd->getPayloads(),
             default => null,
         };
         $context = $payloads?->getSerializationContext();
@@ -79,6 +81,29 @@ class Encoder
 
                 $result = \is_int($cmd->getID()) ? ['id' => $cmd->getID()] : [];
                 $result['payloads'] = \base64_encode($cmd->getPayloads()->toPayloads()->serializeToString());
+                return $result;
+
+            case $cmd instanceof CommandResponse:
+                $options = $cmd->getOptions();
+                if ($options === []) {
+                    $options = new \stdClass();
+                }
+
+                $result = [
+                    'command' => $cmd->getCommand(),
+                    'options' => $options,
+                ];
+
+                if ($cmd->getFailure() !== null) {
+                    $failure = FailureConverter::mapExceptionToFailure($cmd->getFailure(), $this->converter, $context);
+                    $result['failure'] = \base64_encode($failure->serializeToString());
+                }
+
+                if ($payloads !== null) {
+                    $payloads->setDataConverter($this->converter);
+                    $result['payloads'] = \base64_encode($payloads->toPayloads()->serializeToString());
+                }
+
                 return $result;
 
             default:

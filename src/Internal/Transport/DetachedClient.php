@@ -23,22 +23,27 @@ use Temporal\Workflow\WorkflowContextInterface;
  */
 final class DetachedClient implements ClientInterface
 {
-    /** @var list<int> */
-    private array $requests = [];
+    /** @var \WeakMap<PromiseInterface, int> */
+    private \WeakMap $requests;
 
     /**
      * @param \Closure(list<int>): void $cleanup Handler that removes requests from the parent using their IDs.
+     * @psalm-suppress PropertyTypeCoercion
      */
     public function __construct(
         private ClientInterface $parent,
         private \Closure $cleanup,
-    ) {}
+    ) {
+        $this->requests = new \WeakMap();
+    }
 
     #[\Override]
     public function request(RequestInterface $request, ?WorkflowContextInterface $context = null): PromiseInterface
     {
-        $this->requests[] = $request->getID();
-        return $this->parent->request($request, $context);
+        $promise = $this->parent->request($request, $context);
+        $this->requests[$promise] = $request->getID();
+
+        return $promise;
     }
 
     #[\Override]
@@ -77,10 +82,16 @@ final class DetachedClient implements ClientInterface
         return $this->parent->fork();
     }
 
+    /**
+     * @psalm-suppress DocblockTypeContradiction
+     */
     public function destroy(): void
     {
-        $this->requests === [] or ($this->cleanup)($this->requests);
-        $this->requests = [];
-        unset($this->parent, $this->cleanup);
+        if (!isset($this->cleanup)) {
+            return;
+        }
+
+        ($this->cleanup)(\iterator_to_array($this->requests, false));
+        unset($this->parent, $this->cleanup, $this->requests);
     }
 }

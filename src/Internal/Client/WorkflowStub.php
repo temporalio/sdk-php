@@ -221,6 +221,15 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
                     $q->setQueryArgs($input->arguments->toPayloads());
                 }
 
+                $header = $input->header;
+                \assert($header instanceof Header);
+                if ($header->getDataConverter() === null) {
+                    $header->setDataConverter($converter);
+                }
+                if (!$header->isEmpty()) {
+                    $q->setHeader($header->toHeader());
+                }
+
                 $request->setQuery($q);
 
                 try {
@@ -265,6 +274,7 @@ final class WorkflowStub implements WorkflowStubInterface, HeaderCarrier
             $this->workflowType,
             $name,
             $queryArguments,
+            Header::empty(),
         ));
     }
 

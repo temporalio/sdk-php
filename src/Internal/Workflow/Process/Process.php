@@ -16,7 +16,6 @@ use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
-use Temporal\Exception\DestructMemorizedInstanceException;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Interceptor\Header;
 use Temporal\Interceptor\HeaderInterface;
@@ -60,7 +59,11 @@ class Process extends Scope implements ProcessInterface
                     return $this->scopeContext->runReadOnly(fn(): mixed => $inboundPipeline->with(
                         function (QueryInput $input) use ($handler): mixed {
                             Workflow::setCurrentContext($this->scopeContext
-                                ->withInput(new Input($this->scopeContext->getInfo(), $input->arguments)));
+                                ->withInput(new Input(
+                                    $this->scopeContext->getInfo(),
+                                    $input->arguments,
+                                    $this->withWorkflowHeader($input->header),
+                                )));
 
                             return $handler($input->arguments);
                         },
@@ -271,11 +274,6 @@ class Process extends Scope implements ProcessInterface
     protected function complete(mixed $result): void
     {
         if ($result instanceof \Throwable) {
-            if ($result instanceof DestructMemorizedInstanceException) {
-                // do not handle
-                return;
-            }
-
             $this->logRunningHandlers($result instanceof CanceledFailure ? 'cancelled' : 'failed');
 
             if ($this->services->exceptionInterceptor->isRetryable($result)) {
