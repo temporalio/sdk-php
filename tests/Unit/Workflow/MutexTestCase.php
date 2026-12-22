@@ -148,6 +148,37 @@ final class MutexTestCase extends TestCase
         self::assertFalse($mutex->isLocked());
     }
 
+    public function testLockAsyncResolvesWithTheMutexWhenItIsFree(): void
+    {
+        $mutex = new Mutex();
+        $acquired = null;
+
+        $mutex->lockAsync()->then(static function (Mutex $value) use (&$acquired): void {
+            $acquired = $value;
+        });
+
+        self::assertSame($mutex, $acquired);
+        self::assertTrue($mutex->isLocked());
+    }
+
+    public function testLockAsyncResolvesAfterTheOwnerUnlocks(): void
+    {
+        $mutex = new Mutex();
+        $mutex->tryLock();
+        $acquired = null;
+
+        $mutex->lockAsync()->then(static function (Mutex $value) use (&$acquired): void {
+            $acquired = $value;
+        });
+
+        self::assertNull($acquired);
+
+        $mutex->unlock();
+
+        self::assertSame($mutex, $acquired);
+        self::assertTrue($mutex->isLocked());
+    }
+
     public function testContendedLockOutsideAWorkflowFiberLeavesNoWaiter(): void
     {
         $mutex = new Mutex();
