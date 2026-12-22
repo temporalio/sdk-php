@@ -7,6 +7,7 @@ namespace Temporal\Workflow;
 use JetBrains\PhpStorm\Immutable;
 use Temporal\Common\WorkerVersionStamp;
 use Temporal\DataConverter\EncodedCollection;
+use Temporal\Workflow\ResetPointInfo as ResetPointInfoDto;
 
 /**
  * DTO that contains basic information about Workflow Execution.
@@ -31,7 +32,7 @@ final class WorkflowExecutionInfo
         public readonly EncodedCollection $searchAttributes,
 
         /**
-         * @var array<ResetPointInfo>
+         * @var array<ResetPointInfoDto>
          */
         public readonly array $autoResetPoints,
 
