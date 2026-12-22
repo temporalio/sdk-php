@@ -67,10 +67,7 @@ final class DeferredFiber
                 }
 
                 if ($result instanceof PromiseInterface) {
-                    throw new InvalidSuspendException(
-                        'Promise-returning workflow handlers are not supported. '
-                        . 'Call direct workflow APIs, or await an async scope explicitly.',
-                    );
+                    $result = Awaiter::await($result);
                 }
 
                 $return = $result;

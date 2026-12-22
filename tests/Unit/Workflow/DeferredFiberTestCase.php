@@ -6,6 +6,7 @@ namespace Temporal\Tests\Unit\Workflow;
 
 use PHPUnit\Framework\TestCase;
 use React\Promise\Deferred;
+use React\Promise\PromiseInterface;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Exception\OutOfContextException;
@@ -200,18 +201,20 @@ final class DeferredFiberTestCase extends TestCase
         );
     }
 
-    public function testPromiseReturningHandlerIsRejected(): void
+    public function testPromiseReturningHandlerReturnsTheValueOfThePromise(): void
     {
+        $promise = Promise::resolve(42);
         $fiber = DeferredFiber::fromHandler(
-            static fn() => Promise::resolve(42),
+            static fn(): PromiseInterface => $promise,
             EncodedValues::empty(),
         );
 
-        $this->assertFailure(
-            static fn() => $fiber->start(),
-            InvalidSuspendException::class,
-            'Promise-returning workflow handlers are not supported. Call direct workflow APIs, or await an async scope explicitly.',
-        );
+        Workflow::setCurrentContext($this->context());
+        $suspension = $fiber->start();
+        self::assertSame($promise, $suspension->promise);
+
+        $fiber->resume(42);
+        self::assertSame(42, $fiber->getReturn());
     }
 
     public function testGetReturnBeforeTerminationFails(): void

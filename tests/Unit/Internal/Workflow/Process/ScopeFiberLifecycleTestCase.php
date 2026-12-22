@@ -8,6 +8,7 @@ use Internal\Destroy\Destroyable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use React\Promise\Deferred;
+use React\Promise\PromiseInterface;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ValuesInterface;
@@ -66,32 +67,52 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         ];
     }
 
-    public function testPromiseReturningHandlerFailsImmediately(): void
+    public function testWorkflowHandlerThatReturnsAScopeCompletesWithItsResult(): void
+    {
+        $result = 'pending';
+        $this->root->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
+
+        $this->startRoot(static fn(): CancellationScopeInterface => Workflow::async(static fn(): int => 42));
+        $this->flush();
+
+        self::assertSame(42, $result);
+    }
+
+    public function testSignalHandlerThatReturnsAPromiseWaitsForIt(): void
     {
         $pending = new Deferred();
-        $failure = null;
-        $closeCount = 0;
-        $closedWith = null;
-
-        $this->root->catch(static function (\Throwable $error) use (&$failure): void {
-            $failure = $error;
+        $result = 'pending';
+        $this->root->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
         });
-        $this->root->onClose(
-            static function (mixed $value) use (&$closeCount, &$closedWith): void {
-                ++$closeCount;
-                $closedWith = $value;
-            },
-        );
 
-        $this->startRoot(static fn() => $pending->promise());
+        $this->root->startSignal(static fn(): PromiseInterface => $pending->promise(), EncodedValues::empty(), 'signal');
+        self::assertSame('pending', $result);
 
-        self::assertInstanceOf(InvalidSuspendException::class, $failure);
-        self::assertSame(
-            'Promise-returning workflow handlers are not supported. Call direct workflow APIs, or await an async scope explicitly.',
-            $failure->getMessage(),
-        );
-        self::assertSame(1, $closeCount);
-        self::assertSame($failure, $closedWith);
+        $pending->resolve('done');
+        $this->flush();
+
+        self::assertSame('done', $result);
+    }
+
+    public function testUpdateHandlerThatReturnsAPromiseResolvesWithItsValue(): void
+    {
+        $pending = new Deferred();
+        $resolver = new Deferred();
+        $result = 'pending';
+        $resolver->promise()->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
+
+        $this->root->startUpdate(static fn(): PromiseInterface => $pending->promise(), $this->updateInput(), $resolver);
+        self::assertSame('pending', $result);
+
+        $pending->resolve(42);
+        $this->flush();
+
+        self::assertSame(42, $result);
     }
 
     public function testGeneratorReturningHandlerFailsImmediately(): void
