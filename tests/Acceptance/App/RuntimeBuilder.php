@@ -95,6 +95,7 @@ final class RuntimeBuilder
         FeatureFlags::$warnOnActivityMethodWithoutAttribute = true;
         FeatureFlags::$propagateCancellationToNewScopes = true;
         FeatureFlags::$cancelDetachedScopesExplicitly = true;
+        FeatureFlags::$isolateScopeContexts = true;
     }
 
     /**

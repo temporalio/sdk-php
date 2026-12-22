@@ -14,6 +14,7 @@ namespace Temporal\Internal\Workflow\Process;
 use React\Promise\PromiseInterface;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Internal\Workflow\WorkflowContext;
+use Temporal\Worker\FeatureFlags;
 use Temporal\Workflow;
 
 /**
@@ -46,7 +47,9 @@ final class Awaiter
             $result = \Fiber::suspend(new FiberSuspension($promise));
             return $result;
         } finally {
-            Workflow::setCurrentContext($context);
+            if (FeatureFlags::$isolateScopeContexts) {
+                Workflow::setCurrentContext($context);
+            }
         }
     }
 

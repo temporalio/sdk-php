@@ -298,6 +298,56 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         self::assertSame([true, 'compensated'], $log);
     }
 
+    public function testAsyncLeavesTheChildContextCurrentByDefault(): void
+    {
+        $gate = new Deferred();
+        $second = null;
+
+        $this->startRoot(static function () use ($gate, &$second): void {
+            $first = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+            $second = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+            $first->cancel();
+        });
+        $this->flush();
+
+        self::assertTrue($second->isCancelled());
+    }
+
+    public function testAsyncRestoresTheCallerContextWhenScopeContextsAreIsolated(): void
+    {
+        FeatureFlags::$isolateScopeContexts = true;
+        $gate = new Deferred();
+        $second = null;
+
+        $this->startRoot(static function () use ($gate, &$second): void {
+            $first = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+            $second = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+            $first->cancel();
+        });
+        $this->flush();
+
+        self::assertFalse($second->isCancelled());
+    }
+
+    public function testResumeMakesTheOwnScopeContextCurrentByDefault(): void
+    {
+        $gate = new Deferred();
+        $resume = new Deferred();
+        $second = null;
+
+        $this->startRoot(static function () use ($gate, $resume, &$second): void {
+            $first = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+            Workflow::await($resume->promise());
+            $second = Workflow::async(static fn(): mixed => Workflow::await($gate->promise()));
+            $first->cancel();
+        });
+        $this->flush();
+        $resume->resolve(null);
+        $this->flush();
+
+        self::assertFalse($second->isCancelled());
+    }
+
     public function testFailureInsideNestedScopesPropagatesToTheOutermostAwait(): void
     {
         $expected = new \RuntimeException('inner failed');
@@ -672,6 +722,7 @@ final class ScopeFiberFlowControlTestCase extends TestCase
     {
         FeatureFlags::$readOnlyWorkflowCallbacks = true;
         FeatureFlags::$cancelDetachedScopesExplicitly = false;
+        FeatureFlags::$isolateScopeContexts = false;
         Workflow::setCurrentContext(null);
     }
 

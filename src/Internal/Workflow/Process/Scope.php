@@ -219,7 +219,9 @@ class Scope implements CancellationScopeInterface, Destroyable
         try {
             $scope->start($handler(...), EncodedValues::empty(), false);
         } finally {
-            Workflow::setCurrentContext($savedContext);
+            if (FeatureFlags::$isolateScopeContexts) {
+                Workflow::setCurrentContext($savedContext);
+            }
         }
 
         return $scope;
