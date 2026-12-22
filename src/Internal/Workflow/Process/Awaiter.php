@@ -230,22 +230,21 @@ final class Awaiter
             return;
         }
 
-        if (self::$errorHandlers !== null && isset(self::$errorHandlers[$fiber])) {
-            /** @var list<\Closure> $handlers */
-            $handlers = self::$errorHandlers[$fiber] ?? [];
-            $handler = \array_pop($handlers);
-            if ($handlers === []) {
-                unset(self::$errorHandlers[$fiber]);
-            } else {
-                self::$errorHandlers[$fiber] = $handlers;
-            }
-
-            if ($handler !== null) {
-                self::markErrorHandlerStale($handler);
-            }
+        if (self::$errorHandlers === null || !isset(self::$errorHandlers[$fiber])) {
+            self::popStaleErrorHandlers();
+            return;
         }
 
-        self::popStaleErrorHandlers();
+        /** @var list<\Closure> $handlers */
+        $handlers = self::$errorHandlers[$fiber] ?? [];
+        \array_pop($handlers);
+        if ($handlers === []) {
+            unset(self::$errorHandlers[$fiber]);
+        } else {
+            self::$errorHandlers[$fiber] = $handlers;
+        }
+
+        \restore_error_handler();
     }
 
     public static function currentErrorHandler(): mixed

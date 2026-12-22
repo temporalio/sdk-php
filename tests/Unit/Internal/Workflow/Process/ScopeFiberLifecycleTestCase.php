@@ -753,13 +753,14 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame(['outer'], $log);
     }
 
-    public function testAClosureHandlerThatEndsKeepsTheErrorHandlerOfItsSuspendedScope(): void
+    public function testAClosureHandlerThatEndsAfterASuspensionKeepsTheErrorHandlerOfItsSuspendedScope(): void
     {
         $scopeWait = new Deferred();
+        $handlerWait = new Deferred();
         $log = [];
 
         $this->root->startSignal(
-            new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($scopeWait, &$log): void {
+            new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($scopeWait, $handlerWait, &$log): void {
                 Workflow::async(static function () use ($scopeWait, &$log): void {
                     \set_error_handler(static function () use (&$log): bool {
                         $log[] = 'scope';
@@ -773,10 +774,13 @@ final class ScopeFiberLifecycleTestCase extends TestCase
                         \restore_error_handler();
                     }
                 });
+                Awaiter::await($handlerWait->promise());
             })),
             EncodedValues::empty(),
             'signal',
         );
+        $handlerWait->resolve(null);
+        $this->flush();
         $scopeWait->resolve(null);
         $this->flush();
 
@@ -869,6 +873,89 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         }
 
         self::assertSame(['chain', 'base', 'chain', 'base'], $log);
+    }
+
+    public function testAPlainClosureHandlerRemovesTheTopErrorHandlerWhenItReturns(): void
+    {
+        $pending = new Deferred();
+        $caught = null;
+
+        $this->root->startSignal(
+            new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending, &$caught): void {
+                Workflow::async(static function () use ($pending, &$caught): PromiseInterface {
+                    \set_error_handler(static fn(): never => throw new \RuntimeException('converted'));
+
+                    return $pending->promise()->then(static function () use (&$caught): void {
+                        try {
+                            \trigger_error('late', \E_USER_WARNING);
+                        } catch (\Throwable $error) {
+                            $caught = $error::class;
+                        } finally {
+                            \restore_error_handler();
+                        }
+                    });
+                });
+            })),
+            EncodedValues::empty(),
+            'signal',
+        );
+        $pending->resolve(null);
+        $this->flush();
+
+        self::assertSame(\BadMethodCallException::class, $caught);
+    }
+
+    public function testAStaleClosureHandlerForwardsAnErrorWithCoercedArguments(): void
+    {
+        $pending = new Deferred();
+        $log = [];
+        \set_error_handler(static function (string $type) use (&$log): bool {
+            $log[] = $type;
+            return true;
+        });
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending): void {
+                    \set_error_handler(static fn(): bool => true);
+                    Awaiter::await($pending->promise());
+                    \restore_error_handler();
+                    \trigger_error('forwarded', \E_USER_WARNING);
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $pending->resolve(null);
+            $this->flush();
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame([(string) \E_USER_WARNING], $log);
+    }
+
+    public function testASuspendedClosureHandlerReleasesThePreviousErrorHandler(): void
+    {
+        $pending = new Deferred();
+        $token = new \stdClass();
+        $reference = \WeakReference::create($token);
+        \set_error_handler(static fn(): bool => $token instanceof \stdClass);
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending): void {
+                    Awaiter::await($pending->promise());
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+        } finally {
+            \restore_error_handler();
+            unset($token);
+        }
+        \gc_collect_cycles();
+
+        self::assertNull($reference->get());
     }
 
     public function testAWarningInAScopeThatAClosureHandlerStartsIsConvertedWithAReusedFiber(): void
