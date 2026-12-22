@@ -196,9 +196,22 @@ final class Awaiter
         }
 
         while (($handler = self::currentErrorHandler()) instanceof \Closure && isset($stale[$handler])) {
-            unset($stale[$handler]);
             \restore_error_handler();
         }
+    }
+
+    public static function forwardError(mixed $handler, int $type, string $message, string $file, int $line): bool
+    {
+        $closure = match (true) {
+            $handler instanceof \Closure => $handler,
+            \is_array($handler) && \count($handler) === 2 && \is_string($handler[1])
+                && (\is_object($handler[0]) || \is_string($handler[0])) => (new \ReflectionMethod($handler[0], $handler[1]))
+                    ->getClosure(\is_object($handler[0]) ? $handler[0] : null),
+            \is_callable($handler) => \Closure::fromCallable($handler),
+            default => null,
+        };
+
+        return $closure !== null && (new \ReflectionFunction($closure))->invoke($type, $message, $file, $line) !== false;
     }
 
     public static function setErrorHandlerUntilSuspension(\Closure $handler): void

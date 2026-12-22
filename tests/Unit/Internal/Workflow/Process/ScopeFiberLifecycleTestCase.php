@@ -958,6 +958,76 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertNull($reference->get());
     }
 
+    public function testAStaleClosureHandlerForwardsAnErrorToAPrivateErrorHandlerMethod(): void
+    {
+        $worker = new class {
+            public array $log = [];
+
+            public function install(): void
+            {
+                \set_error_handler([$this, 'onError']);
+            }
+
+            private function onError(int $type, string $message): bool
+            {
+                $this->log[] = $message;
+                return true;
+            }
+        };
+        $pending = new Deferred();
+        $worker->install();
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending): void {
+                    \set_error_handler(static fn(): bool => true);
+                    Awaiter::await($pending->promise());
+                    \restore_error_handler();
+                    \trigger_error('forwarded', \E_USER_WARNING);
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $pending->resolve(null);
+            $this->flush();
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(['forwarded'], $worker->log);
+    }
+
+    public function testAStaleClosureHandlerThatUserCodeInstallsAgainForwardsAnError(): void
+    {
+        $pending = new Deferred();
+        $log = [];
+        \set_error_handler(static function (int $type, string $message) use (&$log): bool {
+            $log[] = $message;
+            return true;
+        });
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending): void {
+                    $saved = \set_error_handler(static fn(): bool => true);
+                    \restore_error_handler();
+                    Awaiter::await($pending->promise());
+                    \set_error_handler($saved);
+                    \trigger_error('reinstalled', \E_USER_WARNING);
+                    \restore_error_handler();
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $pending->resolve(null);
+            $this->flush();
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(['reinstalled'], $log);
+    }
+
     public function testAWarningInAScopeThatAClosureHandlerStartsIsConvertedWithAReusedFiber(): void
     {
         $warm = new Deferred();

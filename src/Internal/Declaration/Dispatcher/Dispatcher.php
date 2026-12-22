@@ -135,7 +135,7 @@ class Dispatcher implements DispatcherInterface
                 $handler = static function (int $type, string $message, string $file, int $line) use (&$self, $previous): bool {
                     $handler = $self?->get();
                     if ($handler !== null && Awaiter::isStaleErrorHandler($handler)) {
-                        return \is_callable($previous) && (new \ReflectionFunction(\Closure::fromCallable($previous)))->invoke($type, $message, $file, $line) !== false;
+                        return Awaiter::forwardError($previous, $type, $message, $file, $line);
                     }
 
                     throw new \BadMethodCallException($message, $type, new \ErrorException($message, $type, $type, $file, $line));
