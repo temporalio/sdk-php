@@ -12,6 +12,9 @@ declare(strict_types=1);
 namespace Temporal\Client;
 
 use Temporal\DataConverter\ActivitySerializationContext;
+use Temporal\Exception\Client\ActivityCanceledException;
+use Temporal\Exception\Client\ActivityPausedException;
+use Temporal\Exception\Client\ActivityResetException;
 
 /**
  * Used to complete asynchronously activities that called {@link
@@ -54,7 +57,9 @@ interface ActivityCompletionClientInterface
     /**
      * @param mixed $details
      *
-     * @throw ActivityCanceledException
+     * @throws ActivityCanceledException
+     * @throws ActivityPausedException
+     * @throws ActivityResetException
      */
     public function recordHeartbeat(
         string $workflowId,
@@ -66,7 +71,9 @@ interface ActivityCompletionClientInterface
     /**
      * @param mixed $details
      *
-     * @throw ActivityCanceledException
+     * @throws ActivityCanceledException
+     * @throws ActivityPausedException
+     * @throws ActivityResetException
      */
     public function recordHeartbeatByToken(string $taskToken, $details = null);
 }
