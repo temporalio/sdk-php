@@ -215,6 +215,7 @@ final class DeferredFiber
     private function collect(\Fiber $fiber, mixed $suspended): mixed
     {
         if (!$this->returned) {
+            Awaiter::countSuspension($fiber);
             return $suspended;
         }
 

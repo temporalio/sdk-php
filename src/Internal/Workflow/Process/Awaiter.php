@@ -54,7 +54,6 @@ final class Awaiter
         }
 
         $context = Workflow::getCurrentContext();
-        self::countSuspension();
 
         try {
             /** @var T $result */
@@ -144,19 +143,14 @@ final class Awaiter
         }
     }
 
-    private static function countSuspension(): void
+    public static function countSuspension(\Fiber $fiber): void
     {
-        $fiber = \Fiber::getCurrent();
-        if ($fiber === null) {
-            return;
-        }
-
         if (self::$suspensions === null) {
             /** @var \WeakMap<\Fiber, int> $suspensions */
             $suspensions = new \WeakMap();
             self::$suspensions = $suspensions;
         }
 
-        self::$suspensions[$fiber] = self::suspensionCount() + 1;
+        self::$suspensions[$fiber] = (isset(self::$suspensions[$fiber]) ? (int) self::$suspensions[$fiber] : 0) + 1;
     }
 }
