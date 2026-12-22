@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Temporal\Internal\Declaration\Dispatcher;
 
 use JetBrains\PhpStorm\Pure;
+use Temporal\Internal\Workflow\Process\Awaiter;
 
 class Dispatcher implements DispatcherInterface
 {
@@ -92,6 +93,10 @@ class Dispatcher implements DispatcherInterface
             try {
                 return $fun->invokeArgs($object, $arguments);
             } catch (\ReflectionException $e) {
+                if (Awaiter::isManaged()) {
+                    throw $e;
+                }
+
                 throw new \BadMethodCallException($e->getMessage(), $e->getCode(), $e);
             }
         };
