@@ -13,6 +13,7 @@ namespace Temporal\Internal\Workflow\Process;
 
 use React\Promise\PromiseInterface;
 use Temporal\Exception\InvalidSuspendException;
+use Temporal\Internal\Transport\Request\Panic;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Worker\FeatureFlags;
 use Temporal\Workflow;
@@ -23,6 +24,8 @@ use Temporal\Workflow;
  */
 final class Awaiter
 {
+    private const CALLBACK_SEARCH_DEPTH = 8;
+
     /** @var \WeakMap<\Fiber, true>|null */
     private static ?\WeakMap $managedFibers = null;
 
@@ -44,7 +47,7 @@ final class Awaiter
      */
     public static function await(PromiseInterface $promise): mixed
     {
-        self::assertManaged();
+        self::assertManagedFiber();
 
         if (\in_array(\end(self::$running), self::$cancelling, true)) {
             throw new InvalidSuspendException(
@@ -87,22 +90,21 @@ final class Awaiter
 
     public static function assertManaged(): void
     {
-        $context = Workflow::getCurrentContext();
-        $fiber = \Fiber::getCurrent();
+        self::assertManagedFiber();
 
-        if ($fiber === null || !self::isManaged() || \end(self::$running) !== \spl_object_id($fiber)) {
+        if (self::isInsidePromiseCallback()) {
+            $error = new InvalidSuspendException(
+                'Temporal workflow APIs that suspend execution cannot be called inside a promise callback. '
+                . 'Use an API that returns a promise, for example an *Async method, '
+                . 'or start the code that must wait with Workflow::async().',
+            );
+            $context = Workflow::getCurrentContext();
+
             if ($context instanceof WorkflowContext) {
-                $context->assertWritable();
+                $context->request(new Panic($error), false, false);
             }
 
-            throw new InvalidSuspendException(
-                'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. '
-                . 'This one was called from a promise callback or another unmanaged context.',
-            );
-        }
-
-        if ($context instanceof WorkflowContext) {
-            $context->assertOutsideReadOnlyCallback();
+            throw $error;
         }
     }
 
@@ -161,5 +163,43 @@ final class Awaiter
         }
 
         self::$suspensions[$fiber] = (isset(self::$suspensions[$fiber]) ? (int) self::$suspensions[$fiber] : 0) + 1;
+    }
+
+    private static function assertManagedFiber(): void
+    {
+        $context = Workflow::getCurrentContext();
+        $fiber = \Fiber::getCurrent();
+
+        if ($fiber === null || !self::isManaged() || \end(self::$running) !== \spl_object_id($fiber)) {
+            if ($context instanceof WorkflowContext) {
+                $context->assertWritable();
+            }
+
+            throw new InvalidSuspendException(
+                'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. '
+                . 'This one was called from a promise callback or another unmanaged context.',
+            );
+        }
+
+        if ($context instanceof WorkflowContext) {
+            $context->assertOutsideReadOnlyCallback();
+        }
+    }
+
+    private static function isInsidePromiseCallback(): bool
+    {
+        foreach (\debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS, self::CALLBACK_SEARCH_DEPTH) as $frame) {
+            $class = $frame['class'] ?? '';
+
+            if ($class === \Fiber::class) {
+                return false;
+            }
+
+            if (\str_starts_with($class, 'React\\Promise\\')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
