@@ -117,7 +117,7 @@ These APIs do not wait. They return a scope or a promise:
   `ChildWorkflowStubInterface::executeAsync()`, `startAsync()`, `getExecutionAsync()`, `getResultAsync()`, `signalAsync()`,
   `ExternalWorkflowStubInterface::signalAsync()`, `cancelAsync()`,
   `NexusServiceStubInterface::executeAsync()`, `startAsync()` and `NexusOperationHandle::getResultAsync()`.
-- The methods of `WorkflowContextInterface` that send a command or wait return promises, for example `timer()`, `sideEffect()`, `getVersion()` and `await()`. The `Temporal\Workflow` facade waits for them.
+- The methods of `WorkflowContextInterface` that wait return promises, for example `timer()`, `sideEffect()`, `getVersion()` and `await()`. The `Temporal\Workflow` facade waits for them.
 
 To wait for a scope or a promise, use `Workflow::await()` or `$scope->await()`.
 `Workflow::runLocked()` waits and returns the result of the callable. `Saga::compensate()` waits until the compensations complete.
@@ -172,13 +172,14 @@ return $result->await();
 ```
 
 If a `Workflow::runLocked()` callable returned a promise before, return the promise of `executeAsync()`.
-A callable that waits inside runs in a nested scope and adds one loop step:
+The callable runs in a nested scope. The outer scope waits for a returned promise, as before. A wait inside the callable adds one loop step:
 
 ```php
 // Before
 yield Workflow::runLocked($mutex, fn() => $this->activity->first());
 
 // After
+$stub = Workflow::newUntypedActivityStub($options);
 Workflow::runLocked($mutex, fn() => $stub->executeAsync('First'));
 ```
 
