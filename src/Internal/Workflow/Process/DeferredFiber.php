@@ -31,7 +31,6 @@ final class DeferredFiber
     private static array $idleFibers = [];
 
     private static int $fibersTakenInBatch = 0;
-
     private \Closure $task;
     private ?\Fiber $fiber = null;
     private bool $started = false;
