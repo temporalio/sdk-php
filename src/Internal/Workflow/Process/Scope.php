@@ -72,8 +72,10 @@ class Scope implements CancellationScopeInterface, Destroyable
     private bool $skipInvalidArguments = false;
     private ?\Throwable $cancelReason = null;
     private ?PromiseInterface $awaiting = null;
+
     /** @var \WeakReference<ScopeContext>|null */
     private ?\WeakReference $releasedScopeContext = null;
+
     private \WeakMap $scopes;
     private \WeakMap $owned;
 
@@ -196,13 +198,19 @@ class Scope implements CancellationScopeInterface, Destroyable
         $this->cancelled = true;
         $this->cancelReason = $reason;
 
-        Facade::usingContext($this->scopeContext(), function () use ($reason): void {
-            foreach ($this->onCancel as $i => $handler) {
-                $this->makeCurrent();
-                unset($this->onCancel[$i]);
-                $handler($reason);
-            }
-        });
+        Awaiter::enter(null);
+
+        try {
+            Facade::usingContext($this->scopeContext(), function () use ($reason): void {
+                foreach ($this->onCancel as $i => $handler) {
+                    $this->makeCurrent();
+                    unset($this->onCancel[$i]);
+                    $handler($reason);
+                }
+            });
+        } finally {
+            Awaiter::leave();
+        }
     }
 
     /**
