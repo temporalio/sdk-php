@@ -615,6 +615,44 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame($root, $seen);
     }
 
+    public function testAUserErrorHandlerInASuspendedClosureHandlerStaysOnTop(): void
+    {
+        $pending = new Deferred();
+        $log = [];
+        \set_error_handler(static function () use (&$log): bool {
+            $log[] = 'outer';
+            return true;
+        });
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending, &$log): void {
+                    \set_error_handler(static function () use (&$log): bool {
+                        $log[] = 'inner';
+                        return true;
+                    });
+
+                    try {
+                        Awaiter::await($pending->promise());
+                        \trigger_error('resumed', \E_USER_WARNING);
+                    } finally {
+                        \restore_error_handler();
+                    }
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            \trigger_error('between', \E_USER_WARNING);
+            $pending->resolve(null);
+            $this->flush();
+            \trigger_error('after', \E_USER_WARNING);
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(['inner', 'inner', 'outer'], $log);
+    }
+
     public function testWorkflowFailsOnTypeErrorFromItsBodyAfterASuspension(): void
     {
         $gate = new Deferred();

@@ -38,7 +38,7 @@ final class Awaiter
     /** @var \WeakMap<\Fiber, int>|null */
     private static ?\WeakMap $suspensions = null;
 
-    /** @var \WeakMap<\Fiber, int>|null */
+    /** @var \WeakMap<\Fiber, list<callable>>|null */
     private static ?\WeakMap $errorHandlers = null;
 
     private function __construct() {}
@@ -172,29 +172,39 @@ final class Awaiter
             return;
         }
 
-        for ($handlers = (int) self::$errorHandlers[$fiber]; $handlers > 0; --$handlers) {
+        $handlers = self::$errorHandlers[$fiber];
+        while ($handlers !== [] && self::currentErrorHandler() === \end($handlers)) {
+            \array_pop($handlers);
             \restore_error_handler();
         }
 
-        unset(self::$errorHandlers[$fiber]);
+        if ($handlers === []) {
+            unset(self::$errorHandlers[$fiber]);
+        } else {
+            self::$errorHandlers[$fiber] = $handlers;
+        }
     }
 
-    public static function setErrorHandlerUntilSuspension(callable $handler): void
+    public static function setErrorHandlerUntilSuspension(callable $handler): ?callable
     {
-        \set_error_handler($handler);
+        $previous = \set_error_handler($handler);
 
         $fiber = \Fiber::getCurrent();
         if ($fiber === null || !self::isManaged()) {
-            return;
+            return $previous;
         }
 
         if (self::$errorHandlers === null) {
-            /** @var \WeakMap<\Fiber, int> $handlers */
+            /** @var \WeakMap<\Fiber, list<callable>> $handlers */
             $handlers = new \WeakMap();
             self::$errorHandlers = $handlers;
         }
 
-        self::$errorHandlers[$fiber] = (isset(self::$errorHandlers[$fiber]) ? (int) self::$errorHandlers[$fiber] : 0) + 1;
+        $handlers = self::$errorHandlers[$fiber] ?? [];
+        $handlers[] = $handler;
+        self::$errorHandlers[$fiber] = $handlers;
+
+        return $previous;
     }
 
     public static function restoreErrorHandlerBeforeSuspension(): void
@@ -209,14 +219,23 @@ final class Awaiter
             return;
         }
 
-        $handlers = (int) self::$errorHandlers[$fiber] - 1;
-        if ($handlers === 0) {
+        $handlers = self::$errorHandlers[$fiber];
+        \array_pop($handlers);
+        if ($handlers === []) {
             unset(self::$errorHandlers[$fiber]);
         } else {
             self::$errorHandlers[$fiber] = $handlers;
         }
 
         \restore_error_handler();
+    }
+
+    private static function currentErrorHandler(): ?callable
+    {
+        $handler = \set_error_handler(null);
+        \restore_error_handler();
+
+        return $handler;
     }
 
     private static function assertManagedFiber(): void

@@ -127,10 +127,11 @@ class Dispatcher implements DispatcherInterface
             }
 
             $suspensions = Awaiter::suspensionCount();
-            Awaiter::setErrorHandlerUntilSuspension(
-                static function (int $type, string $message, string $file, int $line) use ($suspensions): bool {
+            $previous = null;
+            $previous = Awaiter::setErrorHandlerUntilSuspension(
+                static function (int $type, string $message, string $file, int $line) use ($suspensions, &$previous): bool {
                     if (Awaiter::keepsBodyError($suspensions)) {
-                        return false;
+                        return $previous === null ? false : (bool) $previous($type, $message, $file, $line);
                     }
 
                     throw new \BadMethodCallException($message, $type, new \ErrorException($message, $type, $type, $file, $line));
