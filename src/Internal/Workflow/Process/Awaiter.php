@@ -32,6 +32,9 @@ final class Awaiter
     /** @var list<int|null> */
     private static array $cancelling = [];
 
+    /** @var \WeakMap<\Fiber, int>|null */
+    private static ?\WeakMap $suspensions = null;
+
     private function __construct() {}
 
     /**
@@ -51,6 +54,7 @@ final class Awaiter
         }
 
         $context = Workflow::getCurrentContext();
+        self::countSuspension();
 
         try {
             /** @var T $result */
@@ -61,6 +65,16 @@ final class Awaiter
                 Workflow::setCurrentContext($context);
             }
         }
+    }
+
+    public static function suspensionCount(): int
+    {
+        $fiber = \Fiber::getCurrent();
+        if ($fiber === null || self::$suspensions === null || !isset(self::$suspensions[$fiber])) {
+            return 0;
+        }
+
+        return (int) self::$suspensions[$fiber];
     }
 
     public static function assertManaged(): void
@@ -128,5 +142,21 @@ final class Awaiter
         if (self::$managedFibers !== null) {
             unset(self::$managedFibers[$fiber]);
         }
+    }
+
+    private static function countSuspension(): void
+    {
+        $fiber = \Fiber::getCurrent();
+        if ($fiber === null) {
+            return;
+        }
+
+        if (self::$suspensions === null) {
+            /** @var \WeakMap<\Fiber, int> $suspensions */
+            $suspensions = new \WeakMap();
+            self::$suspensions = $suspensions;
+        }
+
+        self::$suspensions[$fiber] = self::suspensionCount() + 1;
     }
 }

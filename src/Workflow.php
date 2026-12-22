@@ -1300,7 +1300,16 @@ final class Workflow extends Facade
             $mutex->lock();
 
             try {
-                $scope = Workflow::async(static fn(): array => [$callable()]);
+                $suspended = false;
+                $scope = Workflow::async(static function () use ($callable, &$suspended): array {
+                    $suspensions = Awaiter::suspensionCount();
+
+                    try {
+                        return [$callable()];
+                    } finally {
+                        $suspended = Awaiter::suspensionCount() !== $suspensions;
+                    }
+                });
 
                 $outcome = null;
                 $scope->then(
@@ -1318,10 +1327,12 @@ final class Workflow extends Facade
                     } catch (\Throwable $error) {
                         $outcome = $error;
                     }
-                } elseif ($lockScope instanceof CancellationScopeInterface) {
-                    self::forwardCancel($lockScope, $scope);
-                } else {
-                    $callableScope = $scope;
+                } elseif (!$suspended) {
+                    if ($lockScope instanceof CancellationScopeInterface) {
+                        self::forwardCancel($lockScope, $scope);
+                    } else {
+                        $callableScope = $scope;
+                    }
                 }
 
                 if ($outcome instanceof \Throwable) {

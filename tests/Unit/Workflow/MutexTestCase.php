@@ -191,6 +191,28 @@ final class MutexTestCase extends TestCase
         self::assertSame([], $this->queuedCommandNames());
     }
 
+    public function testCancellingRunLockedAfterACallableWaitsOnATrueConditionLeavesItsRequest(): void
+    {
+        $scope = null;
+
+        $this->startRoot(static function () use (&$scope): void {
+            $scope = Workflow::runLockedAsync(new Mutex(), static function (): int {
+                Workflow::await(static fn(): bool => true);
+                Workflow::getCurrentContext()->timer(5)->catch(static fn(): null => null);
+
+                return 42;
+            });
+            Workflow::await(static fn(): bool => false);
+        });
+        $this->factory->tick();
+        $this->pullQueuedCommands();
+
+        $scope->cancel();
+        $this->factory->tick();
+
+        self::assertSame([], $this->queuedCommandNames());
+    }
+
     public function testCancellingRunLockedRunsAUserCancelHookBeforeTheRequestCancel(): void
     {
         $scope = null;
