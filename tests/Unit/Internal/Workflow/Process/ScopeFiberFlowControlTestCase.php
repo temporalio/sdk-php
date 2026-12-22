@@ -175,6 +175,29 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         self::assertInstanceOf(InvalidSuspendException::class, $callbackFailure);
     }
 
+    public function testPromiseCallbackStartsAScope(): void
+    {
+        $gate = new Deferred();
+        $log = [];
+
+        $this->startRoot(static function () use ($gate, &$log): string {
+            $gate->promise()->then(static function () use (&$log): void {
+                Workflow::async(static function () use (&$log): void {
+                    $log[] = 'scope started';
+                });
+            });
+
+            Workflow::await(static fn(): bool => false);
+
+            return 'done';
+        });
+        Workflow::setCurrentContext($this->scopeContext);
+
+        $gate->resolve(null);
+
+        self::assertSame(['scope started'], $log);
+    }
+
     public function testSuspendingFromACallbackThatRunsInsideAnotherFiberIsRejected(): void
     {
         $resumeOwner = new Deferred();

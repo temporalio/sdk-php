@@ -179,6 +179,27 @@ final class ScopeCancelCommandOrderTestCase extends TestCase
         self::assertSame(['Cancel'], $this->queuedCommandNames());
     }
 
+    public function testCancelHookStartsADetachedScopeWhenTheWorkflowIsCancelledFromOutside(): void
+    {
+        $this->startRoot(static function (): string {
+            $child = Workflow::async(static fn() => Workflow::timer(1));
+            $child->onCancel(static function (): void {
+                Workflow::asyncDetached(static fn() => Workflow::timer(3));
+            });
+            Workflow::async(static fn() => Workflow::timer(2));
+            Workflow::timer(10);
+
+            return 'done';
+        });
+        $this->flush();
+        $this->sendQueuedCommands();
+
+        $this->root->cancel();
+        $this->flush();
+
+        self::assertSame(['Cancel', 'NewTimer', 'Cancel', 'Cancel'], $this->queuedCommandNames());
+    }
+
     protected function setUp(): void
     {
         $this->factory = new WorkerFactoryMock(DataConverter::createDefault());
