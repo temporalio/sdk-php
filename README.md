@@ -117,10 +117,10 @@ These APIs do not wait. They return a scope or a promise:
   `ChildWorkflowStubInterface::executeAsync()`, `startAsync()`, `getExecutionAsync()`, `getResultAsync()`, `signalAsync()`,
   `ExternalWorkflowStubInterface::signalAsync()`, `cancelAsync()`,
   `NexusServiceStubInterface::executeAsync()`, `startAsync()` and `NexusOperationHandle::getResultAsync()`.
-- The methods of `WorkflowContextInterface` return promises. The `Temporal\Workflow` facade waits for them.
+- The methods of `WorkflowContextInterface` that send a command or wait return promises, for example `timer()`, `sideEffect()`, `getVersion()` and `await()`. The `Temporal\Workflow` facade waits for them.
 
 To wait for a scope or a promise, use `Workflow::await()` or `$scope->await()`.
-`Workflow::runLocked()` and `Saga::compensate()` wait and return the result.
+`Workflow::runLocked()` waits and returns the result of the callable. `Saga::compensate()` waits until the compensations complete.
 
 A suspended Fiber uses about 17 KB of heap and 33 KB of RSS. A suspended generator uses about 0.8 KB.
 Set `memory_limit` and the workflow cache size (`temporal.cache_size` in the RoadRunner config) to match.
