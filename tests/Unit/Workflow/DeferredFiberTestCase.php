@@ -68,11 +68,12 @@ final class DeferredFiberTestCase extends TestCase
 
     public function testReleasingIdleFibersEmptiesThePool(): void
     {
-        $first = $this->runSuspendingHandlersAtOnce(1);
+        $first = $this->runSuspendingHandlersAtOnce(20);
         DeferredFiber::releaseIdleFibers();
-        $second = $this->runSuspendingHandlersAtOnce(1);
+        $second = $this->runSuspendingHandlersAtOnce(20);
 
-        self::assertNotSame($first[0], $second[0]);
+        $reused = \array_filter($second, static fn(\Fiber $fiber): bool => \in_array($fiber, $first, true));
+        self::assertSame([], $reused);
     }
 
     public function testAwaiterSuspendsAndResumeReturnsValueToHandler(): void

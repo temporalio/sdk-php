@@ -15,7 +15,9 @@ use Temporal\Exception\ExceptionInterceptor;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\InvalidArgumentException;
 use Temporal\Exception\InvalidSuspendException;
+use Temporal\Interceptor\Header;
 use Temporal\Interceptor\SimplePipelineProvider;
+use Temporal\Interceptor\WorkflowInbound\UpdateInput;
 use Temporal\Internal\Declaration\MethodHandler;
 use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
 use Temporal\Internal\Declaration\WorkflowInstance\QueryDispatcher;
@@ -317,6 +319,38 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertNull($result);
     }
 
+    public function testUpdateHandlerSkipsInvalidArgumentExceptionFromItsBodyByDefault(): void
+    {
+        $resolver = new Deferred();
+        $result = 'pending';
+        $resolver->promise()->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
+
+        $this->root->startUpdate(static function (): never {
+            throw new InvalidArgumentException('rejected by the handler body');
+        }, $this->updateInput(), $resolver);
+
+        self::assertNull($result);
+    }
+
+    public function testUpdateHandlerSkipsTypeErrorFromItsBodyByDefault(): void
+    {
+        $resolver = new Deferred();
+        $result = 'pending';
+        $resolver->promise()->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
+
+        $this->root->startUpdate(
+            new MethodHandler(new class {}, new \ReflectionFunction(static fn(): int => \strlen([]))),
+            $this->updateInput(),
+            $resolver,
+        );
+
+        self::assertNull($result);
+    }
+
     public function testSignalHandlerFailsOnInvalidArgumentExceptionFromItsBody(): void
     {
         FeatureFlags::$skipOnlyArgumentBindingErrors = true;
@@ -470,6 +504,11 @@ final class ScopeFiberLifecycleTestCase extends TestCase
     {
         FeatureFlags::$skipOnlyArgumentBindingErrors = false;
         Workflow::setCurrentContext(null);
+    }
+
+    private function updateInput(): UpdateInput
+    {
+        return new UpdateInput('update', 'update-id', $this->scopeContext->getInfo(), EncodedValues::empty(), Header::empty(), false);
     }
 
     private function startRoot(callable $handler): void
