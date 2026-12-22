@@ -61,11 +61,6 @@ final class Saga
         Awaiter::await($this->compensateAsync());
     }
 
-    /**
-     * Start the compensation strategy in a detached scope.
-     *
-     * Call {@see CancellationScopeInterface::await()} to wait for completion.
-     */
     public function compensateAsync(): CancellationScopeInterface
     {
         return Workflow::asyncDetached(
