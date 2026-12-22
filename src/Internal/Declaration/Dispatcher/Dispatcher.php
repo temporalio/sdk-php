@@ -141,7 +141,7 @@ class Dispatcher implements DispatcherInterface
                     throw new \BadMethodCallException($message, $type, new \ErrorException($message, $type, $type, $file, $line));
                 };
                 $self = \WeakReference::create($handler);
-                Awaiter::setErrorHandlerUntilSuspension($handler);
+                Awaiter::setErrorHandlerUntilSuspension($handler, $previous);
                 unset($previous, $handler);
             }
 

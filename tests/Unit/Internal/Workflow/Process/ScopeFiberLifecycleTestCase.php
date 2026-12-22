@@ -1045,6 +1045,68 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame(['after restore'], $log);
     }
 
+    public function testAStaleClosureHandlerThatUserCodeInstallsAgainAboveItsOwnHandlerKeepsThatHandler(): void
+    {
+        $first = new Deferred();
+        $second = new Deferred();
+        $log = [];
+        \set_error_handler(static fn(): bool => true);
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($first, $second, &$log): void {
+                    $saved = \set_error_handler(static function (int $type, string $message) use (&$log): bool {
+                        $log[] = $message;
+                        return true;
+                    });
+                    Awaiter::await($first->promise());
+                    \set_error_handler($saved);
+                    Awaiter::await($second->promise());
+                    \restore_error_handler();
+                    \trigger_error('between', \E_USER_WARNING);
+                    \restore_error_handler();
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $first->resolve(null);
+            $this->flush();
+            $second->resolve(null);
+            $this->flush();
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(['between'], $log);
+    }
+
+    public function testAStaleClosureHandlerForwardsAnErrorToAProtectedErrorHandlerMethodOfAClassWithCall(): void
+    {
+        $worker = new class {
+            public array $log = [];
+
+            public function install(): void
+            {
+                \set_error_handler([$this, 'onError']);
+            }
+
+            public function __call(string $name, array $arguments): bool
+            {
+                $this->log[] = '__call:' . $arguments[1];
+                return true;
+            }
+
+            protected function onError(int $type, string $message): bool
+            {
+                $this->log[] = $message;
+                return true;
+            }
+        };
+        $this->triggerAWarningAfterASuspensionUnderTheErrorHandlerOf(\Closure::fromCallable([$worker, 'install']));
+
+        self::assertSame(['forwarded'], $worker->log);
+    }
+
     public function testAStaleClosureHandlerForwardsAnErrorToAPrivateStaticErrorHandlerMethod(): void
     {
         $worker = new class {

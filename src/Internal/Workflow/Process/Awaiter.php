@@ -44,6 +44,9 @@ final class Awaiter
     /** @var \WeakMap<\Closure, bool>|null */
     private static ?\WeakMap $staleErrorHandlers = null;
 
+    /** @var \WeakMap<\Closure, mixed>|null */
+    private static ?\WeakMap $previousErrorHandlers = null;
+
     private function __construct() {}
 
     /**
@@ -196,8 +199,13 @@ final class Awaiter
         }
 
         while (($handler = self::currentErrorHandler()) instanceof \Closure && ($stale[$handler] ?? false)) {
-            $stale[$handler] = false;
             \restore_error_handler();
+            if (self::currentErrorHandler() !== (self::$previousErrorHandlers[$handler] ?? null)) {
+                \set_error_handler($handler);
+                return;
+            }
+
+            $stale[$handler] = false;
         }
     }
 
@@ -206,17 +214,17 @@ final class Awaiter
         $method = \is_string($handler) ? \explode('::', $handler, 2) : $handler;
         $closure = match (true) {
             $handler instanceof \Closure => $handler,
-            \is_callable($handler) => \Closure::fromCallable($handler),
             \is_array($method) && \count($method) === 2 && \is_string($method[1])
                 && (\is_object($method[0]) || \is_string($method[0]) && \class_exists($method[0])) && \method_exists($method[0], $method[1])
                 => (new \ReflectionMethod($method[0], $method[1]))->getClosure(\is_object($method[0]) ? $method[0] : null),
+            \is_callable($handler) => \Closure::fromCallable($handler),
             default => null,
         };
 
         return $closure !== null && (new \ReflectionFunction($closure))->invoke($type, $message, $file, $line) !== false;
     }
 
-    public static function setErrorHandlerUntilSuspension(\Closure $handler): void
+    public static function setErrorHandlerUntilSuspension(\Closure $handler, mixed $previous): void
     {
         \set_error_handler($handler);
 
@@ -235,6 +243,14 @@ final class Awaiter
         $handlers = self::$errorHandlers[$fiber] ?? [];
         $handlers[] = $handler;
         self::$errorHandlers[$fiber] = $handlers;
+
+        if (self::$previousErrorHandlers === null) {
+            /** @var \WeakMap<\Closure, mixed> $previousHandlers */
+            $previousHandlers = new \WeakMap();
+            self::$previousErrorHandlers = $previousHandlers;
+        }
+
+        self::$previousErrorHandlers[$handler] = $previous;
     }
 
     public static function restoreErrorHandlerBeforeSuspension(): void
