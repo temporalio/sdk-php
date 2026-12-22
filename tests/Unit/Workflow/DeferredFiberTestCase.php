@@ -49,6 +49,14 @@ final class DeferredFiberTestCase extends TestCase
         self::assertSame($first->getReturn(), $second->getReturn());
     }
 
+    public function testFibersOfManyHandlersThatSuspendedAtOnceAreReused(): void
+    {
+        $first = $this->runSuspendingHandlersAtOnce(20);
+        $second = $this->runSuspendingHandlersAtOnce(20);
+
+        self::assertSame(\array_reverse($first), $second);
+    }
+
     public function testAwaiterSuspendsAndResumeReturnsValueToHandler(): void
     {
         $deferred = new Deferred();
@@ -208,6 +216,33 @@ final class DeferredFiberTestCase extends TestCase
     protected function tearDown(): void
     {
         Workflow::setCurrentContext(null);
+    }
+
+    /**
+     * @return list<\Fiber|null>
+     */
+    private function runSuspendingHandlersAtOnce(int $count): array
+    {
+        $context = $this->context();
+        $fibers = [];
+        $handlers = [];
+        for ($i = 0; $i < $count; ++$i) {
+            $handlers[$i] = DeferredFiber::fromHandler(
+                static function () use (&$fibers): void {
+                    $fibers[] = \Fiber::getCurrent();
+                    Awaiter::await(Promise::resolve(null));
+                },
+                EncodedValues::empty(),
+                $context,
+            );
+            $handlers[$i]->start();
+        }
+
+        foreach ($handlers as $handler) {
+            $handler->resume(null);
+        }
+
+        return $fibers;
     }
 
     private function context(): WorkflowContextInterface
