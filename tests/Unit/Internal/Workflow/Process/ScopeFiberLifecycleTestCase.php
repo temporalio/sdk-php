@@ -327,10 +327,14 @@ final class ScopeFiberLifecycleTestCase extends TestCase
             $result = $value;
         });
 
-        $this->root->startUpdate(static function (): never {
+        $entered = false;
+
+        $this->root->startUpdate(static function () use (&$entered): never {
+            $entered = true;
             throw new InvalidArgumentException('rejected by the handler body');
         }, $this->updateInput(), $resolver);
 
+        self::assertTrue($entered);
         self::assertNull($result);
     }
 
@@ -342,12 +346,19 @@ final class ScopeFiberLifecycleTestCase extends TestCase
             $result = $value;
         });
 
+        $entered = false;
+
         $this->root->startUpdate(
-            new MethodHandler(new class {}, new \ReflectionFunction(static fn(): int => \strlen([]))),
+            new MethodHandler(new class {}, new \ReflectionFunction(static function () use (&$entered): int {
+                $entered = true;
+
+                return \strlen([]);
+            })),
             $this->updateInput(),
             $resolver,
         );
 
+        self::assertTrue($entered);
         self::assertNull($result);
     }
 
