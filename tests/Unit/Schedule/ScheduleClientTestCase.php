@@ -36,6 +36,19 @@ use Temporal\Tests\TestCase;
 #[CoversClass(\Temporal\Client\ScheduleClient::class)]
 class ScheduleClientTestCase extends TestCase
 {
+    public function testCreateScheduleRejectsScheduleWithoutAction(): void
+    {
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->never())->method('CreateSchedule');
+
+        try {
+            $this->createScheduleClient(client: $clientMock)->createSchedule(Schedule::new());
+            $this->fail('The schedule without an action must be rejected.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertSame('Schedule action is required.', $e->getMessage());
+        }
+    }
+
     public function testCreateSchedule(): void
     {
         $testContext = new class {
