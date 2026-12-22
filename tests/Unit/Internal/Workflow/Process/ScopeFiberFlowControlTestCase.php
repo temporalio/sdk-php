@@ -267,6 +267,32 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         self::assertSame(['after cancel'], $log);
     }
 
+    public function testSuspendingFromACancelHookAddedAfterCancellationIsRejected(): void
+    {
+        $pending = new Deferred();
+        $hookFailure = null;
+        $log = [];
+
+        $this->startRoot(static function () use ($pending, &$hookFailure, &$log): string {
+            $child = Workflow::async(static fn() => Workflow::await(static fn(): bool => false));
+            $child->cancel();
+            $child->onCancel(static function () use ($pending, &$hookFailure): void {
+                try {
+                    Workflow::await($pending->promise());
+                } catch (\Throwable $error) {
+                    $hookFailure = $error;
+                }
+            });
+            $log[] = 'after onCancel';
+
+            return 'done';
+        });
+        $this->flush();
+
+        self::assertInstanceOf(InvalidSuspendException::class, $hookFailure);
+        self::assertSame(['after onCancel'], $log);
+    }
+
     public function testPromiseCallbackStartsAScope(): void
     {
         $gate = new Deferred();
