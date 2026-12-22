@@ -115,5 +115,5 @@ final class FeatureFlags
      * @experimental
      * @since SDK 2.23.0
      */
-    public static bool $skipOnlyArgumentBindingErrors = false;
+    public static bool $keepHandlerBodyErrors = false;
 }

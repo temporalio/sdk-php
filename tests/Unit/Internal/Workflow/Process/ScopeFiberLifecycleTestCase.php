@@ -353,7 +353,7 @@ final class ScopeFiberLifecycleTestCase extends TestCase
 
     public function testSignalHandlerFailsOnInvalidArgumentExceptionFromItsBody(): void
     {
-        FeatureFlags::$skipOnlyArgumentBindingErrors = true;
+        FeatureFlags::$keepHandlerBodyErrors = true;
         $failure = null;
         $this->root->catch(static function (\Throwable $error) use (&$failure): void {
             $failure = $error;
@@ -369,7 +369,7 @@ final class ScopeFiberLifecycleTestCase extends TestCase
 
     public function testSignalHandlerFailsOnTypeErrorFromItsBody(): void
     {
-        FeatureFlags::$skipOnlyArgumentBindingErrors = true;
+        FeatureFlags::$keepHandlerBodyErrors = true;
         $failure = null;
         $this->root->catch(static function (\Throwable $error) use (&$failure): void {
             $failure = $error;
@@ -382,6 +382,55 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         );
 
         self::assertInstanceOf(\TypeError::class, $failure);
+        self::assertSame(\TypeError::class, $failure::class);
+        self::assertSame('strlen(): Argument #1 ($string) must be of type string, array given', $failure->getMessage());
+    }
+
+    public function testSignalHandlerDoesNotSkipATypeErrorOutsideItsMethodByDefault(): void
+    {
+        $failure = null;
+        $this->root->catch(static function (\Throwable $error) use (&$failure): void {
+            $failure = $error;
+        });
+
+        $this->root->startSignal(static fn(): int => \strlen([]), EncodedValues::empty(), 'signal');
+
+        self::assertSame(\TypeError::class, $failure::class);
+        self::assertSame('strlen(): Argument #1 ($string) must be of type string, array given', $failure->getMessage());
+    }
+
+    public function testWorkflowFailsOnAWrappedTypeErrorFromItsBodyByDefault(): void
+    {
+        $failure = null;
+        $this->root->catch(static function (\Throwable $error) use (&$failure): void {
+            $failure = $error;
+        });
+
+        $this->root->start(
+            new MethodHandler(new class {}, new \ReflectionFunction(static fn(int $value): int => \strlen([]))),
+            EncodedValues::fromValues([1]),
+            false,
+        );
+
+        self::assertSame(InvalidArgumentException::class, $failure::class);
+        self::assertSame('strlen(): Argument #1 ($string) must be of type string, array given', $failure->getMessage());
+        self::assertSame(\TypeError::class, $failure->getPrevious()::class);
+    }
+
+    public function testWorkflowFailsOnTypeErrorFromItsBodyWithTheFlag(): void
+    {
+        FeatureFlags::$keepHandlerBodyErrors = true;
+        $failure = null;
+        $this->root->catch(static function (\Throwable $error) use (&$failure): void {
+            $failure = $error;
+        });
+
+        $this->root->start(
+            new MethodHandler(new class {}, new \ReflectionFunction(static fn(int $value): int => \strlen([]))),
+            EncodedValues::fromValues([1]),
+            false,
+        );
+
         self::assertSame(\TypeError::class, $failure::class);
         self::assertSame('strlen(): Argument #1 ($string) must be of type string, array given', $failure->getMessage());
     }
@@ -502,7 +551,7 @@ final class ScopeFiberLifecycleTestCase extends TestCase
 
     protected function tearDown(): void
     {
-        FeatureFlags::$skipOnlyArgumentBindingErrors = false;
+        FeatureFlags::$keepHandlerBodyErrors = false;
         Workflow::setCurrentContext(null);
     }
 

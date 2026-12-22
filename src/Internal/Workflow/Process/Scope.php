@@ -624,15 +624,11 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     private function isSkippedHandlerError(\Throwable $e): bool
     {
-        if (AutowiredPayloads::isArgumentError($e)) {
-            return true;
+        if (FeatureFlags::$keepHandlerBodyErrors) {
+            return AutowiredPayloads::isArgumentError($e);
         }
 
-        if (FeatureFlags::$skipOnlyArgumentBindingErrors) {
-            return false;
-        }
-
-        return $e instanceof InvalidArgumentException || $e instanceof \TypeError;
+        return $e instanceof InvalidArgumentException;
     }
 
     private function onException(\Throwable $e): void

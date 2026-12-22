@@ -42,11 +42,13 @@ class AutowiredPayloads extends Dispatcher
 
     public function dispatch(object $ctx, array $arguments): mixed
     {
+        $suspensions = Awaiter::suspensionCount();
+
         try {
             return parent::dispatch($ctx, $arguments);
         } catch (\TypeError $e) {
             $bindingError = self::isBindingError($e);
-            if (!$bindingError && Awaiter::isManaged()) {
+            if (!$bindingError && Awaiter::keepsBodyError($suspensions)) {
                 throw $e;
             }
 

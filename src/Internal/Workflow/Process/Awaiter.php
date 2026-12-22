@@ -66,6 +66,15 @@ final class Awaiter
         }
     }
 
+    public static function keepsBodyError(int $suspensionsAtStart): bool
+    {
+        if (!self::isManaged()) {
+            return false;
+        }
+
+        return FeatureFlags::$keepHandlerBodyErrors || self::suspensionCount() !== $suspensionsAtStart;
+    }
+
     public static function suspensionCount(): int
     {
         $fiber = \Fiber::getCurrent();

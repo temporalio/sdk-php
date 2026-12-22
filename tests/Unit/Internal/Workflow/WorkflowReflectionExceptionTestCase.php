@@ -17,6 +17,7 @@ use Temporal\Internal\Workflow\Input;
 use Temporal\Internal\Workflow\Process\Process;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
+use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\Logger\StderrLogger;
 use Temporal\Workflow;
 use Temporal\Workflow\WorkflowInterface;
@@ -24,7 +25,32 @@ use Temporal\Workflow\WorkflowMethod;
 
 final class WorkflowReflectionExceptionTestCase extends TestCase
 {
-    public function testAReflectionExceptionFromAWorkflowMethodFailsTheWorkflowUnwrapped(): void
+    public function testAReflectionExceptionFromAWorkflowMethodIsWrappedByDefault(): void
+    {
+        $failure = $this->runWorkflowFailure();
+
+        self::assertSame(\BadMethodCallException::class, $failure::class);
+        self::assertSame('missing', $failure->getMessage());
+        self::assertSame(\ReflectionException::class, $failure->getPrevious()::class);
+    }
+
+    public function testAReflectionExceptionFromAWorkflowMethodIsKeptWithTheFlag(): void
+    {
+        FeatureFlags::$keepHandlerBodyErrors = true;
+
+        $failure = $this->runWorkflowFailure();
+
+        self::assertSame(\ReflectionException::class, $failure::class);
+        self::assertSame('missing', $failure->getMessage());
+    }
+
+    protected function tearDown(): void
+    {
+        FeatureFlags::$keepHandlerBodyErrors = false;
+        Workflow::setCurrentContext(null);
+    }
+
+    private function runWorkflowFailure(): \Throwable
     {
         $factory = new WorkerFactoryMock(DataConverter::createDefault());
         $services = ServiceContainer::fromWorkerFactory(
@@ -46,14 +72,8 @@ final class WorkflowReflectionExceptionTestCase extends TestCase
         $commands = \iterator_to_array($factory->getQueue(), false);
         self::assertCount(1, $commands);
         self::assertInstanceOf(CompleteWorkflow::class, $commands[0]);
-        $failure = $commands[0]->getFailure();
-        self::assertSame(\ReflectionException::class, $failure::class);
-        self::assertSame('missing', $failure->getMessage());
-    }
 
-    protected function tearDown(): void
-    {
-        Workflow::setCurrentContext(null);
+        return $commands[0]->getFailure();
     }
 }
 

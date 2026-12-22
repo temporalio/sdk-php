@@ -90,10 +90,12 @@ class Dispatcher implements DispatcherInterface
     private function createExecutorFromMethod(\ReflectionMethod $fun): \Closure
     {
         return static function (object $object, array $arguments) use ($fun) {
+            $suspensions = Awaiter::suspensionCount();
+
             try {
                 return $fun->invokeArgs($object, $arguments);
             } catch (\ReflectionException $e) {
-                if (Awaiter::isManaged()) {
+                if (Awaiter::keepsBodyError($suspensions)) {
                     throw $e;
                 }
 

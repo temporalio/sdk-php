@@ -227,6 +227,7 @@ private function helper(): string
 
 A `scoped` OpenTelemetry span in `handleUpdate` stays active while the fiber of the update is suspended.
 In `handleUpdate`, the code after `$next()` runs after the update body, as for a plain handler on master. A migrated generator handler gets the other order.
+Before its first suspension, a migrated generator handler treats errors as a plain handler on master: a signal or update handler skips an `InvalidArgumentException`, and a `TypeError` or `ReflectionException` from a workflow method is wrapped. Set `FeatureFlags::$keepHandlerBodyErrors` to keep these errors.
 
 A suspended Fiber uses about 17 KB of heap and 33 KB of RSS. A suspended generator uses about 0.8 KB.
 Set `memory_limit` and the workflow cache size (`temporal.cache_size` in the RoadRunner config) to match.
