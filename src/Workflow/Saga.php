@@ -12,6 +12,7 @@ declare(strict_types=1);
 namespace Temporal\Workflow;
 
 use Temporal\Exception\CompensationException;
+use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Workflow;
 
 final class Saga
@@ -53,12 +54,18 @@ final class Saga
         $this->compensate[] = $handler;
     }
 
+    public function compensate(): void
+    {
+        Awaiter::assertManaged();
+        Awaiter::await($this->compensateAsync());
+    }
+
     /**
      * Start the compensation strategy in a detached scope.
      *
      * Call {@see CancellationScopeInterface::await()} to wait for completion.
      */
-    public function compensate(): CancellationScopeInterface
+    public function compensateAsync(): CancellationScopeInterface
     {
         return Workflow::asyncDetached(
             function (): void {

@@ -29,6 +29,7 @@ use Temporal\Worker\Logger\StderrLogger;
 use Temporal\Worker\LoopInterface;
 use Temporal\Workflow;
 use Temporal\Workflow\CancellationScopeInterface;
+use Temporal\Workflow\Saga;
 
 final class ScopeFiberFlowControlTestCase extends TestCase
 {
@@ -248,6 +249,53 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         }
 
         self::assertSame([['NewTimer', ['ms' => 9000]]], $options);
+    }
+
+    public function testSagaCompensateWaitsForTheCompensations(): void
+    {
+        $gate = new Deferred();
+        $log = [];
+
+        $this->startRoot(static function () use ($gate, &$log): void {
+            $saga = new Saga();
+            $saga->addCompensation(static function () use ($gate, &$log): void {
+                Workflow::await($gate->promise());
+                $log[] = 'compensated';
+            });
+            $saga->compensate();
+            $log[] = 'after compensate';
+        });
+        $this->flush();
+
+        self::assertSame([], $log);
+
+        $gate->resolve(null);
+        $this->flush();
+
+        self::assertSame(['compensated', 'after compensate'], $log);
+    }
+
+    public function testSagaCompensateAsyncReturnsTheScopeBeforeTheCompensationsComplete(): void
+    {
+        $gate = new Deferred();
+        $log = [];
+
+        $this->startRoot(static function () use ($gate, &$log): void {
+            $saga = new Saga();
+            $saga->addCompensation(static function () use ($gate, &$log): void {
+                Workflow::await($gate->promise());
+                $log[] = 'compensated';
+            });
+            $log[] = $saga->compensateAsync() instanceof CancellationScopeInterface;
+        });
+        $this->flush();
+
+        self::assertSame([true], $log);
+
+        $gate->resolve(null);
+        $this->flush();
+
+        self::assertSame([true, 'compensated'], $log);
     }
 
     public function testFailureInsideNestedScopesPropagatesToTheOutermostAwait(): void

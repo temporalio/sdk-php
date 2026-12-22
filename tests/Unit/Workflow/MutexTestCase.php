@@ -6,6 +6,7 @@ namespace Temporal\Tests\Unit\Workflow;
 
 use Internal\Destroy\Destroyable;
 use PHPUnit\Framework\TestCase;
+use React\Promise\Deferred;
 use Temporal\Activity\ActivityOptions;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
@@ -85,14 +86,66 @@ final class MutexTestCase extends TestCase
 
         $this->startRoot(static function () use ($first, $second, &$firstLockedInSecond): void {
             Workflow::getCurrentContext()->timer(9);
-            Workflow::runLocked($first, static fn(): int => 42);
-            Workflow::runLocked($second, static function () use ($first, &$firstLockedInSecond): void {
+            Workflow::runLockedAsync($first, static fn(): int => 42);
+            Workflow::runLockedAsync($second, static function () use ($first, &$firstLockedInSecond): void {
                 $firstLockedInSecond = $first->isLocked();
             });
         });
         $this->factory->tick();
 
         self::assertFalse($firstLockedInSecond);
+    }
+
+    public function testRunLockedWaitsForTheCallableAndReturnsItsResult(): void
+    {
+        $mutex = new Mutex();
+        $gate = new Deferred();
+        $result = null;
+
+        $this->startRoot(static function () use ($mutex, $gate, &$result): void {
+            $result = Workflow::runLocked($mutex, static function () use ($gate): int {
+                Workflow::await($gate->promise());
+                return 42;
+            });
+        });
+        $this->factory->tick();
+
+        self::assertNull($result);
+        self::assertTrue($mutex->isLocked());
+
+        $gate->resolve(null);
+        $this->factory->tick();
+
+        self::assertSame(42, $result);
+        self::assertFalse($mutex->isLocked());
+    }
+
+    public function testRunLockedAsyncReturnsTheScopeBeforeTheCallableCompletes(): void
+    {
+        $mutex = new Mutex();
+        $gate = new Deferred();
+        $scope = null;
+
+        $this->startRoot(static function () use ($mutex, $gate, &$scope): void {
+            $scope = Workflow::runLockedAsync($mutex, static function () use ($gate): int {
+                Workflow::await($gate->promise());
+                return 42;
+            });
+        });
+        $this->factory->tick();
+
+        self::assertInstanceOf(CancellationScopeInterface::class, $scope);
+        self::assertTrue($mutex->isLocked());
+
+        $result = null;
+        $scope->then(static function (int $value) use (&$result): void {
+            $result = $value;
+        });
+        $gate->resolve(null);
+        $this->factory->tick();
+
+        self::assertSame(42, $result);
+        self::assertFalse($mutex->isLocked());
     }
 
     public function testContendedLockOutsideAWorkflowFiberLeavesNoWaiter(): void
