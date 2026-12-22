@@ -77,6 +77,24 @@ final class MutexTestCase extends TestCase
         self::assertSame(['NewTimer', 'ExecuteActivity', 'NewTimer'], $names);
     }
 
+    public function testRunLockedReleasesTheMutexWithoutASuspensionWhenTheCallableDoesNotSuspend(): void
+    {
+        $first = new Mutex();
+        $second = new Mutex();
+        $firstLockedInSecond = null;
+
+        $this->startRoot(static function () use ($first, $second, &$firstLockedInSecond): void {
+            Workflow::getCurrentContext()->timer(9);
+            Workflow::runLocked($first, static fn(): int => 42);
+            Workflow::runLocked($second, static function () use ($first, &$firstLockedInSecond): void {
+                $firstLockedInSecond = $first->isLocked();
+            });
+        });
+        $this->factory->tick();
+
+        self::assertFalse($firstLockedInSecond);
+    }
+
     public function testContendedLockOutsideAWorkflowFiberLeavesNoWaiter(): void
     {
         $mutex = new Mutex();

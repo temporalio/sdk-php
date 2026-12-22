@@ -1286,12 +1286,32 @@ final class Workflow extends Facade
             $mutex->lock();
 
             try {
-                return Workflow::async(static function () use ($callable): mixed {
+                $scope = Workflow::async(static function () use ($callable): mixed {
                     $result = $callable();
                     return $result instanceof PromiseInterface
                         ? Awaiter::await($result)
                         : $result;
-                })->await();
+                });
+
+                $outcome = null;
+                $scope->then(
+                    static function (mixed $value) use (&$outcome): void {
+                        $outcome = [$value];
+                    },
+                    static function (\Throwable $error) use (&$outcome): void {
+                        $outcome = $error;
+                    },
+                );
+
+                if ($outcome instanceof \Throwable) {
+                    throw $outcome;
+                }
+
+                if (\is_array($outcome)) {
+                    return $outcome[0];
+                }
+
+                return $scope->await();
             } finally {
                 $mutex->unlock();
             }
