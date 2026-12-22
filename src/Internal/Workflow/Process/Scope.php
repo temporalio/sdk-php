@@ -522,7 +522,11 @@ class Scope implements CancellationScopeInterface, Destroyable
                         return;
                     }
 
-                    $this->advance($suspended);
+                    try {
+                        $this->advance($suspended);
+                    } catch (\Throwable $e) {
+                        $this->onException($e);
+                    }
                 },
             );
 

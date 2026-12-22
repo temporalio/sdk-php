@@ -175,6 +175,38 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         self::assertInstanceOf(InvalidSuspendException::class, $callbackFailure);
     }
 
+    public function testConditionThatThrowsAfterTheWorkflowReturnsRejectsTheWorkflow(): void
+    {
+        $gate = new Deferred();
+        $failing = false;
+        $failure = null;
+        $this->root->catch(static function (\Throwable $error) use (&$failure): void {
+            $failure = $error;
+        });
+
+        $this->startRoot(static function () use ($gate, &$failing): string {
+            Workflow::async(static function () use (&$failing): void {
+                Workflow::await(static function () use (&$failing): bool {
+                    if ($failing) {
+                        throw new \RuntimeException('condition failed');
+                    }
+
+                    return false;
+                });
+            });
+
+            Workflow::await($gate->promise());
+            $failing = true;
+
+            return 'done';
+        });
+
+        $gate->resolve(null);
+
+        self::assertInstanceOf(\RuntimeException::class, $failure);
+        self::assertSame('condition failed', $failure->getMessage());
+    }
+
     public function testSuspendingFromACancelHookIsRejected(): void
     {
         $pending = new Deferred();
