@@ -215,7 +215,6 @@ final class Workflow extends Facade
      */
     public static function async(callable $task): CancellationScopeInterface
     {
-        Awaiter::assertManaged();
         $ctx = self::getCurrentContext();
         \assert($ctx instanceof ScopedContextInterface);
         return $ctx->async($task);
@@ -270,7 +269,6 @@ final class Workflow extends Facade
      */
     public static function asyncDetached(callable $task): CancellationScopeInterface
     {
-        Awaiter::assertManaged();
         $ctx = self::getCurrentContext();
         \assert($ctx instanceof ScopedContextInterface);
         return $ctx->asyncDetached($task);

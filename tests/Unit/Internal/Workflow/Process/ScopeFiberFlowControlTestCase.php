@@ -205,6 +205,51 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         self::assertInstanceOf(InvalidSuspendException::class, $callbackFailure);
     }
 
+    public function testAsyncDetachedInsideACatchCallbackStartsAScope(): void
+    {
+        $gate = new Deferred();
+
+        $this->startRoot(static function () use ($gate): void {
+            Workflow::async(static function () use ($gate): void {
+                Workflow::await($gate->promise());
+                throw new \RuntimeException('failed');
+            })->catch(static fn(): CancellationScopeInterface => Workflow::asyncDetached(
+                static fn() => Workflow::timer(9),
+            ));
+        });
+        $this->flush();
+        $gate->resolve(null);
+        $this->flush();
+
+        $options = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $options[] = [$command->getName(), $command->getOptions()];
+        }
+
+        self::assertSame([['NewTimer', ['ms' => 9000]]], $options);
+    }
+
+    public function testAsyncInsideAThenCallbackStartsAScope(): void
+    {
+        $gate = new Deferred();
+
+        $this->startRoot(static function () use ($gate): void {
+            Workflow::async(static fn(): mixed => Workflow::await($gate->promise()))->then(static fn(): CancellationScopeInterface => Workflow::async(
+                static fn() => Workflow::timer(9),
+            ));
+        });
+        $this->flush();
+        $gate->resolve(null);
+        $this->flush();
+
+        $options = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $options[] = [$command->getName(), $command->getOptions()];
+        }
+
+        self::assertSame([['NewTimer', ['ms' => 9000]]], $options);
+    }
+
     public function testFailureInsideNestedScopesPropagatesToTheOutermostAwait(): void
     {
         $expected = new \RuntimeException('inner failed');
