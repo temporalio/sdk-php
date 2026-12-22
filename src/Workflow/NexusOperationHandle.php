@@ -15,6 +15,7 @@ use React\Promise\PromiseInterface;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\Type;
 use Temporal\Internal\Workflow\Process\Awaiter;
+use Temporal\Internal\Promise\WorkflowPromise;
 
 /**
  * Handle to an in-flight Nexus operation started from a workflow. Fully populated
@@ -37,7 +38,7 @@ final class NexusOperationHandle
         PromiseInterface $rawResult,
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
     ) {
-        $this->resultPromise = EncodedValues::decodePromise($rawResult, $returnType);
+        $this->resultPromise = WorkflowPromise::of(EncodedValues::decodePromise($rawResult, $returnType));
     }
 
     /**

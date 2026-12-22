@@ -6,6 +6,7 @@ namespace Temporal\Workflow;
 
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Promise;
 
@@ -46,7 +47,7 @@ final class Mutex
         $waiter = new Deferred();
         $this->waiters[] = $waiter;
 
-        return $waiter->promise();
+        return WorkflowPromise::of($waiter->promise());
     }
 
     /**

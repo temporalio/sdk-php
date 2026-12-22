@@ -82,6 +82,18 @@ final class DeferredFiber
         self::$idleFibers = [];
     }
 
+    public static function takeIdleFiber(): \Fiber
+    {
+        return \array_pop(self::$idleFibers) ?? self::createFiber();
+    }
+
+    public static function returnIdleFiber(\Fiber $fiber): void
+    {
+        if (\count(self::$idleFibers) < self::IDLE_FIBER_LIMIT) {
+            self::$idleFibers[] = $fiber;
+        }
+    }
+
     public function start(): mixed
     {
         if ($this->started) {
@@ -89,7 +101,7 @@ final class DeferredFiber
         }
 
         $this->started = true;
-        $fiber = \array_pop(self::$idleFibers) ?? self::createFiber();
+        $fiber = self::takeIdleFiber();
         $this->fiber = $fiber;
 
         Awaiter::enter($fiber);
@@ -212,9 +224,7 @@ final class DeferredFiber
             return $suspended;
         }
 
-        if (\count(self::$idleFibers) < self::IDLE_FIBER_LIMIT) {
-            self::$idleFibers[] = $fiber;
-        }
+        self::returnIdleFiber($fiber);
 
         $this->fiber = null;
         Awaiter::popStaleErrorHandlers();

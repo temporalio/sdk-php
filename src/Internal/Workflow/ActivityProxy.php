@@ -21,6 +21,7 @@ use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
 use Temporal\Internal\Declaration\Prototype\ActivityPrototype;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Support\Reflection;
+use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Workflow\WorkflowContextInterface;
 
@@ -87,9 +88,9 @@ final class ActivityProxy extends Proxy
         $result = $prototype->isLocalActivity()
             // Run local activity through an interceptor pipeline
             ? $this->callsInterceptor->with(
-                fn(ExecuteLocalActivityInput $input): PromiseInterface => $this->ctx
+                fn(ExecuteLocalActivityInput $input): PromiseInterface => WorkflowPromise::unwrap($this->ctx
                     ->newUntypedActivityStub($input->options)
-                    ->executeAsync($input->type, $input->args, $input->returnType, true),
+                    ->executeAsync($input->type, $input->args, $input->returnType, true)),
                 /** @see WorkflowOutboundCallsInterceptor::executeLocalActivity() */
                 'executeLocalActivity',
             )(
@@ -104,9 +105,9 @@ final class ActivityProxy extends Proxy
 
             // Run activity through an interceptor pipeline
             : $this->callsInterceptor->with(
-                fn(ExecuteActivityInput $input): PromiseInterface => $this->ctx
+                fn(ExecuteActivityInput $input): PromiseInterface => WorkflowPromise::unwrap($this->ctx
                     ->newUntypedActivityStub($input->options)
-                    ->executeAsync($input->type, $input->args, $input->returnType),
+                    ->executeAsync($input->type, $input->args, $input->returnType)),
                 /** @see WorkflowOutboundCallsInterceptor::executeActivity() */
                 'executeActivity',
             )(

@@ -25,6 +25,7 @@ use Temporal\Internal\Marshaller\MarshallerInterface;
 use Temporal\Internal\Transport\Request\ExecuteChildWorkflow;
 use Temporal\Internal\Transport\Request\GetChildWorkflowExecution;
 use Temporal\Internal\Transport\Request\SignalExternalWorkflow;
+use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\Transport\Command\RequestInterface;
@@ -42,6 +43,7 @@ use function React\Promise\reject;
 final class ChildWorkflowStub implements ChildWorkflowStubInterface
 {
     private Deferred $execution;
+    private ?PromiseInterface $executionPromise = null;
     private ?PromiseInterface $result = null;
     private bool $started = false;
     private bool $executionSettled = false;
@@ -77,7 +79,7 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
 
     public function getExecutionAsync(): PromiseInterface
     {
-        return $this->execution->promise();
+        return $this->executionPromise ??= WorkflowPromise::of($this->execution->promise());
     }
 
     public function start(...$args): WorkflowExecution
@@ -88,6 +90,83 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
     }
 
     public function startAsync(...$args): PromiseInterface
+    {
+        return WorkflowPromise::of($this->startExecution(...$args));
+    }
+
+    public function getResult($returnType = null): mixed
+    {
+        $this->assertStarted();
+        Awaiter::assertManaged();
+
+        return Awaiter::await($this->getResultAsync($returnType));
+    }
+
+    public function getResultAsync($returnType = null): PromiseInterface
+    {
+        return WorkflowPromise::of($this->resultOf($returnType));
+    }
+
+    public function execute(array $args = [], $returnType = null): mixed
+    {
+        Awaiter::assertManaged();
+
+        return Awaiter::await($this->executeAsync($args, $returnType));
+    }
+
+    public function executeAsync(array $args = [], $returnType = null): PromiseInterface
+    {
+        return WorkflowPromise::of($this->startExecution(...$args)->then(fn() => $this->resultOf($returnType)));
+    }
+
+    public function getOptions(): ChildWorkflowOptions
+    {
+        return $this->options;
+    }
+
+    public function signal(string $name, array $args = []): void
+    {
+        Awaiter::assertManaged();
+
+        Awaiter::await($this->signalAsync($name, $args));
+    }
+
+    public function signalAsync(string $name, array $args = []): PromiseInterface
+    {
+        return WorkflowPromise::of($this->execution->promise()->then(
+            function (WorkflowExecution $execution) use ($name, $args): PromiseInterface {
+                return $this->callsInterceptor->with(
+                    fn(SignalExternalWorkflowInput $input): PromiseInterface => $this->request(
+                        new SignalExternalWorkflow(
+                            $input->namespace,
+                            $input->workflowId,
+                            $input->runId,
+                            $input->signal,
+                            $input->input,
+                            $input->childWorkflowOnly,
+                            $input->header,
+                        ),
+                    ),
+                    'signalExternalWorkflow',
+                )(new SignalExternalWorkflowInput(
+                    $this->resolveNamespace(),
+                    $execution->getID(),
+                    null,
+                    $name,
+                    EncodedValues::fromValues($args),
+                    true,
+                    Header::empty(),
+                ));
+            },
+        ));
+    }
+
+    protected function request(RequestInterface $request, bool $cancellable = true): PromiseInterface
+    {
+        return Workflow::getCurrentContext()->request($request, cancellable: $cancellable);
+    }
+
+    private function startExecution(mixed ...$args): PromiseInterface
     {
         if ($this->started) {
             throw new \LogicException('Child workflow already has been executed');
@@ -140,15 +219,7 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
         return EncodedValues::decodePromise($started);
     }
 
-    public function getResult($returnType = null): mixed
-    {
-        $this->assertStarted();
-        Awaiter::assertManaged();
-
-        return Awaiter::await($this->getResultAsync($returnType));
-    }
-
-    public function getResultAsync($returnType = null): PromiseInterface
+    private function resultOf(mixed $returnType): PromiseInterface
     {
         $this->assertStarted();
 
@@ -159,65 +230,6 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
         \assert($this->result instanceof PromiseInterface);
 
         return EncodedValues::decodePromise($this->result, $returnType);
-    }
-
-    public function execute(array $args = [], $returnType = null): mixed
-    {
-        Awaiter::assertManaged();
-
-        return Awaiter::await($this->executeAsync($args, $returnType));
-    }
-
-    public function executeAsync(array $args = [], $returnType = null): PromiseInterface
-    {
-        return $this->startAsync(...$args)->then(fn() => $this->getResultAsync($returnType));
-    }
-
-    public function getOptions(): ChildWorkflowOptions
-    {
-        return $this->options;
-    }
-
-    public function signal(string $name, array $args = []): void
-    {
-        Awaiter::assertManaged();
-
-        Awaiter::await($this->signalAsync($name, $args));
-    }
-
-    public function signalAsync(string $name, array $args = []): PromiseInterface
-    {
-        return $this->execution->promise()->then(
-            function (WorkflowExecution $execution) use ($name, $args): PromiseInterface {
-                return $this->callsInterceptor->with(
-                    fn(SignalExternalWorkflowInput $input): PromiseInterface => $this->request(
-                        new SignalExternalWorkflow(
-                            $input->namespace,
-                            $input->workflowId,
-                            $input->runId,
-                            $input->signal,
-                            $input->input,
-                            $input->childWorkflowOnly,
-                            $input->header,
-                        ),
-                    ),
-                    'signalExternalWorkflow',
-                )(new SignalExternalWorkflowInput(
-                    $this->resolveNamespace(),
-                    $execution->getID(),
-                    null,
-                    $name,
-                    EncodedValues::fromValues($args),
-                    true,
-                    Header::empty(),
-                ));
-            },
-        );
-    }
-
-    protected function request(RequestInterface $request, bool $cancellable = true): PromiseInterface
-    {
-        return Workflow::getCurrentContext()->request($request, cancellable: $cancellable);
     }
 
     private function generateChildWorkflowId(): string
