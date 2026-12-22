@@ -30,11 +30,15 @@ use Temporal\Worker\Logger\StderrLogger;
 use Temporal\Worker\Transport\Command\Server\SuccessResponse;
 use Temporal\Worker\Transport\Command\Server\TickInfo;
 use Temporal\Workflow;
+use Temporal\Workflow\Mutex;
 
 final class ScopeFiberRuntimeGuardTestCase extends TestCase
 {
     private const UNMANAGED_SUSPENSION = 'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. '
         . 'This one was called from a promise callback or another unmanaged context.';
+    private const CALLBACK_SUSPENSION = 'Temporal workflow APIs that suspend execution cannot be called inside a promise callback. '
+        . 'Use an API that returns a promise, for example an *Async method, '
+        . 'or start the code that must wait with Workflow::async().';
 
     private WorkerFactoryMock $factory;
     private RuntimeGuardRootScope $root;
@@ -242,6 +246,53 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         self::assertSame('Attempt to send request to cancelled scope', $this->rootFailure?->getMessage());
     }
 
+    public function testBlockingCallbackOfAPromiseThatAnotherFiberResolvesPanicsTheTask(): void
+    {
+        $this->startRoot(static function (): void {
+            $gate = new Deferred();
+            $gate->promise()->then(static fn() => Workflow::timer(3));
+            Workflow::async(static fn() => $gate->resolve(null));
+        });
+        $this->flush();
+
+        self::assertSame([['Panic', self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
+    }
+
+    public function testBlockingCallbackPanicsTheTaskWhenTheResolverScopeIsCancelled(): void
+    {
+        $this->startRoot(static function (): void {
+            $gate = new Deferred();
+            $gate->promise()->then(static fn() => Workflow::timer(3));
+            Workflow::async(static fn() => $gate->resolve(null))->cancel();
+        });
+        $this->flush();
+
+        self::assertSame([['Panic', self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
+    }
+
+    public function testBlockingCallbackOfAMutexThatAnotherFiberUnlocksPanicsTheTask(): void
+    {
+        $this->startRoot(static function (): void {
+            $mutex = new Mutex();
+            $mutex->tryLock();
+            $mutex->lockAsync()->then(static fn() => Workflow::timer(3));
+            Workflow::async(static fn() => $mutex->unlock());
+        });
+        $this->flush();
+
+        self::assertSame([['Panic', self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
+    }
+
+    public function testBlockingCallbackOfASettledPromisePanicsTheTask(): void
+    {
+        $this->startRoot(static function (): void {
+            \React\Promise\resolve(null)->then(static fn() => Workflow::timer(3));
+        });
+        $this->flush();
+
+        self::assertSame([['Panic', self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
+    }
+
     #[DataProvider('readOnlyCallbacksProvider')]
     public function testConditionThatSuspendsFailsTheWorkflow(bool $readOnlyCallbacks): void
     {
@@ -322,6 +373,16 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         $commands = [];
         foreach ($this->factory->getQueue() as $command) {
             $commands[] = [$command->getName(), $command->getOptions()];
+        }
+
+        return $commands;
+    }
+
+    private function queuedCommandsWithFailures(): array
+    {
+        $commands = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $commands[] = [$command->getName(), $command->getFailure()?->getMessage()];
         }
 
         return $commands;

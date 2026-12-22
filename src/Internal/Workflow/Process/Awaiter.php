@@ -13,6 +13,7 @@ namespace Temporal\Internal\Workflow\Process;
 
 use React\Promise\PromiseInterface;
 use Temporal\Exception\InvalidSuspendException;
+use Temporal\Internal\Transport\Request\Panic;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Worker\FeatureFlags;
 use Temporal\Workflow;
@@ -104,6 +105,20 @@ final class Awaiter
         if ($context instanceof WorkflowContext) {
             $context->assertOutsideReadOnlyCallback();
         }
+
+        if (self::isInsidePromiseCallback()) {
+            $error = new InvalidSuspendException(
+                'Temporal workflow APIs that suspend execution cannot be called inside a promise callback. '
+                . 'Use an API that returns a promise, for example an *Async method, '
+                . 'or start the code that must wait with Workflow::async().',
+            );
+
+            if ($context instanceof WorkflowContext) {
+                $context->request(new Panic($error), false, false);
+            }
+
+            throw $error;
+        }
     }
 
     public static function isManaged(): bool
@@ -161,5 +176,22 @@ final class Awaiter
         }
 
         self::$suspensions[$fiber] = (isset(self::$suspensions[$fiber]) ? (int) self::$suspensions[$fiber] : 0) + 1;
+    }
+
+    private static function isInsidePromiseCallback(): bool
+    {
+        foreach (\debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
+            $class = $frame['class'] ?? '';
+
+            if ($class === \Fiber::class) {
+                return false;
+            }
+
+            if (\str_starts_with($class, 'React\\Promise\\')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
