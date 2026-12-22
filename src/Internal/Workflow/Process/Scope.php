@@ -184,6 +184,10 @@ class Scope implements CancellationScopeInterface, Destroyable
             return;
         }
 
+        if ($this->detached && !FeatureFlags::$cancelDetachedScopesExplicitly) {
+            return;
+        }
+
         if ($this->cancelled) {
             return;
         }

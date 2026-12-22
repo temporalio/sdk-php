@@ -99,4 +99,16 @@ final class FeatureFlags
      * @since SDK 2.20.0
      */
     public static bool $readOnlyWorkflowCallbacks = true;
+
+    /**
+     * Let an explicit {@see Workflow\CancellationScopeInterface::cancel()} call cancel a scope
+     * that {@see Workflow::asyncDetached()} created. The cancellation of the parent scope
+     * still does not reach a detached scope.
+     *
+     * FALSE (default) keeps the previous behavior, where the call does nothing.
+     *
+     * @experimental
+     * @since SDK 2.23.0
+     */
+    public static bool $cancelDetachedScopesExplicitly = false;
 }

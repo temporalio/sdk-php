@@ -216,8 +216,36 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         self::assertSame(['parent observed cancellation', 'inner cleanup', 'outer cleanup'], $log);
     }
 
+    public function testExplicitCancelOfADetachedScopeDoesNothingByDefault(): void
+    {
+        $log = [];
+        $detached = null;
+
+        $this->startRoot(static function () use (&$log, &$detached): string {
+            $detached = Workflow::asyncDetached(static function () use (&$log): void {
+                try {
+                    Workflow::await(static fn(): bool => false);
+                } finally {
+                    $log[] = 'detached cleanup';
+                }
+            });
+
+            return 'done';
+        });
+        $this->flush();
+
+        self::assertInstanceOf(CancellationScopeInterface::class, $detached);
+
+        $detached->cancel();
+        $this->flush();
+
+        self::assertFalse($detached->isCancelled());
+        self::assertSame([], $log);
+    }
+
     public function testDetachedScopeIgnoresParentCancellationButHonoursItsOwn(): void
     {
+        FeatureFlags::$cancelDetachedScopesExplicitly = true;
         $log = [];
         $detached = null;
 
@@ -471,6 +499,7 @@ final class ScopeFiberFlowControlTestCase extends TestCase
     protected function tearDown(): void
     {
         FeatureFlags::$readOnlyWorkflowCallbacks = true;
+        FeatureFlags::$cancelDetachedScopesExplicitly = false;
         Workflow::setCurrentContext(null);
     }
 
