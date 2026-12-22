@@ -126,11 +126,12 @@ class Dispatcher implements DispatcherInterface
                 \restore_error_handler();
             }
 
+            $fiber = \Fiber::getCurrent();
             $suspensions = Awaiter::suspensionCount();
             $previous = null;
             $previous = Awaiter::setErrorHandlerUntilSuspension(
-                static function (int $type, string $message, string $file, int $line) use ($suspensions, &$previous): bool {
-                    if (Awaiter::keepsBodyError($suspensions)) {
+                static function (int $type, string $message, string $file, int $line) use ($fiber, $suspensions, &$previous): bool {
+                    if (Awaiter::keepsBodyError($suspensions, $fiber)) {
                         return $previous === null ? false : (bool) $previous($type, $message, $file, $line);
                     }
 

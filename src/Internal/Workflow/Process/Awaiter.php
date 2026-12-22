@@ -72,19 +72,20 @@ final class Awaiter
         }
     }
 
-    public static function keepsBodyError(int $suspensionsAtStart): bool
+    public static function keepsBodyError(int $suspensionsAtStart, ?\Fiber $handlerFiber = null): bool
     {
         $fiber = \Fiber::getCurrent();
         if ($fiber === null || !self::isManaged() || \end(self::$running) !== \spl_object_id($fiber)) {
             return false;
         }
 
-        return FeatureFlags::$keepHandlerBodyErrors || self::suspensionCount() !== $suspensionsAtStart;
+        return FeatureFlags::$keepHandlerBodyErrors
+            || self::suspensionCount($handlerFiber ?? $fiber) !== $suspensionsAtStart;
     }
 
-    public static function suspensionCount(): int
+    public static function suspensionCount(?\Fiber $fiber = null): int
     {
-        $fiber = \Fiber::getCurrent();
+        $fiber ??= \Fiber::getCurrent();
         if ($fiber === null || self::$suspensions === null || !isset(self::$suspensions[$fiber])) {
             return 0;
         }

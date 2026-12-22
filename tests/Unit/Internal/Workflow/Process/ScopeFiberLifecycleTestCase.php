@@ -653,6 +653,31 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame(['inner', 'inner', 'outer'], $log);
     }
 
+    public function testAWarningInAScopeThatAClosureHandlerStartsIsConvertedWithAReusedFiber(): void
+    {
+        $warm = new Deferred();
+        $this->root->startSignal(static fn(): mixed => Awaiter::await($warm->promise()), EncodedValues::empty(), 'warm');
+        $warm->resolve(null);
+        $this->flush();
+        $error = null;
+
+        $this->root->startSignal(
+            new MethodHandler(new class {}, new \ReflectionFunction(static function () use (&$error): void {
+                Workflow::async(static function (): mixed {
+                    $values = [];
+                    return $values['missing'];
+                })->then(null, static function (\Throwable $e) use (&$error): void {
+                    $error = $e;
+                });
+            })),
+            EncodedValues::empty(),
+            'signal',
+        );
+        $this->flush();
+
+        self::assertSame(\BadMethodCallException::class, $error === null ? null : $error::class);
+    }
+
     public function testWorkflowFailsOnTypeErrorFromItsBodyAfterASuspension(): void
     {
         $gate = new Deferred();
