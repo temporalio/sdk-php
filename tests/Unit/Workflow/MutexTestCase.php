@@ -130,6 +130,7 @@ final class MutexTestCase extends TestCase
 
         try {
             $mutex->lock();
+            self::fail('Expected the contended lock outside a workflow Fiber to throw.');
         } catch (InvalidSuspendException) {
         }
 

@@ -149,6 +149,10 @@ final class ScopeFiberFlowControlTestCase extends TestCase
 
         self::assertSame(['after async'], $log);
         self::assertInstanceOf(InvalidSuspendException::class, $failure);
+        self::assertSame(
+            'A workflow Fiber suspended with a value of type `string` that is not part of the workflow suspension protocol. This usually means a non-workflow asynchronous API was called inside the workflow body. Use the Temporal workflow API instead.',
+            $failure->getMessage(),
+        );
     }
 
     public function testSuspendingFromAPromiseCallbackIsRejected(): void
@@ -314,6 +318,10 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         $this->factory->tick();
 
         self::assertInstanceOf(InvalidSuspendException::class, $callbackFailure);
+        self::assertSame(
+            'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. This one was called from a promise callback or another unmanaged context.',
+            $callbackFailure->getMessage(),
+        );
     }
 
     public function testFailureInsideNestedScopesPropagatesToTheOutermostAwait(): void
