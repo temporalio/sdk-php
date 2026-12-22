@@ -173,7 +173,8 @@ final class Awaiter
             return;
         }
 
-        $handlers = self::$errorHandlers[$fiber];
+        /** @var list<callable> $handlers */
+        $handlers = self::$errorHandlers[$fiber] ?? [];
         while ($handlers !== [] && self::currentErrorHandler() === \end($handlers)) {
             \array_pop($handlers);
             \restore_error_handler();
@@ -186,13 +187,13 @@ final class Awaiter
         }
     }
 
-    public static function setErrorHandlerUntilSuspension(callable $handler): ?callable
+    public static function setErrorHandlerUntilSuspension(callable $handler): void
     {
-        $previous = \set_error_handler($handler);
+        \set_error_handler($handler);
 
         $fiber = \Fiber::getCurrent();
         if ($fiber === null || !self::isManaged()) {
-            return $previous;
+            return;
         }
 
         if (self::$errorHandlers === null) {
@@ -201,11 +202,10 @@ final class Awaiter
             self::$errorHandlers = $handlers;
         }
 
+        /** @var list<callable> $handlers */
         $handlers = self::$errorHandlers[$fiber] ?? [];
         $handlers[] = $handler;
         self::$errorHandlers[$fiber] = $handlers;
-
-        return $previous;
     }
 
     public static function restoreErrorHandlerBeforeSuspension(): void
@@ -220,7 +220,8 @@ final class Awaiter
             return;
         }
 
-        $handlers = self::$errorHandlers[$fiber];
+        /** @var list<callable> $handlers */
+        $handlers = self::$errorHandlers[$fiber] ?? [];
         \array_pop($handlers);
         if ($handlers === []) {
             unset(self::$errorHandlers[$fiber]);
@@ -231,7 +232,7 @@ final class Awaiter
         \restore_error_handler();
     }
 
-    private static function currentErrorHandler(): ?callable
+    public static function currentErrorHandler(): ?callable
     {
         $handler = \set_error_handler(null);
         \restore_error_handler();

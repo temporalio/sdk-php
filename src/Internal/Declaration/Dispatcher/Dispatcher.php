@@ -128,9 +128,9 @@ class Dispatcher implements DispatcherInterface
 
             $fiber = \Fiber::getCurrent();
             $suspensions = Awaiter::suspensionCount();
-            $previous = null;
-            $previous = Awaiter::setErrorHandlerUntilSuspension(
-                static function (int $type, string $message, string $file, int $line) use ($fiber, $suspensions, &$previous): bool {
+            $previous = Awaiter::currentErrorHandler();
+            Awaiter::setErrorHandlerUntilSuspension(
+                static function (int $type, string $message, string $file, int $line) use ($fiber, $suspensions, $previous): bool {
                     if (Awaiter::keepsBodyError($suspensions, $fiber)) {
                         return $previous === null ? false : (bool) $previous($type, $message, $file, $line);
                     }
