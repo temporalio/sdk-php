@@ -808,6 +808,69 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertNull(\error_get_last());
     }
 
+    public function testAClosureHandlerReleasesThePreviousErrorHandlerWithoutCycleCollection(): void
+    {
+        $token = new \stdClass();
+        $reference = \WeakReference::create($token);
+        $gcWasEnabled = \gc_enabled();
+        \gc_disable();
+        \set_error_handler(static fn(): bool => $token instanceof \stdClass);
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function (): void {})),
+                EncodedValues::empty(),
+                'signal',
+            );
+        } finally {
+            \restore_error_handler();
+            unset($token);
+            if ($gcWasEnabled) {
+                \gc_enable();
+            }
+        }
+
+        self::assertNull($reference->get());
+    }
+
+    public function testAChainingUserErrorHandlerOverASuspendedClosureHandlerStaysOnTop(): void
+    {
+        $pending = new Deferred();
+        $log = [];
+        \set_error_handler(static function () use (&$log): bool {
+            $log[] = 'base';
+            return true;
+        });
+
+        try {
+            $this->root->startSignal(
+                new MethodHandler(new class {}, new \ReflectionFunction(static function () use ($pending, &$log): void {
+                    $previous = null;
+                    $previous = \set_error_handler(static function (int $type, string $message, string $file, int $line) use (&$previous, &$log): bool {
+                        $log[] = 'chain';
+                        return \is_callable($previous) && $previous($type, $message, $file, $line) !== false;
+                    });
+
+                    try {
+                        Awaiter::await($pending->promise());
+                        \trigger_error('first', \E_USER_WARNING);
+                        \trigger_error('second', \E_USER_WARNING);
+                    } finally {
+                        \restore_error_handler();
+                    }
+                })),
+                EncodedValues::empty(),
+                'signal',
+            );
+            $pending->resolve(null);
+            $this->flush();
+        } finally {
+            \restore_error_handler();
+        }
+
+        self::assertSame(['chain', 'base', 'chain', 'base'], $log);
+    }
+
     public function testAWarningInAScopeThatAClosureHandlerStartsIsConvertedWithAReusedFiber(): void
     {
         $warm = new Deferred();

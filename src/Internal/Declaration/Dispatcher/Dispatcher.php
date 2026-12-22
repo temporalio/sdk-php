@@ -109,6 +109,7 @@ class Dispatcher implements DispatcherInterface
      */
     private function createExecutorFromFunction(\ReflectionFunction $fun): \Closure
     {
+        /** @psalm-suppress UnusedVariable */
         return static function (object $ctx, array $arguments) use ($fun) {
             $closure = $fun->getClosure();
 
@@ -129,14 +130,17 @@ class Dispatcher implements DispatcherInterface
             $keepsErrors = Awaiter::keepsBodyError(Awaiter::suspensionCount());
             if (!$keepsErrors) {
                 $previous = Awaiter::currentErrorHandler();
-                $handler = static function (int $type, string $message, string $file, int $line) use (&$handler, $previous): bool {
-                    if (Awaiter::isStaleErrorHandler($handler)) {
-                        \restore_error_handler();
+                /** @var \WeakReference<\Closure>|null $self */
+                $self = null;
+                $handler = static function (int $type, string $message, string $file, int $line) use (&$self, $previous): bool {
+                    $handler = $self?->get();
+                    if ($handler !== null && Awaiter::isStaleErrorHandler($handler)) {
                         return \is_callable($previous) && $previous($type, $message, $file, $line) !== false;
                     }
 
                     throw new \BadMethodCallException($message, $type, new \ErrorException($message, $type, $type, $file, $line));
                 };
+                $self = \WeakReference::create($handler);
                 Awaiter::setErrorHandlerUntilSuspension($handler);
             }
 
