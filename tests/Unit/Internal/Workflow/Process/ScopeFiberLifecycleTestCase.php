@@ -81,6 +81,24 @@ final class ScopeFiberLifecycleTestCase extends TestCase
         self::assertSame(42, $result);
     }
 
+    public function testWorkflowHandlerThatReturnsACancelledCompletedScopeCompletesWithItsResult(): void
+    {
+        $result = 'pending';
+        $this->root->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
+
+        $this->startRoot(static function (): CancellationScopeInterface {
+            $scope = Workflow::async(static fn(): int => 42);
+            $scope->cancel();
+
+            return $scope;
+        });
+        $this->flush();
+
+        self::assertSame(42, $result);
+    }
+
     public function testSignalHandlerThatReturnsAPromiseWaitsForIt(): void
     {
         $pending = new Deferred();

@@ -251,7 +251,7 @@ final class DeferredFiberTestCase extends TestCase
         );
     }
 
-    public function testPromiseReturningHandlerReturnsTheValueOfThePromise(): void
+    public function testPromiseReturningHandlerReturnsThePromiseWithoutASuspension(): void
     {
         $promise = Promise::resolve(42);
         $fiber = DeferredFiber::fromHandler(
@@ -260,11 +260,9 @@ final class DeferredFiberTestCase extends TestCase
         );
 
         Workflow::setCurrentContext($this->context());
-        $suspension = $fiber->start();
-        self::assertSame($promise, $suspension->promise);
 
-        $fiber->resume(42);
-        self::assertSame(42, $fiber->getReturn());
+        self::assertNull($fiber->start());
+        self::assertSame($promise, $fiber->getReturn());
     }
 
     public function testGetReturnBeforeTerminationFails(): void

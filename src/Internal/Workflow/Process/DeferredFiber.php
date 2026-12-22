@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Internal\Workflow\Process;
 
-use React\Promise\PromiseInterface;
 use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\InvalidSuspendException;
 use Temporal\Internal\Declaration\MethodHandler;
@@ -69,10 +68,6 @@ final class DeferredFiber
                         'Generator workflow handlers are no longer supported. '
                         . 'Call Temporal workflow APIs directly instead of yielding them.',
                     );
-                }
-
-                if ($result instanceof PromiseInterface) {
-                    $result = Awaiter::await($result);
                 }
 
                 $return = $result;
