@@ -39,7 +39,6 @@ class MutexRunLockedTest extends TestCase
         WorkflowStubInterface $stub,
     ): void {
         $stub->signal('cancel');
-        $stub->signal('exit');
         $result = $stub->getResult();
 
         $this->assertTrue($result[0], 'Mutex must be unlocked after runLocked is cancelled');
