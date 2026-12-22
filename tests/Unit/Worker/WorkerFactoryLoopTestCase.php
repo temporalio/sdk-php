@@ -46,17 +46,21 @@ final class WorkerFactoryLoopTestCase extends TestCase
         $drained = [];
         $factory = $this->factory();
 
-        foreach ([LoopInterface::ON_QUERY, LoopInterface::ON_FINALLY, LoopInterface::ON_TICK] as $layer) {
+        $expected = [
+            LoopInterface::ON_SIGNAL,
+            LoopInterface::ON_CALLBACK,
+            LoopInterface::ON_QUERY,
+            LoopInterface::ON_TICK,
+            LoopInterface::ON_FINALLY,
+        ];
+
+        foreach ($expected as $layer) {
             $factory->once($layer, static function () use (&$drained, $layer): void {
                 $drained[] = $layer;
             });
         }
 
         $factory->tick();
-
-        \sort($drained);
-        $expected = [LoopInterface::ON_QUERY, LoopInterface::ON_FINALLY, LoopInterface::ON_TICK];
-        \sort($expected);
 
         self::assertSame($expected, $drained);
     }

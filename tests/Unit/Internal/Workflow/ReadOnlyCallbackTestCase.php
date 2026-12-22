@@ -113,6 +113,27 @@ final class ReadOnlyCallbackTestCase extends TestCase
 
         try {
             $workflow = new ConditionSendingWorkflow();
+            $workflow->nonBlocking = true;
+            $this->start($workflow);
+
+            $commands = [];
+            foreach ($this->factory->getQueue() as $command) {
+                $commands[] = [$command->getName(), $command->getOptions()];
+            }
+
+            self::assertNull($workflow->error);
+            self::assertSame([['NewTimer', ['ms' => 5000]], ['NewTimer', ['ms' => 5000]]], $commands);
+        } finally {
+            FeatureFlags::$readOnlyWorkflowCallbacks = true;
+        }
+    }
+
+    public function testAnAwaitConditionCannotSuspendWithTheGuardDisabled(): void
+    {
+        FeatureFlags::$readOnlyWorkflowCallbacks = false;
+
+        try {
+            $workflow = new ConditionSendingWorkflow();
             $this->start($workflow);
 
             self::assertInstanceOf(InvalidSuspendException::class, $workflow->error);
@@ -295,6 +316,7 @@ final class ValidatingWorkflow
 #[WorkflowInterface]
 final class ConditionSendingWorkflow
 {
+    public bool $nonBlocking = false;
     public ?\Throwable $error = null;
 
     #[WorkflowMethod(name: 'ConditionSendingWorkflow')]
@@ -302,7 +324,11 @@ final class ConditionSendingWorkflow
     {
         Workflow::await(function (): bool {
             try {
-                Workflow::timer(5);
+                if ($this->nonBlocking) {
+                    Workflow::getCurrentContext()->timer(5);
+                } else {
+                    Workflow::timer(5);
+                }
             } catch (\Throwable $e) {
                 $this->error ??= $e;
             }

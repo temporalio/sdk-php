@@ -60,10 +60,13 @@ final class ChildWorkflowStubTestCase extends TestCase
     #[DataProvider('preStartCalls')]
     public function testOperationsThatRequireAStartedChildFailImmediately(string $method, array $args): void
     {
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage('Child workflow has not been started');
-
-        $this->stub()->{$method}(...$args);
+        try {
+            $this->stub()->{$method}(...$args);
+            self::fail('Expected a call before start to fail.');
+        } catch (\LogicException $error) {
+            self::assertSame(\LogicException::class, $error::class);
+            self::assertSame('Child workflow has not been started', $error->getMessage());
+        }
     }
 
     public function testExecutionRequestedBeforeStartResolvesAfterTheStart(): void

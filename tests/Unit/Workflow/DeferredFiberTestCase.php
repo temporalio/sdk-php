@@ -136,10 +136,11 @@ final class DeferredFiberTestCase extends TestCase
             EncodedValues::empty(),
         );
 
-        $this->expectException(InvalidSuspendException::class);
-        $this->expectExceptionMessage('Generator workflow handlers are no longer supported. Call Temporal workflow APIs directly instead of yielding them.');
-
-        $fiber->start();
+        $this->assertFailure(
+            static fn() => $fiber->start(),
+            InvalidSuspendException::class,
+            'Generator workflow handlers are no longer supported. Call Temporal workflow APIs directly instead of yielding them.',
+        );
     }
 
     public function testPromiseReturningHandlerIsRejected(): void
@@ -149,10 +150,11 @@ final class DeferredFiberTestCase extends TestCase
             EncodedValues::empty(),
         );
 
-        $this->expectException(InvalidSuspendException::class);
-        $this->expectExceptionMessage('Promise-returning workflow handlers are not supported. Call direct workflow APIs, or await an async scope explicitly.');
-
-        $fiber->start();
+        $this->assertFailure(
+            static fn() => $fiber->start(),
+            InvalidSuspendException::class,
+            'Promise-returning workflow handlers are not supported. Call direct workflow APIs, or await an async scope explicitly.',
+        );
     }
 
     public function testGetReturnBeforeTerminationFails(): void
@@ -162,10 +164,11 @@ final class DeferredFiberTestCase extends TestCase
             EncodedValues::empty(),
         );
 
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage('Cannot get the return value of a workflow Fiber that has not terminated.');
-
-        $fiber->getReturn();
+        $this->assertFailure(
+            static fn() => $fiber->getReturn(),
+            \LogicException::class,
+            'Cannot get the return value of a workflow Fiber that has not terminated.',
+        );
     }
 
     public function testResumeBeforeStartFails(): void
@@ -175,10 +178,11 @@ final class DeferredFiberTestCase extends TestCase
             EncodedValues::empty(),
         );
 
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage('Cannot resume a workflow Fiber that is not suspended.');
-
-        $fiber->resume(null);
+        $this->assertFailure(
+            static fn() => $fiber->resume(null),
+            \LogicException::class,
+            'Cannot resume a workflow Fiber that is not suspended.',
+        );
     }
 
     public function testStartingTwiceFails(): void
@@ -190,25 +194,40 @@ final class DeferredFiberTestCase extends TestCase
 
         $fiber->start();
 
-        $this->expectException(\LogicException::class);
-        $this->expectExceptionMessage('Cannot start a workflow Fiber more than once.');
-
-        $fiber->start();
+        $this->assertFailure(
+            static fn() => $fiber->start(),
+            \LogicException::class,
+            'Cannot start a workflow Fiber more than once.',
+        );
     }
 
     public function testAwaiterRejectsCallsOutsideManagedWorkflowFiber(): void
     {
         Workflow::setCurrentContext($this->context());
 
-        $this->expectException(InvalidSuspendException::class);
-        $this->expectExceptionMessage('Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. This one was called from a promise callback or another unmanaged context.');
-
-        Awaiter::await(Promise::resolve(null));
+        $this->assertFailure(
+            static fn() => Awaiter::await(Promise::resolve(null)),
+            InvalidSuspendException::class,
+            'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. This one was called from a promise callback or another unmanaged context.',
+        );
     }
 
     protected function tearDown(): void
     {
         Workflow::setCurrentContext(null);
+    }
+
+    private function assertFailure(\Closure $call, string $class, string $message): void
+    {
+        try {
+            $call();
+        } catch (\Throwable $error) {
+            self::assertSame($class, $error::class);
+            self::assertSame($message, $error->getMessage());
+            return;
+        }
+
+        self::fail('Expected the call to fail.');
     }
 
     /**

@@ -23,6 +23,8 @@ use Temporal\Internal\Workflow\Process\Scope;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
 use Temporal\Worker\Logger\StderrLogger;
+use Temporal\Worker\Transport\Command\Server\SuccessResponse;
+use Temporal\Worker\Transport\Command\Server\TickInfo;
 use Temporal\Workflow;
 use Temporal\Workflow\ChildWorkflowOptions;
 use Temporal\Workflow\ChildWorkflowCancellationType;
@@ -34,42 +36,65 @@ final class ChildWorkflowStubCancellationTestCase extends TestCase
 
     public function testBlockingChildStubExecuteWaitsForTheChildOutcomeOnCancel(): void
     {
-        $observed = $this->executeChildAndCancel(ChildWorkflowCancellationType::WaitCancellationCompleted);
-
-        self::assertNull($observed);
+        $this->executeChildAndCancel(ChildWorkflowCancellationType::WaitCancellationCompleted);
     }
 
     public function testBlockingChildStubExecuteWaitsForTheChildOutcomeOnTryCancel(): void
     {
-        $observed = $this->executeChildAndCancel(ChildWorkflowCancellationType::TryCancel);
-
-        self::assertNull($observed);
+        $this->executeChildAndCancel(ChildWorkflowCancellationType::TryCancel);
     }
 
-    private function executeChildAndCancel(ChildWorkflowCancellationType $type): ?string
+    private function executeChildAndCancel(ChildWorkflowCancellationType $type): void
     {
         $observed = null;
 
-        $this->startRoot(static function () use (&$observed, $type): string {
-            try {
-                Workflow::newUntypedChildWorkflowStub(
-                    'ChildWorkflow',
-                    ChildWorkflowOptions::new()->withChildWorkflowCancellationType($type),
-                )->execute();
-                $observed = 'child completed';
-            } catch (\Throwable $error) {
-                $observed = $error->getMessage();
-            }
-
-            return 'done';
+        $this->startRoot(static function () use (&$observed, $type): void {
+            $observed = Workflow::newUntypedChildWorkflowStub(
+                'ChildWorkflow',
+                ChildWorkflowOptions::new()->withChildWorkflowCancellationType($type),
+            )->execute();
         });
         $this->flush();
-        $this->sendQueuedCommands();
+
+        $names = [];
+        $ids = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $names[] = $command->getName();
+            $ids[] = $command->getID();
+        }
+        self::assertSame(['ExecuteChildWorkflow', 'GetChildWorkflowExecution'], $names);
+        [$childId, $executionId] = $ids;
 
         $this->root->cancel(new CanceledFailure('operator asked'));
         $this->flush();
 
-        return $observed;
+        $cancels = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $cancels[] = [$command->getName(), $command->getOptions()];
+        }
+        self::assertSame([
+            ['Cancel', ['ids' => [$childId]]],
+            ['Cancel', ['ids' => [$executionId]]],
+        ], $cancels);
+        self::assertNull($observed);
+
+        $client = $this->factory->getClient();
+        $tick = new TickInfo(new \DateTimeImmutable());
+        $client->dispatch(new SuccessResponse(
+            EncodedValues::fromValues([new Workflow\WorkflowExecution('child', 'run')]),
+            $executionId,
+            $tick,
+        ));
+        $this->flush();
+        self::assertNull($observed);
+
+        $client->dispatch(new SuccessResponse(
+            EncodedValues::fromValues(['child result']),
+            $childId,
+            $tick,
+        ));
+        $this->flush();
+        self::assertSame('child result', $observed);
     }
 
     protected function setUp(): void
@@ -116,19 +141,6 @@ final class ChildWorkflowStubCancellationTestCase extends TestCase
             EncodedValues::empty(),
             false,
         );
-    }
-
-    private function sendQueuedCommands(): void
-    {
-        $queue = $this->factory->getQueue();
-        $ids = [];
-        foreach ($queue as $command) {
-            $ids[] = $command->getID();
-        }
-
-        foreach ($ids as $id) {
-            $queue->pull($id);
-        }
     }
 
     private function flush(): void

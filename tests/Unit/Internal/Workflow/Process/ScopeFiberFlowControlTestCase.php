@@ -233,6 +233,8 @@ final class ScopeFiberFlowControlTestCase extends TestCase
             $log[] = 'compensated';
         });
         $this->flush();
+        self::assertSame([], $log);
+
         $gate->resolve(42);
         $this->flush();
 

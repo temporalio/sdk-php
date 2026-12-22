@@ -150,8 +150,7 @@ final class ScopeFiberCombinatorTestCase extends TestCase
         });
         $this->flush();
 
-        self::assertContains('member one cleanup', $log);
-        self::assertContains('member two cleanup', $log);
+        self::assertSame(['member one cleanup', 'member two cleanup'], $log);
     }
 
     public function testAwaitOnAnAlreadyCompletedScopeReturnsItsValue(): void
@@ -216,7 +215,6 @@ final class ScopeFiberCombinatorTestCase extends TestCase
         $gate->resolve('shared');
         $this->flush();
 
-        \sort($seen);
         self::assertSame(['a:shared', 'b:shared'], $seen);
     }
 
@@ -225,7 +223,7 @@ final class ScopeFiberCombinatorTestCase extends TestCase
         $reason = new CanceledFailure('explicit reason');
         $observed = null;
 
-        $this->startRoot(static function () use (&$observed): string {
+        $this->startRoot(static function () use ($reason, &$observed): string {
             $child = Workflow::async(static function () use (&$observed): void {
                 try {
                     Workflow::await(static fn(): bool => false);
@@ -234,13 +232,13 @@ final class ScopeFiberCombinatorTestCase extends TestCase
                 }
             });
 
-            $child->cancel();
+            $child->cancel($reason);
 
             return 'done';
         });
         $this->flush();
 
-        self::assertInstanceOf(CanceledFailure::class, $observed);
+        self::assertSame($reason, $observed);
     }
 
     public function testCancellingTwiceRunsCleanupOnce(): void
