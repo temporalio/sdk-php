@@ -71,10 +71,6 @@ final class ProtoToArrayConverter
                 \Temporal\Interceptor\Header::fromPayloadCollection($input->getFields(), $this->converter),
 
             ScheduleAction::class => fn(ScheduleAction $scheduleAction): array => [
-                'action' => $this->convert(
-                    // Use getter for `oneOf` field
-                    $scheduleAction->{'get' . \str_replace('_', '', \ucwords($scheduleAction->getAction(), '_'))}(),
-                ),
                 'start_workflow' => $this->convert($scheduleAction->getStartWorkflow()),
             ],
 

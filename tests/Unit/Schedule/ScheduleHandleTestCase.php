@@ -42,6 +42,7 @@ use Temporal\Api\Workflowservice\V1\UpdateScheduleRequest;
 use Temporal\Api\Workflowservice\V1\UpdateScheduleResponse;
 use Temporal\Client\ClientOptions;
 use Temporal\Client\GRPC\ServiceClientInterface;
+use Temporal\Client\Schedule\Action\StartWorkflowAction;
 use Temporal\Client\Schedule\BackfillPeriod;
 use PHPUnit\Framework\TestCase;
 use Temporal\Client\Schedule\Policy\ScheduleOverlapPolicy;
@@ -54,6 +55,7 @@ use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\DataConverterInterface;
 use Temporal\DataConverter\EncodedCollection;
 use Temporal\Exception\InvalidArgumentException;
+use Temporal\Exception\MarshallerException;
 use Temporal\Internal\Marshaller\Mapper\AttributeMapperFactory;
 use Temporal\Internal\Marshaller\Marshaller;
 use Temporal\Internal\Marshaller\MarshallerInterface;
@@ -242,7 +244,10 @@ class ScheduleHandleTestCase extends TestCase
             ->willReturn(new UpdateScheduleResponse());
         $scheduleHandle = $this->createScheduleHandle(client: $clientMock);
 
-        $scheduleHandle->update(Schedule::new(), 'test-conflict-token');
+        $scheduleHandle->update(
+            Schedule::new()->withAction(StartWorkflowAction::new('PingSite')),
+            'test-conflict-token',
+        );
 
         $this->assertTrue(isset($testContext->request));
         $this->assertSame('default', $testContext->request->getNamespace());
@@ -270,7 +275,7 @@ class ScheduleHandleTestCase extends TestCase
         $scheduleHandle = $this->createScheduleHandle(client: $clientMock);
 
         $scheduleHandle->update(function (ScheduleUpdateInput $input): ScheduleUpdate {
-            $schedule = Schedule::new();
+            $schedule = Schedule::new()->withAction(StartWorkflowAction::new('PingSite'));
             $sa = EncodedCollection::fromValues(['foo' => 'bar']);
             return ScheduleUpdate::new($schedule)
                 ->withSearchAttributes($sa);
@@ -304,6 +309,7 @@ class ScheduleHandleTestCase extends TestCase
                     ->setSpec((new ScheduleSpecMessage())->setInterval([
                         (new IntervalSpecMessage())->setInterval((new Duration())->setSeconds(40 * 86400)),
                     ]))
+                    ->setAction($this->startWorkflowActionMessage())
                     ->setPolicies((new SchedulePoliciesMessage())->setCatchupWindow(
                         (new Duration())->setSeconds(365 * 86400),
                     ))
@@ -592,7 +598,7 @@ class ScheduleHandleTestCase extends TestCase
                                     ->setComment('every minute')
                                     ->setSecond([(new Range())->setStart(0)->setEnd(0)->setStep(1)]),
                             ]),
-                    ),
+                    )->setAction($this->startWorkflowActionMessage()),
                 ),
             );
 
@@ -640,6 +646,65 @@ class ScheduleHandleTestCase extends TestCase
 
         $action = $testContext->request->getSchedule()->getAction()->getStartWorkflow();
         $this->assertNull($action->getUserMetadata());
+    }
+
+    public function testDescribeRejectsScheduleWithoutAction(): void
+    {
+        $response = new DescribeScheduleResponse();
+        $response->mergeFromJsonString(<<<'JSON'
+            {
+                "schedule": {
+                    "spec": {"interval": [{"interval": "3600s", "phase": "0s"}], "jitter": "0s"},
+                    "action": {},
+                    "policies": {"overlapPolicy": "SCHEDULE_OVERLAP_POLICY_SKIP", "catchupWindow": "60s"},
+                    "state": {"notes": "no action yet", "paused": true}
+                },
+                "info": {
+                    "futureActionTimes": ["2026-12-16T06:00:00Z"],
+                    "createTime": "2026-12-16T05:50:52.310011Z"
+                },
+                "conflictToken": "AAAAAAAAAAE="
+            }
+            JSON);
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->once())
+            ->method('DescribeSchedule')
+            ->willReturn($response);
+
+        try {
+            $this->createScheduleHandle(client: $clientMock)->describe();
+            $this->fail('The schedule without an action must be rejected.');
+        } catch (MarshallerException $e) {
+            $this->assertSame(
+                'Unable to unmarshal field `schedule` of class Temporal\Client\Schedule\Info\ScheduleDescription',
+                $e->getMessage(),
+            );
+            $fieldError = $e->getPrevious();
+            $this->assertSame(MarshallerException::class, $fieldError::class);
+            $this->assertSame(
+                'Unable to unmarshal field `action` of class Temporal\Client\Schedule\Schedule',
+                $fieldError->getMessage(),
+            );
+            $cause = $fieldError->getPrevious();
+            $this->assertSame(\InvalidArgumentException::class, $cause::class);
+            $this->assertSame(
+                'Unable to detect OneOf case for non-nullable type `Temporal\Client\Schedule\Action\ScheduleAction`.',
+                $cause->getMessage(),
+            );
+        }
+    }
+
+    public function testUpdateRejectsScheduleWithoutAction(): void
+    {
+        $clientMock = $this->createMock(ServiceClientInterface::class);
+        $clientMock->expects($this->never())->method('UpdateSchedule');
+
+        try {
+            $this->createScheduleHandle(client: $clientMock)->update(Schedule::new());
+            $this->fail('The schedule without an action must be rejected.');
+        } catch (\InvalidArgumentException $e) {
+            $this->assertSame('Schedule action is required.', $e->getMessage());
+        }
     }
 
     public function testListScheduleMatchingTimes(): void
@@ -751,16 +816,10 @@ class ScheduleHandleTestCase extends TestCase
 
     private function describeResponseWithoutUserMetadata(): DescribeScheduleResponse
     {
-        $startWorkflow = (new NewWorkflowExecutionInfo())
-            ->setWorkflowId('workflow-id')
-            ->setWorkflowType(new WorkflowType(['name' => 'workflow-type']))
-            ->setTaskQueue(new TaskQueue(['name' => 'task-queue']))
-            ->setHeader(new Header());
-
         return (new DescribeScheduleResponse())->setSchedule(
             (new ScheduleMessage())
                 ->setSpec(new ScheduleSpecMessage())
-                ->setAction((new ScheduleActionMessage())->setStartWorkflow($startWorkflow))
+                ->setAction($this->startWorkflowActionMessage())
                 ->setPolicies(new SchedulePoliciesMessage())
                 ->setState(new ScheduleStateMessage()),
         );
@@ -783,6 +842,17 @@ class ScheduleHandleTestCase extends TestCase
         );
 
         return $updated;
+    }
+
+    private function startWorkflowActionMessage(): ScheduleActionMessage
+    {
+        return (new ScheduleActionMessage())->setStartWorkflow(
+            (new NewWorkflowExecutionInfo())
+                ->setWorkflowId('workflow-id')
+                ->setWorkflowType(new WorkflowType(['name' => 'workflow-type']))
+                ->setTaskQueue(new TaskQueue(['name' => 'task-queue']))
+                ->setHeader(new Header()),
+        );
     }
 
     private function createStartWorkflowMessage(): NewWorkflowExecutionInfo
