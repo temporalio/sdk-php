@@ -1312,14 +1312,12 @@ final class Workflow extends Facade
                     },
                 );
 
-                if ($outcome instanceof \Throwable) {
-                    throw $outcome;
-                }
-
-                $result = \is_array($outcome) ? $outcome[0] : $scope->await()[0];
-
-                if (!$result instanceof PromiseInterface) {
-                    return $result;
+                if ($outcome === null) {
+                    try {
+                        $outcome = $scope->await();
+                    } catch (\Throwable $error) {
+                        $outcome = $error;
+                    }
                 }
 
                 if ($lockScope instanceof CancellationScopeInterface) {
@@ -1328,7 +1326,11 @@ final class Workflow extends Facade
                     $callableScope = $scope;
                 }
 
-                return Awaiter::await($result);
+                if ($outcome instanceof \Throwable) {
+                    throw $outcome;
+                }
+
+                return $outcome[0] instanceof PromiseInterface ? Awaiter::await($outcome[0]) : $outcome[0];
             } finally {
                 $mutex->unlock();
             }
