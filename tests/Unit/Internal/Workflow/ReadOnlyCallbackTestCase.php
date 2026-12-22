@@ -13,6 +13,7 @@ use Temporal\Interceptor\Trait\WorkflowInboundCallsInterceptorTrait;
 use Temporal\Interceptor\WorkflowInboundCallsInterceptor;
 use Temporal\Interceptor\Header;
 use Temporal\Exception\IllegalStateException;
+use Temporal\Exception\InvalidSuspendException;
 use Temporal\Interceptor\WorkflowInbound\QueryInput;
 use Temporal\Interceptor\WorkflowInbound\UpdateInput;
 use Temporal\Internal\Declaration\Prototype\QueryDefinition;
@@ -114,8 +115,12 @@ final class ReadOnlyCallbackTestCase extends TestCase
             $workflow = new ConditionSendingWorkflow();
             $this->start($workflow);
 
-            self::assertNull($workflow->error);
-            self::assertGreaterThan(0, $this->factory->getQueue()->count());
+            self::assertInstanceOf(InvalidSuspendException::class, $workflow->error);
+            self::assertSame(
+                'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. '
+                . 'This one was called from a promise callback or another unmanaged context.',
+                $workflow->error->getMessage(),
+            );
         } finally {
             FeatureFlags::$readOnlyWorkflowCallbacks = true;
         }

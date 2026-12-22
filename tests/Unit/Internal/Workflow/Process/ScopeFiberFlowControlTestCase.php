@@ -132,16 +132,17 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         $failure = null;
 
         $this->startRoot(static function () use (&$log, &$failure): void {
-            $child = Workflow::async(static function (): void {
-                try {
-                    \Fiber::suspend('not a workflow suspension');
-                } finally {
-                    Workflow::timer(1);
-                }
-            });
-            $child->catch(static function (\Throwable $error) use (&$failure): void {
+            try {
+                Workflow::async(static function (): void {
+                    try {
+                        \Fiber::suspend('not a workflow suspension');
+                    } finally {
+                        Workflow::timer(1);
+                    }
+                });
+            } catch (InvalidSuspendException $error) {
                 $failure = $error;
-            });
+            }
             $log[] = 'after async';
         });
         $this->flush();
@@ -501,42 +502,6 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         $this->root->destroy();
 
         self::assertTrue($started);
-    }
-
-    public function testAwaitPredicateIsAllowedToSuspendTheEnclosingFiberWithoutReadOnlyCallbacks(): void
-    {
-        FeatureFlags::$readOnlyWorkflowCallbacks = false;
-        $gate = new Deferred();
-        $log = [];
-        $flag = false;
-
-        $this->startRoot(static function () use ($gate, &$log, &$flag): string {
-            $log[] = 'before await';
-
-            Workflow::await(static function () use ($gate, &$flag, &$log): bool {
-                $log[] = 'predicate entered';
-                Workflow::await($gate->promise());
-                $log[] = 'predicate resumed';
-
-                return $flag;
-            });
-
-            $log[] = 'after await';
-
-            return 'done';
-        });
-        $this->flush();
-
-        self::assertSame(['before await', 'predicate entered'], $log);
-
-        $flag = true;
-        $gate->resolve(null);
-        $this->flush();
-
-        self::assertSame(
-            ['before await', 'predicate entered', 'predicate resumed', 'after await'],
-            $log,
-        );
     }
 
     protected function setUp(): void

@@ -1,0 +1,235 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Temporal\Tests\Unit\Internal\Workflow\Process;
+
+use Internal\Destroy\Destroyable;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use React\Promise\Deferred;
+use Temporal\DataConverter\DataConverter;
+use Temporal\DataConverter\EncodedValues;
+use Temporal\DataConverter\ValuesInterface;
+use Temporal\Exception\ExceptionInterceptor;
+use Temporal\Exception\Failure\CanceledFailure;
+use Temporal\Exception\InvalidSuspendException;
+use Temporal\Interceptor\SimplePipelineProvider;
+use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
+use Temporal\Internal\Declaration\WorkflowInstance\QueryDispatcher;
+use Temporal\Internal\Declaration\WorkflowInstance\SignalDispatcher;
+use Temporal\Internal\Declaration\WorkflowInstance\UpdateDispatcher;
+use Temporal\Internal\Declaration\WorkflowInstanceInterface;
+use Temporal\Internal\ServiceContainer;
+use Temporal\Internal\Workflow\Input;
+use Temporal\Internal\Workflow\Process\Scope;
+use Temporal\Internal\Workflow\WorkflowContext;
+use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
+use Temporal\Worker\FeatureFlags;
+use Temporal\Worker\Logger\StderrLogger;
+use Temporal\Workflow;
+
+final class ScopeFiberRuntimeGuardTestCase extends TestCase
+{
+    private const UNMANAGED_SUSPENSION = 'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. '
+        . 'This one was called from a promise callback or another unmanaged context.';
+
+    private WorkerFactoryMock $factory;
+    private RuntimeGuardRootScope $root;
+    private ?\Throwable $rootFailure = null;
+    private bool $readOnlyCallbacksBackup;
+
+    public static function readOnlyCallbacksProvider(): array
+    {
+        return [
+            'read-only callbacks' => [true],
+            'writable callbacks' => [false],
+        ];
+    }
+
+    public function testInvalidSuspendExceptionIsRetryableByDefault(): void
+    {
+        self::assertTrue(ExceptionInterceptor::createDefault()->isRetryable(new InvalidSuspendException('x')));
+    }
+
+    public function testGeneratorClosureInAsyncFailsTheCaller(): void
+    {
+        $this->startRoot(static function (): string {
+            Workflow::async(static function (): \Generator {
+                yield;
+            });
+
+            return 'done';
+        });
+        $this->flush();
+
+        self::assertInstanceOf(InvalidSuspendException::class, $this->rootFailure);
+        self::assertSame(
+            'Generator workflow handlers are no longer supported. Call Temporal workflow APIs directly instead of yielding them.',
+            $this->rootFailure->getMessage(),
+        );
+    }
+
+    public function testSuspendingOnCancelHandlerFailsTheCancelCaller(): void
+    {
+        $gate = new Deferred();
+        $this->startRoot(static function () use ($gate): string {
+            $child = Workflow::async(static fn() => Workflow::await(static fn(): bool => false));
+            $child->onCancel(static function () use ($gate): void {
+                Workflow::await($gate->promise());
+            });
+            $child->cancel();
+
+            return 'done';
+        });
+        $this->flush();
+
+        self::assertInstanceOf(InvalidSuspendException::class, $this->rootFailure);
+        self::assertSame(
+            'Temporal workflow APIs that suspend execution cannot be called inside an onCancel handler. '
+            . 'Start the cleanup that must wait with Workflow::asyncDetached().',
+            $this->rootFailure->getMessage(),
+        );
+    }
+
+    public function testOnCancelHandlerStartsDetachedScopeThatSuspends(): void
+    {
+        $this->startRoot(static function (): string {
+            $child = Workflow::async(static fn() => Workflow::await(static fn(): bool => false));
+            $child->onCancel(static function (): void {
+                Workflow::asyncDetached(static fn() => Workflow::timer(5));
+            });
+            $child->cancel();
+
+            return 'done';
+        });
+        $this->flush();
+
+        self::assertNull($this->rootFailure);
+        self::assertSame(['NewTimer'], $this->queuedCommandNames());
+    }
+
+    public function testScopeStartedAfterCancelRunsByDefault(): void
+    {
+        $child = null;
+        $this->startRoot(static function () use (&$child): void {
+            $child = Workflow::async(static function (): void {
+                try {
+                    Workflow::await(static fn(): bool => false);
+                } catch (CanceledFailure) {
+                    Workflow::async(static fn() => Workflow::timer(7))->await();
+                }
+            });
+            Workflow::await(static fn(): bool => false);
+        });
+        $this->flush();
+
+        $child->cancel();
+        $this->flush();
+
+        self::assertSame(['NewTimer'], $this->queuedCommandNames());
+    }
+
+    public function testCancelOfFinishedScopeLeavesNoCycle(): void
+    {
+        $child = null;
+        $this->startRoot(static function () use (&$child): void {
+            $child = Workflow::async(static fn(): string => 'finished');
+            Workflow::await(static fn(): bool => false);
+        });
+        $this->flush();
+
+        $child->cancel();
+        $released = \WeakReference::create($child);
+        $child = null;
+
+        self::assertNull($released->get());
+    }
+
+    #[DataProvider('readOnlyCallbacksProvider')]
+    public function testConditionThatSuspendsFailsTheWorkflow(bool $readOnlyCallbacks): void
+    {
+        FeatureFlags::$readOnlyWorkflowCallbacks = $readOnlyCallbacks;
+        $this->startRoot(static function (): void {
+            Workflow::await(static function (): bool {
+                Workflow::timer(3);
+                return true;
+            });
+        });
+        $this->flush();
+
+        self::assertInstanceOf(\Throwable::class, $this->rootFailure);
+        self::assertSame(
+            $readOnlyCallbacks
+                ? 'Workflow calls that send commands are not allowed inside read-only callbacks.'
+                : self::UNMANAGED_SUSPENSION,
+            $this->rootFailure->getMessage(),
+        );
+    }
+
+    protected function setUp(): void
+    {
+        $this->readOnlyCallbacksBackup = FeatureFlags::$readOnlyWorkflowCallbacks;
+        $this->factory = new WorkerFactoryMock(DataConverter::createDefault());
+        $services = ServiceContainer::fromWorkerFactory(
+            $this->factory,
+            ExceptionInterceptor::createDefault(),
+            new SimplePipelineProvider(),
+            new StderrLogger(),
+        );
+
+        $workflow = new \stdClass();
+        $prototype = new WorkflowPrototype('runtime-guard', null, new \ReflectionClass($workflow));
+        $instance = $this->createMockForIntersectionOfInterfaces([
+            WorkflowInstanceInterface::class,
+            Destroyable::class,
+        ]);
+        $instance->method('getQueryDispatcher')->willReturn(new QueryDispatcher($prototype, $workflow));
+        $instance->method('getSignalDispatcher')->willReturn(new SignalDispatcher($prototype, $workflow));
+        $instance->method('getUpdateDispatcher')->willReturn(new UpdateDispatcher($prototype, $workflow));
+
+        $context = new WorkflowContext($services, $services->client, $instance, new Input(), EncodedValues::empty());
+        $context->setReadonly(false);
+        $this->root = new RuntimeGuardRootScope($services);
+        $this->root->bind($context);
+        $this->root->catch(function (\Throwable $e): void {
+            $this->rootFailure = $e;
+        });
+    }
+
+    protected function tearDown(): void
+    {
+        FeatureFlags::$readOnlyWorkflowCallbacks = $this->readOnlyCallbacksBackup;
+        Workflow::setCurrentContext(null);
+    }
+
+    private function startRoot(callable $handler): void
+    {
+        $this->root->start(static fn(ValuesInterface $values): mixed => $handler(), EncodedValues::empty(), false);
+    }
+
+    private function queuedCommandNames(): array
+    {
+        $names = [];
+        foreach ($this->factory->getQueue() as $command) {
+            $names[] = $command->getName();
+        }
+
+        return $names;
+    }
+
+    private function flush(): void
+    {
+        for ($i = 0; $i < 8; ++$i) {
+            $this->factory->tick();
+        }
+    }
+}
+
+final class RuntimeGuardRootScope extends Scope
+{
+    public function bind(WorkflowContext $context): void
+    {
+        $this->setContext($context);
+    }
+}

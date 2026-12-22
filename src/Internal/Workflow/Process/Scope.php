@@ -72,7 +72,10 @@ class Scope implements CancellationScopeInterface, Destroyable
     private bool $skipInvalidArguments = false;
     private ?\Throwable $cancelReason = null;
     private ?PromiseInterface $awaiting = null;
+
+    /** @var \WeakReference<ScopeContext>|null */
     private ?\WeakReference $releasedScopeContext = null;
+
     private \WeakMap $scopes;
     private \WeakMap $owned;
 
@@ -195,13 +198,19 @@ class Scope implements CancellationScopeInterface, Destroyable
         $this->cancelled = true;
         $this->cancelReason = $reason;
 
-        Facade::usingContext($this->scopeContext(), function () use ($reason): void {
-            foreach ($this->onCancel as $i => $handler) {
-                $this->makeCurrent();
-                unset($this->onCancel[$i]);
-                $handler($reason);
-            }
-        });
+        Awaiter::enterCancelHandlers();
+
+        try {
+            Facade::usingContext($this->scopeContext(), function () use ($reason): void {
+                foreach ($this->onCancel as $i => $handler) {
+                    $this->makeCurrent();
+                    unset($this->onCancel[$i]);
+                    $handler($reason);
+                }
+            });
+        } finally {
+            Awaiter::leaveCancelHandlers();
+        }
     }
 
     /**
@@ -220,6 +229,10 @@ class Scope implements CancellationScopeInterface, Destroyable
             $scope->start($handler(...), EncodedValues::empty(), false);
         } finally {
             Workflow::setCurrentContext($savedContext);
+        }
+
+        if ($scope->closed) {
+            self::rethrowInvalidSuspend($scope);
         }
 
         return $scope;
@@ -443,6 +456,20 @@ class Scope implements CancellationScopeInterface, Destroyable
         return $keys;
     }
 
+    private static function rethrowInvalidSuspend(self $scope): void
+    {
+        $invalidSuspend = null;
+        $scope->catch(static function (\Throwable $e) use (&$invalidSuspend): void {
+            if ($e instanceof InvalidSuspendException) {
+                $invalidSuspend = $e;
+            }
+        });
+
+        if ($invalidSuspend !== null) {
+            throw $invalidSuspend;
+        }
+    }
+
     private function advance(mixed $suspended): void
     {
         $this->skipInvalidArguments = false;
@@ -618,12 +645,26 @@ class Scope implements CancellationScopeInterface, Destroyable
         }
     }
 
+    /**
+     * @psalm-suppress RedundantPropertyInitializationCheck
+     */
     private function scopeContext(): ScopeContext
     {
-        $scopeContext = $this->scopeContext ?? $this->releasedScopeContext?->get();
-        if ($scopeContext === null) {
-            $this->setContext($this->context);
-            $scopeContext = $this->scopeContext;
+        if (isset($this->scopeContext)) {
+            return $this->scopeContext;
+        }
+
+        $scopeContext = $this->releasedScopeContext?->get();
+        if ($scopeContext !== null) {
+            return $scopeContext;
+        }
+
+        $this->setContext($this->context);
+        $scopeContext = $this->scopeContext;
+
+        if ($this->closed && !$this->ownsContext) {
+            $this->releasedScopeContext = \WeakReference::create($scopeContext);
+            unset($this->scopeContext);
         }
 
         return $scopeContext;

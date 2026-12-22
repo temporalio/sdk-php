@@ -29,7 +29,7 @@ class ExceptionInterceptor implements ExceptionInterceptorInterface
      */
     public static function createDefault(): self
     {
-        return new self([\Error::class]);
+        return new self([\Error::class, InvalidSuspendException::class]);
     }
 
     public function isRetryable(\Throwable $e): bool
