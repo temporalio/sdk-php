@@ -69,7 +69,9 @@ final class ScopeChildTeardownTestCase extends TestCase
             self::assertNull($childFailure);
             self::assertNull($rootFailure);
         } finally {
-            $gcWasEnabled and \gc_enable();
+            if ($gcWasEnabled) {
+                \gc_enable();
+            }
         }
     }
 

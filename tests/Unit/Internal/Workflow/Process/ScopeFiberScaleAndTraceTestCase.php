@@ -70,7 +70,9 @@ final class ScopeFiberScaleAndTraceTestCase extends TestCase
             $alive = \array_filter($references, static fn(\WeakReference $ref): bool => $ref->get() !== null);
             self::assertSame([], $alive);
         } finally {
-            $gcWasEnabled and \gc_enable();
+            if ($gcWasEnabled) {
+                \gc_enable();
+            }
         }
     }
 
@@ -101,7 +103,9 @@ final class ScopeFiberScaleAndTraceTestCase extends TestCase
 
             self::assertSame(self::SCOPE_COUNT, $cleanups);
         } finally {
-            $gcWasEnabled and \gc_enable();
+            if ($gcWasEnabled) {
+                \gc_enable();
+            }
         }
     }
 

@@ -17,8 +17,6 @@ use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Workflow;
 
 /**
- * Bridges React promises to workflow Fibers managed by {@see Scope}.
- *
  * @internal
  * @psalm-internal Temporal
  */

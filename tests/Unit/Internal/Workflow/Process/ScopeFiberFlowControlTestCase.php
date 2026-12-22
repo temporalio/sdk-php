@@ -120,7 +120,10 @@ final class ScopeFiberFlowControlTestCase extends TestCase
         $this->flush();
 
         self::assertInstanceOf(InvalidSuspendException::class, $failure);
-        self::assertStringContainsString('string', $failure->getMessage());
+        self::assertSame(
+            'A workflow Fiber suspended with a value of type `string` that is not part of the workflow suspension protocol. This usually means a non-workflow asynchronous API was called inside the workflow body. Use the Temporal workflow API instead.',
+            $failure->getMessage(),
+        );
     }
 
     public function testForeignFiberSuspensionFailsTheScopeWhenItsFinallyBlockSuspends(): void
@@ -452,7 +455,9 @@ final class ScopeFiberFlowControlTestCase extends TestCase
 
             self::assertSame(['grandchild', 'child', 'root'], $torndown);
         } finally {
-            $gcWasEnabled and \gc_enable();
+            if ($gcWasEnabled) {
+                \gc_enable();
+            }
         }
     }
 
@@ -475,7 +480,9 @@ final class ScopeFiberFlowControlTestCase extends TestCase
 
             self::assertNull($caught);
         } finally {
-            $gcWasEnabled and \gc_enable();
+            if ($gcWasEnabled) {
+                \gc_enable();
+            }
         }
     }
 

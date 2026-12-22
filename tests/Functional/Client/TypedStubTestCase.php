@@ -162,7 +162,7 @@ class TypedStubTestCase extends AbstractClient
             $simple->handler('error');
             $this->fail('Expected exception to be thrown');
         } catch (WorkflowFailedException $e) {
-            $this->assertStringContainsString('error from nested workflow action', $e->getPrevious()->getMessage());
+            $this->assertSame('error from nested workflow action', $e->getPrevious()->getOriginalMessage());
         }
     }
 
