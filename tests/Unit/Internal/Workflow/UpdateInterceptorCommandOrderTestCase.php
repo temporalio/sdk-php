@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Temporal\Tests\Unit\Internal\Workflow;
 
 use PHPUnit\Framework\TestCase;
+use Temporal\Activity\ActivityOptions;
 use React\Promise\Deferred;
 use Temporal\DataConverter\DataConverter;
 use Temporal\DataConverter\EncodedValues;
@@ -28,7 +29,7 @@ use Temporal\Workflow\WorkflowMethod;
 
 final class UpdateInterceptorCommandOrderTestCase extends TestCase
 {
-    public function testUpdateInterceptorCodeAfterNextRunsBeforeTheHandlerBody(): void
+    public function testUpdateInterceptorCodeAfterNextRunsAfterAPlainHandlerBody(): void
     {
         $factory = new WorkerFactoryMock(DataConverter::createDefault());
         $services = ServiceContainer::fromWorkerFactory(
@@ -49,9 +50,14 @@ final class UpdateInterceptorCommandOrderTestCase extends TestCase
 
         $updates = $instance->getUpdateDispatcher();
         $updates->addUpdateHandler('update', $workflow->update(...), null, '');
+        $resolver = new Deferred();
+        $result = null;
+        $resolver->promise()->then(static function (mixed $value) use (&$result): void {
+            $result = $value;
+        });
         $updates->findUpdateHandler('update')(
             new UpdateInput('update', 'update-id', $context->getInfo(), EncodedValues::empty(), Header::empty(), false),
-            new Deferred(),
+            $resolver,
         );
         $factory->tick();
 
@@ -59,7 +65,8 @@ final class UpdateInterceptorCommandOrderTestCase extends TestCase
         foreach ($factory->getQueue() as $command) {
             $commands[] = $command->getName();
         }
-        self::assertSame(['UpsertMemo', 'NewTimer'], $commands);
+        self::assertSame(['ExecuteActivity', 'UpsertMemo'], $commands);
+        self::assertSame(43, $result);
     }
 
     protected function tearDown(): void
@@ -75,7 +82,7 @@ final class MemoAfterUpdateInterceptor implements WorkflowInboundCallsIntercepto
     public function handleUpdate(UpdateInput $input, callable $next): mixed
     {
         try {
-            return $next($input);
+            return $next($input) + 1;
         } finally {
             Workflow::upsertMemo(['received' => $input->updateId]);
         }
@@ -93,7 +100,9 @@ final class IdleUpdateWorkflow
 
     public function update(): int
     {
-        Workflow::timer(1);
+        Workflow::newUntypedActivityStub(
+            ActivityOptions::new()->withStartToCloseTimeout(1),
+        )->executeAsync('Activity');
 
         return 42;
     }

@@ -225,7 +225,8 @@ private function helper(): string
 }
 ```
 
-The code after `$next()` in `handleUpdate` runs before the update body, as before.
+A `scoped` OpenTelemetry span in `handleUpdate` stays active while the fiber of the update is suspended.
+In `handleUpdate`, the code after `$next()` runs after the update body, as for a plain handler on master. A migrated generator handler gets the other order.
 
 A suspended Fiber uses about 17 KB of heap and 33 KB of RSS. A suspended generator uses about 0.8 KB.
 Set `memory_limit` and the workflow cache size (`temporal.cache_size` in the RoadRunner config) to match.
