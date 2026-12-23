@@ -93,6 +93,30 @@ final class WorkflowStubTestCase extends TestCase
         $this->workflowStub->signal('signalName');
     }
 
+    public function testCancelMapsServiceErrors(): void
+    {
+        $this->assertServiceErrorsAreMapped(
+            'RequestCancelWorkflowExecution',
+            fn() => $this->workflowStub->cancel(),
+        );
+    }
+
+    public function testTerminateMapsServiceErrors(): void
+    {
+        $this->assertServiceErrorsAreMapped(
+            'TerminateWorkflowExecution',
+            fn() => $this->workflowStub->terminate('reason'),
+        );
+    }
+
+    public function testDescribeMapsServiceErrors(): void
+    {
+        $this->assertServiceErrorsAreMapped(
+            'DescribeWorkflowExecution',
+            fn() => $this->workflowStub->describe(),
+        );
+    }
+
     public function testEmptyHistoryContinuesWaitingForHistoryEvents(): void
     {
         $this->pollHistory(
@@ -245,6 +269,34 @@ final class WorkflowStubTestCase extends TestCase
             ->willReturn(new RequestCancelWorkflowExecutionResponse());
 
         $this->workflowStub->cancel();
+    }
+
+    private function assertServiceErrorsAreMapped(string $rpc, \Closure $call): void
+    {
+        $notFound = self::serviceException(StatusCode::NOT_FOUND);
+        $internal = self::serviceException(StatusCode::INTERNAL);
+        $exceptions = [$notFound, $internal];
+        $this->serviceClient
+            ->expects(static::exactly(2))
+            ->method($rpc)
+            ->willReturnCallback(static function () use (&$exceptions): never {
+                throw \array_shift($exceptions);
+            });
+
+        try {
+            $call();
+            static::fail('WorkflowNotFoundException expected');
+        } catch (WorkflowNotFoundException $e) {
+            static::assertSame($notFound, $e->getPrevious());
+        }
+
+        try {
+            $call();
+            static::fail('WorkflowServiceException expected');
+        } catch (WorkflowServiceException $e) {
+            static::assertSame(WorkflowServiceException::class, $e::class);
+            static::assertSame($internal, $e->getPrevious());
+        }
     }
 
     private function pollHistory(GetWorkflowExecutionHistoryResponse ...$responses): void
