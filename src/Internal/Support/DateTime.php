@@ -16,6 +16,8 @@ use Carbon\CarbonImmutable;
 
 final class DateTime
 {
+    public const RFC3339_MICROSECONDS = 'Y-m-d\TH:i:s.uP';
+
     /**
      * @var string
      */

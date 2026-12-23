@@ -57,7 +57,7 @@ class JsonConverter extends Converter
             $value = match (true) {
                 $value instanceof \stdClass => $value,
                 $value instanceof UuidInterface => $value->toString(),
-                $value instanceof \DateTimeInterface => $value->format(\DateTimeInterface::RFC3339),
+                $value instanceof \DateTimeInterface => $value->format(DateTime::RFC3339_MICROSECONDS),
                 default => $this->marshaller->marshal($value),
             };
         }

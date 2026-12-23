@@ -136,7 +136,7 @@ class ConcurrentWorkflowContextTestCase extends AbstractClient
                 [0m	[{"command":"InvokeQuery","options":{"runId":"$runId","name":"wakeup"},"payloads":"ChkKFwoIZW5jb2RpbmcSC2JpbmFyeS9udWxs"}] {"taskQueue":"default","tickTime":"2021-01-12T15:25:13.3987564Z"}
                 EVENT;
             yield <<<EVENT
-                [0m	[{"payloads":"CjUKFgoIZW5jb2RpbmcSCmpzb24vcGxhaW4SGyIyMDIxLTAxLTEyVDE1OjI1OjE4KzAwOjAwIg=="}]	{"receive": true}
+                [0m	[{"payloads":"CjwKFgoIZW5jb2RpbmcSCmpzb24vcGxhaW4SIiIyMDIxLTAxLTEyVDE1OjI1OjE4LjAwMDAwMCswMDowMCI="}]	{"receive": true}
                 EVENT;
         }
 
