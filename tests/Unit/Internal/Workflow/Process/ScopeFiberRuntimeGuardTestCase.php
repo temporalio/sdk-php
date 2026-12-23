@@ -49,6 +49,9 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
     private const CALLBACK_SUSPENSION = 'Temporal workflow APIs that suspend execution cannot be called inside a promise callback. '
         . 'Use an API that returns a promise, for example an *Async method, '
         . 'or start the code that must wait with Workflow::async().';
+    private const LIBRARY_CALLBACK = 'Temporal workflow APIs that suspend execution cannot be called inside a callback '
+        . 'of a React\\Promise promise. Wrap the promise with Temporal\\Promise::resolve($promise)->then(...), '
+        . 'or start the code that must wait with Workflow::async() inside the callback.';
     private const ENABLE_BLOCKING_CALLBACKS = ' To call it inside a callback of a promise that the SDK returns, '
         . 'set Temporal\\Worker\\FeatureFlags::$allowBlockingPromiseCallbacks to true.';
     private const ON_CANCEL_SUSPENSION = 'Temporal workflow APIs that suspend execution cannot be called inside an onCancel handler. '
@@ -269,7 +272,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         self::assertSame('Attempt to send request to cancelled scope', $this->rootFailure?->getMessage());
     }
 
-    public function testBlockingCallbackOfARawPromiseWaitsInTheFiberThatResolvesIt(): void
+    public function testBlockingCallbackOfARawPromisePanicsTheTask(): void
     {
         $this->startRoot(static function (): void {
             $gate = new Deferred();
@@ -278,7 +281,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         });
         $this->flush();
 
-        self::assertSame([['NewTimer', 3000]], \array_values($this->drainRequests()));
+        self::assertSame([['Panic', self::LIBRARY_CALLBACK]], \array_values($this->drainRequests()));
     }
 
     public function testBlockingCallbackOfAMutexThatAnotherFiberUnlocksRuns(): void
@@ -857,7 +860,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         self::assertSame([['NewTimer', 3000]], \array_values($this->drainRequests()));
     }
 
-    public function testBlockingCallbackOfARawSettledPromiseWaitsInItsFiber(): void
+    public function testBlockingCallbackOfARawSettledPromisePanicsTheTask(): void
     {
         $this->startRoot(static function (): void {
             \React\Promise\resolve(null)->then(static fn() => Workflow::timer(3));
@@ -865,7 +868,10 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         });
         $this->flush();
 
-        self::assertSame([['NewTimer', 3000]], \array_values($this->drainRequests()));
+        self::assertSame(
+            [['Panic', self::LIBRARY_CALLBACK], ['NewTimer', 4000]],
+            \array_values($this->drainRequests()),
+        );
     }
 
     #[DataProvider('readOnlyCallbacksProvider')]
@@ -944,57 +950,6 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         self::assertSame([['Cancel', [$callbackTimer]]], \array_values($this->drainRequests()));
     }
 
-    public function testSecondCallbackOfALibraryPromiseWaitsForTheFirstCallbackThatWaits(): void
-    {
-        $log = [];
-        $this->startRoot(static function () use (&$log): void {
-            $flag = false;
-            $deferred = new Deferred();
-            $deferred->promise()->then(static function () use (&$flag, &$log): void {
-                Workflow::await(static function () use (&$flag): bool {
-                    return $flag;
-                });
-                $log[] = 'first';
-            });
-            $deferred->promise()->then(static function () use (&$flag, &$log): void {
-                $flag = true;
-                $log[] = 'second';
-            });
-            Workflow::async(static fn() => $deferred->resolve(null));
-            Workflow::await(static fn(): bool => false);
-        });
-        $this->flush();
-
-        self::assertSame([], $log);
-        self::assertSame([], $this->drainRequests());
-    }
-
-    public function testSecondResolveOfALibraryDeferredWhileItsCallbackWaitsReachesTheNextCallbacks(): void
-    {
-        $log = [];
-        $this->startRoot(static function () use (&$log): void {
-            $deferred = new Deferred();
-            $deferred->promise()->then(static function (string $value) use (&$log): void {
-                Workflow::timer(3);
-                $log[] = "first:$value";
-            });
-            $deferred->promise()->then(static function (string $value) use (&$log): void {
-                $log[] = "second:$value";
-            });
-            Workflow::async(static fn() => $deferred->resolve('a'));
-            $deferred->resolve('b');
-            $deferred->promise()->then(static function (string $value) use (&$log): void {
-                $log[] = "third:$value";
-            });
-            Workflow::await(static fn(): bool => false);
-        });
-        $this->flush();
-        $this->respond(\array_key_first($this->drainRequests()));
-        $this->flush();
-
-        self::assertSame(['third:b', 'first:a', 'second:a'], $log);
-    }
-
     public function testSdkPromiseIsTheLibraryPromiseWithTheFlagOff(): void
     {
         FeatureFlags::$allowBlockingPromiseCallbacks = false;
@@ -1050,7 +1005,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         $this->flush();
 
         self::assertSame(
-            [['Panic', self::UNMANAGED_SUSPENSION . self::ENABLE_BLOCKING_CALLBACKS]],
+            [['Panic', self::LIBRARY_CALLBACK . self::ENABLE_BLOCKING_CALLBACKS]],
             \array_values($this->drainRequests()),
         );
     }
@@ -1107,12 +1062,137 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         self::assertSame([['Panic', self::ON_CANCEL_SUSPENSION]], \array_values($this->drainRequests()));
     }
 
+    public static function masterCallbackProvider(): iterable
+    {
+        yield 'timer after async' => [
+            static function (): void {
+                Workflow::async(static fn() => 'x')->then(static fn() => Workflow::timer(3));
+            },
+            [['NewTimer', 3000]],
+        ];
+        yield 'activity after async' => [
+            static function (): void {
+                Workflow::async(static fn() => 'x')->then(static fn() => Workflow::newUntypedActivityStub(
+                    ActivityOptions::new()->withStartToCloseTimeout(10),
+                )->execute('B'));
+            },
+            [['ExecuteActivity', 'B']],
+        ];
+        yield 'timer after all' => [
+            static function (): void {
+                Promise::all([Workflow::async(static fn() => 'x')])->then(static fn() => Workflow::timer(3));
+            },
+            [['NewTimer', 3000]],
+        ];
+        yield 'timer in map' => [
+            static function (): void {
+                Promise::map([1, 2], static fn(int $n) => Workflow::timer($n));
+            },
+            [['NewTimer', 1000], ['NewTimer', 2000]],
+        ];
+        yield 'timer after a wrapped deferred' => [
+            static function (): void {
+                $deferred = new Deferred();
+                Promise::resolve($deferred->promise())->then(static fn() => Workflow::timer(3));
+                $deferred->resolve(null);
+                Workflow::async(static fn() => Workflow::timer(5));
+            },
+            [['NewTimer', 3000], ['NewTimer', 5000]],
+        ];
+        yield 'condition after a wrapped deferred' => [
+            static function (): void {
+                $done = false;
+                $deferred = new Deferred();
+                Promise::resolve($deferred->promise())
+                    ->then(static function () use (&$done): void {
+                        Workflow::await(static function () use (&$done): bool {
+                            return $done;
+                        });
+                    })
+                    ->then(static fn() => Workflow::timer(3));
+                $deferred->resolve(null);
+                $done = true;
+                Workflow::async(static fn() => Workflow::timer(5));
+            },
+            [['NewTimer', 5000], ['NewTimer', 3000]],
+        ];
+        yield 'async in a deferred callback' => [
+            static function (): void {
+                $deferred = new Deferred();
+                $deferred->promise()->then(static fn() => Workflow::async(static fn() => Workflow::timer(3)));
+                $deferred->resolve(null);
+                Workflow::async(static fn() => Workflow::timer(5));
+            },
+            [['NewTimer', 3000], ['NewTimer', 5000]],
+        ];
+    }
+
+    public static function ownDeferredCallbackProvider(): iterable
+    {
+        yield 'timer' => [
+            static function (): void {
+                $deferred = new Deferred();
+                $deferred->promise()->then(static fn() => Workflow::timer(3));
+                $deferred->resolve(null);
+                Workflow::async(static fn() => Workflow::timer(5));
+            },
+        ];
+        yield 'condition' => [
+            static function (): void {
+                $done = false;
+                $deferred = new Deferred();
+                $deferred->promise()
+                    ->then(static function () use (&$done): void {
+                        Workflow::await(static function () use (&$done): bool {
+                            return $done;
+                        });
+                    })
+                    ->then(static fn() => Workflow::timer(3));
+                $deferred->resolve(null);
+                $done = true;
+                Workflow::async(static fn() => Workflow::timer(5));
+            },
+        ];
+    }
+
+    public function testBlockingCallOfARawCallbackBehindManyHelperFramesPanicsTheTask(): void
+    {
+        $this->startRoot(static function (): void {
+            $deferred = new Deferred();
+            $deferred->promise()->then(static fn() => self::timerBehindHelperFrames(20));
+            $deferred->resolve(null);
+        });
+        $this->flush();
+
+        self::assertSame([['Panic', self::LIBRARY_CALLBACK]], \array_values($this->drainRequests()));
+    }
+
+    #[DataProvider('masterCallbackProvider')]
+    public function testBlockingCallbackSendsTheCommandsOfMaster(\Closure $body, array $commands): void
+    {
+        $this->startRoot($body);
+        $this->flush();
+
+        self::assertSame($commands, \array_values($this->drainRequests()));
+    }
+
+    #[DataProvider('ownDeferredCallbackProvider')]
+    public function testBlockingCallbackOfAnOwnDeferredPanicsTheTask(\Closure $body): void
+    {
+        $this->startRoot($body);
+        $this->flush();
+
+        self::assertSame(
+            [['Panic', self::LIBRARY_CALLBACK], ['NewTimer', 5000]],
+            \array_values($this->drainRequests()),
+        );
+    }
+
     protected function setUp(): void
     {
         $this->readOnlyCallbacksBackup = FeatureFlags::$readOnlyWorkflowCallbacks;
         $this->propagateCancellationBackup = FeatureFlags::$propagateCancellationToNewScopes;
         $this->allowBlockingPromiseCallbacksBackup = FeatureFlags::$allowBlockingPromiseCallbacks;
-        FeatureFlags::$allowBlockingPromiseCallbacks = true;
         $this->factory = new WorkerFactoryMock(DataConverter::createDefault());
         $services = ServiceContainer::fromWorkerFactory(
             $this->factory,
@@ -1192,6 +1272,16 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         }
 
         return $ids;
+    }
+
+    private static function timerBehindHelperFrames(int $frames): void
+    {
+        if ($frames === 0) {
+            Workflow::timer(3);
+            return;
+        }
+
+        self::timerBehindHelperFrames($frames - 1);
     }
 
     private static function activity(): PromiseInterface

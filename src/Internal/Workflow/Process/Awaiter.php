@@ -27,7 +27,10 @@ final class Awaiter
 {
     private const READ_ONLY = -1;
     private const INLINE_CALLBACK = -2;
-    private const SETTLE = -3;
+    private const CALLBACK_SEARCH_DEPTH = 16;
+    private const LIBRARY_CALLBACK = 'Temporal workflow APIs that suspend execution cannot be called inside a callback '
+        . 'of a React\Promise promise. Wrap the promise with Temporal\Promise::resolve($promise)->then(...), '
+        . 'or start the code that must wait with Workflow::async() inside the callback.';
     private const ENABLE_BLOCKING_CALLBACKS = ' To call it inside a callback of a promise that the SDK returns, '
         . 'set Temporal\Worker\FeatureFlags::$allowBlockingPromiseCallbacks to true.';
 
@@ -103,6 +106,14 @@ final class Awaiter
     public static function assertManaged(): void
     {
         self::assertManagedFiber();
+
+        if (self::isInsideLibraryCallback()) {
+            self::panic(new InvalidSuspendException(
+                FeatureFlags::$allowBlockingPromiseCallbacks
+                    ? self::LIBRARY_CALLBACK
+                    : self::LIBRARY_CALLBACK . self::ENABLE_BLOCKING_CALLBACKS,
+            ));
+        }
     }
 
     public static function isManaged(): bool
@@ -127,11 +138,6 @@ final class Awaiter
         self::$running[] = self::INLINE_CALLBACK;
     }
 
-    public static function enterSettle(): void
-    {
-        self::$running[] = self::SETTLE;
-    }
-
     public static function isReadOnly(): bool
     {
         return \end(self::$running) === self::READ_ONLY;
@@ -139,22 +145,13 @@ final class Awaiter
 
     public static function forbidsCallbackFibers(): bool
     {
-        if (self::$cancelling === []) {
+        if (self::$cancelling === [] || \end(self::$cancellingDepths) !== \count(self::$running)) {
             return false;
         }
 
         $fiber = \Fiber::getCurrent();
-        if (\end(self::$cancelling) !== ($fiber === null ? null : \spl_object_id($fiber))) {
-            return false;
-        }
 
-        foreach (\array_slice(self::$running, (int) \end(self::$cancellingDepths)) as $entry) {
-            if ($entry !== self::SETTLE) {
-                return false;
-            }
-        }
-
-        return true;
+        return \end(self::$cancelling) === ($fiber === null ? null : \spl_object_id($fiber));
     }
 
     public static function leave(): void
@@ -316,6 +313,35 @@ final class Awaiter
         }
 
         throw $error;
+    }
+
+    private static function isInsideLibraryCallback(): bool
+    {
+        $frames = \debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS, self::CALLBACK_SEARCH_DEPTH);
+        $found = self::findLibraryCallback($frames);
+
+        if ($found === null && \count($frames) === self::CALLBACK_SEARCH_DEPTH) {
+            $found = self::findLibraryCallback(\debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS));
+        }
+
+        return $found ?? false;
+    }
+
+    private static function findLibraryCallback(array $frames): ?bool
+    {
+        foreach ($frames as $frame) {
+            $class = $frame['class'] ?? '';
+
+            if ($class === \Fiber::class) {
+                return false;
+            }
+
+            if (\str_starts_with($class, 'React\\Promise\\')) {
+                return true;
+            }
+        }
+
+        return null;
     }
 
     private static function assertManagedFiber(): void

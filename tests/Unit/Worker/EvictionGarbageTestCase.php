@@ -15,7 +15,6 @@ use Temporal\Promise;
 use Temporal\Tests\Unit\AbstractUnit;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
 use Temporal\Tests\Unit\Framework\WorkerMock;
-use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\WorkerFactoryInterface;
 use Temporal\Workflow;
 use Temporal\Workflow\CancellationScopeInterface;
@@ -73,7 +72,6 @@ final class EvictionGarbageTestCase extends AbstractUnit
 
     protected function setUp(): void
     {
-        FeatureFlags::$allowBlockingPromiseCallbacks = true;
         $this->factory = WorkerFactoryMock::create();
         $this->worker = $this->factory->newWorker();
         $this->worker->registerWorkflowObject(new EvictionShapeWorkflow());
@@ -87,7 +85,6 @@ final class EvictionGarbageTestCase extends AbstractUnit
     {
         \gc_enable();
         Workflow::setCurrentContext(null);
-        FeatureFlags::$allowBlockingPromiseCallbacks = false;
 
         parent::tearDown();
     }

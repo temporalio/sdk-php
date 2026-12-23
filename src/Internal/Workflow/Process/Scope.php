@@ -715,20 +715,14 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     private function settle(\Closure $settle): void
     {
-        if (FeatureFlags::$isolateScopeContexts) {
-            $this->makeCurrent();
-        }
-
-        Awaiter::enterSettle();
-        try {
-            $settle();
-        } finally {
-            Awaiter::leave();
-        }
-
         if (!FeatureFlags::$isolateScopeContexts) {
+            $settle();
             $this->makeCurrent();
+            return;
         }
+
+        $this->makeCurrent();
+        $settle();
     }
 
     private function releaseExecutionState(mixed $result): void
