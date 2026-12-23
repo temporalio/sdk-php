@@ -273,11 +273,6 @@ final class ChildWorkflowStub implements ChildWorkflowStubInterface
         }
 
         $this->executionSettled = true;
-        Awaiter::enterSettle();
-        try {
-            $this->execution->reject($error);
-        } finally {
-            Awaiter::leave();
-        }
+        $this->execution->reject($error);
     }
 }
