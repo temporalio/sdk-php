@@ -82,6 +82,7 @@
         <testsuite name="Functional">
             <directory suffix="TestCase.php">tests/Functional</directory>
             <exclude>tests/Functional/TimerOnlyTimeSkipTestCase.php</exclude>
+            <exclude>tests/Functional/UpdateTimeSkipTestCase.php</exclude>
             <exclude>tests/Functional/ChildWorkflowTimeSkipTestCase.php</exclude>
             <exclude>tests/Functional/MockedActivityTimeSkipTestCase.php</exclude>
             <exclude>tests/Functional/DelayedSignalInjectionTestCase.php</exclude>
@@ -103,6 +104,7 @@
             <file>tests/Functional/NestedTimeSkipGuardTestCase.php</file>
             <file>tests/Functional/ClientSideDelayedCallbackMatrixTestCase.php</file>
             <file>tests/Functional/SchedulerWithMockedActivityTestCase.php</file>
+            <file>tests/Functional/UpdateTimeSkipTestCase.php</file>
         </testsuite>
     </testsuites>
     <extensions>

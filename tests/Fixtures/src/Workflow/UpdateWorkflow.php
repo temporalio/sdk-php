@@ -84,6 +84,14 @@ class UpdateWorkflow
     }
 
     #[Workflow\UpdateMethod]
+    public function addNameAfterTimer(string $name, int $seconds): mixed
+    {
+        yield Workflow::timer($seconds);
+        $this->greetings[] = $result = \sprintf('Hello, %s!', $name);
+        return $result;
+    }
+
+    #[Workflow\UpdateMethod]
     public function throwException(string $name): mixed
     {
         throw new \Exception("Test exception with $name");
