@@ -72,22 +72,24 @@ final class WorkflowPromise implements PromiseInterface
 
     public static function callback(callable $callback): callable
     {
-        if (!FeatureFlags::$allowBlockingPromiseCallbacks) {
+        $owner = self::owner();
+
+        if (!FeatureFlags::$allowBlockingPromiseCallbacks || $owner === null) {
             return $callback;
         }
-
-        $owner = self::owner();
 
         return static fn(mixed ...$arguments): mixed => CallbackFiber::run($callback, $arguments, $owner);
     }
 
     public static function onValue(callable $callback): callable
     {
-        if (!FeatureFlags::$allowBlockingPromiseCallbacks) {
+        $owner = self::owner();
+
+        if (!FeatureFlags::$allowBlockingPromiseCallbacks || $owner === null) {
             return $callback;
         }
 
-        return self::byReference($callback, self::owner());
+        return self::byReference($callback, $owner);
     }
 
     public function then(?callable $onFulfilled = null, ?callable $onRejected = null): PromiseInterface
