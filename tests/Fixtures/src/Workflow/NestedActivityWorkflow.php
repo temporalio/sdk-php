@@ -24,7 +24,7 @@ class NestedActivityWorkflow
     #[WorkflowMethod(name: 'NestedActivityWorkflow')]
     public function handler(
         string $input,
-    ) {
+    ): array {
         // typed stub
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,

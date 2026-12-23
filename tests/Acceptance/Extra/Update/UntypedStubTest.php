@@ -260,7 +260,7 @@ class TestWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Extra_Update_UntypedStub")]
-    public function handle()
+    public function handle(): array
     {
         Workflow::await(fn() => $this->exit);
         return $this->awaits;

@@ -41,10 +41,10 @@ class DynamicSignalWithPromisesTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Stability_DynamicSignalWithPromises')]
-    public function handler()
+    public function handler(): int
     {
         $value = 0;
-        Workflow::registerQuery('value', static function () use (&$value) {
+        Workflow::registerQuery('value', static function () use (&$value): int {
             return $value;
         });
 

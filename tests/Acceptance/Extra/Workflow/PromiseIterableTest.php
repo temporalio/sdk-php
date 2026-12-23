@@ -102,7 +102,7 @@ class PromiseIterableTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_PromiseIterable')]
-    public function run(string $operation, string $input)
+    public function run(string $operation, string $input): array|int
     {
         $echo = echoAsync(...);
         $promises = $input === 'generator'
@@ -125,7 +125,7 @@ class TestWorkflow
 class RepeatedKeysWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_PromiseIterable_RepeatedKeys')]
-    public function run()
+    public function run(): array
     {
         $echo = echoAsync(...);
 

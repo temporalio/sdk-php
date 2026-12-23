@@ -100,7 +100,7 @@ class CustomTimer
 
             if (!Workflow::awaitWithTimeout(
                 $sleepInterval,
-                function () {
+                function (): bool {
                     $this->checkContext();
                     return $this->isWakeUpTimeUpdated || $this->isCancelled;
                 },

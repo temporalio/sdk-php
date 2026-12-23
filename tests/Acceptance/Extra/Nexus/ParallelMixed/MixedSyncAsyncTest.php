@@ -98,7 +98,7 @@ class MixedAsyncHandlerWorkflow
     private bool $finished = false;
 
     #[WorkflowMethod(name: 'Extra_Nexus_ParallelMixed_AsyncHandler')]
-    public function handle()
+    public function handle(): string
     {
         Workflow::await(fn(): bool => $this->finished);
         return 'done';
@@ -115,7 +115,7 @@ class MixedAsyncHandlerWorkflow
 class MixedSyncAsyncCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_ParallelMixed_Caller')]
-    public function run(string $endpoint, string $handlerWorkflowId)
+    public function run(string $endpoint, string $handlerWorkflowId): string
     {
         $stub = Workflow::newNexusServiceStub(
             MixedSyncAsyncService::class,

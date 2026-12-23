@@ -29,7 +29,7 @@ class ConcurrentAwaitWithTimeoutOptionsWorkflow
      * @return array{bool, bool} Both awaits are settled by timers.
      */
     #[WorkflowMethod]
-    public function handler(string $first, string $second)
+    public function handler(string $first, string $second): array
     {
         return Workflow::await(Promise::all([
             $this->await($first, 1),

@@ -178,7 +178,7 @@ final class UncancellableExternalHandler implements OperationHandlerInterface
 class TokenCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_ManualToken_TokenCaller')]
-    public function run(string $endpoint, string $input)
+    public function run(string $endpoint, string $input): ?string
     {
         $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
@@ -202,7 +202,7 @@ class CancelCallerWorkflow
     private bool $finished = false;
 
     #[WorkflowMethod(name: 'Extra_Nexus_ManualToken_CancelCaller')]
-    public function run(string $endpoint, string $operation, string $input)
+    public function run(string $endpoint, string $operation, string $input): string
     {
         $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
@@ -213,7 +213,7 @@ class CancelCallerWorkflow
         );
 
         $handle = null;
-        $scope = Workflow::async(static function () use ($stub, $operation, $input, &$handle) {
+        $scope = Workflow::async(static function () use ($stub, $operation, $input, &$handle): void {
             $handle = $stub->start($operation, [$input], 'string');
             $handle->getResult();
         });

@@ -239,7 +239,7 @@ class TestWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Extra_Update_UpdateWithStart")]
-    public function handle()
+    public function handle(): array
     {
         $this->updateStarted or throw new \RuntimeException('Not started with update');
         Workflow::await(fn() => $this->exit);

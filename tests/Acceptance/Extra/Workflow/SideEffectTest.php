@@ -119,7 +119,7 @@ class SideEffectTest extends TestCase
 class MainWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_SideEffect')]
-    public function run()
+    public function run(): array
     {
         Workflow::timer('1 seconds');
 
@@ -178,7 +178,7 @@ class FailedCallbackWorkflow
     private static array $calledWorkflowIds = [];
 
     #[WorkflowMethod('Extra_Workflow_SideEffect_FailedCallback')]
-    public function run()
+    public function run(): string
     {
         $workflowId = Workflow::getInfo()->execution->getID();
 

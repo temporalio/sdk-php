@@ -250,7 +250,7 @@ class WorkerFactory
 class DefaultWorkflow
 {
     #[WorkflowMethod(name: "Extra_Versioning_Deployment_Default")]
-    public function handle()
+    public function handle(): string
     {
         return 'default';
     }
@@ -261,7 +261,7 @@ class PinnedWorkflow
 {
     #[WorkflowMethod(name: "Extra_Versioning_Deployment_Pinned")]
     #[WorkflowVersioningBehavior(VersioningBehavior::Pinned)]
-    public function handle()
+    public function handle(): string
     {
         return 'pinned';
     }
@@ -272,7 +272,7 @@ class DynamicPinnedWorkflow
 {
     #[WorkflowMethod(dynamic: true)]
     #[WorkflowVersioningBehavior(VersioningBehavior::Pinned)]
-    public function handle(ValuesInterface $arguments)
+    public function handle(ValuesInterface $arguments): string
     {
         return 'dynamic';
     }

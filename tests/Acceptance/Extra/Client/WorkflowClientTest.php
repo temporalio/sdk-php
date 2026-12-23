@@ -74,7 +74,7 @@ class FeatureWorkflow
     private string $value = '';
 
     #[WorkflowMethod('Extra_Client_WorkflowClient')]
-    public function run()
+    public function run(): string
     {
         Workflow::await(fn(): bool => $this->value !== '');
         return $this->value;

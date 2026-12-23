@@ -205,7 +205,7 @@ class TestWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Logger_Test_Workflow")]
-    public function handle()
+    public function handle(): bool
     {
         $logger = Workflow::getLogger();
         $logger->info('Workflow execution started');
@@ -231,7 +231,7 @@ class TestWorkflow
     }
 
     #[Workflow\QueryMethod(name: 'logWithContext')]
-    public function logWithContext()
+    public function logWithContext(): string
     {
         $logger = Workflow::getLogger();
         $logger->debug('Log message with context from query', [
@@ -243,7 +243,7 @@ class TestWorkflow
     }
 
     #[Workflow\UpdateMethod(name: 'logMultipleLevels')]
-    public function logMultipleLevels()
+    public function logMultipleLevels(): string
     {
         $logger = Workflow::getLogger();
 

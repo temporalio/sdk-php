@@ -6,7 +6,6 @@ namespace Temporal\Tests\Acceptance\Extra\Workflow\AllHandlersFinished;
 
 use PHPUnit\Framework\Attributes\CoversFunction;
 use PHPUnit\Framework\Attributes\Test;
-use React\Promise\PromiseInterface;
 use Temporal\Client\Update\UpdateHandle;
 use Temporal\Client\WorkflowStubInterface;
 use Temporal\Exception\Client\WorkflowFailedException;
@@ -258,7 +257,7 @@ class TestWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Extra_Workflow_AllHandlersFinished")]
-    public function handle()
+    public function handle(): array
     {
         Workflow::await(
             fn(): bool => \count($this->awaits) > 0 && Workflow::allHandlersFinished(),
@@ -280,7 +279,6 @@ class TestWorkflow
 
     /**
      * @param non-empty-string $name
-     * @return PromiseInterface<mixed>
      */
     #[Workflow\UpdateMethod(name: 'resolve', unfinishedPolicy: Workflow\HandlerUnfinishedPolicy::Abandon)]
     public function resolveFromUpdate(string $name, mixed $value): mixed

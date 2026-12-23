@@ -250,7 +250,7 @@ final class SignedDto
 class FeatureWorkflow
 {
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext')]
-    public function handle(SignedDto $input)
+    public function handle(SignedDto $input): SignedDto
     {
         Workflow::sideEffect(static fn(): SignedDto => new SignedDto($input->value . '-side'));
 
@@ -303,7 +303,7 @@ class FeatureLocalActivity
 class FailingWorkflow
 {
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext_Failure')]
-    public function handle()
+    public function handle(): void
     {
         Workflow::timer(1);
 
@@ -320,7 +320,7 @@ class FailingWorkflow
 class ActivityFailureWorkflow
 {
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext_ActivityFailure')]
-    public function handle()
+    public function handle(): string
     {
         try {
             Workflow::executeActivity(
@@ -363,7 +363,7 @@ class InteractiveWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext_Interactive')]
-    public function handle()
+    public function handle(): ?SignedDto
     {
         Workflow::await(fn(): bool => $this->exit);
 
@@ -402,7 +402,7 @@ class InteractiveWorkflow
 class ContinueAsNewWorkflow
 {
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext_ContinueAsNew')]
-    public function handle(SignedDto $input)
+    public function handle(SignedDto $input): SignedDto
     {
         if (!empty(Workflow::getInfo()->continuedExecutionRunId)) {
             return $input;
@@ -419,7 +419,7 @@ class ContinueAsNewWorkflow
 class MemoWorkflow
 {
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext_Memo')]
-    public function handle()
+    public function handle(): string
     {
         /** @var SignedDto $memo */
         $memo = Workflow::getInfo()->memo['ser-ctx-memo'];
@@ -432,7 +432,7 @@ class MemoWorkflow
 class HeartbeatWorkflow
 {
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext_Heartbeat')]
-    public function handle()
+    public function handle(): SignedDto
     {
         return Workflow::executeActivity(
             'Extra_DataConverter_SerializationContext_Heartbeat.run',

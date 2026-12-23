@@ -22,7 +22,7 @@ class ContinuableWorkflow
     #[WorkflowMethod(name: 'ContinuableWorkflow')]
     public function handler(
         int $generation,
-    ) {
+    ): mixed {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,
             ActivityOptions::new()->withStartToCloseTimeout(5),

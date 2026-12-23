@@ -25,7 +25,7 @@ class AggregatedWorkflowImpl implements AggregatedWorkflow
 
     public function run(
         int $count,
-    ) {
+    ): array {
         Workflow::await(fn() => \count($this->values) === $count);
 
         return $this->values;

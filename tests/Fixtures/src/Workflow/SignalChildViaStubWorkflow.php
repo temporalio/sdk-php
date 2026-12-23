@@ -18,7 +18,7 @@ use Temporal\Workflow\WorkflowMethod;
 class SignalChildViaStubWorkflow
 {
     #[WorkflowMethod(name: 'SignalChildViaStubWorkflow')]
-    public function handler()
+    public function handler(): int
     {
         // typed stub
         $simple = Workflow::newChildWorkflowStub(SimpleSignalledWorkflow::class);

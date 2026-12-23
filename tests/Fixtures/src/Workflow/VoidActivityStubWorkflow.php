@@ -20,7 +20,7 @@ use Temporal\Workflow\WorkflowMethod;
 class VoidActivityStubWorkflow
 {
     #[WorkflowMethod(name: 'VoidActivityStubWorkflow')]
-    public function handler()
+    public function handler(): null
     {
         // typed stub
         $simple = Workflow::newActivityStub(

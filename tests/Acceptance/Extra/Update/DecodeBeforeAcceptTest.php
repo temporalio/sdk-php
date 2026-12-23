@@ -77,7 +77,7 @@ class TestWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: 'Extra_Update_DecodeBeforeAccept')]
-    public function handle()
+    public function handle(): int
     {
         Workflow::await(fn(): bool => $this->exit);
         return $this->sum;

@@ -21,7 +21,7 @@ class UpdateHeadersWorkflow
     private bool $updated = false;
 
     #[WorkflowMethod(name: 'InterceptorUpdateHeadersWorkflow')]
-    public function handler(): mixed
+    public function handler(): array
     {
         Workflow::await(fn() => $this->updated);
 
@@ -37,7 +37,7 @@ class UpdateHeadersWorkflow
     }
 
     #[Workflow\QueryMethod]
-    public function headers(): mixed
+    public function headers(): ?array
     {
         return $this->headers;
     }

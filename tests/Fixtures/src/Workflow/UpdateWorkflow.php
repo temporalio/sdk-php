@@ -26,21 +26,21 @@ class UpdateWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Update.greet")]
-    public function greet()
+    public function greet(): array
     {
         Workflow::await(fn() => $this->exit);
         return $this->greetings;
     }
 
     #[Workflow\UpdateMethod]
-    public function addNameWithoutValidation(string $name): mixed
+    public function addNameWithoutValidation(string $name): string
     {
         $this->greetings[] = $result = \sprintf('Hello, %s!', $name);
         return $result;
     }
 
     #[Workflow\UpdateMethod]
-    public function addName(string $name): mixed
+    public function addName(string $name): string
     {
         $this->greetings[] = $result = \sprintf('Hello, %s!', $name);
         return $result;
@@ -55,7 +55,7 @@ class UpdateWorkflow
     }
 
     #[Workflow\UpdateMethod]
-    public function randomizeName(int $count = 1): mixed
+    public function randomizeName(int $count = 1): array
     {
         for ($i = 0; $i < $count; $i++) {
             $this->greetings[] = Workflow::sideEffect(
@@ -67,7 +67,7 @@ class UpdateWorkflow
     }
 
     #[Workflow\UpdateMethod]
-    public function addNameViaActivity(string $name): mixed
+    public function addNameViaActivity(string $name): string
     {
         $name = Workflow::newActivityStub(
             SimpleActivity::class,
@@ -78,7 +78,7 @@ class UpdateWorkflow
     }
 
     #[Workflow\UpdateMethod]
-    public function throwException(string $name): mixed
+    public function throwException(string $name): void
     {
         throw new \Exception("Test exception with $name");
     }
@@ -91,7 +91,7 @@ class UpdateWorkflow
 
     #[Workflow\UpdateMethod]
     #[Workflow\ReturnType(UuidInterface::class)]
-    public function returnUuid(UuidInterface $datetime)
+    public function returnUuid(UuidInterface $datetime): UuidInterface
     {
         return $datetime;
     }

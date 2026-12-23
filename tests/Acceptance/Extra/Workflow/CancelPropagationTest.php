@@ -129,7 +129,7 @@ class TestWorkflow
     private array $log = [];
 
     #[WorkflowMethod(name: 'Extra_Workflow_CancelPropagation')]
-    public function handle()
+    public function handle(): array
     {
         try {
             Workflow::await(static fn(): bool => false);
@@ -163,7 +163,7 @@ class CleanupOnceWorkflow
     private array $log = [];
 
     #[WorkflowMethod(name: 'Extra_Workflow_CancelOnCloseOnce')]
-    public function handle()
+    public function handle(): array
     {
         try {
             Workflow::await(static fn(): bool => false);
@@ -194,7 +194,7 @@ class CancelOnCancelHookWorkflow
     private array $log = [];
 
     #[WorkflowMethod(name: 'Extra_Workflow_CancelOnCancelHook')]
-    public function start()
+    public function start(): array
     {
         try {
             Workflow::await(static fn(): bool => false);
@@ -218,7 +218,7 @@ class DetachedSurvivesCancelWorkflow
     private array $log = [];
 
     #[WorkflowMethod(name: 'Extra_Workflow_CancelDetachedSurvives')]
-    public function start()
+    public function start(): array
     {
         try {
             Workflow::await(static fn(): bool => false);
@@ -273,7 +273,7 @@ class Issue769Workflow
     private array $log = [];
 
     #[WorkflowMethod(name: 'Extra_Workflow_Issue769')]
-    public function start()
+    public function start(): array
     {
         try {
             Workflow::await(static fn(): bool => false);

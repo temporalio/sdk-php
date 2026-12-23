@@ -27,7 +27,7 @@ class CancelledNestedWorkflow
     }
 
     #[WorkflowMethod(name: 'CancelledNestedWorkflow')]
-    public function handler()
+    public function handler(): string
     {
         $this->status[] = 'begin';
         try {

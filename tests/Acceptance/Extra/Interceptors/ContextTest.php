@@ -100,7 +100,7 @@ class TestWorkflow
     }
 
     #[WorkflowMethod(name: "Extra_Interceptors_Context")]
-    public function handle(string $class)
+    public function handle(string $class): array
     {
         $activityClass = Workflow::executeActivity(
             'Extra_Interceptors_Context.handler',
@@ -134,7 +134,7 @@ class TestFailingWorkflow
     }
 
     #[WorkflowMethod(name: "Extra_Interceptors_Context_Failing")]
-    public function handle(mixed ...$input)
+    public function handle(mixed ...$input): array
     {
         return $input;
     }
@@ -156,7 +156,7 @@ class TestReadonlyConstructorWorkflow
     }
 
     #[WorkflowMethod(name: "Extra_Interceptors_Context_Readonly")]
-    public function handle()
+    public function handle(): bool
     {
         return $this->uuid === null;
     }

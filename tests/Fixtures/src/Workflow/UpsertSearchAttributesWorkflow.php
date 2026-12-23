@@ -18,7 +18,7 @@ use Temporal\Workflow\WorkflowMethod;
 class UpsertSearchAttributesWorkflow
 {
     #[WorkflowMethod]
-    public function handler()
+    public function handler(): string
     {
         Workflow::upsertSearchAttributes(
             [

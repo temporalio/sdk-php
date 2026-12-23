@@ -18,7 +18,7 @@ use Temporal\Workflow\WorkflowMethod;
 class AwaitWithSingleTimeoutWorkflow
 {
     #[WorkflowMethod]
-    public function handler()
+    public function handler(): string
     {
         Workflow::timer(5000);
 

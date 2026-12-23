@@ -81,7 +81,7 @@ class AsyncWorkflowServiceHandler
 class AsyncHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncWorkflow_Handler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
         Workflow::timer(CarbonInterval::milliseconds(50));
         return 'HELLO, ' . \strtoupper($input) . '!';
@@ -92,7 +92,7 @@ class AsyncHandlerWorkflow
 class AsyncCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncWorkflow_Caller')]
-    public function run(string $endpoint, string $input)
+    public function run(string $endpoint, string $input): string
     {
         $stub = Workflow::newNexusServiceStub(
             AsyncWorkflowService::class,

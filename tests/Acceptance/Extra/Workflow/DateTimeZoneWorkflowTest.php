@@ -30,7 +30,7 @@ class DateTimeZoneWorkflowTest extends TestCase
 class MainWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_DateTimeZoneWorkflow')]
-    public function run()
+    public function run(): array
     {
         Workflow::timer('1 seconds');
 

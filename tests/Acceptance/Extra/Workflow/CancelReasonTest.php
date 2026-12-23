@@ -82,7 +82,7 @@ class CancelReasonTest extends TestCase
 class TargetWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Workflow_CancelReasonTarget')]
-    public function handle()
+    public function handle(): string
     {
         try {
             Workflow::await(static fn(): bool => false);
@@ -96,7 +96,7 @@ class TargetWorkflow
 class CancellerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Workflow_CancelReasonCanceller')]
-    public function handle(string $workflowId, string $reason)
+    public function handle(string $workflowId, string $reason): void
     {
         Workflow::newUntypedExternalWorkflowStub(new WorkflowExecution($workflowId))->cancel($reason);
     }

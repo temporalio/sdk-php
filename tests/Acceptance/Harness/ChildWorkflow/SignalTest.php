@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Acceptance\Harness\ChildWorkflow\Signal;
 
 use PHPUnit\Framework\Attributes\Test;
-use React\Promise\PromiseInterface;
 use Temporal\Client\WorkflowStubInterface;
 use Temporal\Tests\Acceptance\App\Attribute\Stub;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -58,9 +57,6 @@ class ChildWorkflow
         return $this->message;
     }
 
-    /**
-     * @return PromiseInterface<null>
-     */
     #[SignalMethod('signal')]
     public function signal(string $message): void
     {

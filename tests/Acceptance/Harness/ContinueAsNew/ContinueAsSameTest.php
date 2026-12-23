@@ -42,7 +42,7 @@ class ContinueAsSameTest extends TestCase
 class FeatureWorkflow
 {
     #[WorkflowMethod('Harness_ContinueAsNew_ContinueAsSame')]
-    public function run(string $input)
+    public function run(string $input): string
     {
         if (!empty(Workflow::getInfo()->continuedExecutionRunId)) {
             return $input;

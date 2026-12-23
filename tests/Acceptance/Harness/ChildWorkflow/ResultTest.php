@@ -36,7 +36,7 @@ class MainWorkflow
 class ChildWorkflow
 {
     #[WorkflowMethod('Harness_ChildWorkflow_Result_Child')]
-    public function run(string $input)
+    public function run(string $input): string
     {
         return $input;
     }

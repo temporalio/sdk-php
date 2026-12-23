@@ -22,7 +22,7 @@ use Temporal\Tests\Activity\SimpleActivity;
 class WorkflowWithSignalledSteps
 {
     #[WorkflowMethod(name: 'WorkflowWithSignalledSteps')]
-    public function handler()
+    public function handler(): int
     {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,
@@ -30,7 +30,7 @@ class WorkflowWithSignalledSteps
         );
 
         $value = 0;
-        Workflow::registerQuery('value', static function () use (&$value) {
+        Workflow::registerQuery('value', static function () use (&$value): int {
             return $value;
         });
 

@@ -25,7 +25,7 @@ class SimpleDTOWorkflow
     #[Workflow\ReturnType(Message::class)]
     public function handler(
         User $user,
-    ) {
+    ): Message|string {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,
             ActivityOptions::new()

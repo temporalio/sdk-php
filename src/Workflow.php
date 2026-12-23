@@ -146,7 +146,7 @@ final class Workflow extends Facade
      *  interface ExampleWorkflowInterface
      *  {
      *      #[WorkflowMethod]
-     *      public function handle(int $first, string $second);
+     *      public function handle(int $first, string $second): void;
      *  }
      * ```
      *
@@ -180,10 +180,10 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // Create the new "group" of executions
-     *      $scope = Workflow::async(function() {
+     *      $scope = Workflow::async(function(): array {
      *          $first = Workflow::async(
      *              fn() => Workflow::executeActivity('first'),
      *          );
@@ -316,7 +316,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      Workflow::await(
      *          Workflow::async(fn() => Workflow::executeActivity('shouldByContinued'))
@@ -333,7 +333,7 @@ final class Workflow extends Facade
      *  private bool $continued = false;
      *
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      Workflow::await(fn() => $this->continued);
      *
@@ -341,7 +341,7 @@ final class Workflow extends Facade
      *  }
      *
      *  #[SignalMethod]
-     *  public function continue()
+     *  public function continue(): void
      *  {
      *      $this->continued = true;
      *  }
@@ -370,7 +370,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // Continue after 42 seconds or when bool "continued" will be true.
      *      Workflow::awaitWithTimeout(42, fn() => $this->continued);
@@ -414,7 +414,7 @@ final class Workflow extends Facade
      * Register a Query handler in the Workflow.
      *
      * ```php
-     * Workflow::registerQuery('query', function(string $argument) {
+     * Workflow::registerQuery('query', function(string $argument): void {
      *     echo sprintf('Executed query "query" with argument "%s"', $argument);
      * });
      * ```
@@ -440,7 +440,7 @@ final class Workflow extends Facade
      * Registers a Signal handler in the Workflow.
      *
      * ```php
-     * Workflow::registerSignal('signal', function(string $argument) {
+     * Workflow::registerSignal('signal', function(string $argument): void {
      *     echo sprintf('Executed signal "signal" with argument "%s"', $argument);
      * });
      * ```
@@ -588,7 +588,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      $version = Workflow::getVersion('new-activity-added', 1, 2);
      *
@@ -616,7 +616,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // ❌ Bad: Each call to workflow, the data will change.
      *      $time = hrtime(true);
@@ -649,7 +649,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // Wait 10 seconds
      *      Workflow::timer(10);
@@ -696,7 +696,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): string
      *  {
      *      return Workflow::continueAsNew('AnyAnotherWorkflow');
      *  }
@@ -727,13 +727,13 @@ final class Workflow extends Facade
      *  interface ExampleWorkflow
      *  {
      *      #[WorkflowMethod]
-     *      public function handle(int $value);
+     *      public function handle(int $value): string;
      *  }
      *
      *  // Workflow::newContinueAsNewStub usage example:
      *
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): string
      *  {
      *      // ExampleWorkflow proxy
      *      $proxy = Workflow::newContinueAsNewStub(ExampleWorkflow::class);
@@ -763,7 +763,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      $result = Workflow::executeChildWorkflow('AnyAnotherWorkflow');
      *
@@ -782,7 +782,7 @@ final class Workflow extends Facade
      *
      *  // Child workflow execution
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      $result = Workflow::executeChildWorkflow(
      *          type: 'ChildWorkflow',
@@ -824,13 +824,13 @@ final class Workflow extends Facade
      *  interface ChildWorkflowExample
      *  {
      *      #[WorkflowMethod]
-     *      public function handle(int $value);
+     *      public function handle(int $value): string;
      *  }
      *
      *  // Workflow::newChildWorkflowStub usage example:
      *
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // ExampleWorkflow proxy
      *      $proxy = Workflow::newChildWorkflowStub(ChildWorkflowExample::class);
@@ -864,7 +864,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // ExampleWorkflow proxy
      *      $workflow = Workflow::newUntypedChildWorkflowStub('WorkflowName');
@@ -881,7 +881,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // ExampleWorkflow proxy
      *      $workflow = Workflow::newUntypedChildWorkflowStub(
@@ -909,7 +909,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler(string $existingWorkflowId)
+     *  public function handler(string $existingWorkflowId): void
      *  {
      *      $externalWorkflow = Workflow::newExternalWorkflowStub(ClassName::class,
      *          new WorkflowExecution($existingWorkflowId)
@@ -937,7 +937,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler(string $existingWorkflowId)
+     *  public function handler(string $existingWorkflowId): void
      *  {
      *      $externalWorkflow = Workflow::newUntypedExternalWorkflowStub(
      *          new WorkflowExecution($existingWorkflowId)
@@ -963,7 +963,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler(string $existingWorkflowId)
+     *  public function handler(string $existingWorkflowId): void
      *  {
      *      $result1 = Workflow::executeActivity('activityName');
      *      $result2 = Workflow::executeActivity('anotherActivityName');
@@ -993,14 +993,14 @@ final class Workflow extends Facade
      *  #[ActivityInterface]
      *  class ExampleActivityClass
      *  {
-     *      public function firstActivity() { ... }
-     *      public function secondActivity() { ... }
-     *      public function thirdActivity() { ... }
+     *      public function firstActivity(): void { ... }
+     *      public function secondActivity(): void { ... }
+     *      public function thirdActivity(): void { ... }
      *  }
      *
      *  // Execution
      *  #[WorkflowMethod]
-     *  public function handler(string $existingWorkflowId)
+     *  public function handler(string $existingWorkflowId): void
      *  {
      *      $activities = Workflow::newActivityStub(ExampleActivityClass::class);
      *
@@ -1030,7 +1030,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler(string $existingWorkflowId)
+     *  public function handler(string $existingWorkflowId): void
      *  {
      *      $options = ActivityOptions::new()
      *          ->withTaskQueue('custom-task-queue')

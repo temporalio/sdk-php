@@ -20,7 +20,7 @@ use Temporal\Tests\Activity\SimpleActivity;
 class CancelledScopeWorkflow
 {
     #[WorkflowMethod(name: 'CancelledScopeWorkflow')]
-    public function handler()
+    public function handler(): string
     {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,

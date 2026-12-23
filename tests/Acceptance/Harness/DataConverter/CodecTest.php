@@ -77,7 +77,7 @@ class CodecTest extends TestCase
 class FeatureWorkflow
 {
     #[WorkflowMethod('Harness_DataConverter_Codec')]
-    public function run(mixed $data)
+    public function run(mixed $data): mixed
     {
         return $data;
     }

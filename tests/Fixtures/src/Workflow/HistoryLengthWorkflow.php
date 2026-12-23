@@ -29,7 +29,7 @@ class HistoryLengthWorkflow
         );
 
         $str = Workflow::sideEffect(
-            static function () use ($input) {
+            static function () use ($input): string {
                 return $input . '-42';
             },
         );

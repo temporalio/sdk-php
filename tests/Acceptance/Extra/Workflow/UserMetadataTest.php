@@ -272,7 +272,7 @@ class TestWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Extra_Workflow_UserMetadata")]
-    public function handle()
+    public function handle(): array
     {
         $timer = Workflow::async(static function (): void {
             Workflow::timer(30, Workflow\TimerOptions::new()->withSummary('test timer summary'));
@@ -288,7 +288,7 @@ class TestWorkflow
     }
 
     #[Workflow\UpdateMethod('await_with_timeout')]
-    public function awaitWithTimeout(string $summary)
+    public function awaitWithTimeout(string $summary): bool
     {
         return Workflow::awaitWithTimeout(
             Workflow\AwaitOptions::new(1)->withTimerOptions(
@@ -299,7 +299,7 @@ class TestWorkflow
     }
 
     #[Workflow\UpdateMethod('start_child')]
-    public function startChild(string $summary, string $details)
+    public function startChild(string $summary, string $details): string
     {
         $stub = Workflow::newUntypedChildWorkflowStub(
             'Extra_Workflow_UserMetadata',
@@ -311,7 +311,7 @@ class TestWorkflow
     }
 
     #[Workflow\UpdateMethod('execute_activity')]
-    public function executeActivity(string $summary)
+    public function executeActivity(string $summary): string
     {
         /** @see TestActivity::execute() */
         return Workflow::executeActivity(
@@ -323,7 +323,7 @@ class TestWorkflow
     }
 
     #[Workflow\UpdateMethod('execute_local_activity')]
-    public function executeLocalActivity(string $summary)
+    public function executeLocalActivity(string $summary): string
     {
         /** @see TestActivity::execute() */
         return Workflow::executeActivity(

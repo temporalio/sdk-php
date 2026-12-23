@@ -63,7 +63,7 @@ class FeatureWorkflow
     }
 
     #[Workflow\UpdateMethod('my_update2')]
-    public function myUpdate2()
+    public function myUpdate2(): string
     {
         Workflow::getUpdateContext() === null and throw new \RuntimeException('Update context should not be null.');
 

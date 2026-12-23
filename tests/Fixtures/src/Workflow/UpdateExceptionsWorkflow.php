@@ -26,7 +26,7 @@ class UpdateExceptionsWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "UpdateExceptionsWorkflow.greet")]
-    public function greet()
+    public function greet(): array
     {
         $received = [];
         while (true) {

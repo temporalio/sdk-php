@@ -24,7 +24,7 @@ class ContinueAsNewNamedArgumentsWorkflow
         bool $bool = false,
         ?string $nullableString = null,
         array $array = [],
-    ) {
+    ): array {
         if ($int > 5) {
             // complete
             return [

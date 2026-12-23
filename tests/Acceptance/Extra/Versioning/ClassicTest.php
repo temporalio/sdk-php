@@ -39,7 +39,7 @@ class ClassicTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: "Extra_Versioning_Classic")]
-    public function handle()
+    public function handle(): string
     {
         $version = Workflow::getVersion('test', Workflow::DEFAULT_VERSION, 2);
 

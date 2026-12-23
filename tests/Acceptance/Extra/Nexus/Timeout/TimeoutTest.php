@@ -100,7 +100,7 @@ class TimeoutServiceHandler
 class SlowHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Timeout_SlowHandler')]
-    public function handle()
+    public function handle(): string
     {
         Workflow::timer(CarbonInterval::seconds(15));
         return 'late';
@@ -111,7 +111,7 @@ class SlowHandlerWorkflow
 class TimeoutCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Timeout_Caller')]
-    public function run(string $endpoint, string $operation)
+    public function run(string $endpoint, string $operation): string
     {
         $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()

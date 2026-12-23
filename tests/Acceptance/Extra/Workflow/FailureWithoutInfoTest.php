@@ -49,7 +49,7 @@ class FailureWithoutInfoTest extends TestCase
 class FailingWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_FailureWithoutInfo_Failing')]
-    public function handle()
+    public function handle(): void
     {
         $failure = new TemporalFailure('exception message');
         $failure->setFailure((new Failure())->setMessage('failure message'));
@@ -62,7 +62,7 @@ class FailingWorkflow
 class ParentWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_FailureWithoutInfo_Parent')]
-    public function handle()
+    public function handle(): array
     {
         try {
             Workflow::newUntypedChildWorkflowStub('Extra_Workflow_FailureWithoutInfo_Failing')->execute();

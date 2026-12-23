@@ -122,7 +122,7 @@ class CancelDetailsTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Workflow_CancelDetails')]
-    public function handle(bool $withDetails)
+    public function handle(bool $withDetails): void
     {
         try {
             Workflow::await(static fn(): bool => false);
@@ -143,7 +143,7 @@ class TestWorkflow
 class WithoutRequestWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Workflow_CancelDetailsWithoutRequest')]
-    public function handle()
+    public function handle(): void
     {
         Workflow::timer(1);
 
@@ -158,7 +158,7 @@ class ActivityParentWorkflow
     private bool $activityStarted = false;
 
     #[WorkflowMethod(name: 'Extra_Workflow_CancelDetailsActivityParent')]
-    public function handle()
+    public function handle(): array
     {
         $activity = Workflow::newActivityStub(
             CancelableActivity::class,
@@ -169,7 +169,7 @@ class ActivityParentWorkflow
                 ->withCancellationType(ActivityCancellationType::WaitCancellationCompleted),
         );
 
-        $scope = Workflow::async(function () use ($activity) {
+        $scope = Workflow::async(function () use ($activity): void {
             try {
                 $activity->cancelWithDetails();
             } catch (ActivityFailure $e) {
@@ -228,7 +228,7 @@ class CancelableActivity
 class UnexpectedActivityCancelWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Workflow_CancelDetailsUnexpectedActivityCancel')]
-    public function handle()
+    public function handle(): array
     {
         $activity = Workflow::newActivityStub(
             CancelableActivity::class,
@@ -259,7 +259,7 @@ class ChildParentWorkflow
     private ?array $result = null;
 
     #[WorkflowMethod(name: 'Extra_Workflow_CancelDetailsChildParent')]
-    public function handle()
+    public function handle(): array
     {
         $child = Workflow::newUntypedChildWorkflowStub(
             'Extra_Workflow_CancelDetails',
@@ -267,7 +267,7 @@ class ChildParentWorkflow
                 ->withChildWorkflowCancellationType(ChildWorkflowCancellationType::WaitCancellationCompleted),
         );
 
-        $scope = Workflow::async(function () use ($child) {
+        $scope = Workflow::async(function () use ($child): void {
             try {
                 $child->execute([true]);
             } catch (ChildWorkflowFailure $e) {

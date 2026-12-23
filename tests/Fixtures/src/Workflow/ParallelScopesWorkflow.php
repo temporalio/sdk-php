@@ -20,18 +20,18 @@ use Temporal\Tests\Activity\SimpleActivity;
 class ParallelScopesWorkflow
 {
     #[WorkflowMethod(name: 'ParallelScopesWorkflow')]
-    public function handler(string $input)
+    public function handler(string $input): string
     {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,
             ActivityOptions::new()->withStartToCloseTimeout(5),
         );
 
-        $a = Workflow::async(static function () use ($simple, $input) {
+        $a = Workflow::async(static function () use ($simple, $input): string {
             return $simple->echo($input);
         });
 
-        $b = Workflow::async(static function () use ($simple, $input) {
+        $b = Workflow::async(static function () use ($simple, $input): string {
             return $simple->lower($input);
         });
 

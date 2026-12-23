@@ -20,7 +20,7 @@ use Temporal\Tests\Activity\SimpleActivity;
 class WorkflowWithSequence
 {
     #[WorkflowMethod(name: 'WorkflowWithSequence')]
-    public function handler()
+    public function handler(): string
     {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,

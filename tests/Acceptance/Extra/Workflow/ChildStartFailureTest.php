@@ -54,7 +54,7 @@ class ChildStartFailureTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_ChildStartFailure')]
-    public function handle(string $call)
+    public function handle(string $call): void
     {
         $type = 'Extra_Workflow_ChildStartFailure_Child';
         $options = ChildWorkflowOptions::new()
@@ -76,7 +76,7 @@ class TestWorkflow
 class ChildWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_ChildStartFailure_Child')]
-    public function handle()
+    public function handle(): void
     {
         Workflow::await(static fn(): bool => false);
     }

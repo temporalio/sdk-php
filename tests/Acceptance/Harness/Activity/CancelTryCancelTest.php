@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Acceptance\Harness\Activity\CancelTryCancel;
 
 use PHPUnit\Framework\Attributes\Test;
-use React\Promise\PromiseInterface;
 use Temporal\Activity;
 use Temporal\Activity\ActivityInterface;
 use Temporal\Activity\ActivityMethod;
@@ -98,7 +97,7 @@ class FeatureWorkflow
     }
 
     #[Workflow\SignalMethod('activity_result')]
-    public function activityResult(string $result)
+    public function activityResult(string $result): void
     {
         $this->result = $result;
     }
@@ -112,11 +111,8 @@ class FeatureActivity
     ) {
     }
 
-    /**
-     * @return PromiseInterface<null>
-     */
     #[ActivityMethod('cancellable_activity')]
-    public function cancellableActivity()
+    public function cancellableActivity(): void
     {
         # Heartbeat every second for a minute
         $result = 'timeout';

@@ -44,7 +44,7 @@ class InheritedRetryOptionsTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Activity_InheritedRetryOptions')]
-    public function handle()
+    public function handle(): RetryOptions
     {
         return Workflow::newActivityStub(
             TestActivity::class,

@@ -21,7 +21,7 @@ class AsyncClosureWorkflow
     private array $result = [];
 
     #[WorkflowMethod]
-    public function handler()
+    public function handler(): string
     {
         $promise = Workflow::async(
             function (): void {

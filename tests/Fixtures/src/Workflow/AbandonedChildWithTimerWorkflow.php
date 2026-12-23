@@ -12,7 +12,7 @@ use Temporal\Workflow\WorkflowMethod;
 class AbandonedChildWithTimerWorkflow
 {
     #[WorkflowMethod('abandoned_workflow')]
-    public function wait(int $timeoutInSeconds)
+    public function wait(int $timeoutInSeconds): string
     {
         Workflow::timer($timeoutInSeconds);
         return 'Hello from child';

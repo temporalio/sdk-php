@@ -21,7 +21,7 @@ class SimpleUuidWorkflow
 {
     #[WorkflowMethod(name: 'SimpleUuidWorkflow')]
     #[Workflow\ReturnType(UuidInterface::class)]
-    public function handler(UuidInterface $uuid)
+    public function handler(UuidInterface $uuid): UuidInterface
     {
         // Side effect
         $seUuid = Workflow::sideEffect(static fn(): UuidInterface => Uuid::uuid4());

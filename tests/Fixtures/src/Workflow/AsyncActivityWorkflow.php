@@ -22,7 +22,7 @@ use Temporal\Tests\Activity\SimpleActivity;
 class AsyncActivityWorkflow
 {
     #[WorkflowMethod(name: 'AsyncActivityWorkflow')]
-    public function handler()
+    public function handler(): string
     {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,

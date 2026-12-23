@@ -27,7 +27,7 @@ class CancelSignaledChildWorkflow
     }
 
     #[WorkflowMethod(name: 'CancelSignaledChildWorkflow')]
-    public function handler()
+    public function handler(): int|string
     {
         // typed stub
         $simple = Workflow::newChildWorkflowStub(SimpleSignaledWorkflow::class);
@@ -38,7 +38,7 @@ class CancelSignaledChildWorkflow
 
         // start execution
         $scope = Workflow::async(
-            function () use ($simple, $waitSignaled) {
+            function () use ($simple, $waitSignaled): int {
                 $call = Workflow::async(static fn() => $simple->handler());
                 $this->status[] = 'child started';
 

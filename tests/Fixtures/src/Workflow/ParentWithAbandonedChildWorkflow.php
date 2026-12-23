@@ -13,7 +13,7 @@ use Temporal\Workflow\WorkflowMethod;
 class ParentWithAbandonedChildWorkflow
 {
     #[WorkflowMethod]
-    public function start(int $childTimeoutInSeconds, bool $shouldWaitForChild)
+    public function start(int $childTimeoutInSeconds, bool $shouldWaitForChild): string
     {
         $child = Workflow::newUntypedChildWorkflowStub(
             'abandoned_workflow',

@@ -19,7 +19,7 @@ use Temporal\Workflow\WorkflowMethod;
 class ComplexExceptionalWorkflow
 {
     #[WorkflowMethod(name: 'ComplexExceptionalWorkflow')]
-    public function handler()
+    public function handler(): void
     {
         $child = Workflow::newChildWorkflowStub(
             ExceptionalActivityWorkflow::class,
@@ -28,6 +28,6 @@ class ComplexExceptionalWorkflow
             ),
         );
 
-        return $child->handler();
+        $child->handler();
     }
 }

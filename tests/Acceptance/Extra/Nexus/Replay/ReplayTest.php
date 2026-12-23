@@ -191,7 +191,7 @@ class ReplayAsyncHandlerWorkflow
     private bool $finished = false;
 
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_AsyncHandler')]
-    public function handle()
+    public function handle(): string
     {
         Workflow::await(fn(): bool => $this->finished);
         return 'done';
@@ -208,7 +208,7 @@ class ReplayAsyncHandlerWorkflow
 class ReplaySyncCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_SyncCaller')]
-    public function run(string $endpoint, string $name)
+    public function run(string $endpoint, string $name): string
     {
         Workflow::timer(CarbonInterval::milliseconds(50));
 
@@ -226,7 +226,7 @@ class ReplaySyncCallerWorkflow
 class ReplayAsyncCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_AsyncCaller')]
-    public function run(string $endpoint, string $handlerWorkflowId)
+    public function run(string $endpoint, string $handlerWorkflowId): string
     {
         $stub = Workflow::newNexusServiceStub(
             ReplayAsyncService::class,
@@ -262,7 +262,7 @@ class ReplayCancelServiceHandler
 class ReplayCancelHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_CancelHandler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
         Workflow::timer(CarbonInterval::seconds(30));
         return "completed:{$input}";
@@ -273,7 +273,7 @@ class ReplayCancelHandlerWorkflow
 class ReplayCancelCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_CancelCaller')]
-    public function run(string $endpoint, string $input)
+    public function run(string $endpoint, string $input): string
     {
         $stub = Workflow::newNexusServiceStub(
             ReplayCancelService::class,

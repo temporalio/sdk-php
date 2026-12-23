@@ -18,7 +18,7 @@ use Temporal\Workflow\WorkflowMethod;
 class DetachedScopeWorkflow
 {
     #[WorkflowMethod]
-    public function handler()
+    public function handler(): string
     {
         Workflow::asyncDetached(
             static function (): void {

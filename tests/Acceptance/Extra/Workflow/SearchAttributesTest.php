@@ -183,7 +183,7 @@ class TestWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Extra_Workflow_SearchAttributes")]
-    public function handle()
+    public function handle(): ?array
     {
         Workflow::await(
             fn(): bool => $this->exit,

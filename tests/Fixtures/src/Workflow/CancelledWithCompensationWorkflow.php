@@ -29,7 +29,7 @@ class CancelledWithCompensationWorkflow
     }
 
     #[WorkflowMethod(name: 'CancelledWithCompensationWorkflow')]
-    public function handler()
+    public function handler(): string
     {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,
@@ -60,7 +60,7 @@ class CancelledWithCompensationWorkflow
             }
 
             $scope = Workflow::asyncDetached(
-                function () use ($simple) {
+                function () use ($simple): string {
                     $this->status[] = 'START rollback';
 
                     $second = $simple->echo('rollback');

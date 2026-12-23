@@ -61,7 +61,7 @@ class JsonTest extends TestCase
 class FeatureWorkflow
 {
     #[WorkflowMethod('Harness_DataConverter_Json')]
-    public function run(object $data)
+    public function run(object $data): object
     {
         return $data;
     }

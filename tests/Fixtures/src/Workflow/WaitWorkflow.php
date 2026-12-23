@@ -31,7 +31,7 @@ class WaitWorkflow
     }
 
     #[WorkflowMethod(name: 'WaitWorkflow')]
-    public function run()
+    public function run(): string
     {
         Workflow::await(fn() => $this->ready);
 

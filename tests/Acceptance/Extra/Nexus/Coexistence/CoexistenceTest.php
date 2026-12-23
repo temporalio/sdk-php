@@ -58,7 +58,7 @@ class CoexistenceActivity
 class CoexistenceWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Coexistence_Wf')]
-    public function run()
+    public function run(): string
     {
         $activity = Workflow::newActivityStub(
             CoexistenceActivity::class,

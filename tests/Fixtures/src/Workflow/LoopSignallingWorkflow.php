@@ -20,7 +20,7 @@ class LoopSignallingWorkflow
     public function run(
         Workflow\WorkflowExecution $execution,
         bool $truncateRunID = false,
-    ) {
+    ): string {
         if ($truncateRunID) {
             $execution = new Workflow\WorkflowExecution($execution->getID());
         }

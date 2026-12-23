@@ -28,7 +28,7 @@ class WorkflowBTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: "Workflow")]
-    public function handle()
+    public function handle(): int
     {
         return 24;
     }

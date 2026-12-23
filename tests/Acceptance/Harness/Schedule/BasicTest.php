@@ -137,7 +137,7 @@ class BasicTest extends TestCase
 class FeatureWorkflow
 {
     #[WorkflowMethod('Harness_Schedule_Basic')]
-    public function run(string $arg)
+    public function run(string $arg): string
     {
         return $arg;
     }

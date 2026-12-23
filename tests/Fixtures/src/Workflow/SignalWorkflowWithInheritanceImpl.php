@@ -22,7 +22,7 @@ class SignalWorkflowWithInheritanceImpl implements SignalledWorkflowWithInherita
         $this->values[] = $value;
     }
 
-    public function run(int $count)
+    public function run(int $count): array
     {
         Workflow::await(fn() => \count($this->values) === $count);
 

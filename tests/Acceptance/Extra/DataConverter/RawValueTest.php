@@ -36,7 +36,7 @@ class RawValueTest extends TestCase
 class FeatureWorkflow
 {
     #[WorkflowMethod('Extra_DataConverter_RawValue')]
-    public function run()
+    public function run(): RawValue
     {
         $rawValue = new RawValue(new Payload(['data' => 'hello world']));
 

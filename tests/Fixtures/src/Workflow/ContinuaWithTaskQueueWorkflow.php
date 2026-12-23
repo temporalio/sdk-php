@@ -22,7 +22,7 @@ class ContinuaWithTaskQueueWorkflow
     #[WorkflowMethod(name: 'ContinuaWithTaskQueueWorkflow')]
     public function handler(
         int $generation,
-    ) {
+    ): string {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,
             ActivityOptions::new()->withStartToCloseTimeout(5),

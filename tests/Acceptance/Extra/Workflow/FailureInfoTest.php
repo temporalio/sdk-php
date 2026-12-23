@@ -51,7 +51,7 @@ class FailureInfoTest extends TestCase
 class TimeoutWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_FailureInfo_Timeout')]
-    public function handle()
+    public function handle(): void
     {
         throw new TimeoutFailure('Timeout', EncodedValues::empty(), TimeoutType::TIMEOUT_TYPE_HEARTBEAT);
     }
@@ -61,7 +61,7 @@ class TimeoutWorkflow
 class ServerWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_FailureInfo_Server')]
-    public function handle()
+    public function handle(): void
     {
         throw new ServerFailure('Server failure', true);
     }

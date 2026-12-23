@@ -194,7 +194,7 @@ class InitWorkflow
 class ActivityWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Workflow_VariadicArguments_Activity')]
-    public function handle()
+    public function handle(): array
     {
         return Workflow::newActivityStub(
             TestActivity::class,
@@ -243,7 +243,7 @@ class HandlersWorkflow
     }
 
     #[WorkflowMethod(name: 'Extra_Workflow_VariadicArguments_Handlers')]
-    public function handle()
+    public function handle(): array
     {
         Workflow::await(fn(): bool => $this->exit);
 

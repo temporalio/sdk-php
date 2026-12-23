@@ -19,7 +19,7 @@ use Temporal\Workflow\WorkflowMethod;
 class RuntimeSignalWorkflow
 {
     #[WorkflowMethod]
-    public function handler()
+    public function handler(): int
     {
         $wait1 = new Deferred();
         $wait2 = new Deferred();

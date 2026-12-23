@@ -94,7 +94,7 @@ class BinaryTest extends TestCase
 class FeatureWorkflow
 {
     #[WorkflowMethod('Harness_DataConverter_Binary')]
-    public function run(Bytes $data)
+    public function run(Bytes $data): Bytes
     {
         return $data;
     }

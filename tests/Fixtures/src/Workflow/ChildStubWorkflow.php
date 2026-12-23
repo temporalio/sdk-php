@@ -20,7 +20,7 @@ class ChildStubWorkflow
     #[WorkflowMethod(name: 'ChildStubWorkflow')]
     public function handler(
         string $input,
-    ) {
+    ): array {
         // typed stub
         $simple = Workflow::newChildWorkflowStub(SimpleWorkflow::class);
 

@@ -73,7 +73,7 @@ class PriorityTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: "Extra_Workflow_Priority")]
-    public function handle(bool $runChild = false)
+    public function handle(bool $runChild = false): array
     {
         $activity = Workflow::executeActivity(
             'Extra_Workflow_Priority.handler',

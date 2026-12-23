@@ -18,7 +18,7 @@ use Temporal\Workflow\WorkflowMethod;
 class AwaitWithTimeoutWorkflow
 {
     #[WorkflowMethod]
-    public function handler()
+    public function handler(): string
     {
         Workflow::awaitWithTimeout(
             999,

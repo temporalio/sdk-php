@@ -58,7 +58,7 @@ class MalformedOptionsTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Workflow_MalformedOptions')]
-    public function handle()
+    public function handle(): mixed
     {
         return Workflow::executeActivity(
             'any-activity',

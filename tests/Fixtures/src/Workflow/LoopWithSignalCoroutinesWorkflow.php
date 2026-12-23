@@ -48,7 +48,7 @@ class LoopWithSignalCoroutinesWorkflow
     #[WorkflowMethod(name: 'LoopWithSignalCoroutinesWorkflow')]
     public function run(
         int $count,
-    ) {
+    ): array {
         while (true) {
             Workflow::await(fn() => $this->values !== []);
             $value = \array_shift($this->values);

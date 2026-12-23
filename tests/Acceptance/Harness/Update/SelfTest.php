@@ -46,7 +46,7 @@ class FeatureWorkflow
     }
 
     #[Workflow\UpdateMethod('my_update')]
-    public function myUpdate()
+    public function myUpdate(): void
     {
         $this->done = true;
     }

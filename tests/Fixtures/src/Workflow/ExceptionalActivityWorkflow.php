@@ -21,7 +21,7 @@ use Temporal\Workflow\WorkflowMethod;
 class ExceptionalActivityWorkflow
 {
     #[WorkflowMethod(name: 'ExceptionalActivityWorkflow')]
-    public function handler()
+    public function handler(): void
     {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,
@@ -31,6 +31,6 @@ class ExceptionalActivityWorkflow
                 ),
         );
 
-        return $simple->fail();
+        $simple->fail();
     }
 }

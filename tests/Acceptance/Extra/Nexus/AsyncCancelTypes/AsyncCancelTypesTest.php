@@ -142,7 +142,7 @@ class CancelTypesServiceHandler
 class LongRunningHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncCancelTypes_LongHandler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
         try {
             Workflow::timer(CarbonInterval::seconds(30));
@@ -177,7 +177,7 @@ class AbandonServiceHandler
 class AbandonHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncCancelTypes_AbandonHandler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
         Workflow::timer(CarbonInterval::seconds(5));
         return "completed:{$input}";
@@ -188,7 +188,7 @@ class AbandonHandlerWorkflow
 class CancelTypesCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncCancelTypes_Caller')]
-    public function run(string $endpoint, string $scenario)
+    public function run(string $endpoint, string $scenario): string
     {
         [$cancelType, $service, $operation] = $this->resolveScenario($scenario);
 

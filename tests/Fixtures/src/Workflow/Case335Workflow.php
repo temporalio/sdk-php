@@ -32,7 +32,7 @@ class Case335Workflow
     }
 
     #[WorkflowMethod('case335_workflow')]
-    public function run()
+    public function run(): bool
     {
         Workflow::await(fn() => $this->exit);
         return $this->timerRun;

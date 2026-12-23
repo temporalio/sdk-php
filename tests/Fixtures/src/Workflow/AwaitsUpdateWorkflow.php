@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Workflow;
 
-use React\Promise\PromiseInterface;
 use Temporal\Internal\Support\DateInterval;
 use Temporal\Workflow;
 use Temporal\Workflow\WorkflowInterface;
@@ -24,7 +23,7 @@ class AwaitsUpdateWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "AwaitsUpdate.greet")]
-    public function greet()
+    public function greet(): array
     {
         Workflow::await(fn() => $this->exit);
         return $this->awaits;
@@ -49,7 +48,6 @@ class AwaitsUpdateWorkflow
 
     /**
      * @param non-empty-string $name
-     * @return PromiseInterface<bool>
      */
     #[Workflow\UpdateMethod(name: 'awaitWithTimeout')]
     public function addWithTimeout(string $name, string|int $timeout, mixed $value): mixed

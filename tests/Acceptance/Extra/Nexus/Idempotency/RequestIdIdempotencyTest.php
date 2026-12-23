@@ -93,7 +93,7 @@ class IdempotentWorkflowServiceHandler
 class IdempotentHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Idempotency_Handler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
         Workflow::timer(CarbonInterval::seconds(3));
         return 'done:' . $input;

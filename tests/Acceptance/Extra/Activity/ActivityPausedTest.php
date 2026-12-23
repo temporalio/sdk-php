@@ -60,7 +60,7 @@ class ActivityPausedTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: "Extra_Activity_ActivityPaused")]
-    public function handle()
+    public function handle(): string
     {
         $stub = Workflow::newUntypedActivityStub(
             Activity\ActivityOptions::new()

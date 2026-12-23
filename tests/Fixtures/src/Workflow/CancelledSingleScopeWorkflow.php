@@ -29,7 +29,7 @@ class CancelledSingleScopeWorkflow
     }
 
     #[WorkflowMethod(name: 'CancelledSingleScopeWorkflow')]
-    public function handler()
+    public function handler(): string
     {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,

@@ -22,7 +22,7 @@ class ActivityStubWorkflow
     #[WorkflowMethod(name: 'ActivityStubWorkflow')]
     public function handler(
         string $input,
-    ) {
+    ): array {
         // typed stub
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,

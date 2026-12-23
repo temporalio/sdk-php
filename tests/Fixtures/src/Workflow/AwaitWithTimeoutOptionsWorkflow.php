@@ -29,7 +29,7 @@ class AwaitWithTimeoutOptionsWorkflow
      * @return bool FALSE because of the timeout.
      */
     #[WorkflowMethod]
-    public function handler(?string $summary = null, int $timeout = 1, bool $useAwaitOptions = true)
+    public function handler(?string $summary = null, int $timeout = 1, bool $useAwaitOptions = true): bool
     {
         $intervalOrOptions = $useAwaitOptions
             ? AwaitOptions::new($timeout)->withTimerOptions(

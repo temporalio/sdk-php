@@ -74,7 +74,7 @@ class CancelAfterCompleteServiceHandler
 class CancelAfterCompleteHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Cancel_AfterComplete_Handler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
         Workflow::timer(CarbonInterval::milliseconds(50));
         return "completed:{$input}";
@@ -85,7 +85,7 @@ class CancelAfterCompleteHandlerWorkflow
 class CancelAfterCompleteCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Cancel_AfterComplete_Caller')]
-    public function run(string $endpoint, string $input)
+    public function run(string $endpoint, string $input): string
     {
         $stub = Workflow::newNexusServiceStub(
             CancelAfterCompleteService::class,

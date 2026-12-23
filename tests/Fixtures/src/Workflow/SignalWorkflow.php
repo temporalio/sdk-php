@@ -23,7 +23,7 @@ class SignalWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Signal.greet")]
-    public function greet()
+    public function greet(): array
     {
         $received = [];
         while (true) {

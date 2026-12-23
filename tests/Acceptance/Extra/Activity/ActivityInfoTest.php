@@ -39,14 +39,14 @@ class TestWorkflow
     public const ARG_RETRY_OPTIONS = 'retryPolicy';
 
     #[WorkflowMethod(name: "Extra_Activity_ActivityInfo")]
-    public function handle(string $arg)
+    public function handle(string $arg): RetryOptions
     {
         return match ($arg) {
             self::ARG_RETRY_OPTIONS => $this->getRetryOptions(),
         };
     }
 
-    private function getRetryOptions(): mixed
+    private function getRetryOptions(): RetryOptions
     {
         return Workflow::newActivityStub(
             TestActivity::class,
@@ -68,7 +68,7 @@ class TestWorkflow
 class TestActivity
 {
     #[Activity\ActivityMethod]
-    public function retryOptions()
+    public function retryOptions(): RetryOptions
     {
         return Activity::getInfo()->retryOptions;
     }

@@ -33,7 +33,7 @@ class QueryWorkflow
     }
 
     #[WorkflowMethod]
-    public function handler()
+    public function handler(): int
     {
         // collect signals during one second
         Workflow::timer(1);

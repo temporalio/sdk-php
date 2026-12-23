@@ -28,7 +28,7 @@ class CancelledMidflightWorkflow
     }
 
     #[WorkflowMethod(name: 'CancelledMidflightWorkflow')]
-    public function handler()
+    public function handler(): string
     {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,

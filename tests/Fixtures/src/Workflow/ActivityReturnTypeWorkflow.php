@@ -20,7 +20,7 @@ use Temporal\Workflow\WorkflowMethod;
 class ActivityReturnTypeWorkflow
 {
     #[WorkflowMethod]
-    public function handler()
+    public function handler(): int
     {
         // typed stub
         $act = Workflow::newActivityStub(

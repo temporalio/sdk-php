@@ -292,7 +292,7 @@ class InterceptorCancelServiceHandler
 class CancelHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Interceptor_CancelHandler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
         try {
             Workflow::timer(CarbonInterval::seconds(30));
@@ -307,7 +307,7 @@ class CancelHandlerWorkflow
 class CancelCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Interceptor_CancelCaller')]
-    public function run(string $endpoint, string $handlerWorkflowId)
+    public function run(string $endpoint, string $handlerWorkflowId): string
     {
         $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
@@ -343,7 +343,7 @@ class CancelCallerWorkflow
 class OutboundCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Interceptor_OutboundCaller')]
-    public function run(string $endpoint)
+    public function run(string $endpoint): array
     {
         $options = NexusOperationOptions::new()
             ->withEndpoint($endpoint)

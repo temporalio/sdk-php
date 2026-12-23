@@ -90,7 +90,7 @@ class CancelPropagationServiceHandler
 class CancelPropagationHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_ParallelCancel_Handler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
         Workflow::timer(CarbonInterval::seconds(45));
         return "completed:{$input}";
@@ -101,7 +101,7 @@ class CancelPropagationHandlerWorkflow
 class CancelPropagationCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_ParallelCancel_Caller')]
-    public function run(string $endpoint)
+    public function run(string $endpoint): string
     {
         $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
