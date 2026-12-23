@@ -18,6 +18,8 @@ use Temporal\Activity\ActivityMethod;
 #[ActivityInterface]
 class ActivityNamesDuplication
 {
+    /** @ActivityMethod */
+    #[ActivityMethod]
     public function a()
     {
     }

@@ -5,7 +5,6 @@ declare(strict_types=1);
 use Temporal\Testing\Environment;
 use Temporal\Testing\SystemInfo;
 use Temporal\Tests\SearchAttributeTestInvoker;
-use Temporal\Worker\FeatureFlags;
 
 $rootDir = \dirname(__DIR__, 2);
 $configDir = $rootDir . '/tests/Functional';
@@ -37,6 +36,3 @@ $environment->startRoadRunner(
 );
 
 \register_shutdown_function(static fn() => $environment->stop());
-
-// Default feature flags
-FeatureFlags::$warnOnWorkflowUnfinishedHandlers = false;

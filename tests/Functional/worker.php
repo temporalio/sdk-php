@@ -9,14 +9,10 @@ use Temporal\Testing\WorkerFactory;
 use Temporal\Tests\Fixtures\PipelineProvider;
 use Temporal\Tests\Interceptor\HeaderChanger;
 use Temporal\Tests\Interceptor\InterceptorCallsCounter;
-use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\WorkerInterface;
 
 require __DIR__ . '/../../vendor/autoload.php';
 chdir(__DIR__ . '/../../');
-
-// Default feature flags
-FeatureFlags::$warnOnWorkflowUnfinishedHandlers = false;
 
 /**
  * @param non-empty-string $dir

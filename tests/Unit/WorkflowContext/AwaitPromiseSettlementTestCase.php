@@ -7,7 +7,6 @@ namespace Temporal\Tests\Unit\WorkflowContext;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
 use Temporal\Tests\Unit\Framework\WorkerMock;
 use Temporal\Tests\Unit\AbstractUnit;
-use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\WorkerFactoryInterface;
 use Temporal\Worker\WorkerInterface;
 use Temporal\Workflow;
@@ -21,22 +20,13 @@ final class AwaitPromiseSettlementTestCase extends AbstractUnit
     private WorkerFactoryInterface $factory;
     /** @var WorkerMock|WorkerInterface */
     private $worker;
-    private bool $flagBackup;
 
     protected function setUp(): void
     {
-        $this->flagBackup = FeatureFlags::$settleAwaitOnFirstSettledCondition;
         $this->factory = WorkerFactoryMock::create();
         $this->worker = $this->factory->newWorker();
 
         parent::setUp();
-    }
-
-    protected function tearDown(): void
-    {
-        FeatureFlags::$settleAwaitOnFirstSettledCondition = $this->flagBackup;
-
-        parent::tearDown();
     }
 
     public function testClosureFalseTimesOut(): void
@@ -157,31 +147,34 @@ final class AwaitPromiseSettlementTestCase extends AbstractUnit
         $this->factory->run($this->worker);
     }
 
-    public function testRejectedConditionPropagatesWhenFlagEnabled(): void
+    public function testRejectedConditionPropagates(): void
     {
-        FeatureFlags::$settleAwaitOnFirstSettledCondition = true;
         $this->addToAssertionCount(1);
-        $this->registerRejectingAwaitWithTimeoutWorkflow();
+        $this->worker->registerWorkflowObject(
+            new
+            #[Workflow\WorkflowInterface]
+            class {
+                #[WorkflowMethod(name: 'AwaitPromiseWorkflow')]
+                public function handler(): iterable
+                {
+                    try {
+                        $result = yield Workflow::awaitWithTimeout(5, reject(new \RuntimeException('boom')));
+                    } catch (\Throwable) {
+                        return 'THREW';
+                    }
+
+                    return 'RESULT:' . \var_export($result, true);
+                }
+            }
+        );
 
         $this->worker->runWorkflow('AwaitPromiseWorkflow');
         $this->worker->assertWorkflowReturns('THREW');
         $this->factory->run($this->worker);
     }
 
-    public function testRejectedConditionIsIgnoredWhenFlagDisabled(): void
+    public function testMultiConditionRejectPropagates(): void
     {
-        FeatureFlags::$settleAwaitOnFirstSettledCondition = false;
-        $this->addToAssertionCount(1);
-        $this->registerRejectingAwaitWithTimeoutWorkflow();
-
-        $this->worker->runWorkflow('AwaitPromiseWorkflow');
-        $this->worker->assertWorkflowReturns('RESULT:false');
-        $this->factory->run($this->worker);
-    }
-
-    public function testMultiConditionRejectPropagatesWhenFlagEnabled(): void
-    {
-        FeatureFlags::$settleAwaitOnFirstSettledCondition = true;
         $this->addToAssertionCount(1);
         $this->worker->registerWorkflowObject(
             new
@@ -208,26 +201,5 @@ final class AwaitPromiseSettlementTestCase extends AbstractUnit
         $this->worker->runWorkflow('AwaitPromiseWorkflow');
         $this->worker->assertWorkflowReturns('THREW');
         $this->factory->run($this->worker);
-    }
-
-    private function registerRejectingAwaitWithTimeoutWorkflow(): void
-    {
-        $this->worker->registerWorkflowObject(
-            new
-            #[Workflow\WorkflowInterface]
-            class {
-                #[WorkflowMethod(name: 'AwaitPromiseWorkflow')]
-                public function handler(): iterable
-                {
-                    try {
-                        $result = yield Workflow::awaitWithTimeout(5, reject(new \RuntimeException('boom')));
-                    } catch (\Throwable) {
-                        return 'THREW';
-                    }
-
-                    return 'RESULT:' . \var_export($result, true);
-                }
-            }
-        );
     }
 }

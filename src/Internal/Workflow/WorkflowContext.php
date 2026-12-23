@@ -79,7 +79,6 @@ use Temporal\Internal\Transport\Request\UpsertSearchAttributes;
 use Temporal\Internal\Transport\Request\UpsertTypedSearchAttributes;
 use Temporal\Internal\Workflow\Process\HandlerState;
 use Temporal\Promise;
-use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\Transport\Command\RequestInterface;
 use Temporal\Workflow;
 use Temporal\Workflow\ActivityStubInterface;
@@ -218,7 +217,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
      */
     public function runReadOnly(callable $callback): mixed
     {
-        if ($this->inReadOnlyCallback || !FeatureFlags::$readOnlyWorkflowCallbacks) {
+        if ($this->inReadOnlyCallback) {
             return $callback();
         }
 
@@ -790,18 +789,14 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
                     return !$timer->isComplete();
                 };
 
-                if (FeatureFlags::$settleAwaitOnFirstSettledCondition) {
-                    return $this->awaitRequest($timer, ...$input->conditions)
-                        ->then(
-                            $onTimeout,
-                            static function (\Throwable $failure) use ($cancelPendingTimer): never {
-                                $cancelPendingTimer();
-                                throw $failure;
-                            },
-                        );
-                }
-
-                return $this->awaitRequest($timer, ...$input->conditions)->then($onTimeout);
+                return $this->awaitRequest($timer, ...$input->conditions)
+                    ->then(
+                        $onTimeout,
+                        static function (\Throwable $failure) use ($cancelPendingTimer): never {
+                            $cancelPendingTimer();
+                            throw $failure;
+                        },
+                    );
             },
             /** @see WorkflowOutboundCallsInterceptor::awaitWithTimeout() */
             'awaitWithTimeout',
@@ -977,34 +972,14 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             return $result[0];
         }
 
-        $onResolved = function (mixed $result) use ($conditionGroupId): mixed {
-            $this->resolveConditionGroup($conditionGroupId);
-            return $result;
-        };
-
-        if (FeatureFlags::$settleAwaitOnFirstSettledCondition) {
-            return Promise::race($result)->then(
-                $onResolved,
-                function (\Throwable $reason) use ($conditionGroupId): never {
-                    $this->rejectConditionGroup($conditionGroupId);
-                    throw $reason;
-                },
-            );
-        }
-
-        return Promise::any($result)->then(
-            $onResolved,
-            function (\Throwable $reason) use ($conditionGroupId): void {
+        return Promise::race($result)->then(
+            function (mixed $result) use ($conditionGroupId): mixed {
+                $this->resolveConditionGroup($conditionGroupId);
+                return $result;
+            },
+            function (\Throwable $reason) use ($conditionGroupId): never {
                 $this->rejectConditionGroup($conditionGroupId);
-                // Throw the first reason
-                // It need to avoid memory leak when the related workflow is destroyed
-                if (\is_iterable($reason)) {
-                    foreach ($reason as $exception) {
-                        if ($exception instanceof \Throwable) {
-                            throw $exception;
-                        }
-                    }
-                }
+                throw $reason;
             },
         );
     }

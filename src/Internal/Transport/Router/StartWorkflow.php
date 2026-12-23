@@ -25,7 +25,6 @@ use Temporal\Internal\ServiceContainer;
 use Temporal\Internal\Workflow\Input;
 use Temporal\Internal\Workflow\Process\Process;
 use Temporal\Internal\Workflow\WorkflowContext;
-use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\Transport\Command\ServerRequestInterface;
 use Temporal\Workflow\WorkflowInfo;
 
@@ -34,12 +33,10 @@ final class StartWorkflow extends Route
     private const ERROR_NOT_FOUND = 'Workflow with the specified name "%s" was not registered';
 
     private readonly WorkflowInstantiator $instantiator;
-    private readonly bool $wfStartDeferred;
 
     public function __construct(
         private readonly ServiceContainer $services,
     ) {
-        $this->wfStartDeferred = FeatureFlags::$workflowDeferredHandlerStart;
         $this->instantiator = new WorkflowInstantiator();
     }
 
@@ -99,7 +96,7 @@ final class StartWorkflow extends Route
         $ack = EncodedValues::fromValues([null], $this->services->dataConverter);
         $ack->setSerializationContext($serializationContext);
         $resolver->resolve($ack);
-        $process->initAndStart($context, $instance, $this->wfStartDeferred);
+        $process->initAndStart($context, $instance);
     }
 
     private function findWorkflowOrFail(WorkflowInfo $info): WorkflowPrototype

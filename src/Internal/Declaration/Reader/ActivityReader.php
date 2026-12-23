@@ -119,21 +119,17 @@ class ActivityReader extends Reader
 
                 $attribute = $this->reader->firstFunctionMetadata($method, ActivityMethod::class);
 
-                /** @var \ReflectionMethod $method */
-                if (!$this->isValidMethod($method)) {
-                    if ($attribute !== null) {
-                        $reflection = $method->getDeclaringClass();
-
-                        throw new \LogicException(
-                            \sprintf(self::ERROR_BAD_DECLARATION, $reflection->getName(), $method->getName()),
-                        );
-                    }
-
+                if ($attribute === null) {
                     continue;
                 }
 
-                if ($attribute === null && $this->isMagic($method)) {
-                    continue;
+                /** @var \ReflectionMethod $method */
+                if (!$this->isValidMethod($method)) {
+                    $reflection = $method->getDeclaringClass();
+
+                    throw new \LogicException(
+                        \sprintf(self::ERROR_BAD_DECLARATION, $reflection->getName(), $method->getName()),
+                    );
                 }
 
                 //
@@ -162,11 +158,9 @@ class ActivityReader extends Reader
     private function activityName(
         \ReflectionMethod $ref,
         ActivityInterface $int,
-        ?ActivityMethod $method,
+        ActivityMethod $method,
     ): string {
-        return $method === null
-            ? $int->prefix . $ref->getName()
-            : $int->prefix . ($method->name ?? $ref->getName());
+        return $int->prefix . ($method->name ?? $ref->getName());
     }
 
     private function assertActivityNotExists(

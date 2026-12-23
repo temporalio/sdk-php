@@ -1030,9 +1030,6 @@
       <code><![CDATA[$type]]></code>
       <code><![CDATA[$type]]></code>
     </ArgumentTypeCoercion>
-    <DocblockTypeContradiction>
-      <code><![CDATA[\is_iterable($reason)]]></code>
-    </DocblockTypeContradiction>
     <InaccessibleProperty>
       <code><![CDATA[$this->input->info->typedSearchAttributes]]></code>
     </InaccessibleProperty>

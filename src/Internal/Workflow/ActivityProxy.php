@@ -12,9 +12,7 @@ declare(strict_types=1);
 namespace Temporal\Internal\Workflow;
 
 use React\Promise\PromiseInterface;
-use Temporal\Activity\ActivityMethod;
 use Temporal\Activity\ActivityOptionsInterface;
-use Temporal\Worker\FeatureFlags;
 use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteActivityInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteLocalActivityInput;
 use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
@@ -73,17 +71,6 @@ final class ActivityProxy extends Proxy
         $options = $this->options->mergeWith($prototype->getMethodRetry());
 
         $args = Reflection::orderArguments($prototype->getHandler(), $args);
-
-        if (FeatureFlags::$warnOnActivityMethodWithoutAttribute && !$prototype->getHandler()->getAttributes(ActivityMethod::class, \ReflectionAttribute::IS_INSTANCEOF)) {
-            \trigger_error(
-                \sprintf(
-                    'Using implicit activity methods is deprecated. Explicitly mark activity method %s with #[%s] attribute instead.',
-                    $prototype->getHandler()->getDeclaringClass()->getName() . '::' . $method,
-                    ActivityMethod::class,
-                ),
-                \E_USER_DEPRECATED,
-            );
-        }
 
         return $prototype->isLocalActivity()
             // Run local activity through an interceptor pipeline

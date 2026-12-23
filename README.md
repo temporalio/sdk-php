@@ -81,12 +81,6 @@ $response = $operatorClient->DeleteNamespace(
 > [!NOTE]
 > Check out [the repository with examples](https://github.com/temporalio/samples-php) of using the PHP SDK.
 
-> [!WARNING]
-> Since version [`2.11.0`](https://github.com/temporalio/sdk-php/releases/tag/v2.11.0),
-> [feature flags](https://github.com/temporalio/sdk-php/blob/master/src/Worker/FeatureFlags.php) were introduced
-> that change the behavior of the entire PHP worker.  
-> It's recommended to disable deprecated behavior.
-
 ## Testing
 
 The PHP SDK includes a toolkit for testing Workflows.

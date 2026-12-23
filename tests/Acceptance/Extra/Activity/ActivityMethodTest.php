@@ -8,7 +8,6 @@ use Temporal\Activity;
 use Temporal\Activity\ActivityMethod;
 use Temporal\Client\WorkflowStubInterface;
 use Temporal\Exception\Client\WorkflowFailedException;
-use Temporal\Testing\DeprecationCollector;
 use Temporal\Tests\Acceptance\App\Attribute\Stub;
 use Temporal\Tests\Acceptance\App\TestCase;
 use Temporal\Workflow;
@@ -21,26 +20,15 @@ class ActivityMethodTest extends TestCase
         #[Stub('Extra_Activity_ActivityMethod', args: ['method' => 'withAttribute'])]
         WorkflowStubInterface $stub,
     ): void {
-        $result = $stub->getResult('array');
-        self::assertEquals(1, $result['result']);
-        self::assertCount(0, $result['deprecations'], \print_r($result['deprecations'], true));
+        self::assertSame(1, $stub->getResult('int'));
     }
 
-    public function testMethodWithoutAttribute(
+    public function testMethodWithoutAttributeIsNotRegistered(
         #[Stub('Extra_Activity_ActivityMethod', args: ['method' => 'withoutAttribute'])]
         WorkflowStubInterface $stub,
     ): void {
-        $result = $stub->getResult('array');
-        self::assertEquals(2, $result['result']);
-        self::assertCount(1, $result['deprecations']);
-        self::assertEquals(
-            \sprintf(
-                'Using implicit activity methods is deprecated. Explicitly mark activity method %s with #[%s] attribute instead.',
-                TestActivity::class . '::withoutAttribute',
-                ActivityMethod::class,
-            ),
-            $result['deprecations'][0]['message'],
-        );
+        $this->expectException(WorkflowFailedException::class);
+        $stub->getResult('int');
     }
 
     public function testMagicMethodIsIgnored(
@@ -63,12 +51,7 @@ class TestWorkflow
             TestActivity::class,
             Activity\ActivityOptions::new()->withScheduleToCloseTimeout(10),
         );
-        $result = yield $activityStub->{$method}();
-
-        return [
-            'result' => $result,
-            'deprecations' => DeprecationCollector::getAll(),
-        ];
+        return yield $activityStub->{$method}();
     }
 }
 

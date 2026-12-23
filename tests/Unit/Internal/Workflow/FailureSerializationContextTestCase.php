@@ -108,7 +108,7 @@ final class FailureSerializationContextTestCase extends TestCase
         $context = new WorkflowContext($this->services, $this->services->client, $instance, $input);
         $process = new Process($this->services, 'run-id', $instance);
         $this->services->running->add($process);
-        $process->initAndStart($context, $instance, false);
+        $process->initAndStart($context, $instance);
         $this->factory->tick();
     }
 

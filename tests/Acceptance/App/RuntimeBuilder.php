@@ -12,7 +12,6 @@ use Temporal\Testing\Command;
 use Temporal\Testing\DeprecationCollector;
 use Temporal\Tests\Acceptance\App\Input\Feature;
 use Temporal\Tests\Acceptance\App\Runtime\State;
-use Temporal\Worker\FeatureFlags;
 use Temporal\Workflow\WorkflowInterface;
 
 final class RuntimeBuilder
@@ -90,10 +89,6 @@ final class RuntimeBuilder
         \ini_set('display_errors', 'stderr');
         \error_reporting(-1);
         DeprecationCollector::register();
-        FeatureFlags::$workflowDeferredHandlerStart = true;
-        FeatureFlags::$cancelAbandonedChildWorkflows = false;
-        FeatureFlags::$warnOnActivityMethodWithoutAttribute = true;
-        FeatureFlags::$propagateCancellationToNewScopes = true;
     }
 
     /**

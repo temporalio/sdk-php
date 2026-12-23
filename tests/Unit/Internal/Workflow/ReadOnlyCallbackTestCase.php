@@ -26,7 +26,6 @@ use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
 use Temporal\Worker\Logger\StderrLogger;
 use Temporal\Workflow;
-use Temporal\Worker\FeatureFlags;
 use Temporal\Workflow\HandlerUnfinishedPolicy;
 use Temporal\Workflow\QueryMethod;
 use Temporal\Workflow\UpdateValidatorMethod;
@@ -104,21 +103,6 @@ final class ReadOnlyCallbackTestCase extends TestCase
         self::assertSame($queued, $this->factory->getQueue()->count(), 'An update validator created a command.');
         self::assertInstanceOf(IllegalStateException::class, $error);
         self::assertSame('Workflow calls that send commands are not allowed inside read-only callbacks.', $error->getMessage());
-    }
-
-    public function testTheGuardIsDisabledByItsFeatureFlag(): void
-    {
-        FeatureFlags::$readOnlyWorkflowCallbacks = false;
-
-        try {
-            $workflow = new ConditionSendingWorkflow();
-            $this->start($workflow);
-
-            self::assertNull($workflow->error);
-            self::assertGreaterThan(0, $this->factory->getQueue()->count());
-        } finally {
-            FeatureFlags::$readOnlyWorkflowCallbacks = true;
-        }
     }
 
     public function testAnAwaitConditionCannotCreateACommand(): void
@@ -240,7 +224,7 @@ final class ReadOnlyCallbackTestCase extends TestCase
             EncodedValues::empty(),
         );
         $process = new Process($services, 'run-id', $instance);
-        $process->initAndStart($context, $instance, false);
+        $process->initAndStart($context, $instance);
         $this->factory->tick();
 
         return [$process, $instance];

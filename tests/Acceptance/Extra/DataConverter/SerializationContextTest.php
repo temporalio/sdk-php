@@ -7,6 +7,7 @@ namespace Temporal\Tests\Acceptance\Extra\DataConverter\SerializationContext;
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Activity;
 use Temporal\Activity\ActivityInterface;
+use Temporal\Activity\ActivityMethod;
 use Temporal\Activity\ActivityOptions;
 use Temporal\Activity\LocalActivityOptions;
 use Temporal\Api\Common\V1\Payload;
@@ -284,6 +285,7 @@ class FeatureWorkflow
 #[ActivityInterface('Extra_DataConverter_SerializationContext.')]
 class FeatureActivity
 {
+    #[ActivityMethod]
     public function echo(SignedDto $input): SignedDto
     {
         return new SignedDto('echo:' . $input->value);
@@ -293,6 +295,7 @@ class FeatureActivity
 #[ActivityInterface('Extra_DataConverter_SerializationContext.Local.')]
 class FeatureLocalActivity
 {
+    #[ActivityMethod]
     public function echo(SignedDto $input): SignedDto
     {
         return new SignedDto('echo:' . $input->value);
@@ -345,6 +348,7 @@ class ActivityFailureWorkflow
 #[ActivityInterface('Extra_DataConverter_SerializationContext_Failure.')]
 class FailingActivity
 {
+    #[ActivityMethod]
     public function fail(): SignedDto
     {
         throw new ApplicationFailure(
@@ -454,6 +458,7 @@ class HeartbeatWorkflow
 #[ActivityInterface('Extra_DataConverter_SerializationContext_Heartbeat.')]
 class HeartbeatActivity
 {
+    #[ActivityMethod]
     public function run(): SignedDto
     {
         if (Activity::hasHeartbeatDetails()) {

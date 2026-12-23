@@ -37,15 +37,15 @@ class ActivityDeclarationTestCase extends AbstractDeclaration
      * @param ActivityReader $reader
      * @throws \ReflectionException
      */
-    #[TestDox("Reading activities (should return activity prototypes for all non-static public methods)")]
+    #[TestDox("Reading activities (should return activity prototypes for all methods with the activity method attribute)")]
     #[DataProvider('activityReaderDataProvider')]
-    public function testActivitiesFromPublicNonStaticMethods(ActivityReader $reader): void
+    public function testActivitiesFromMethodsWithAttribute(ActivityReader $reader): void
     {
         $prototypes = $reader->fromClass(ActivitiesWithPublicMethods::class);
 
-        $this->assertCount(3, $prototypes);
+        $this->assertCount(2, $prototypes);
 
-        $this->assertSame(['a', 'b', 'c'], $this->arrayToActivityNames($prototypes));
+        $this->assertSame(['b', 'c'], $this->arrayToActivityNames($prototypes));
     }
 
     /**
@@ -58,10 +58,10 @@ class ActivityDeclarationTestCase extends AbstractDeclaration
     {
         $prototypes = $reader->fromClass(ChildActivityMethods::class);
 
-        $this->assertCount(3, $prototypes);
+        $this->assertCount(2, $prototypes);
 
         $names = $this->arrayToActivityNames($prototypes);
 
-        $this->assertSame(['activityMethodFromInterface', 'prefix.alternativeActivityName', 'activityMethod'], $names);
+        $this->assertSame(['activityMethodFromInterface', 'prefix.alternativeActivityName'], $names);
     }
 }

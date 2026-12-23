@@ -6,6 +6,7 @@ namespace Temporal\Tests\Acceptance\Extra\Workflow\UserMetadata;
 
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Activity\ActivityInterface;
+use Temporal\Activity\ActivityMethod;
 use Temporal\Activity\ActivityOptions;
 use Temporal\Activity\LocalActivityOptions;
 use Temporal\Api\Common\V1\Payload;
@@ -342,6 +343,7 @@ class TestWorkflow
 #[ActivityInterface('Extra_Workflow_UserMetadata.')]
 class TestActivity
 {
+    #[ActivityMethod]
     public function execute(): string
     {
         return 'done';
@@ -351,6 +353,7 @@ class TestActivity
 #[ActivityInterface('Extra_Workflow_UserMetadata.Local.')]
 class TestLocalActivity
 {
+    #[ActivityMethod]
     public function execute(): string
     {
         return 'done';

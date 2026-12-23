@@ -21,8 +21,8 @@ use Spiral\Attributes\NamedArgumentConstructor;
  * Only interfaces annotated with this annotation can be used as parameters
  * to {@see Workflow::activity()} and {@see WorkflowContextInterface::newActivityStub()} methods.
  *
- * Each method of the interface annotated with {@see ActivityInterface}
- * including inherited from interfaces is a separate activity. By default the
+ * Each method annotated with {@see ActivityMethod} is a separate activity,
+ * including methods inherited from interfaces. By default the
  * name of an activity type is its method name with the first letter
  * capitalized. Use {@see ActivityInterface::$prefix}
  * or {@see ActivityMethod::$name} to make sure that activity type names are

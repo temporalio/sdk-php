@@ -30,7 +30,6 @@ use Temporal\Internal\ServiceContainer;
 use Temporal\Internal\Support\Facade;
 use Temporal\Internal\Workflow\Input;
 use Temporal\Internal\Workflow\WorkflowContext;
-use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\LoopInterface;
 use Temporal\Workflow;
 use Temporal\Workflow\HandlerUnfinishedPolicy as HandlerPolicy;
@@ -188,7 +187,6 @@ class Process extends Scope implements ProcessInterface
     public function initAndStart(
         WorkflowContext $context,
         WorkflowInstance $instance,
-        bool $deferred,
     ): void {
         $handler = $instance->getHandler();
         $dynamic = $instance->getPrototype()->isDynamic();
@@ -229,7 +227,7 @@ class Process extends Scope implements ProcessInterface
             $this->services->interceptorProvider
                 ->getPipeline(WorkflowInboundCallsInterceptor::class)
                 ->with(
-                    function (WorkflowInput $input) use ($context, $arguments, $handler, $deferred, $dynamic): void {
+                    function (WorkflowInput $input) use ($context, $arguments, $handler, $dynamic): void {
                         // Prepare typed input if values have been changed
                         if ($dynamic) {
                             // Dynamic workflows receive the untouched argument collection so
@@ -241,7 +239,7 @@ class Process extends Scope implements ProcessInterface
 
                         $context = $context->withInput(new Input($input->info, $input->arguments, $input->header));
                         $this->setContext($context);
-                        $this->start($handler, $arguments, $deferred);
+                        $this->start($handler, $arguments, true);
                     },
                     /** @see WorkflowInboundCallsInterceptor::execute() */
                     'execute',
@@ -319,11 +317,6 @@ class Process extends Scope implements ProcessInterface
      */
     private function logRunningHandlers(string $happened = 'finished'): void
     {
-        // Skip logging if the feature flag is disabled
-        if (!FeatureFlags::$warnOnWorkflowUnfinishedHandlers) {
-            return;
-        }
-
         // Skip logging if the workflow is replaying or no handlers are running
         if ($this->context->isReplaying() || !$this->context->getHandlerState()->hasRunningHandlers()) {
             return;

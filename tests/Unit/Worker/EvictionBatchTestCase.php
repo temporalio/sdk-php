@@ -32,7 +32,7 @@ final class EvictionBatchTestCase extends AbstractUnit
 
         $commands = $this->dispatch([new StartWorkflow('run-next', 'SingleTimerWorkflow')]);
 
-        self::assertSame([NewTimer::class, SuccessClientResponse::class], \array_map(static fn(object $command): string => $command::class, $commands));
+        self::assertSame([SuccessClientResponse::class, NewTimer::class], \array_map(static fn(object $command): string => $command::class, $commands));
     }
 
     public function testEvictionDoesNotRunTheAwaitedCanceller(): void
@@ -61,7 +61,7 @@ final class EvictionBatchTestCase extends AbstractUnit
     {
         $commands = $this->dispatch([new StartWorkflow('run-finally', 'TimerInFinallyWorkflow'), new DestroyWorkflow('run-finally')]);
 
-        self::assertSame([NewTimer::class, SuccessClientResponse::class, SuccessClientResponse::class], \array_map(static fn(object $command): string => $command::class, $commands));
+        self::assertSame([SuccessClientResponse::class, SuccessClientResponse::class, NewTimer::class], \array_map(static fn(object $command): string => $command::class, $commands));
     }
 
     protected function setUp(): void
