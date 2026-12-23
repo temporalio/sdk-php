@@ -1,0 +1,1339 @@
+use crate::support::{OUT_OF_MEMORY, wait_until};
+use serde_json::{Value, json};
+use std::io::Read;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use twa::{ModelOptions, Outcome, Project};
+
+const TIME_LIMIT: &str = "The check stopped at the time limit of 1 seconds. Give the option maxOperations or a smaller world.";
+const NO_CHECKER: &str = "The check stopped at the memory limit of 8 MB before the model checker started. Give a memory limit of at least 256 MB.";
+const SAMPLED: &str = " 50 sampled runs to the depth 2048 found no violation.";
+const ADVICE: &str = " Give the option maxOperations or a smaller world.";
+const STAYS_OPEN: &str = "A run of the workflow does not finish when each signal and update of the world arrives.";
+const CANNOT_FINISH_WITHOUT_DELIVER: &str = "No run of the workflow finishes in the world of the audit. The world does not hold the signal deliver.";
+const RUN_LIMIT_FOR_A_LOADED_MAC: &str = "600";
+
+fn audit(arguments: &[&str]) -> (Option<i32>, Value) {
+    let output = Command::new(env!("CARGO_BIN_EXE_twa")).arg("audit").args(arguments).output().unwrap();
+    (output.status.code(), report(&output.stdout))
+}
+
+fn report(stdout: &[u8]) -> Value {
+    let mut report: Value = serde_json::from_slice(stdout).unwrap();
+    for class in report["classes"].as_array_mut().unwrap() {
+        class.as_object_mut().unwrap().remove("seconds");
+        let name = class["class"].clone();
+        for outcome in class["outcomes"].as_array_mut().unwrap() {
+            outcome.as_object_mut().unwrap().remove("trace");
+            assert_eq!(outcome.as_object_mut().unwrap().remove("class"), Some(name.clone()));
+        }
+    }
+    report["summary"].as_object_mut().unwrap().remove("seconds");
+    report
+}
+
+fn fake_checker(bin: &Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+
+    std::fs::create_dir_all(bin).unwrap();
+    std::fs::write(bin.join("everystate"), script).unwrap();
+    std::fs::set_permissions(bin.join("everystate"), std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn holds(name: &str) -> Value {
+    json!({"rule": name, "check": name, "passed": true, "verdict": "holds", "message": null, "engine": "model"})
+}
+
+fn empty_world() -> Value {
+    json!({"arguments": [], "results": {}, "failures": {}, "signals": {}, "updates": {}})
+}
+
+fn stopped(name: &str, message: &str) -> Value {
+    json!({"rule": name, "check": name, "passed": false, "verdict": "undetermined", "message": message, "engine": "model"})
+}
+
+fn forever(message: &str) -> Value {
+    let stopped_at_the_limit = |name: &str| stopped(name, message);
+    json!({
+        "classes": [
+            {
+                "class": "Example\\Loop\\Forever", "file": "src/Forever.php", "findings": [],
+                "outcomes": [
+                    stopped_at_the_limit("StandardCanFinish"),
+                    stopped_at_the_limit("StandardFinishes"),
+                    stopped_at_the_limit("StandardNoOpenOperationAtTheEnd"),
+                    stopped_at_the_limit("StandardNoPhpError"),
+                    stopped_at_the_limit("StandardHandlersFinishAtTheEnd"),
+                    stopped_at_the_limit("StandardStarts_pick")
+                ],
+                "maxOperations": 8,
+                "world": {"arguments": [], "results": {"pick": [{"name": "Zero", "value": 0}, {"name": "Nine", "value": 9}]}, "failures": {"pick": ["failure"]}, "signals": {}, "updates": {}},
+                "uncovered": ["each case of Example\\Loop\\Digit between its first and its last case"]
+            }
+        ],
+        "summary": {"classes": 1, "checked": 1, "refused": 0, "findings": 0, "violated": 0, "undetermined": 6}
+    })
+}
+
+fn checked(project: &str, class: &str, options: Value, output: &str) -> Vec<Outcome> {
+    let project = Project::open(&Path::new("tests/php/audit").join(project)).unwrap();
+    let options: ModelOptions = serde_json::from_value(options).unwrap();
+    twa::check(&project, class, &options, &Path::new("target").join(output)).unwrap()
+}
+
+fn verdicts(class: &str, options: Value) -> Vec<(String, Value, Value)> {
+    let outcomes = checked("types", class, options, &format!("audit-types/{}", class.replace('\\', "/")));
+    outcomes.iter().map(|outcome| (outcome.check.clone(), json!(outcome.verdict), json!(outcome.message))).collect()
+}
+
+#[test]
+fn audit_reports_the_whole_project() {
+    let (status, report) = audit(&["--seconds", RUN_LIMIT_FOR_A_LOADED_MAC, "tests/php/audit", "target/audit"]);
+    let expected = json!({
+        "classes": [
+            {
+                "class": "Example\\Clean", "file": "src/Clean.php", "findings": [],
+                "outcomes": [
+                    holds("StandardCanFinish"),
+                    holds("StandardFinishes"),
+                    holds("StandardNoOpenOperationAtTheEnd"),
+                    holds("StandardNoPhpError"),
+                    holds("StandardHandlersFinishAtTheEnd")
+                ],
+                "maxOperations": 8, "world": empty_world(), "uncovered": []
+            },
+            {
+                "class": "Example\\Pending", "file": "src/Pending.php",
+                "findings": [{"construct": "time()", "reason": "wall clock", "file": "src/Pending.php", "line": 18, "column": 16, "start": 315, "end": 319, "chain": ["Example\\Pending::clock"]}],
+                "outcomes": [
+                    holds("StandardCanFinish"),
+                    holds("StandardFinishes"),
+                    {
+                        "rule": "StandardNoOpenOperationAtTheEnd", "check": "StandardNoOpenOperationAtTheEnd",
+                        "passed": false, "verdict": "violated", "message": "A run finishes with an open operation.",
+                        "values": ["finished = true", "open operation = true"], "engine": "model"
+                    },
+                    holds("StandardNoPhpError"),
+                    holds("StandardHandlersFinishAtTheEnd"),
+                    holds("StandardStarts_send")
+                ],
+                "maxOperations": 8, "world": {"arguments": [], "results": {"send": [0, 1]}, "failures": {"send": ["failure"]}, "signals": {}, "updates": {}}, "uncovered": ["other int values"]
+            },
+            {
+                "class": "Example\\Refused", "file": "src/Refused.php", "findings": [], "outcomes": [],
+                "error": "Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18. To check this code, give the option \"engine\": \"run\"."
+            }
+        ],
+        "summary": {"classes": 3, "checked": 2, "refused": 1, "findings": 1, "violated": 1, "undetermined": 0}
+    });
+    assert_eq!((status, report), (Some(1), expected));
+}
+
+#[test]
+fn audit_text_shows_each_class_with_the_checks_that_do_not_hold() {
+    let output = Command::new(env!("CARGO_BIN_EXE_twa"))
+        .args(["audit", "--text", "--seconds", RUN_LIMIT_FOR_A_LOADED_MAC, "tests/php/audit", "target/audit-text"])
+        .output()
+        .unwrap();
+    let expected = r#"Example\Clean   src/Clean.php   engine: model
+  World: start()
+  Not covered: nothing
+  5 checks hold
+Example\Pending   src/Pending.php   engine: model
+  World: start(); send returns 0 or 1 or fails
+  Not covered: other int values
+  finding: Workflow code uses time() (wall clock) in src/Pending.php:18.
+  violated      StandardNoOpenOperationAtTheEnd: A run finishes with an open operation.
+      In the last state of the trace: finished = true, open operation = true
+      1. start()
+         -> ExecuteActivity send() at src/Pending.php:24
+         -> the workflow returns 1 at src/Pending.php:26
+  5 checks hold
+Example\Refused   src/Refused.php   engine: model
+  refused: Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18. To check this code, give the option "engine": "run".
+
+3 classes: 2 checked, 1 refused, 1 findings, 1 violated, 0 undetermined
+"#;
+    assert_eq!((output.status.code(), String::from_utf8(output.stdout).unwrap()), (Some(1), expected.to_string()));
+}
+
+#[test]
+fn audit_of_eight_classes_runs_only_the_checks_that_fit_into_the_budget() {
+    let (status, report) = audit(&["--seconds", RUN_LIMIT_FOR_A_LOADED_MAC, "tests/php/audit/eight", "target/audit-eight"]);
+    let class = |name: &str| {
+        json!({
+            "class": format!("Example\\Eight\\{name}"), "file": format!("src/{name}.php"), "findings": [],
+            "outcomes": [
+                holds("StandardCanFinish"),
+                holds("StandardFinishes"),
+                holds("StandardNoOpenOperationAtTheEnd"),
+                holds("StandardNoPhpError"),
+                holds("StandardHandlersFinishAtTheEnd")
+            ],
+            "maxOperations": 8, "world": empty_world(), "uncovered": []
+        })
+    };
+    let names = ["Eight", "Five", "Four", "One", "Seven", "Six", "Three", "Two"];
+    let expected = json!({
+        "classes": names.map(class),
+        "summary": {"classes": 8, "checked": 8, "refused": 0, "findings": 0, "violated": 0, "undetermined": 0}
+    });
+
+    assert_eq!((status, report), (Some(0), expected));
+}
+
+fn world_outcomes(class: &str) -> Value {
+    let output = format!("target/audit-world/{class}");
+    let (_, report) = audit(&["--seconds", RUN_LIMIT_FOR_A_LOADED_MAC, "tests/php/audit/world", &output]);
+    let classes = report["classes"].as_array().unwrap();
+    classes.iter().find(|report| report["class"] == format!("Example\\World\\{class}")).unwrap()["outcomes"].clone()
+}
+
+#[test]
+fn workflow_that_ends_only_on_a_signal_gets_the_signal_in_the_audit() {
+    let expected = json!([
+        holds("StandardCanFinish"),
+        holds("StandardFinishes"),
+        holds("StandardNoOpenOperationAtTheEnd"),
+        holds("StandardNoPhpError"),
+        holds("StandardHandlersFinishAtTheEnd")
+    ]);
+
+    assert_eq!(world_outcomes("Waiting"), expected);
+}
+
+#[test]
+fn saga_compensates_after_an_activity_failure_in_the_audit() {
+    let expected = json!([
+        holds("StandardCanFinish"),
+        holds("StandardFinishes"),
+        holds("StandardNoOpenOperationAtTheEnd"),
+        holds("StandardNoPhpError"),
+        holds("StandardHandlersFinishAtTheEnd"),
+        holds("StandardStarts_book"),
+        holds("StandardStarts_cancel")
+    ]);
+
+    assert_eq!(world_outcomes("Saga"), expected);
+}
+
+#[test]
+fn update_that_starts_an_activity_arrives_in_the_audit() {
+    let expected = json!([
+        holds("StandardCanFinish"),
+        holds("StandardFinishes"),
+        holds("StandardNoOpenOperationAtTheEnd"),
+        holds("StandardNoPhpError"),
+        holds("StandardHandlersFinishAtTheEnd"),
+        holds("StandardStarts_approve")
+    ]);
+
+    assert_eq!(world_outcomes("Approval"), expected);
+}
+
+#[test]
+fn missing_project() {
+    let output = Command::new(env!("CARGO_BIN_EXE_twa")).args(["audit", "tests/php/audit/missing", "target/audit-missing"]).output().unwrap();
+    assert_eq!((output.status.code(), output.stdout), (Some(2), Vec::new()));
+}
+
+fn audit_of(class: &str) -> Command {
+    let project = std::path::Path::new("target/audit-exit").join(std::thread::current().name().unwrap().replace("::", "/"));
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::copy("tests/php/audit/composer.json", project.join("composer.json")).unwrap();
+    let file = format!("src/{class}.php");
+    std::fs::copy(format!("tests/php/audit/{file}"), project.join(file)).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_twa"));
+    command.args(["audit", "--seconds", RUN_LIMIT_FOR_A_LOADED_MAC]).arg(&project).arg(project.join("output"));
+    command
+}
+
+#[test]
+fn exit_code_for_clean_audit() {
+    assert_eq!(audit_of("Clean").output().unwrap().status.code(), Some(0));
+}
+
+#[test]
+fn exit_code_for_refused_audit() {
+    let output = audit_of("Refused").output().unwrap();
+    let mut report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    report["classes"][0].as_object_mut().unwrap().remove("seconds");
+    report["summary"].as_object_mut().unwrap().remove("seconds");
+    let expected = json!({
+        "classes": [{
+            "class": "Example\\Refused", "file": "src/Refused.php", "findings": [], "outcomes": [],
+            "error": "Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18. To check this code, give the option \"engine\": \"run\"."
+        }],
+        "summary": {"classes": 1, "checked": 0, "refused": 1, "findings": 0, "violated": 0, "undetermined": 0}
+    });
+    let message = "The audit checked no class, because the tool refused each workflow class. Read the error of each class in the report.\n";
+    assert_eq!((output.status.code(), report, String::from_utf8(output.stderr).unwrap()), (Some(2), expected, message.to_string()));
+}
+
+#[test]
+fn audit_of_a_project_without_a_workflow_class() {
+    let project = Path::new("target/audit-exit/without-workflow");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    std::fs::copy("tests/php/audit/composer.json", project.join("composer.json")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_twa")).arg("audit").arg(project).arg(project.join("output")).output().unwrap();
+    let message = "The project has no concrete workflow class. Put a class with the attribute #[WorkflowInterface] into a PSR-4 directory of composer.json, or add its file to classmap or files.\n";
+    assert_eq!((output.status.code(), output.stdout, String::from_utf8(output.stderr).unwrap()), (Some(2), Vec::new(), message.to_string()));
+}
+
+#[test]
+fn exit_code_for_undetermined_audit() {
+    let bin = std::env::current_dir().unwrap().join("target/audit-exit/bin");
+    fake_checker(&bin, "#!/bin/sh\necho '{\"status\":\"memory-limit\"}'\n");
+    let output = audit_of("Clean").env("PATH", bin).output().unwrap();
+    assert_eq!(output.status.code(), Some(3));
+}
+
+#[test]
+fn checker_run_that_does_not_end_stops_at_the_time_limit() {
+    let bin = std::env::current_dir().unwrap().join("target/audit-loop/bin");
+    fake_checker(&bin, "#!/bin/sh\nif [ \"$1\" = -version ]; then exit 0; fi\nexec sleep 3600\n");
+    let mut audit = Command::new(env!("CARGO_BIN_EXE_twa"))
+        .args(["audit", "--seconds", "1", "tests/php/audit/loop", "target/audit-loop/output"])
+        .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let status = wait_until(|| audit.try_wait().unwrap());
+    let mut stdout = vec![];
+    audit.stdout.take().unwrap().read_to_end(&mut stdout).unwrap();
+
+    assert_eq!((status.code(), report(&stdout)), (Some(3), forever(TIME_LIMIT)));
+}
+
+#[test]
+fn checker_that_does_not_give_its_version_stops_at_the_time_limit() {
+    let bin = std::env::current_dir().unwrap().join("target/audit-version/bin");
+    fake_checker(&bin, "#!/bin/sh\nif [ \"$1\" = -version ]; then exec sleep 3600; fi\nexit 1\n");
+    let mut audit = Command::new(env!("CARGO_BIN_EXE_twa"))
+        .args(["audit", "--seconds", "1", "tests/php/audit/loop", "target/audit-version/output"])
+        .env("PATH", format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let status = wait_until(|| audit.try_wait().unwrap());
+    let mut stdout = vec![];
+    audit.stdout.take().unwrap().read_to_end(&mut stdout).unwrap();
+
+    assert_eq!((status.code(), report(&stdout)), (Some(3), forever(TIME_LIMIT)));
+}
+
+#[test]
+fn budget_under_the_tool_and_the_reserve_starts_no_checker() {
+    let (status, report) = audit(&["--seconds", "60", "--memory", "8", "tests/php/audit/loop", "target/audit-memory"]);
+    assert_eq!((status, report), (Some(3), forever(NO_CHECKER)));
+}
+
+#[test]
+fn larger_bound_finds_a_violation_after_eight_operations() {
+    let (status, report) = audit(&["--seconds", RUN_LIMIT_FOR_A_LOADED_MAC, "tests/php/audit/deep", "target/audit-deep"]);
+    let expected = json!({
+        "classes": [
+            {
+                "class": "Example\\Deep\\Deep", "file": "src/Deep.php", "findings": [],
+                "outcomes": [
+                    holds("StandardCanFinish"),
+                    holds("StandardFinishes"),
+                    {
+                        "rule": "StandardNoOpenOperationAtTheEnd", "check": "StandardNoOpenOperationAtTheEnd",
+                        "passed": false, "verdict": "violated", "message": "A run finishes with an open operation.",
+                        "values": ["finished = true", "open operation = true"], "engine": "model"
+                    },
+                    holds("StandardNoPhpError"),
+                    holds("StandardHandlersFinishAtTheEnd"),
+                    holds("StandardStarts_step"),
+                    holds("StandardStarts_late"),
+                    holds("StandardStarts_later")
+                ],
+                "maxOperations": 16, "world": {"arguments": [], "results": {"step": [null], "late": [null], "later": [null]}, "failures": {"step": ["failure"], "late": ["failure"], "later": ["failure"]}, "signals": {}, "updates": {}}, "uncovered": []
+            }
+        ],
+        "summary": {"classes": 1, "checked": 1, "refused": 0, "findings": 0, "violated": 1, "undetermined": 0}
+    });
+    assert_eq!((status, report), (Some(1), expected));
+}
+
+#[test]
+fn larger_bound_finds_a_php_error_after_eight_operations() {
+    let (status, report) = audit(&["--seconds", RUN_LIMIT_FOR_A_LOADED_MAC, "tests/php/audit/late", "target/audit-late"]);
+    let expected = json!({
+        "classes": [
+            {
+                "class": "Example\\Late\\Late", "file": "src/Late.php", "findings": [],
+                "outcomes": [
+                    holds("StandardCanFinish"),
+                    {
+                        "rule": "StandardFinishes", "check": "StandardFinishes", "passed": false, "verdict": "violated",
+                        "message": "A run of the workflow does not finish when each signal and update of the world arrives.", "engine": "model",
+                        "loop": 10
+                    },
+                    holds("StandardNoOpenOperationAtTheEnd"),
+                    {
+                        "rule": "StandardNoPhpError", "check": "StandardNoPhpError", "passed": false, "verdict": "violated",
+                        "message": "PHP raises an error in the workflow code.",
+                        "values": ["status = stuck", "PHP error = UnhandledMatchError: Unhandled match case 10 at src/Late.php:27"], "engine": "model"
+                    },
+                    holds("StandardHandlersFinishAtTheEnd"),
+                    holds("StandardStarts_flag"),
+                    holds("StandardStarts_charge")
+                ],
+                "maxOperations": 16, "world": {"arguments": [], "results": {"flag": [true, false], "charge": [null]}, "failures": {"flag": ["failure"], "charge": ["failure"]}, "signals": {}, "updates": {}}, "uncovered": []
+            }
+        ],
+        "summary": {"classes": 1, "checked": 1, "refused": 0, "findings": 0, "violated": 2, "undetermined": 0}
+    });
+    assert_eq!((status, report), (Some(1), expected));
+}
+
+#[test]
+fn class_that_never_ends_stays_undetermined_at_the_last_bound() {
+    let (status, report) = audit(&["--seconds", RUN_LIMIT_FOR_A_LOADED_MAC, "tests/php/audit/endless", "target/audit-endless"]);
+    let class = &report["classes"][0];
+    let bound = class["maxOperations"].as_u64().unwrap();
+    let cut = |check: &str| {
+        stopped(
+            check,
+            &format!(
+                "The check {check} found no violation before the bound maxOperations = {bound} stopped a run. The run repeats timer in Endless.php:18 and can go on with no end. Give a world that ends the loop with the option signals, updates, failures or cancellable."
+            ),
+        )
+    };
+    let expected = json!({
+        "classes": [
+            {
+                "class": "Example\\Endless\\Endless", "file": "src/Endless.php", "findings": [],
+                "outcomes": [
+                    {
+                        "rule": "StandardCanFinish", "check": "StandardCanFinish", "passed": false, "verdict": "undetermined",
+                        "message": format!("No run of the workflow finishes before the bound maxOperations = {bound} stopped a run. The run repeats timer in Endless.php:18 and can go on with no end. Give a world that ends the loop with the option signals, updates, failures or cancellable."),
+                        "unreached": "finished", "engine": "model"
+                    },
+                    cut("StandardFinishes"),
+                    cut("StandardNoOpenOperationAtTheEnd"),
+                    cut("StandardNoPhpError"),
+                    cut("StandardHandlersFinishAtTheEnd")
+                ],
+                "maxOperations": bound, "world": empty_world(), "uncovered": []
+            }
+        ],
+        "summary": {"classes": 1, "checked": 1, "refused": 0, "findings": 0, "violated": 0, "undetermined": 5}
+    });
+    assert_eq!((status, report, bound > 8), (Some(3), expected, true));
+}
+
+#[test]
+fn type_alternatives_reach_each_branch_of_an_int_result() {
+    let with = verdicts("Example\\Types\\Counted", json!({"standard": true, "alternatives": "types"}));
+    let without = verdicts("Example\\Types\\Counted", json!({"standard": true}));
+    let holds = |name: &str| (name.to_string(), json!("holds"), Value::Null);
+    let reached = [
+        holds("StandardCanFinish"),
+        holds("StandardFinishes"),
+        holds("StandardNoOpenOperationAtTheEnd"),
+        holds("StandardNoPhpError"),
+        holds("StandardHandlersFinishAtTheEnd"),
+        holds("StandardStarts_count"),
+        holds("StandardStarts_none"),
+        holds("StandardStarts_some"),
+    ];
+    let mut missed = reached.clone();
+    missed[6] = (
+        "StandardStarts_none".into(),
+        json!("undetermined"),
+        json!(
+            "No run starts none in a world without failures. Give the option \"failures\", for example {\"failures\": {\"count\": [\"failed\"], \"some\": [\"failed\"]}}, or run `twa audit`, which gives a failure to each operation."
+        ),
+    );
+    assert_eq!((with, without), (reached.to_vec(), missed.to_vec()));
+}
+
+#[test]
+fn type_alternatives_reach_each_match_arm_of_an_enum_result() {
+    let arm = |value: &str| json!({"reachable": {"equals": [{"property": ["arm"]}, {"value": value}]}});
+    let options = json!({"alternatives": "types", "rules": {"Low": arm("low"), "Middle": arm("middle"), "High": arm("high")}});
+    let holds = |name: &str| (name.to_string(), json!("holds"), Value::Null);
+    assert_eq!(verdicts("Example\\Types\\Graded", options), [holds("Low"), holds("Middle"), holds("High")]);
+}
+
+#[test]
+fn type_alternatives_of_a_name_are_the_union_of_its_call_types() {
+    let started = |name: &str| json!({"reachable": {"started": name}});
+    let options = json!({"alternatives": "types", "rules": {"FalseForTrue": started("falseForTrue"), "TrueForFalse": started("trueForFalse")}});
+    let holds = |name: &str| (name.to_string(), json!("holds"), Value::Null);
+    assert_eq!(verdicts("Example\\Types\\Picked", options), [holds("FalseForTrue"), holds("TrueForFalse")]);
+}
+
+#[test]
+fn type_alternatives_of_int_and_bool_calls_are_refused() {
+    let project = Project::open(Path::new("tests/php/audit/types")).unwrap();
+    let options: ModelOptions = serde_json::from_value(json!({"alternatives": "types"})).unwrap();
+    let error = twa::check(&project, "Example\\Types\\Mixed", &options, Path::new("target/audit-types/mixed")).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "The calls of pick ask different result types. Set the results of pick. Give the option \"results\": {\"pick\": [<result>]}."
+    );
+}
+
+#[test]
+fn type_alternatives_of_a_literal_true_result_are_only_true() {
+    let options = json!({"alternatives": "types", "rules": {"AnswerFalse": {"reachable": {"equals": [{"property": ["answer"]}, {"value": false}]}}}});
+    assert_eq!(
+        verdicts("Example\\Types\\Sure", options),
+        [("AnswerFalse".to_string(), json!("violated"), json!("The state of the rule AnswerFalse is not reachable."))]
+    );
+}
+
+#[test]
+fn class_with_the_workflow_interface_in_another_file() {
+    let (status, report) = audit(&["--seconds", RUN_LIMIT_FOR_A_LOADED_MAC, "tests/php/audit/found", "target/audit-found"]);
+    let assumption = "The tool does not know the function time() in Clock.php:11. It assumes that the call raises no PHP error.";
+    let assumed = |name: &str| {
+        let mut outcome = holds(name);
+        outcome["assumptions"] = json!([assumption]);
+        outcome
+    };
+    let expected = json!({
+        "classes": [
+            {
+                "class": "Example\\Found\\Clock", "file": "src/Clock.php",
+                "findings": [{"construct": "time()", "reason": "wall clock", "file": "src/Clock.php", "line": 11, "column": 16, "start": 139, "end": 143, "chain": ["Example\\Found\\Clock::run"]}],
+                "outcomes": [
+                    assumed("StandardCanFinish"),
+                    assumed("StandardFinishes"),
+                    assumed("StandardNoOpenOperationAtTheEnd"),
+                    assumed("StandardNoPhpError"),
+                    assumed("StandardHandlersFinishAtTheEnd")
+                ],
+                "assumptions": [assumption],
+                "maxOperations": 8, "world": empty_world(), "uncovered": []
+            }
+        ],
+        "summary": {"classes": 1, "checked": 1, "refused": 0, "findings": 1, "violated": 0, "undetermined": 0}
+    });
+    assert_eq!((status, report), (Some(1), expected));
+}
+
+#[test]
+fn abstract_workflow_class_is_not_a_workflow() {
+    let (status, report) = audit(&["--seconds", RUN_LIMIT_FOR_A_LOADED_MAC, "tests/php/audit/inherited", "target/audit-inherited"]);
+    let expected = json!({
+        "classes": [
+            {
+                "class": "Example\\Inherited\\Concrete", "file": "src/Concrete.php", "findings": [],
+                "outcomes": [
+                    holds("StandardCanFinish"),
+                    holds("StandardFinishes"),
+                    holds("StandardNoOpenOperationAtTheEnd"),
+                    holds("StandardNoPhpError"),
+                    holds("StandardHandlersFinishAtTheEnd")
+                ],
+                "maxOperations": 8, "world": empty_world(), "uncovered": []
+            }
+        ],
+        "summary": {"classes": 1, "checked": 1, "refused": 0, "findings": 0, "violated": 0, "undetermined": 0}
+    });
+    assert_eq!((status, report), (Some(0), expected));
+}
+
+fn open_operation_at_the_memory_limit(class: &str, output: &str) -> Value {
+    let directory = std::env::current_dir().unwrap().join("target").join(output);
+    let path = std::env::var("PATH").unwrap();
+    let everystate = std::env::split_paths(&path).map(|directory| directory.join("everystate")).find(|file| file.is_file()).unwrap();
+    let script = format!("#!/bin/sh\nif [ \"$1\" = -json ] && [ \"$7\" != -simulate ]; then {OUT_OF_MEMORY}; fi\nexec '{}' \"$@\"\n", everystate.display());
+    fake_checker(&directory.join("bin"), &script);
+    let options = directory.join("options.json");
+    std::fs::write(&options, json!({"standard": true, "alternatives": "types"}).to_string()).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_twa"))
+        .args(["check", "tests/php/audit/sampled", class])
+        .arg(directory.join("model"))
+        .arg(&options)
+        .env("PATH", format!("{}:{path}", directory.join("bin").display()))
+        .output()
+        .unwrap();
+
+    let outcomes: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    outcomes.into_iter().find(|outcome| outcome["check"] == "StandardNoOpenOperationAtTheEnd").unwrap()
+}
+
+#[test]
+fn sampled_run_finds_an_open_activity_after_the_memory_limit() {
+    let first = open_operation_at_the_memory_limit("Example\\Sampled\\Rounds", "audit-sampled-first");
+    let second = open_operation_at_the_memory_limit("Example\\Sampled\\Rounds", "audit-sampled-second");
+    assert_eq!(
+        (&first["verdict"], &first["message"], first["trace"].as_array().unwrap().len(), &second["trace"]),
+        (&json!("violated"), &json!("A run finishes with an open operation."), 25, &first["trace"])
+    );
+}
+
+#[test]
+fn sampled_runs_without_a_violation_stay_undetermined() {
+    let outcome = open_operation_at_the_memory_limit("Example\\Sampled\\QuietRounds", "audit-sampled-quiet");
+    assert_eq!(
+        (&outcome["verdict"], &outcome["message"]),
+        (&json!("undetermined"), &json!(format!("The check stopped at the memory limit of 1024 MB.{SAMPLED}{ADVICE}")))
+    );
+}
+
+#[test]
+fn operation_start_after_the_bound_is_undetermined() {
+    let outcomes = checked("deep", "Example\\Deep\\Deep", json!({"standard": true, "maxOperations": 8}), "audit-deep-bound");
+    let verdicts: Vec<_> = outcomes.iter().map(|outcome| (outcome.check.as_str(), json!(outcome.verdict), outcome.message.as_deref())).collect();
+    assert_eq!(
+        verdicts,
+        [
+            (
+                "StandardCanFinish",
+                json!("undetermined"),
+                Some("No run of the workflow finishes before the bound maxOperations = 8 stopped a run. Give a larger maxOperations.")
+            ),
+            (
+                "StandardFinishes",
+                json!("undetermined"),
+                Some("The check StandardFinishes found no violation before the bound maxOperations = 8 stopped a run. Give a larger maxOperations.")
+            ),
+            (
+                "StandardNoOpenOperationAtTheEnd",
+                json!("undetermined"),
+                Some(
+                    "The check StandardNoOpenOperationAtTheEnd found no violation before the bound maxOperations = 8 stopped a run. Give a larger maxOperations."
+                )
+            ),
+            (
+                "StandardNoPhpError",
+                json!("undetermined"),
+                Some("The check StandardNoPhpError found no violation before the bound maxOperations = 8 stopped a run. Give a larger maxOperations.")
+            ),
+            (
+                "StandardHandlersFinishAtTheEnd",
+                json!("undetermined"),
+                Some(
+                    "The check StandardHandlersFinishAtTheEnd found no violation before the bound maxOperations = 8 stopped a run. Give a larger maxOperations."
+                )
+            ),
+            ("StandardStarts_step", json!("holds"), None),
+            (
+                "StandardStarts_late",
+                json!("undetermined"),
+                Some("No run starts late before the bound maxOperations = 8 stopped a run. Give a larger maxOperations.")
+            ),
+            (
+                "StandardStarts_later",
+                json!("undetermined"),
+                Some("No run starts later before the bound maxOperations = 8 stopped a run. Give a larger maxOperations.")
+            ),
+        ]
+    );
+}
+
+#[test]
+fn cyclic_hierarchy_refuses_only_its_classes() {
+    let (status, report) = audit(&["tests/php/audit/cycle", "target/audit-cycle"]);
+    let refused = |class: &str, cycle: &str| {
+        json!({
+            "class": format!("Example\\Cycle\\{class}"), "file": format!("src/{class}.php"), "findings": [], "outcomes": [],
+            "error": format!("The class Example\\Cycle\\{cycle} extends itself. Remove the cycle from the parents of the class.")
+        })
+    };
+    let expected = json!({
+        "classes": [
+            refused("Catching", "Broken"),
+            {
+                "class": "Example\\Cycle\\Clean", "file": "src/Clean.php", "findings": [],
+                "outcomes": [
+                    holds("StandardCanFinish"),
+                    holds("StandardFinishes"),
+                    holds("StandardNoOpenOperationAtTheEnd"),
+                    holds("StandardNoPhpError"),
+                    holds("StandardHandlersFinishAtTheEnd")
+                ],
+                "maxOperations": 8, "world": empty_world(), "uncovered": []
+            },
+            refused("First", "First"),
+            refused("Itself", "Itself"),
+            refused("Mixed", "Up"),
+            refused("Ping", "Ping"),
+            refused("Pong", "Pong"),
+            refused("Signed", "Left")
+        ],
+        "summary": {"classes": 8, "checked": 1, "refused": 7, "findings": 0, "violated": 0, "undetermined": 0}
+    });
+
+    assert_eq!((status, report), (Some(0), expected));
+}
+
+#[test]
+fn cyclic_hierarchy_stops_check_and_lint() {
+    let run = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_twa")).args(arguments).output().unwrap();
+        (output.status.code(), String::from_utf8(output.stderr).unwrap())
+    };
+    let refusal = (Some(2), "The class Example\\Cycle\\Itself extends itself. Remove the cycle from the parents of the class.\n".to_string());
+
+    assert_eq!(
+        [
+            run(&["check", "tests/php/audit/cycle", "Example\\Cycle\\Itself", "target/audit-cycle-check"]),
+            run(&["lint", "tests/php/audit/cycle", "Example\\Cycle\\Itself"])
+        ],
+        [refusal.clone(), refusal]
+    );
+}
+
+#[test]
+fn constant_cycle_refuses_its_class() {
+    let (status, report) = audit(&["tests/php/audit/constants", "target/audit-constants"]);
+    let expected = json!({
+        "classes": [
+            {
+                "class": "Example\\Constants\\ClassCycle", "file": "src/ClassCycle.php", "findings": [], "outcomes": [],
+                "error": "The constant Example\\Constants\\ClassCycle::A refers to itself in ClassCycle.php:14. To check this code, give the option \"engine\": \"run\"."
+            },
+            {
+                "class": "Example\\Constants\\GlobalCycle", "file": "src/GlobalCycle.php", "findings": [], "outcomes": [],
+                "error": "Unsupported constant that refers to itself in GlobalCycle.php:19. To check this code, give the option \"engine\": \"run\"."
+            }
+        ],
+        "summary": {"classes": 2, "checked": 0, "refused": 2, "findings": 0, "violated": 0, "undetermined": 0}
+    });
+
+    assert_eq!((status, report), (Some(2), expected));
+}
+
+fn start_order(name: &str, padding: &[(&str, usize)], times: Option<Value>) -> (Vec<String>, Value) {
+    let directory = twa::temp_directory(name).unwrap();
+    std::fs::create_dir_all(directory.join("project/src")).unwrap();
+    std::fs::copy("tests/php/audit/eight/composer.json", directory.join("project/composer.json")).unwrap();
+    for class in ["One", "Two", "Three"] {
+        let source = std::fs::read_to_string(format!("tests/php/audit/eight/src/{class}.php")).unwrap();
+        let extra = padding.iter().find(|(name, _)| *name == class).map_or(0, |(_, size)| *size);
+        std::fs::write(directory.join(format!("project/src/{class}.php")), source + &"\n".repeat(extra)).unwrap();
+    }
+    if let Some(times) = times {
+        std::fs::create_dir_all(directory.join("output/cache")).unwrap();
+        std::fs::write(directory.join("output/cache/audit-milliseconds.json"), times.to_string()).unwrap();
+    }
+    let path = std::env::var("PATH").unwrap();
+    let everystate = std::env::split_paths(&path).map(|directory| directory.join("everystate")).find(|file| file.is_file()).unwrap();
+    let starts = directory.join("starts");
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = -version ]; then echo everystate; exit 0; fi\nfor last; do :; done\necho \"$last\" >> '{}'\nexec '{}' \"$@\"\n",
+        starts.display(),
+        everystate.display()
+    );
+    fake_checker(&directory.join("bin"), &script);
+
+    Command::new(env!("CARGO_BIN_EXE_twa"))
+        .args(["audit", "--memory", "200"])
+        .arg(directory.join("project"))
+        .arg(directory.join("output"))
+        .env("PATH", format!("{}:{path}", directory.join("bin").display()))
+        .output()
+        .unwrap();
+    let mut order: Vec<String> = vec![];
+    for module in std::fs::read_to_string(&starts).unwrap().lines() {
+        let class = module.trim_end_matches(".tla").trim_end_matches("_Cover").to_string();
+        if !order.contains(&class) {
+            order.push(class);
+        }
+    }
+    let kept = serde_json::from_slice(&std::fs::read(directory.join("output/cache/audit-milliseconds.json")).unwrap()).unwrap();
+    std::fs::remove_dir_all(&directory).unwrap();
+
+    (order, kept)
+}
+
+#[test]
+fn audit_starts_the_largest_class_file_first_when_no_time_is_kept() {
+    let (order, _) = start_order("sizes", &[("One", 200), ("Two", 400)], None);
+
+    assert_eq!(order, ["Two", "One", "Three"]);
+}
+
+#[test]
+fn audit_starts_the_slowest_class_of_the_last_run_first() {
+    let times = json!({"Example\\Eight\\One": 500, "Example\\Eight\\Two": 900, "Example\\Eight\\Three": 100});
+    let (order, _) = start_order("times", &[], Some(times));
+
+    assert_eq!(order, ["Two", "One", "Three"]);
+}
+
+#[test]
+fn audit_keeps_the_time_of_each_class() {
+    let (_, kept) = start_order("kept", &[], None);
+    let mut classes: Vec<&String> = kept.as_object().unwrap().keys().collect();
+    classes.sort();
+
+    assert_eq!(classes, ["Example\\Eight\\One", "Example\\Eight\\Three", "Example\\Eight\\Two"]);
+}
+
+const ALLOCATE_300_MB: &str = "perl -e '$x = \"a\" x (300 * 1048576); sleep 2; print \"{\\\"status\\\":\\\"ok\\\"}\"'";
+
+fn checked_through(name: &str, script: &str, project: &str, class: &str, options: Value) -> Vec<Value> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = std::env::current_dir().unwrap().join("target").join(name);
+    std::fs::create_dir_all(directory.join("bin")).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let everystate = std::env::split_paths(&path).map(|directory| directory.join("everystate")).find(|file| file.is_file()).unwrap();
+    let checker = directory.join("bin/everystate");
+    std::fs::write(&checker, format!("#!/bin/sh\nif [ \"$1\" = -version ]; then exit 0; fi\n{script}\nexec '{}' \"$@\"\n", everystate.display())).unwrap();
+    std::fs::set_permissions(&checker, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let file = directory.join("options.json");
+    std::fs::write(&file, options.to_string()).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_twa"))
+        .args(["check", project, class])
+        .arg(directory.join("model"))
+        .arg(&file)
+        .env("PATH", format!("{}:{path}", directory.join("bin").display()))
+        .output()
+        .unwrap();
+    let outcomes: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+
+    outcomes.iter().map(|outcome| json!([outcome["check"], outcome["verdict"], outcome["message"]])).collect()
+}
+
+#[test]
+fn sampled_trace_confirmation_over_the_budget_stops_at_the_memory_limit() {
+    let script = format!("if [ \"$1\" = conform ]; then exec {ALLOCATE_300_MB}; fi\nif [ \"$7\" != -simulate ]; then {OUT_OF_MEMORY}; fi");
+    let options = json!({"standard": true, "alternatives": "types", "memory": 256});
+    let outcomes = checked_through("audit-confirmation-memory", &script, "tests/php/audit/sampled", "Example\\Sampled\\Rounds", options);
+    let stopped = "The check stopped at the memory limit of 256 MB. Give the option maxOperations or a smaller world.";
+    let sampled = format!("The check stopped at the memory limit of 256 MB.{SAMPLED}{ADVICE}");
+
+    assert_eq!(
+        outcomes,
+        vec![
+            json!(["StandardCanFinish", "undetermined", stopped]),
+            json!(["StandardFinishes", "undetermined", stopped]),
+            json!(["StandardNoOpenOperationAtTheEnd", "undetermined", stopped]),
+            json!(["StandardNoPhpError", "undetermined", sampled]),
+            json!(["StandardHandlersFinishAtTheEnd", "undetermined", sampled]),
+            json!(["StandardStarts_pick", "undetermined", stopped])
+        ]
+    );
+}
+
+#[test]
+fn checker_over_the_budget_after_its_heap_stops_at_the_memory_limit() {
+    let script = format!("exec {ALLOCATE_300_MB}");
+    let outcomes = checked_through("audit-checker-memory", &script, "tests/php/audit", "Example\\Clean", json!({"standard": true, "memory": 256}));
+    let stopped = "The check stopped at the memory limit of 256 MB. Give the option maxOperations or a smaller world.";
+
+    assert_eq!(
+        outcomes,
+        vec![
+            json!(["StandardCanFinish", "undetermined", stopped]),
+            json!(["StandardFinishes", "undetermined", stopped]),
+            json!(["StandardNoOpenOperationAtTheEnd", "undetermined", stopped]),
+            json!(["StandardNoPhpError", "undetermined", stopped]),
+            json!(["StandardHandlersFinishAtTheEnd", "undetermined", stopped])
+        ]
+    );
+}
+
+#[test]
+fn tool_holds_no_sampled_trace_while_the_replay_runs() {
+    let directory = std::env::current_dir().unwrap().join("target/audit-replay-memory");
+    std::fs::create_dir_all(&directory).unwrap();
+    let state = format!("\"{}\"", "a".repeat(100_000));
+    let steps: Vec<String> = (0..400).map(|_| format!("{{\"action\":\"Next\",\"state\":{{\"batch\":\"<<>>\",\"state\":{state}}}}}")).collect();
+    let report = directory.join("report.json");
+    std::fs::write(&report, format!("{{\"status\":\"invariant\",\"name\":\"Sampled\",\"traces\":10,\"trace\":[{}]}}", steps.join(","))).unwrap();
+    let log = directory.join("tool.log");
+    std::fs::write(&log, "").unwrap();
+    let script = format!(
+        "if [ \"$1\" = conform ]; then ps -o rss= -p $PPID >> '{}'; exit 0; fi\nif [ \"$7\" = -simulate ]; then cat '{}'; exit 12; fi\n{OUT_OF_MEMORY}",
+        log.display(),
+        report.display()
+    );
+    checked_through("audit-replay-memory", &script, "tests/php/audit", "Example\\Clean", json!({"standard": true}));
+    let kilobytes: Vec<u64> = std::fs::read_to_string(&log).unwrap().split_whitespace().map(|value| value.parse().unwrap()).collect();
+
+    assert_eq!((kilobytes.len(), kilobytes.iter().all(|kilobytes| *kilobytes < 64 * 1024)), (20, true));
+}
+
+#[test]
+fn audit_world_changes_one_signal_parameter_at_a_time() {
+    let (_, report) = audit(&["tests/php/audit/signals", "target/audit-signals"]);
+    let module = std::fs::read_to_string("target/audit-signals/Example/Signals/Levels/Levels.tla").unwrap();
+    let signals = module.lines().find(|line| line.starts_with("Signals == ")).unwrap();
+
+    assert_eq!(
+        (signals.matches("\"pick\" :>").count(), &report["classes"][0]["hint"]),
+        (7, &json!("The world changes one parameter of a message at a time. Run check with the option signals or updates for all combinations."))
+    );
+}
+
+#[test]
+fn conversion_after_the_time_limit_starts_no_checker() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = std::env::current_dir().unwrap().join("target/audit-conversion-time");
+    std::fs::create_dir_all(directory.join("bin")).unwrap();
+    let starts = directory.join("starts.log");
+    std::fs::write(&starts, "").unwrap();
+    let checker = directory.join("bin/everystate");
+    std::fs::write(&checker, format!("#!/bin/sh\nif [ \"$1\" = -version ]; then exit 0; fi\necho started >> '{}'\nexit 1\n", starts.display())).unwrap();
+    std::fs::set_permissions(&checker, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(directory.join("options.json"), json!({"standard": true, "seconds": 0, "signals": {"pick": [["Low", "Low", "Low"]]}}).to_string()).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_twa"))
+        .arg("check")
+        .arg("tests/php/audit/signals")
+        .arg("Example\\Signals\\Levels")
+        .arg(directory.join("model"))
+        .arg(directory.join("options.json"))
+        .env("PATH", format!("{}:{}", directory.join("bin").display(), std::env::var("PATH").unwrap()))
+        .output()
+        .unwrap();
+    let outcomes: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let message = "The check stopped at the time limit of 0 seconds. Give the option maxOperations or a smaller world.";
+
+    assert_eq!(
+        (
+            outcomes
+                .iter()
+                .map(|outcome| (outcome["check"].as_str().unwrap(), outcome["verdict"].as_str().unwrap(), outcome["message"].as_str().unwrap()))
+                .collect::<Vec<_>>(),
+            std::fs::read_to_string(&starts).unwrap()
+        ),
+        (
+            vec![
+                ("StandardCanFinish", "undetermined", message),
+                ("StandardFinishes", "undetermined", message),
+                ("StandardNoOpenOperationAtTheEnd", "undetermined", message),
+                ("StandardNoPhpError", "undetermined", message),
+                ("StandardHandlersFinishAtTheEnd", "undetermined", message),
+            ],
+            String::new()
+        )
+    );
+}
+
+#[test]
+fn cancellation_hint_follows_the_message_as_a_whole_sentence() {
+    let (_, report) = audit(&["tests/php/audit/cancel", "target/audit-cancel"]);
+    let starts = report["classes"][0]["outcomes"].as_array().unwrap().iter().find(|outcome| outcome["check"] == "StandardStarts_compensate").unwrap();
+
+    assert_eq!(starts["message"], json!("No run starts compensate. The class handles a cancellation. Run check with the option cancellable."));
+}
+
+#[test]
+fn compared_constants_join_the_alternatives_of_a_result() {
+    let verdicts = verdicts("Example\\Types\\Compared", json!({"standard": true, "alternatives": "types"}));
+    let started = |name: &str| verdicts.iter().find(|(check, _, _)| check == &format!("StandardStarts_{name}")).unwrap().1.clone();
+
+    assert_eq!((started("high"), started("paid")), (json!("holds"), json!("holds")));
+}
+
+#[test]
+fn compared_constants_of_start_arguments_add_one_tuple_each() {
+    let outcomes = checked("types", "Example\\Types\\Compared", json!({"standard": true, "alternatives": "types"}), "audit-types-start");
+    let started = |name: &str| json!(outcomes.iter().find(|outcome| outcome.check == format!("StandardStarts_{name}")).unwrap().verdict);
+    let module = std::fs::read_to_string("target/audit-types-start/Compared.tla").unwrap();
+    let tuples = module.lines().find(|line| line.starts_with("Tuples == ")).unwrap();
+
+    assert_eq!((started("alarm"), started("vip"), tuples), (json!("holds"), json!("holds"), "Tuples == {\"Start0\", \"Start1\", \"Start2\", \"Start3\"}"));
+}
+
+#[test]
+fn compared_constant_of_a_signal_argument_joins_with_its_neighbour() {
+    audit(&["tests/php/audit/signals", "target/audit-signals-limits"]);
+    let module = std::fs::read_to_string("target/audit-signals-limits/Example/Signals/Limits/Limits.tla").unwrap();
+    let signals = module.lines().find(|line| line.starts_with("Signals == ")).unwrap();
+
+    assert_eq!(
+        signals,
+        "Signals == {[event |-> \"signal\", message |-> (\"set\" :> <<0>>)], [event |-> \"signal\", message |-> (\"set\" :> <<1>>)], [event |-> \"signal\", message |-> (\"set\" :> <<7>>)], [event |-> \"signal\", message |-> (\"set\" :> <<6>>)]}"
+    );
+}
+
+#[test]
+fn bound_at_the_last_audit_bound_tells_that_larger_bounds_did_not_help() {
+    let (_, report) = audit(&["tests/php/audit/renewal", "target/audit-renewal"]);
+    let close = report["classes"][0]["outcomes"].as_array().unwrap().iter().find(|outcome| outcome["check"] == "StandardStarts_close").unwrap();
+
+    assert_eq!(
+        (&report["classes"][0]["maxOperations"], &close["message"]),
+        (&json!(512), &json!("No run starts close before the bound maxOperations = 512 stopped a run. Larger bounds up to 512 operations did not help."))
+    );
+}
+
+#[test]
+fn trace_of_a_compared_start_constant_shows_the_argument_values() {
+    let settings = json!({"alternatives": "types", "rules": {"NoAlarm": {"never": {"started": "alarm"}}}});
+    let outcomes = checked("types", "Example\\Types\\Compared", settings.clone(), "audit-types-start-trace");
+    let options: ModelOptions = serde_json::from_value(settings).unwrap();
+
+    assert_eq!(
+        (serde_json::to_value(&outcomes[0].trace).unwrap(), twa::report("Example\\Types\\Compared", &options, &outcomes)),
+        (
+            json!([
+                {
+                    "status": "running",
+                    "events": [{"arguments": [42, "plan"], "event": "start"}],
+                    "commands": [
+                        {"args": [], "at": ["src/Compared.php:19"], "command": "ExecuteActivity", "id": 1, "name": "level", "wait": false},
+                        {"command": "Ack"}
+                    ]
+                },
+                {
+                    "status": "running",
+                    "events": [{"event": "reply", "id": 1, "ok": true, "value": 0}],
+                    "commands": [{"args": [], "at": ["src/Compared.php:23"], "command": "ExecuteActivity", "id": 2, "name": "status", "wait": false}]
+                },
+                {
+                    "status": "running",
+                    "events": [{"event": "reply", "id": 2, "ok": true, "value": "status"}],
+                    "commands": [{"args": [], "at": ["src/Compared.php:28"], "command": "ExecuteActivity", "id": 3, "name": "alarm", "wait": false}]
+                }
+            ]),
+            "Example\\Types\\Compared   engine: model\n  violated      NoAlarm: The rule NoAlarm is violated.\n      In the last state of the trace: started(alarm) = true\n      1. start(42, \"plan\")\n         -> ExecuteActivity level() at src/Compared.php:19\n      2. the result 0 of level\n         -> ExecuteActivity status() at src/Compared.php:23\n      3. the result \"status\" of status\n         -> ExecuteActivity alarm() at src/Compared.php:28\n\n1 checks: 0 hold, 1 violated, 0 undetermined, 0 vacuous, 0 errors".to_string()
+        )
+    );
+}
+
+fn inputs_outcomes(arguments: &[&str], class: &str) -> Value {
+    let (_, report) = audit(arguments);
+    let found = report["classes"].as_array().unwrap().iter().find(|report| report["class"] == class).unwrap();
+
+    found["outcomes"].clone()
+}
+
+fn standard_holds(starts: &[&str]) -> Value {
+    let checks = ["StandardCanFinish", "StandardFinishes", "StandardNoOpenOperationAtTheEnd", "StandardNoPhpError", "StandardHandlersFinishAtTheEnd"];
+    let starts = starts.iter().map(|name| format!("StandardStarts_{name}"));
+
+    json!(checks.iter().map(|check| check.to_string()).chain(starts).map(|check| holds(&check)).collect::<Vec<_>>())
+}
+
+#[test]
+fn declared_array_result_gets_a_list_with_one_element() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-array"], "Example\\Inputs\\Purge");
+
+    assert_eq!(outcomes, standard_holds(&["trashed", "purge"]));
+}
+
+#[test]
+fn enum_argument_gets_each_case() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-enum"], "Example\\Inputs\\Booking");
+
+    assert_eq!(outcomes, standard_holds(&["book", "cancel"]));
+}
+
+#[test]
+fn start_that_only_the_minimum_version_reaches_holds() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-version"], "Example\\Inputs\\Paced");
+
+    assert_eq!(outcomes, standard_holds(&["pace", "tick"]));
+}
+
+#[test]
+fn universal_checks_do_not_run_on_the_minimum_version_start() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-drift"], "Example\\Inputs\\Drift");
+
+    assert_eq!(outcomes, standard_holds(&["steer", "coast"]));
+}
+
+#[test]
+fn start_check_on_an_enum_with_more_than_four_cases_is_not_violated() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-cases"], "Example\\Inputs\\Leveled");
+    let mut expected = standard_holds(&[]);
+    expected.as_array_mut().unwrap().push(json!({
+        "rule": "StandardStarts_raise", "check": "StandardStarts_raise", "passed": false, "verdict": "undetermined",
+        "message": "No run starts raise in the world of the audit. The world does not hold each case of Example\\Inputs\\Level between its first and its last case.",
+        "unreached": {"started": "raise"}, "engine": "model"
+    }));
+
+    assert_eq!(outcomes, expected);
+}
+
+fn small_world_report(class: &str) -> Value {
+    let directory = std::env::current_dir().unwrap().join("target/audit-inputs-dropped").join(class);
+    let bin = directory.join("bin");
+    let path = std::env::var("PATH").unwrap();
+    let everystate = std::env::split_paths(&path).map(|directory| directory.join("everystate")).find(|file| file.is_file()).unwrap();
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = -version ]; then exit 0; fi\nfor argument; do module=$argument; done\nif grep -q 'Start1' \"$module\"; then echo '{{\"status\": \"error\", \"message\": \"java.lang.OutOfMemoryError\"}}'; exit 255; fi\nexec '{}' \"$@\"\n",
+        everystate.display()
+    );
+    fake_checker(&bin, &script);
+    let output = Command::new(env!("CARGO_BIN_EXE_twa"))
+        .args(["audit", "tests/php/audit/inputs"])
+        .arg(directory.join("output"))
+        .env("PATH", format!("{}:{path}", bin.display()))
+        .output()
+        .unwrap();
+    let report = report(&output.stdout);
+    let classes = report["classes"].as_array().unwrap();
+
+    classes.iter().find(|report| report["class"] == format!("Example\\Inputs\\{class}")).unwrap().clone()
+}
+
+#[test]
+fn enum_result_has_the_same_cases_in_the_small_world() {
+    let found = small_world_report("Rating");
+    let world = json!({
+        "arguments": [[]], "results": {"rate": [{"name": "One"}, {"name": "Five"}]}, "failures": {"rate": ["failure"]}, "signals": {}, "updates": {}
+    });
+    let uncovered = json!([
+        "other elements of an array input",
+        "each case of Example\\Inputs\\Level between its first and its last case",
+        "each array with an element, enum case and int value that the tool dropped at the limit"
+    ]);
+
+    assert_eq!((&found["world"], &found["uncovered"]), (&world, &uncovered));
+}
+
+#[test]
+fn added_alternatives_that_pass_the_limit_are_dropped() {
+    let found = small_world_report("Booking");
+    let mut expected = standard_holds(&["book"]);
+    expected.as_array_mut().unwrap().push(json!({
+        "rule": "StandardStarts_cancel", "check": "StandardStarts_cancel", "passed": false, "verdict": "undetermined",
+        "message": "No run starts cancel in the world of the audit. The world does not hold each array with an element, enum case and int value that the tool dropped at the limit.",
+        "unreached": {"started": "cancel"}, "engine": "model"
+    }));
+
+    assert_eq!(found["outcomes"], expected);
+}
+
+#[test]
+fn enum_field_of_an_object_argument_gets_each_case() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-field"], "Example\\Inputs\\Trip");
+
+    assert_eq!(outcomes, standard_holds(&["reserve", "release"]));
+}
+
+#[test]
+fn start_check_on_an_object_start_argument_with_one_value_is_not_violated() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-object-argument"], "Example\\Inputs\\Shipping");
+    let mut expected = standard_holds(&["pack"]);
+    expected.as_array_mut().unwrap().push(json!({
+        "rule": "StandardStarts_expedite", "check": "StandardStarts_expedite", "passed": false, "verdict": "undetermined",
+        "message": "No run starts expedite in the world of the audit. The world does not hold other values of the properties of Example\\Inputs\\Order.",
+        "unreached": {"started": "expedite"}, "engine": "model"
+    }));
+
+    assert_eq!(outcomes, expected);
+}
+
+#[test]
+fn start_check_on_an_array_start_argument_with_one_value_is_not_violated() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-array-argument"], "Example\\Inputs\\Request");
+    let mut expected = standard_holds(&["pack"]);
+    expected.as_array_mut().unwrap().push(json!({
+        "rule": "StandardStarts_expedite", "check": "StandardStarts_expedite", "passed": false, "verdict": "undetermined",
+        "message": "No run starts expedite in the world of the audit. The world does not hold other elements of an array input.",
+        "unreached": {"started": "expedite"}, "engine": "model"
+    }));
+
+    assert_eq!(outcomes, expected);
+}
+
+#[test]
+fn start_check_on_a_variadic_start_argument_is_not_violated() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-variadic-argument"], "Example\\Inputs\\Batch");
+    let mut expected = standard_holds(&["pack"]);
+    expected.as_array_mut().unwrap().push(json!({
+        "rule": "StandardStarts_expedite", "check": "StandardStarts_expedite", "passed": false, "verdict": "undetermined",
+        "message": "No run starts expedite in the world of the audit. The world does not hold other elements of an array input.",
+        "unreached": {"started": "expedite"}, "engine": "model"
+    }));
+
+    assert_eq!(outcomes, expected);
+}
+
+#[test]
+fn start_check_on_an_object_result_with_one_value_is_not_violated() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-object-result"], "Example\\Inputs\\Polling");
+    let mut expected = standard_holds(&["poll"]);
+    expected.as_array_mut().unwrap().push(json!({
+        "rule": "StandardStarts_ship", "check": "StandardStarts_ship", "passed": false, "verdict": "undetermined",
+        "message": "No run starts ship in the world of the audit. The world does not hold other values of the properties of Example\\Inputs\\Status.",
+        "unreached": {"started": "ship"}, "engine": "model"
+    }));
+
+    assert_eq!(outcomes, expected);
+}
+
+#[test]
+fn start_check_of_a_class_without_a_cut_input_stays_violated() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-dormant"], "Example\\Inputs\\Dormant");
+    let mut expected = standard_holds(&["wait"]);
+    expected.as_array_mut().unwrap().push(json!({
+        "rule": "StandardStarts_wake", "check": "StandardStarts_wake", "passed": false, "verdict": "violated",
+        "message": "No run starts wake.", "unreached": {"started": "wake"}, "engine": "model"
+    }));
+
+    assert_eq!(outcomes, expected);
+}
+
+#[test]
+fn audit_finds_a_php_error_after_a_check_of_a_variadic_parameter() {
+    let (status, report) = audit(&["tests/php/audit/variadic", "target/audit-variadic"]);
+    let expected = json!({
+        "classes": [
+            {
+                "class": "Example\\Variadic\\Gate", "file": "src/Gate.php", "findings": [],
+                "outcomes": [
+                    holds("StandardCanFinish"),
+                    holds("StandardFinishes"),
+                    holds("StandardNoOpenOperationAtTheEnd"),
+                    {
+                        "rule": "StandardNoPhpError", "check": "StandardNoPhpError", "passed": false, "verdict": "violated",
+                        "message": "PHP raises an error in the workflow code.",
+                        "values": ["status = failed", "PHP error = TypeError: Cannot assign string to property Example\\Variadic\\Gate::$count of type int at src/Gate.php:19"],
+                        "engine": "model"
+                    },
+                    holds("StandardHandlersFinishAtTheEnd")
+                ],
+                "maxOperations": 8, "world": empty_world(), "uncovered": ["other elements of an array input"]
+            }
+        ],
+        "summary": {"classes": 1, "checked": 1, "refused": 0, "findings": 0, "violated": 1, "undetermined": 0}
+    });
+    assert_eq!((status, report), (Some(1), expected));
+}
+
+fn endless_loop(starts: &[&str]) -> Value {
+    let message = |name: &str| {
+        format!("The check {name} found no violation before the bound maxOperations = 512 stopped a run. Larger bounds up to 512 operations did not help.")
+    };
+    let mut expected = vec![holds("StandardCanFinish")];
+    for name in ["StandardFinishes", "StandardNoOpenOperationAtTheEnd", "StandardNoPhpError", "StandardHandlersFinishAtTheEnd"] {
+        expected.push(stopped(name, &message(name)));
+    }
+    expected.extend(starts.iter().map(|name| holds(&format!("StandardStarts_{name}"))));
+
+    json!(expected)
+}
+
+#[test]
+fn int_start_argument_gets_zero() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-int-argument"], "Example\\Inputs\\Stepping");
+
+    assert_eq!(outcomes, endless_loop(&["process"]));
+}
+
+#[test]
+fn int_property_of_an_object_start_argument_gets_zero() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-int-property"], "Example\\Inputs\\Importing");
+
+    assert_eq!(outcomes, endless_loop(&["process"]));
+}
+
+#[test]
+fn int_property_of_an_object_result_gets_zero() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-int-result"], "Example\\Inputs\\Paging");
+
+    assert_eq!(outcomes, endless_loop(&["page", "process"]));
+}
+
+#[test]
+fn class_entry_names_the_world_and_the_inputs_that_it_does_not_hold() {
+    let (_, report) = audit(&["tests/php/audit/inputs", "target/audit-inputs-world"]);
+    let found = report["classes"].as_array().unwrap().iter().find(|report| report["class"] == "Example\\Inputs\\Importing").unwrap();
+    let world = json!({
+        "arguments": {"Start0": [{"total": 1, "size": 1}], "Start1": [{"total": 0, "size": 1}], "Start2": [{"total": 1, "size": 0}]},
+        "results": {"process": [null]}, "failures": {"process": ["failure"]}, "signals": {}, "updates": {}
+    });
+
+    assert_eq!((&found["world"], &found["uncovered"]), (&world, &json!(["other int values"])));
+}
+
+#[test]
+fn audit_text_shows_the_world_of_a_class_with_several_starts() {
+    let output =
+        Command::new(env!("CARGO_BIN_EXE_twa")).args(["audit", "--text", "tests/php/audit/inputs", "target/audit-inputs-world-text"]).output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    let block: Vec<&str> = text.lines().skip_while(|line| !line.starts_with("Example\\Inputs\\Importing ")).skip(1).take(2).collect();
+
+    assert_eq!(
+        block,
+        [
+            r#"  World: start({"total":1,"size":1}) or start({"total":0,"size":1}) or start({"total":1,"size":0}); process returns null or fails"#,
+            "  Not covered: other int values"
+        ]
+    );
+}
+
+#[test]
+fn array_input_is_named_once_among_the_inputs_that_the_world_does_not_hold() {
+    let (_, report) = audit(&["tests/php/audit/inputs", "target/audit-inputs-array-world"]);
+    let found = report["classes"].as_array().unwrap().iter().find(|report| report["class"] == "Example\\Inputs\\Purge").unwrap();
+
+    assert_eq!(found["uncovered"], json!(["other elements of an array input", "other int values"]));
+}
+
+fn messages_report(class: &str) -> Value {
+    let output = std::thread::current().name().unwrap().replace("::", "/");
+    let (_, report) = audit(&["tests/php/audit/messages", &format!("target/audit-messages/{output}")]);
+    let classes = report["classes"].as_array().unwrap();
+
+    classes.iter().find(|report| report["class"] == format!("Example\\Messages\\{class}")).unwrap().clone()
+}
+
+fn cannot_finish(verdict: &str, message: &str) -> Value {
+    json!({"rule": "StandardCanFinish", "check": "StandardCanFinish", "passed": false, "verdict": verdict, "message": message, "unreached": "finished", "engine": "model"})
+}
+
+fn stays_open(verdict: &str, message: &str) -> Value {
+    json!({"rule": "StandardFinishes", "check": "StandardFinishes", "passed": false, "verdict": verdict, "message": message, "loop": 0, "engine": "model"})
+}
+
+fn messages_outcomes(can_finish: Value, finishes: Value, php_error: Value) -> Value {
+    json!([can_finish, finishes, holds("StandardNoOpenOperationAtTheEnd"), php_error, holds("StandardHandlersFinishAtTheEnd")])
+}
+
+#[test]
+fn workflow_that_finishes_only_after_three_signals_can_finish() {
+    assert_eq!(messages_report("Votes")["outcomes"], standard_holds(&[]));
+}
+
+#[test]
+fn workflow_with_a_signal_that_never_finishes_is_undetermined_at_the_last_message_budget() {
+    let can_finish = cannot_finish("undetermined", "No run of the workflow finishes in the world of the audit with maxMessages = 8.");
+
+    assert_eq!(messages_report("Stuck")["outcomes"], messages_outcomes(can_finish, holds("StandardFinishes"), holds("StandardNoPhpError")));
+}
+
+#[test]
+fn workflow_without_a_handler_that_never_finishes_stays_violated() {
+    let can_finish = cannot_finish("violated", "No run of the workflow finishes.");
+    let finishes = stays_open("violated", STAYS_OPEN);
+
+    assert_eq!(messages_report("Alone")["outcomes"], messages_outcomes(can_finish, finishes, holds("StandardNoPhpError")));
+}
+
+#[test]
+fn signal_that_the_world_does_not_hold_makes_the_finish_checks_undetermined() {
+    let can_finish = cannot_finish("undetermined", CANNOT_FINISH_WITHOUT_DELIVER);
+    let finishes = stays_open("undetermined", "A run of the workflow does not finish in the world of the audit. The world does not hold the signal deliver.");
+
+    assert_eq!(messages_report("Receiver")["outcomes"], messages_outcomes(can_finish, finishes, holds("StandardNoPhpError")));
+}
+
+#[test]
+fn php_error_stays_a_violation_when_the_world_does_not_hold_a_signal() {
+    let can_finish = cannot_finish("undetermined", CANNOT_FINISH_WITHOUT_DELIVER);
+    let php_error = json!({
+        "rule": "StandardNoPhpError", "check": "StandardNoPhpError", "passed": false, "verdict": "violated", "message": "PHP raises an error in the workflow code.",
+        "values": ["status = stuck", "PHP error = Error: broken at src/Broken.php:20"], "engine": "model"
+    });
+
+    assert_eq!(messages_report("Broken")["outcomes"], messages_outcomes(can_finish, stays_open("violated", STAYS_OPEN), php_error));
+}
+
+#[test]
+fn signal_with_an_argument_without_a_value_is_not_covered() {
+    assert_eq!(messages_report("Receiver")["uncovered"], json!(["the signal deliver"]));
+}

@@ -1,0 +1,193 @@
+use std::fs::DirBuilder;
+use std::io::{self, Read};
+use std::os::fd::IntoRawFd;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf, absolute};
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const STOP_TIME: Duration = Duration::from_secs(2);
+const POLL: Duration = Duration::from_millis(5);
+const STOP_SIGNALS: [i32; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
+const SIGNAL_EXIT_BASE: i32 = 128;
+const PANIC_EXIT: i32 = 101;
+const PARENT: &str = "twa-children";
+
+struct Owned {
+    groups: Vec<u32>,
+    directories: Vec<PathBuf>,
+}
+
+static OWNED: Mutex<Owned> = Mutex::new(Owned { groups: Vec::new(), directories: Vec::new() });
+static SIGNAL_PIPE: AtomicI32 = AtomicI32::new(-1);
+static NEXT: AtomicU32 = AtomicU32::new(0);
+
+fn owned() -> MutexGuard<'static, Owned> {
+    OWNED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn spawn(command: &mut Command) -> io::Result<Child> {
+    let mut owned = owned();
+    owned.groups.retain(|pid| unreaped(*pid));
+    let child = command.process_group(0).spawn()?;
+    owned.groups.push(child.id());
+    Ok(child)
+}
+
+pub(crate) fn output(command: &mut Command) -> io::Result<Output> {
+    spawn(command.stdout(Stdio::piped()).stderr(Stdio::piped()))?.wait_with_output()
+}
+
+pub(crate) fn kill(child: &mut Child) {
+    signal_group(child.id(), libc::SIGKILL);
+    let _ = child.wait();
+}
+
+pub(crate) fn end(child: &mut Child) {
+    let deadline = Instant::now() + STOP_TIME;
+    while running(child.id()) && Instant::now() < deadline {
+        thread::sleep(POLL);
+    }
+    kill(child);
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn memory(pid: u32) -> u64 {
+    let mut usage: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    let read = i32::try_from(pid).is_ok_and(|pid| unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, (&raw mut usage).cast()) } == 0);
+    if read { usage.ri_phys_footprint } else { 0 }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn memory(pid: u32) -> u64 {
+    let pages = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok().and_then(|text| text.split_whitespace().nth(1)?.parse::<u64>().ok());
+    pages.unwrap_or_default() * u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or_default()
+}
+
+fn parent() -> io::Result<PathBuf> {
+    Ok(absolute(std::env::temp_dir())?.join(PARENT))
+}
+
+pub fn directory(kind: &str) -> io::Result<PathBuf> {
+    let mut owned = owned();
+    let parent = parent()?;
+    DirBuilder::new().recursive(true).mode(0o700).create(&parent)?;
+    let path = parent.join(format!("{kind}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    DirBuilder::new().mode(0o700).create(&path)?;
+    owned.directories.push(path.clone());
+    Ok(path)
+}
+
+pub(crate) fn remove(path: &Path) {
+    let mut owned = owned();
+    remove_owned(path);
+    owned.directories.retain(|directory| directory != path);
+}
+
+fn remove_owned(path: &Path) {
+    if let Ok(parent) = parent()
+        && path.parent() == Some(parent.as_path())
+        && path.file_name().is_some()
+    {
+        let _ = std::fs::remove_dir_all(path);
+    }
+}
+
+pub fn guard() {
+    remove_abandoned();
+    if let Ok((mut reader, writer)) = io::pipe() {
+        SIGNAL_PIPE.store(writer.into_raw_fd(), Ordering::Relaxed);
+        for signal in STOP_SIGNALS {
+            unsafe { libc::signal(signal, received as *const () as libc::sighandler_t) };
+        }
+        thread::spawn(move || {
+            let mut signal = [0];
+            if reader.read_exact(&mut signal).is_ok() {
+                let _owned = stop_all();
+                std::process::exit(SIGNAL_EXIT_BASE + i32::from(signal[0]));
+            }
+        });
+    }
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        report(panic);
+        let _owned = stop_all();
+        std::process::exit(PANIC_EXIT);
+    }));
+}
+
+fn remove_abandoned() {
+    let Ok(entries) = parent().and_then(std::fs::read_dir) else {
+        return;
+    };
+    for path in entries.flatten().map(|entry| entry.path()).filter(|path| is_abandoned(path)) {
+        remove_owned(&path);
+    }
+}
+
+fn is_abandoned(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    let mut parts = name.rsplitn(3, '-');
+    let (Some(number), Some(pid), Some(_kind)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    let Some(pid) = pid.parse::<i32>().ok().filter(|pid| *pid > 0 && number.parse::<u32>().is_ok()) else {
+        return false;
+    };
+    let ours = std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir() && metadata.uid() == unsafe { libc::geteuid() });
+    let ended = unsafe { libc::kill(pid, 0) } != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+    ours && ended
+}
+
+pub fn shutdown() {
+    drop(stop_all());
+}
+
+extern "C" fn received(signal: i32) {
+    let byte = u8::try_from(signal).unwrap_or(u8::MAX);
+    unsafe { libc::write(SIGNAL_PIPE.load(Ordering::Relaxed), (&raw const byte).cast(), 1) };
+}
+
+fn stop_all() -> MutexGuard<'static, Owned> {
+    let owned = owned();
+    for pid in &owned.groups {
+        signal_group(*pid, libc::SIGTERM);
+    }
+    let deadline = Instant::now() + STOP_TIME;
+    while owned.groups.iter().any(|pid| running(*pid)) && Instant::now() < deadline {
+        thread::sleep(POLL);
+    }
+    for pid in &owned.groups {
+        signal_group(*pid, libc::SIGKILL);
+    }
+    for directory in &owned.directories {
+        remove_owned(directory);
+    }
+    owned
+}
+
+fn signal_group(pid: u32, signal: i32) {
+    if unreaped(pid)
+        && let Ok(group) = i32::try_from(pid)
+    {
+        unsafe { libc::kill(-group, signal) };
+    }
+}
+
+fn unreaped(pid: u32) -> bool {
+    exited_pid(pid).is_some()
+}
+
+fn running(pid: u32) -> bool {
+    exited_pid(pid) == Some(0)
+}
+
+fn exited_pid(pid: u32) -> Option<i32> {
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    let found = unsafe { libc::waitid(libc::P_PID, pid, &raw mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) } == 0;
+    found.then(|| unsafe { info.si_pid() })
+}

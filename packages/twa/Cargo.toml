@@ -1,0 +1,32 @@
+[package]
+name = "twa"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Temporal workflow analyzer: checks Temporal PHP workflows with TLA+ models"
+publish = false
+
+[dependencies]
+indexmap = { version = "2", features = ["serde"] }
+libc = "0.2"
+mago-allocator = "1.68"
+mago-database = "1.68"
+mago-extension = "1.68"
+mago-names = "1.68"
+mago-span = "1.68"
+mago-syntax = "1.68"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+serde_path_to_error = "0.1"
+sha2 = "0.11"
+
+[dev-dependencies]
+mago-linter = { version = "1.68", features = ["serde"] }
+mago-php-version = "1.68"
+mago-reporting = "1.68"
+
+[lints.rust]
+warnings = "deny"
+
+[profile.dev]
+opt-level = 1

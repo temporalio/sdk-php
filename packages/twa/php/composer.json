@@ -1,0 +1,14 @@
+{
+    "name": "temporal/twa",
+    "description": "The rule language of twa: the declarations of the classes that a rule file uses",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "Temporal\\Twa\\": "src"
+        }
+    }
+}

@@ -2,6 +2,7 @@
 
 /.*                    export-ignore
 /config/               export-ignore
+/packages/             export-ignore
 /resources/scripts/    export-ignore
 /runtime/              export-ignore
 /tests/                export-ignore

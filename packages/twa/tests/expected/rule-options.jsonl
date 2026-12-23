@@ -1,0 +1,66 @@
+{"arguments":{"last":[2,2],"more":[1,2]},"rules":{"testSomePageContinues":{"reachable":{"status":"continued"}}}}
+{"arguments":{"last":[2,2],"more":[1,2]},"rules":{"testLastPageDoesNotContinue":{"given":{"arguments":["last"]},"never":{"status":"continued"}}}}
+{"arguments":{"last":[2,2],"more":[1,2]},"rules":{"testNextRunGetsTheNextPage":{"when":{"condition":{"status":"continued"},"then":{"equals":[{"continuation":["0"]},{"value":2}]}}}}}
+{"arguments":{"one":["bank",1]},"signals":{"withdraw":[["A","ref-1",10]]},"rules":{"testDepositGetsTheBalance":{"when":{"condition":{"started":"deposit"},"then":{"calledWith":{"name":"deposit","arguments":["bank",{"any":true},10]}}}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testDepositFollowsTheWithdrawal":{"never":{"and":[{"started":"deposit"},{"not":{"completed":"withdraw"}}]}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testTransferEnds":{"eventually":"finished"}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testTransferCanFail":{"reachable":{"status":"failed"}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testFailedDepositKeepsTheMoney":{"given":{"arguments":["small"],"failures":{"withdraw":[]},"lostAttempts":0},"when":{"condition":{"status":"failed"},"then":{"equals":[{"executed":"withdraw"},{"value":1}]}}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testNextStepClosesTheDeposit":{"given":{"arguments":["small"],"lostAttempts":0},"step":{"from":{"open":"deposit"},"to":{"not":{"open":"deposit"}}}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testFinishedTransferHasNoOpenDeposit":{"never":{"and":["finished",{"open":"deposit"}]}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testCompletedDepositFollowsOneWithdrawal":{"when":{"condition":{"completed":"deposit"},"then":{"equals":[{"calls":"withdraw"},{"value":1}]}}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testDepositGetsTheSum":{"given":{"arguments":["small"]},"when":{"condition":{"started":"deposit"},"then":{"calledWith":{"name":"deposit","arguments":["B","ref",10]}}}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"results":{"withdraw":[]},"rules":{"testWithdrawalWithoutResultFailsTheTransfer":{"when":{"condition":"finished","then":{"status":"failed"}}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testCaseWithoutResultsFailsTheTransfer":{"given":{"results":{"withdraw":[]}},"when":{"condition":"finished","then":{"status":"failed"}}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"standard":true}
+{"rules":{"testKnownResult":{"reachable":{"equals":[{"result":[]},{"value":1}]}}}}
+{"standard":true}
+{"signals":{"add":[[]]},"maxMessages":2,"rules":{"testQueryGivesTheCountAtTheEnd":{"when":{"condition":{"status":"completed"},"then":{"equals":[{"query":"count"},{"value":2}]}}}}}
+{"signals":{"add":[[]]},"maxMessages":2,"rules":{"testQueryAddsItsArgument":{"reachable":{"equals":[{"query":{"name":"plus","arguments":[10]}},{"value":11}]}}}}
+{"arguments":{"ann":["Ann"]},"results":{"Child":["done"]},"rules":{"testParentSignalsTheChildOnce":{"when":{"condition":{"status":"completed"},"then":{"equals":[{"sentSignals":{"name":"unblock","arguments":["go"]}},{"value":1}]}}}}}
+{"arguments":{"ann":["Ann"]},"results":{"Child":["done"]},"rules":{"testSignalGoesToTheChild":{"when":{"condition":{"status":"completed"},"then":{"equals":[{"sentSignals":{"name":"unblock","arguments":["go"],"child":"Child"}},{"value":1}]}}}}}
+{"arguments":{"ann":["Ann"]},"results":{"Child":["done"]},"rules":{"testNoSignalGoesToAnExternalWorkflow":{"always":{"equals":[{"sentSignals":{"name":"unblock","workflow":"other"}},{"value":0}]}}}}
+{"signals":{"start":[[]]},"rules":{"testFinishedRunReceivedTheSignal":{"when":{"condition":"finished","then":{"equals":[{"received":"start"},{"value":1}]}}}}}
+{"arguments":{"anna":["Anna"]},"failures":{"bookFlight":["full"],"cancelCar":["busy"]},"rules":{"testFailedTripCancelsTheHotel":{"when":{"condition":{"status":"failed"},"then":{"implies":[{"completed":"bookHotel"},{"started":"cancelHotel"}]}}}}}
+{"arguments":{"anna":["Anna"]},"failures":{"bookFlight":["full"],"cancelCar":["busy"]},"rules":{"testHotelIsCancelledOnlyAfterTheBooking":{"never":{"and":[{"started":"cancelHotel"},{"not":{"completed":"bookHotel"}}]}}}}
+{"arguments":{"anna":["Anna"]},"failures":{"bookFlight":["full"],"cancelCar":["busy"]},"rules":{"testFailedFlightLeadsToTheCancelOfTheCar":{"leadsTo":{"from":{"failed":"bookFlight"},"to":{"started":"cancelCar"}}}}}
+{"arguments":{"small":["A","B",10]},"failures":{"deposit":["closed"]},"rules":{"testCompletedTransferMovesTheAmount":{"when":{"condition":{"status":"completed"},"then":{"equals":[{"property":["moved"]},{"value":10}]}}}}}
+{"updates":{"add":[[2],[0]]},"results":{"price":[3,5]},"failures":{"price":["unknown"]},"rules":{"testPriceHasOneOutcome":{"never":{"and":[{"completed":{"name":"price","arguments":[0]}},{"failed":{"name":"price","arguments":[0]}}]}}}}
+{"updates":{"add":[[2],[0]]},"results":{"price":[3,5]},"failures":{"price":["unknown"]},"rules":{"testZeroIsNeverAccepted":{"always":{"equals":[{"acceptedUpdates":{"name":"add","arguments":[0]}},{"value":0}]}}}}
+{"updates":{"add":[[2],[0]]},"results":{"price":[3,5]},"failures":{"price":["unknown"]},"rules":{"testValidatorRejectsZero":{"reachable":{"equals":[{"rejectedUpdates":{"name":"add","arguments":[0]}},{"value":1}]}}}}
+{"updates":{"add":[[2],[0]]},"results":{"price":[3,5]},"failures":{"price":["unknown"]},"rules":{"testUpdateCompletes":{"reachable":{"equals":[{"completedUpdates":"add"},{"value":1}]}}}}
+{"updates":{"add":[[2],[0]]},"results":{"price":[3,5]},"failures":{"price":["unknown"]},"rules":{"testUpdateFails":{"reachable":{"equals":[{"failedUpdates":"add"},{"value":1}]}}}}
+{"updates":{"add":[[2],[0]]},"results":{"price":[3,5]},"failures":{"price":["unknown"]},"rules":{"testTotalIsKnown":{"when":{"condition":{"status":"completed"},"then":{"oneOf":[{"result":[]},{"value":12},{"value":16},{"value":20}]}}}}}
+{"arguments":{"two":["bank",2]},"signals":{"withdraw":[["A","ref-1",10],["B","ref-2",5]]},"maxMessages":2,"rules":{"testOneWithdrawalForEachReference":{"never":{"or":[{"greater":[{"calls":{"name":"withdraw","arguments":[{"any":true},"ref-1",{"any":true}]}},{"value":1}]},{"greater":[{"calls":{"name":"withdraw","arguments":[{"any":true},"ref-2",{"any":true}]}},{"value":1}]}]}}}}
+{"arguments":{"two":["bank",2]},"signals":{"withdraw":[["A","ref-1",10],["B","ref-2",5]]},"maxMessages":2,"rules":{"testTwoSignalsWithOneReferenceWithdrawOnce":{"never":{"and":[{"equals":[{"received":{"name":"withdraw","arguments":[{"any":true},"ref-1",{"any":true}]}},{"value":2}]},{"greater":[{"calls":"withdraw"},{"value":1}]}]}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testFailedDepositLosesMoney":{"when":{"condition":"finished","then":{"equals":[{"executed":"withdraw"},{"executed":"deposit"}]}}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testLostAttemptWithdrawsTwice":{"given":{"arguments":["small"],"failures":{"withdraw":[]}},"when":{"condition":{"status":"failed"},"then":{"equals":[{"executed":"withdraw"},{"value":1}]}}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testTransferFailsOnlyAfterTheDepositStarts":{"never":{"and":[{"status":"failed"},{"not":{"started":"deposit"}}]}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testConditionThatNeverHolds":{"given":{"failures":{"withdraw":[],"deposit":[]}},"when":{"condition":{"status":"failed"},"then":{"equals":[{"executed":"deposit"},{"value":0}]}}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testRunningTransferCanFailInOneStep":{"given":{"arguments":["small"]},"step":{"from":{"status":"running"},"to":{"not":{"status":"failed"}}}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testBoundHidesTheCompletion":{"given":{"failures":{"withdraw":[],"deposit":[]},"lostAttempts":0,"maxOperations":1},"eventually":{"status":"completed"}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testFailedTransferDoesNotComplete":{"given":{"arguments":["small"],"lostAttempts":0,"failures":{"withdraw":[]}},"eventually":{"status":"completed"}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"standard":{"given":{"results":{"withdraw":[]}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testCaseThatAddsAFailure":{"given":{"failures":{"deposit":["busy"]}},"eventually":"finished"}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"standard":{"given":{"failures":{"deposit":["busy"]}}}}
+{"arguments":{"small":["A","B","ref",10],"large":["A","B","ref",1000000]},"failures":{"withdraw":["no funds"],"deposit":["closed"]},"lostAttempts":1,"rules":{"testUnknownActivity":{"always":{"less":[{"executed":"withdrawal"},{"value":2}]}}}}
+{"rules":{"testUnknownTime":{"always":{"equals":[{"property":["time"]},{"value":0}]}}}}
+{"maxOperations":1,"rules":{"testBoundStopsTheRule":{"never":{"status":"failed"}}}}
+{"maxOperations":1,"standard":true}
+{"maxOperations":1,"standard":true}
+{"standard":true}
+{"maxOperations":1,"standard":true}
+{"rules":{"testNoFailedRun":{"when":{"condition":{"status":"failed"},"then":"finished"}}}}
+{"maxOperations":1,"standard":true}
+{"standard":true}
+{"standard":true}
+{"standard":true}
+{"standard":true}
+{"standard":true}
+{"signals":{"start":[[]]},"standard":true}
+{"arguments":{"anna":["Anna"]},"standard":true}
+{"signals":{"start":[[]]},"standard":true}
+{"arguments":{"anna":["Anna"]},"failures":{"bookFlight":["full"],"cancelCar":["busy"]},"rules":{"testFailedTripCompensatesTheHotel":{"when":{"condition":{"and":["finished",{"not":{"status":"completed"}},{"completed":"bookHotel"}]},"then":{"completed":"cancelHotel"}}}}}
+{"arguments":{"anna":["Anna"]},"failures":{"bookFlight":["full"],"cancelCar":["busy"]},"rules":{"testFailedCompensationHidesTheOriginalFailure":{"when":{"condition":{"status":"failed"},"then":{"equals":[{"result":["previous","message"]},{"value":"full"}]}}}}}
+{"arguments":{"small":["A","B",10]},"failures":{"deposit":["closed"]},"rules":{"testFailedDepositFailsTheTransfer":{"never":{"status":"failed"}}}}
+{"updates":{"add":[[2],[0]]},"results":{"price":[3,5]},"failures":{"price":["unknown"]},"rules":{"testUpdateNeverGivesTwenty":{"never":{"greater":[{"updateResults":{"name":"add","result":20}},{"value":0}]}}}}

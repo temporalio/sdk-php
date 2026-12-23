@@ -1,0 +1,158 @@
+# Determinism check
+
+Workflow code must be deterministic. On replay it must make the same commands. The `lint` command finds the PHP constructs
+that can break this rule:
+
+```bash
+twa lint tests/php 'App\Lint\DeepCallWorkflow'
+```
+
+The command prints a JSON list. It exits with `0` for an empty list and `1` for findings.
+On an error it writes the text to stderr and exits with `2`.
+
+Without a class, the command checks each workflow class of the project in one process:
+
+```bash
+twa lint tests/php
+```
+
+It checks the classes in name order. Each finding has the field `class`: the first class that reaches the construct.
+A construct that a later class also reaches is not given again. For a class that the check cannot read,
+the command writes the same error text as for that one class to stderr. Then the exit code is `2`.
+
+```json
+[
+    {
+        "construct": "date()",
+        "reason": "wall clock",
+        "file": "workflows/Lint/Tax.php",
+        "line": 11,
+        "column": 16,
+        "start": 132,
+        "end": 136,
+        "chain": ["App\\Lint\\DeepCallWorkflow::run", "App\\Lint\\Pricing::total", "App\\Lint\\Tax::rate"]
+    }
+]
+```
+
+`chain` is the path of calls from a handler of the workflow to the method that contains the construct.
+A finding in the handler itself has a chain of one item. The check reports each construct once per file and line.
+It gives one of the shortest chains from any handler. `file` is relative to the project directory.
+`line` and `column` give the start of the construct. `start` and `end` are its byte offsets in the file.
+
+The check starts at the constructor and at each method with `#[WorkflowMethod]`, `#[SignalMethod]`, `#[UpdateMethod]`,
+`#[UpdateValidatorMethod]` or `#[QueryMethod]`. It follows the calls into the methods and functions of the project:
+calls on `$this`, properties and parameters with a declared class, static calls, `new`, trait methods,
+inline closures and arrow functions. It follows a method that a project class gets from a trait or a parent class in
+`vendor`, for example `debug()` of `Psr\Log\LoggerTrait`. It follows a method on a new object, a local variable assigned from `new`
+in the same method, or a typed arrow function parameter. Parentheses around the receiver do not change the call.
+It follows `__invoke` for an object call, `__get` for a read of an absent property, and `__toString` for
+a string cast, concatenation, interpolation or output.
+The check follows trait aliases, `insteadof` rules, and static and instance calls on project enums.
+It resolves class names and callables from literals, class constants, constant array entries and string concatenation.
+For dynamic method calls it also checks enum backing values and resolves `static::` constants on the receiver class.
+If the method name is unknown and the receiver class is known, it checks every method of the class.
+It examines a parameter default when a call omits that argument. It checks the defaults of entry points.
+When code accesses a property, the check examines its hooks. The chain names the property, for example `App\Order::$stamp`.
+The check uses the class that declares the method for `self::` and private calls on `$this`.
+In a trait, `parent::` uses the parent of the class that uses the trait.
+The check also examines workflows that the converter refuses.
+
+| Reason | Constructs |
+|---|---|
+| Replay can change the workflow result or its actions. | `Workflow::isReplaying()` selects a branch that sends a request, yields a promise, writes a property, returns or throws. |
+| `random value` | PHP random functions, random engines without a seed, `password_hash`, `uniqid`, Sodium and OpenSSL random generation, UUID and ULID generators |
+| `wall clock`, `blocking sleep` | Current time, dates without fixed input, partial date formats, Carbon makers, `IntlCalendar` and PHP sleep functions |
+| `process`, `environment`, `shared state` | Process control, POSIX calls, worker memory, resource usage, host information, environment variables, locale and configuration |
+| `input or output` | Files, directories, streams, file metadata, file hashes, temporary files, database connections and writes to standard streams |
+| `network` | cURL, sockets, DNS, host lookup, HTTP headers and mail |
+| `output` | `echo`, `print`, `printf`, `vprintf`, `print_r` and `var_export` with a missing or false second argument, `var_dump`, `error_log` |
+| `shared state` | `gc_collect_cycles`, `gc_enable`, `gc_disable`, a write to a static property, including a write through a local reference, a function that changes its first argument, array destructuring and `unset` on an element, a `static` variable, a `global` statement, `$GLOBALS`, `ini_set`, `date_default_timezone_set` |
+| `object identity` | `spl_object_id`, `spl_object_hash` |
+
+### Keep replay deterministic
+
+- Random values can change on replay, so use `Workflow::uuid()` for an ID or `Workflow::sideEffect()` to record a value.
+- The host clock and delays differ on replay, so use `Workflow::now()` for time and `Workflow::timer()` for a delay.
+- Worker state can change between tasks, so pass configuration as input or read host state in an activity.
+- Local files and streams can change or receive duplicate writes, so access them in an activity.
+- Network responses can change and replay can repeat a request, so send requests in an activity.
+
+The check matches all global functions with the prefixes `posix_`, `pcntl_`, `memory_get_`, `file_`,
+`curl_`, `socket_`, `stream_socket_`, `dns_` and `gethostby`.
+It checks individual names in mixed families such as `fopen` and `fputs`, Sodium and OpenSSL.
+It uses the resolved class name for library calls, including Carbon, Illuminate, Ramsey and Symfony.
+A name-based UUID, a seeded engine and a hash of data already in memory do not require a random source.
+
+- `strtotime` accepts a fixed date or a supplied non-null base timestamp.
+  Date creation and Carbon parsing use the same fixed date check.
+  The format check accepts a complete timestamp, a Unix timestamp field, or a reset with `!` or `|`.
+- The replay check follows local variables and project methods in conditions and branches.
+  It reports the condition line. It checks `if`, ternary expressions, `match`, `&&` and `||`.
+  Use `if (!Workflow::isReplaying())` for logging only. A call to `error_log` still has its own `output` finding.
+- The date check reports unknown text and nonconstant values. It accepts a constant Unix timestamp such as `@0`,
+  or a date and time such as `2024-01-01T12:00:00Z`. Use `YYYY-MM-DD`, a space or `T`, hours and minutes,
+  optional seconds and fractions, and `Z`, `UTC`, `GMT` or a numeric offset such as `+02:00`.
+  A separate `DateTimeZone` object can supply the timezone.
+- The check follows static methods of project classes. It uses the static method names in the table only for external classes.
+- The static calls on `Temporal\Workflow` are correct, for example `Workflow::now()` and `Workflow::uuid4()`.
+- The check stops at `return` or `throw` in a block. It skips the body of `if (false)`.
+  For constant subjects and conditions it follows the selected `match` arm or `switch` case.
+  It uses the known enum case for `match ($this)` and checks integer arithmetic in nested conditions.
+  It follows the next case if the selected case does not stop execution.
+- The check skips a closure, arrow function or first-class function callable passed only to `Workflow::sideEffect()`.
+  The callback can be inline, in a local variable or in a property of `$this`.
+  When a helper returns a closure directly to `sideEffect`, the check examines the helper and skips the returned closure body.
+  For a local closure that captures a variable by reference, the check uses the binding at the point of use.
+  The check skips unused closures in local variables and properties of `$this`.
+  It checks other argument expressions, for example `time()` in `Workflow::sideEffect($this->build(time()))`.
+- The check follows constant string and array callables and first-class callables when code calls them.
+  It reports a first-class function at its definition, for example `time(...)`. It skips unused first-class callables.
+  It also follows callbacks in `call_user_func`, `call_user_func_array`, `array_map`, `array_filter`, `array_reduce`,
+  `usort`, `uasort`, `uksort`, `array_walk`, `array_walk_recursive` and `iterator_apply`.
+- The function names follow the namespace rules of PHP. A function of the project with the same short name, for example
+  `App\time()`, is not the built-in function. The check knows the functions in the files of the examined classes and in
+  the `files` of the `autoload` and `autoload-dev` sections of `composer.json`.
+- The check finds a class at its PSR-4 path or in a file that `classmap` or `files` of `composer.json` lists, as `check` does.
+
+The check does not see:
+
+- the code of the vendor packages,
+- a callable from runtime data when the receiver class is unknown,
+- a method on a receiver whose class the check cannot find, such as an untyped property or a factory result.
+
+The check uses local assignments in source order. It does not combine values from different branches.
+
+The check examines the methods of an anonymous class as part of the method that contains the class.
+Inside those methods, `$this` refers to the anonymous class.
+
+## Mago
+
+Mago 1.68 or later shows the findings of `lint` in `mago lint`.
+Put this block into the `mago.toml` beside `composer.json`:
+
+```toml
+[source]
+paths = ["src"]
+
+[extension-hosts.twa]
+command = ["twa", "mago-worker", "."]
+workers = 1
+```
+
+- The worker checks the whole project once when it starts. Then it answers each file from that result.
+  Each additional worker checks the whole project again, thus use `workers = 1`.
+- Mago sends only the files of `[source] paths`. A finding in a different file is not shown.
+  Add each PSR-4 root of `autoload` and `autoload-dev` in `composer.json` to `[source] paths`,
+  for example `paths = ["src", "util-src"]`.
+- The rule `twa/determinism` (error) gives the findings at the place of the construct.
+  The rule `twa/unreadable` (warning) gives a workflow class that the check cannot read, at the class declaration.
+  A workflow file with a syntax error gets this finding at the line of the error.
+- Mago does not run `audit`. A model check takes seconds for each class. Run `audit` as a separate command.
+
+Change the level of a rule or exclude files from it in `[linter.rules]`:
+
+```toml
+[linter.rules]
+"twa/determinism" = { level = "warning", exclude = ["src/Legacy/**"] }
+```
