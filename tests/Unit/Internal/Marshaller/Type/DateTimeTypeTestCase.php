@@ -55,7 +55,7 @@ final class DateTimeTypeTestCase extends TestCase
 
         $result = $type->serialize(new \DateTimeImmutable('2020-01-01T12:00:00+00:00'));
         $this->assertIsString($result);
-        $this->assertSame('2020-01-01T12:00:00+00:00', $result);
+        $this->assertSame('2020-01-01T12:00:00.000000+00:00', $result);
     }
 
     public function testSerializeTimestampFormat(): void

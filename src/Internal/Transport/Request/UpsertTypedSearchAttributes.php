@@ -6,6 +6,7 @@ namespace Temporal\Internal\Transport\Request;
 
 use Temporal\Common\SearchAttributes\SearchAttributeUpdate;
 use Temporal\Common\SearchAttributes\SearchAttributeUpdate\ValueSet;
+use Temporal\Internal\Support\DateTime;
 use Temporal\Worker\Transport\Command\Client\Request;
 
 final class UpsertTypedSearchAttributes extends Request
@@ -38,7 +39,7 @@ final class UpsertTypedSearchAttributes extends Request
                     'type' => $attr->type->value,
                     'operation' => 'set',
                     'value' => match (true) {
-                        $attr->value instanceof \DateTimeInterface => $attr->value->format(\DateTimeInterface::RFC3339),
+                        $attr->value instanceof \DateTimeInterface => $attr->value->format(DateTime::RFC3339_MICROSECONDS),
                         default => $attr->value,
                     },
                 ]
