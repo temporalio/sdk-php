@@ -834,7 +834,12 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             foreach ($awaitsGroup as $i => [$condition, $deferred]) {
                 if ($this->runReadOnly($condition)) {
                     unset($this->awaits[$awaitsGroupId][$i]);
-                    $deferred->resolve(null);
+                    Awaiter::enterSettle();
+                    try {
+                        $deferred->resolve(null);
+                    } finally {
+                        Awaiter::leave();
+                    }
                     $this->resolveConditionGroup($awaitsGroupId);
                 }
             }

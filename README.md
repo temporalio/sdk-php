@@ -227,12 +227,17 @@ private function helper(): string
 }
 ```
 
-A `then()`, `catch()` or `finally()` callback of a promise that the SDK returns can call an API that waits.
-This includes the promises of `Temporal\Promise`, the `Promise::map()` mapper and the `Promise::reduce()` reducer.
-The callback runs in its own Fiber. The promise that `then()` returns settles when the callback ends.
-A callback of a promise that you make yourself runs in the Fiber that settles the promise or calls `then()`:
-your own `Deferred`, `new Promise()` and its resolver or canceller, and the functions of `React\Promise`.
-If this callback calls an API that waits, the call that runs the callback waits too, for example `then()` or `Deferred::resolve()`.
+Set `FeatureFlags::$allowBlockingPromiseCallbacks = true` to call an API that waits in a `then()`, `catch()` or `finally()` callback of a promise that the SDK returns, a `Promise::map()` mapper or a `Promise::reduce()` reducer.
+With the flag off, such a call fails the workflow task with a message that names the flag.
+
+The flag brings these differences:
+
+- The callback runs in its own Fiber, not on the main stack of the worker.
+- A library promise that adopts a promise of the SDK does not pass `cancel()` to it: `Deferred::resolve()`, a library `then()` callback that returns a promise of the SDK, and `React\Promise\all()`.
+
+The callback runs in the cancellation scope that settles the promise. The scope that calls `then()` only owns the callback for the eviction of the workflow.
+
+A callback of a promise that you make with the library, for example your own `Deferred` or `new Promise()`, must not call an API that waits, with the flag on or off. The SDK cannot see this call.
 
 A `scoped` OpenTelemetry span in `handleUpdate` stays active while the fiber of the update is suspended.
 In `handleUpdate`, the code after `$next()` runs after the update body, as for a plain handler on master. A migrated generator handler gets the other order.

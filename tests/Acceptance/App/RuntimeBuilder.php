@@ -97,6 +97,7 @@ final class RuntimeBuilder
         FeatureFlags::$cancelDetachedScopesExplicitly = true;
         FeatureFlags::$isolateScopeContexts = true;
         FeatureFlags::$keepHandlerBodyErrors = true;
+        FeatureFlags::$allowBlockingPromiseCallbacks = true;
     }
 
     /**

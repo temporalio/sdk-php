@@ -18,7 +18,6 @@ use Temporal\Internal\Promise\Abandoned;
 use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\Support\Facade;
 use Temporal\Internal\Workflow\ScopeContext;
-use Temporal\Internal\Workflow\WorkflowContext;
 
 /**
  * @internal
@@ -38,15 +37,19 @@ final class CallbackFiber
     private mixed $return = null;
     private ?\Throwable $failure = null;
     private ?PromiseInterface $awaiting = null;
-    private WorkflowContext $context;
 
+    /**
+     * @param callable $callback
+     * @param array<array-key, mixed> $arguments
+     */
     private function __construct(
         \Fiber $fiber,
         private ScopeContext $host,
         private ScopeContext $owner,
+        private mixed $callback,
+        private array $arguments,
     ) {
         $this->fiber = $fiber;
-        $this->context = $host;
     }
 
     /**
@@ -64,57 +67,43 @@ final class CallbackFiber
             return self::callInline($callback, $arguments);
         }
 
-        $fiber = DeferredFiber::takeIdleFiber();
-        $done = false;
-        $return = null;
-        $failure = null;
-        $suspended = null;
-        $task = static function () use ($callback, $arguments, &$done, &$return, &$failure): void {
-            try {
-                $return = $callback(...$arguments);
-            } catch (\Throwable $e) {
-                $failure = $e;
-            }
+        try {
+            $fiber = DeferredFiber::takeIdleFiber();
+        } catch (\FiberError) {
+            return self::callInline($callback, $arguments);
+        }
 
-            $done = true;
-        };
+        $self = new self($fiber, $context, $owner ?? $context, $callback, $arguments);
+        $current = \Fiber::getCurrent();
+        $startedByWorkflowFiber = $current !== null
+            && Awaiter::isManaged()
+            && \end(self::$running) !== \spl_object_id($current);
 
-        self::$running[] = self::loopId($fiber);
+        self::$running[] = $startedByWorkflowFiber ? 0 : \spl_object_id($fiber);
         Awaiter::enter($fiber);
         ++self::$nested;
         try {
-            $suspended = $fiber->resume($task);
+            $suspended = $fiber->resume($self);
         } catch (\FiberError) {
-            $done = null;
+            DeferredFiber::returnIdleFiber($fiber);
+            return self::callInline($callback, $arguments);
         } finally {
             --self::$nested;
             \array_pop(self::$running);
             Awaiter::leave();
         }
 
-        if ($done === null) {
+        if ($self->done) {
             DeferredFiber::returnIdleFiber($fiber);
-            return self::callInline($callback, $arguments);
-        }
-
-        if ($done) {
-            DeferredFiber::returnIdleFiber($fiber);
-            if ($failure !== null) {
-                throw $failure;
+            if ($self->failure !== null) {
+                throw $self->failure;
             }
 
-            return WorkflowPromise::raw($return);
+            return $self->return instanceof PromiseInterface ? WorkflowPromise::raw($self->return) : $self->return;
         }
 
         Awaiter::countSuspension($fiber);
         $context->resolveConditions();
-        $self = new self($fiber, $context, $owner ?? $context);
-        /** @psalm-suppress UnsupportedPropertyReferenceUsage */
-        $self->done = &$done;
-        /** @psalm-suppress UnsupportedPropertyReferenceUsage */
-        $self->return = &$return;
-        /** @psalm-suppress UnsupportedPropertyReferenceUsage */
-        $self->failure = &$failure;
 
         $promise = new Promise(static function (callable $resolve, callable $reject) use ($self, $suspended): void {
             $self->park($suspended, $resolve, $reject);
@@ -137,7 +126,7 @@ final class CallbackFiber
         $this->fiber = null;
 
         if ($fiber !== null) {
-            Facade::usingContext($this->context, static function () use (&$fiber): void {
+            Facade::usingContext($this->host, static function () use (&$fiber): void {
                 \assert($fiber instanceof \Fiber);
                 Awaiter::enter($fiber);
                 try {
@@ -153,12 +142,18 @@ final class CallbackFiber
             Abandoned::dissolve($this->awaiting);
         }
 
-        unset($this->context, $this->host, $this->owner);
+        unset($this->host, $this->owner, $this->callback, $this->arguments);
     }
 
-    private static function loopId(\Fiber $fiber): int
+    public function __invoke(): void
     {
-        return Awaiter::isManaged() && !self::isRunning() ? 0 : \spl_object_id($fiber);
+        try {
+            $this->return = ($this->callback)(...$this->arguments);
+        } catch (\Throwable $e) {
+            $this->failure = $e;
+        }
+
+        $this->done = true;
     }
 
     /**
@@ -182,9 +177,6 @@ final class CallbackFiber
             return;
         }
 
-        $context = Facade::getCurrentContext();
-        \assert($context instanceof WorkflowContext);
-        $this->context = $context;
         $this->owner->ownCallback($this);
 
         $cancellation = Scope::cancellationOf($suspended->promise);
@@ -205,7 +197,7 @@ final class CallbackFiber
                 function (\Throwable $e) use ($resolve, $reject): void {
                     $this->host->deferCallback(function () use ($e, $resolve, $reject): void {
                         if ($e instanceof TemporalFailure && !$e->hasOriginalStackTrace()) {
-                            $e->setOriginalStackTrace($this->context->getStackTrace());
+                            $e->setOriginalStackTrace($this->host->getStackTrace());
                         }
 
                         $this->resume(fn(): mixed => $this->fiber?->throw($e), $resolve, $reject);
@@ -227,7 +219,7 @@ final class CallbackFiber
             return;
         }
 
-        Facade::setCurrentContext($this->context);
+        Facade::setCurrentContext($this->host);
         self::$running[] = 0;
         Awaiter::enter($fiber);
         ++self::$nested;
@@ -247,7 +239,7 @@ final class CallbackFiber
             return;
         }
 
-        $this->context->resolveConditions();
+        $this->host->resolveConditions();
 
         if ($switchFailure !== null) {
             $this->owner->disownCallback($this);

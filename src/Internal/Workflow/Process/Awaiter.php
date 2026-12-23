@@ -27,6 +27,9 @@ final class Awaiter
 {
     private const READ_ONLY = -1;
     private const INLINE_CALLBACK = -2;
+    private const SETTLE = -3;
+    private const ENABLE_BLOCKING_CALLBACKS = ' To call it inside a callback of a promise that the SDK returns, '
+        . 'set Temporal\Worker\FeatureFlags::$allowBlockingPromiseCallbacks to true.';
 
     /** @var \WeakMap<\Fiber, true>|null */
     private static ?\WeakMap $managedFibers = null;
@@ -63,13 +66,6 @@ final class Awaiter
     {
         self::assertManagedFiber();
         $promise = WorkflowPromise::unwrap($promise);
-
-        if (\in_array(\end(self::$running), self::$cancelling, true)) {
-            throw new InvalidSuspendException(
-                'Temporal workflow APIs that suspend execution cannot be called inside an onCancel handler. '
-                . 'Start the cleanup that must wait with Workflow::asyncDetached().',
-            );
-        }
 
         $context = Workflow::getCurrentContext();
 
@@ -131,6 +127,11 @@ final class Awaiter
         self::$running[] = self::INLINE_CALLBACK;
     }
 
+    public static function enterSettle(): void
+    {
+        self::$running[] = self::SETTLE;
+    }
+
     public static function isReadOnly(): bool
     {
         return \end(self::$running) === self::READ_ONLY;
@@ -138,13 +139,22 @@ final class Awaiter
 
     public static function forbidsCallbackFibers(): bool
     {
-        if (self::$cancelling === [] || \end(self::$cancellingDepths) !== \count(self::$running)) {
+        if (self::$cancelling === []) {
             return false;
         }
 
         $fiber = \Fiber::getCurrent();
+        if (\end(self::$cancelling) !== ($fiber === null ? null : \spl_object_id($fiber))) {
+            return false;
+        }
 
-        return \end(self::$cancelling) === ($fiber === null ? null : \spl_object_id($fiber));
+        foreach (\array_slice(self::$running, (int) \end(self::$cancellingDepths)) as $entry) {
+            if ($entry !== self::SETTLE) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public static function leave(): void
@@ -326,16 +336,23 @@ final class Awaiter
                 $context->assertWritable();
             }
 
-            $error = new InvalidSuspendException(
-                'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. '
-                . 'This one was called from a promise callback or another unmanaged context.',
-            );
+            $message = 'Temporal workflow APIs that suspend execution can only be called inside a managed workflow '
+                . 'Fiber. This one was called from a promise callback or another unmanaged context.';
 
             if (\end(self::$running) === self::READ_ONLY) {
-                throw $error;
+                throw new InvalidSuspendException($message);
             }
 
-            self::panic($error);
+            self::panic(new InvalidSuspendException(
+                FeatureFlags::$allowBlockingPromiseCallbacks ? $message : $message . self::ENABLE_BLOCKING_CALLBACKS,
+            ));
+        }
+
+        if (\in_array(\end(self::$running), self::$cancelling, true)) {
+            self::panic(new InvalidSuspendException(
+                'Temporal workflow APIs that suspend execution cannot be called inside an onCancel handler. '
+                . 'Start the cleanup that must wait with Workflow::asyncDetached().',
+            ));
         }
 
         if ($context instanceof WorkflowContext) {

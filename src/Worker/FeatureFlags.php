@@ -116,4 +116,16 @@ final class FeatureFlags
      * @since SDK 2.23.0
      */
     public static bool $keepHandlerBodyErrors = false;
+
+    /**
+     * Run the callbacks of the promises that the SDK returns in their own Fibers. Then a callback
+     * can call a workflow API that waits, for example {@see Workflow::await()} or an activity method.
+     *
+     * When FALSE (default), the SDK returns the promises of the library, as before. A callback that
+     * calls a workflow API that waits fails the workflow task with a message that names this flag.
+     *
+     * @experimental
+     * @since SDK 2.23.0
+     */
+    public static bool $allowBlockingPromiseCallbacks = false;
 }

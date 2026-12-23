@@ -11,11 +11,13 @@ declare(strict_types=1);
 
 namespace Temporal\Internal\Promise;
 
+use React\Promise\Internal\RejectedPromise;
 use React\Promise\PromiseInterface;
 use Temporal\Internal\Support\Facade;
 use Temporal\Internal\Workflow\Process\CallbackFiber;
 use Temporal\Internal\Workflow\Process\Scope;
 use Temporal\Internal\Workflow\ScopeContext;
+use Temporal\Worker\FeatureFlags;
 
 use function React\Promise\_checkTypehint;
 use function React\Promise\reject;
@@ -42,7 +44,11 @@ final class WorkflowPromise implements PromiseInterface
      */
     public static function of(PromiseInterface $promise): PromiseInterface
     {
-        return $promise instanceof self || $promise instanceof Scope ? $promise : new self($promise);
+        if (!FeatureFlags::$allowBlockingPromiseCallbacks || $promise instanceof self || $promise instanceof Scope) {
+            return $promise;
+        }
+
+        return new self($promise);
     }
 
     /**
@@ -57,37 +63,60 @@ final class WorkflowPromise implements PromiseInterface
 
     public static function raw(mixed $value): mixed
     {
-        return $value instanceof Scope ? $value->promise() : self::unwrap($value);
+        if ($value instanceof Scope) {
+            return $value->promise();
+        }
+
+        return $value instanceof self ? $value->promise : $value;
     }
 
-    public static function callback(callable $callback): \Closure
+    public static function callback(callable $callback): callable
     {
+        if (!FeatureFlags::$allowBlockingPromiseCallbacks) {
+            return $callback;
+        }
+
         $owner = self::owner();
 
         return static fn(mixed ...$arguments): mixed => CallbackFiber::run($callback, $arguments, $owner);
     }
 
-    public static function onValue(callable $callback): \Closure
+    public static function onValue(callable $callback): callable
     {
+        if (!FeatureFlags::$allowBlockingPromiseCallbacks) {
+            return $callback;
+        }
+
         return self::byReference($callback, self::owner());
     }
 
     public function then(?callable $onFulfilled = null, ?callable $onRejected = null): PromiseInterface
     {
-        if ($onFulfilled === null && $onRejected === null) {
-            return $this->derive($this->promise->then());
+        $context = Facade::getCurrentContext();
+        $owner = $context instanceof ScopeContext ? $context : null;
+
+        if ($onFulfilled !== null) {
+            $callback = $onFulfilled;
+            $onFulfilled = static fn(mixed &$value): mixed => CallbackFiber::run($callback, [&$value], $owner);
         }
 
-        $owner = self::owner();
+        if ($onRejected !== null) {
+            $callback = $onRejected;
+            $onRejected = static fn(mixed &$value): mixed => CallbackFiber::run($callback, [&$value], $owner);
+        }
 
-        return $this->derive($this->promise->then(
-            $onFulfilled === null ? null : self::byReference($onFulfilled, $owner),
-            $onRejected === null ? null : self::byReference($onRejected, $owner),
-        ));
+        $promise = $this->promise->then($onFulfilled, $onRejected);
+
+        return $promise === $this->promise ? $this : new self($promise);
     }
 
     public function catch(callable $onRejected): PromiseInterface
     {
+        /** @psalm-suppress InternalFunction */
+        if ($this->promise instanceof RejectedPromise && !_checkTypehint($onRejected, self::reasonOf($this->promise))) {
+            return $this;
+        }
+
         $owner = self::owner();
 
         return $this->derive($this->promise->catch(
@@ -133,6 +162,14 @@ final class WorkflowPromise implements PromiseInterface
         return static fn(mixed &$value): mixed => CallbackFiber::run($callback, [&$value], $owner);
     }
 
+    private static function reasonOf(RejectedPromise $promise): \Throwable
+    {
+        $reason = (new \ReflectionProperty(RejectedPromise::class, 'reason'))->getValue($promise);
+        \assert($reason instanceof \Throwable);
+
+        return $reason;
+    }
+
     private static function owner(): ?ScopeContext
     {
         $context = Facade::getCurrentContext();
@@ -142,6 +179,6 @@ final class WorkflowPromise implements PromiseInterface
 
     private function derive(PromiseInterface $promise): PromiseInterface
     {
-        return $promise === $this->promise ? $this : self::of($promise);
+        return $promise === $this->promise ? $this : new self($promise);
     }
 }

@@ -75,7 +75,12 @@ final class Mutex
             return;
         }
 
-        \array_shift($this->waiters)->resolve($this);
+        Awaiter::enterSettle();
+        try {
+            \array_shift($this->waiters)->resolve($this);
+        } finally {
+            Awaiter::leave();
+        }
     }
 
     /**
