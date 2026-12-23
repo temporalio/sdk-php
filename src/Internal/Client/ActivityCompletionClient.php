@@ -23,6 +23,7 @@ use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\ExternalStorage\StorageDriverActivityInfo;
 use Temporal\DataConverter\ExternalStorage\StorageDriverWorkflowInfo;
 use Temporal\Exception\Client\ActivityCanceledException;
+use Temporal\Exception\Client\ActivityCompletionException;
 use Temporal\Exception\Client\ActivityCompletionFailureException;
 use Temporal\Exception\Client\ActivityNotExistsException;
 use Temporal\Exception\Client\ServiceClientException;
@@ -71,11 +72,7 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
         try {
             $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskCompletedById($r);
         } catch (ServiceClientException $e) {
-            if ($e->getCode() === StatusCode::NOT_FOUND) {
-                throw ActivityNotExistsException::fromPreviousWithActivityId($activityId, $e);
-            }
-
-            throw ActivityCompletionFailureException::fromPreviousWithActivityId($activityId, $e);
+            throw $this->mapException($e, $activityId);
         }
     }
 
@@ -96,11 +93,7 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
         try {
             $this->targetedClient()->RespondActivityTaskCompleted($r);
         } catch (ServiceClientException $e) {
-            if ($e->getCode() === StatusCode::NOT_FOUND) {
-                throw ActivityNotExistsException::fromPrevious($e);
-            }
-
-            throw ActivityCompletionFailureException::fromPrevious($e);
+            throw $this->mapException($e, null);
         }
     }
 
@@ -123,11 +116,7 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
         try {
             $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskFailedById($r);
         } catch (ServiceClientException $e) {
-            if ($e->getCode() === StatusCode::NOT_FOUND) {
-                throw ActivityNotExistsException::fromPreviousWithActivityId($activityId, $e);
-            }
-
-            throw ActivityCompletionFailureException::fromPreviousWithActivityId($activityId, $e);
+            throw $this->mapException($e, $activityId);
         }
     }
 
@@ -144,11 +133,7 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
         try {
             $this->targetedClient()->RespondActivityTaskFailed($r);
         } catch (ServiceClientException $e) {
-            if ($e->getCode() === StatusCode::NOT_FOUND) {
-                throw ActivityNotExistsException::fromPrevious($e);
-            }
-
-            throw ActivityCompletionFailureException::fromPrevious($e);
+            throw $this->mapException($e, null);
         }
     }
 
@@ -170,7 +155,9 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
         try {
             $this->targetedClient($workflowId, $runId, $activityId)->RespondActivityTaskCanceledById($r);
         } catch (ServiceClientException $e) {
-            // There is nothing that can be done at this point so let's just ignore.
+            if ($e->getCode() !== StatusCode::NOT_FOUND) {
+                throw $this->mapException($e, $activityId);
+            }
         }
     }
 
@@ -190,7 +177,9 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
         try {
             $this->targetedClient()->RespondActivityTaskCanceled($r);
         } catch (ServiceClientException $e) {
-            // There is nothing that can be done at this point so let's just ignore.
+            if ($e->getCode() !== StatusCode::NOT_FOUND) {
+                throw $this->mapException($e, null);
+            }
         }
     }
 
@@ -215,11 +204,7 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
                 throw new ActivityCanceledException();
             }
         } catch (ServiceClientException $e) {
-            if ($e->getCode() === StatusCode::NOT_FOUND) {
-                throw ActivityNotExistsException::fromPreviousWithActivityId($activityId, $e);
-            }
-
-            throw ActivityCompletionFailureException::fromPreviousWithActivityId($activityId, $e);
+            throw $this->mapException($e, $activityId);
         }
     }
 
@@ -242,12 +227,19 @@ final class ActivityCompletionClient implements ActivityCompletionClientInterfac
                 throw new ActivityCanceledException();
             }
         } catch (ServiceClientException $e) {
-            if ($e->getCode() === StatusCode::NOT_FOUND) {
-                throw ActivityNotExistsException::fromPrevious($e);
-            }
-
-            throw ActivityCompletionFailureException::fromPrevious($e);
+            throw $this->mapException($e, null);
         }
+    }
+
+    private function mapException(ServiceClientException $e, ?string $activityId): ActivityCompletionException
+    {
+        $class = $e->getCode() === StatusCode::NOT_FOUND
+            ? ActivityNotExistsException::class
+            : ActivityCompletionFailureException::class;
+
+        return $activityId === null
+            ? $class::fromPrevious($e)
+            : $class::fromPreviousWithActivityId($activityId, $e);
     }
 
     private function encode(array $values): EncodedValues
