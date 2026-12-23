@@ -1075,9 +1075,6 @@
     <InvalidOperand>
       <code><![CDATA[$promisesOrValues]]></code>
     </InvalidOperand>
-    <TooManyArguments>
-      <code><![CDATA[$reduce($c, $value, $i++, $total)]]></code>
-    </TooManyArguments>
   </file>
   <file src="src/Worker/ActivityInvocationCache/InMemoryActivityInvocationCache.php">
     <PossiblyUndefinedStringArrayOffset>

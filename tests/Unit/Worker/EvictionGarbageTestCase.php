@@ -15,6 +15,7 @@ use Temporal\Promise;
 use Temporal\Tests\Unit\AbstractUnit;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
 use Temporal\Tests\Unit\Framework\WorkerMock;
+use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\WorkerFactoryInterface;
 use Temporal\Workflow;
 use Temporal\Workflow\CancellationScopeInterface;
@@ -66,11 +67,13 @@ final class EvictionGarbageTestCase extends AbstractUnit
         $this->runAndEvict($shape);
 
         self::assertSame(0, \gc_collect_cycles());
+        self::assertNull(EvictionShapeWorkflow::$instance->get());
         self::assertSame([], EvictionShapeWorkflow::$observed);
     }
 
     protected function setUp(): void
     {
+        FeatureFlags::$allowBlockingPromiseCallbacks = true;
         $this->factory = WorkerFactoryMock::create();
         $this->worker = $this->factory->newWorker();
         $this->worker->registerWorkflowObject(new EvictionShapeWorkflow());
@@ -84,6 +87,7 @@ final class EvictionGarbageTestCase extends AbstractUnit
     {
         \gc_enable();
         Workflow::setCurrentContext(null);
+        FeatureFlags::$allowBlockingPromiseCallbacks = false;
 
         parent::tearDown();
     }
@@ -160,6 +164,9 @@ final class EvictionShapeWorkflow
         'child_workflow',
         'side_effect',
         'get_version',
+        'parked_callback',
+        'parked_captured',
+        'parked_on_held_mutex',
     ];
 
     public const USER_CYCLES = [
@@ -170,6 +177,7 @@ final class EvictionShapeWorkflow
     public static array $observed = [];
     public static \WeakReference $instance;
     private string $shape = '';
+    private ?Workflow\Mutex $mutex = null;
 
     #[WorkflowMethod(name: 'EvictionShapeWorkflow')]
     public function handler(string $shape): void
@@ -252,6 +260,12 @@ final class EvictionShapeWorkflow
                 'child_workflow' => Workflow::newUntypedChildWorkflowStub('ChildWorkflow')->executeAsync(),
                 'side_effect' => $context->sideEffect(static fn(): int => 1),
                 'get_version' => $context->getVersion('change', Workflow::DEFAULT_VERSION, 1),
+                'parked_captured' => self::parkedCaptured(),
+                'parked_on_held_mutex' => $this->parkedOnHeldMutex(),
+                'parked_callback' => (new Workflow\Mutex())->lockAsync()->then(function (): void {
+                    $gate = new Deferred();
+                    Workflow::await($gate->promise());
+                }),
             };
             if ($awaited !== null) {
                 Workflow::await($awaited);
@@ -259,6 +273,16 @@ final class EvictionShapeWorkflow
         } catch (\Throwable) {
             self::$observed[] = 'catch';
         }
+    }
+
+    private function parkedOnHeldMutex(): PromiseInterface
+    {
+        $this->mutex = new Workflow\Mutex();
+        $this->mutex->tryLock();
+
+        return (new Workflow\Mutex())->lockAsync()->then(function (): void {
+            $this->mutex?->lock();
+        });
     }
 
     #[Workflow\SignalMethod(name: 'signal')]
@@ -361,6 +385,13 @@ final class EvictionShapeWorkflow
         return new Deferred(static function (): void {
             self::$observed[] = 'canceller';
         });
+    }
+
+    private static function parkedCaptured(): PromiseInterface
+    {
+        $result = (new Workflow\Mutex())->lockAsync()->then(static fn() => Workflow::timer(100));
+
+        return $result->then(static fn() => $result);
     }
 
     private static function fork(PromiseInterface $combined, \Closure $observe): mixed

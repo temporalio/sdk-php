@@ -13,6 +13,7 @@ namespace Temporal\Internal\Workflow\Process;
 
 use React\Promise\PromiseInterface;
 use Temporal\Exception\InvalidSuspendException;
+use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\Transport\Request\Panic;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Worker\FeatureFlags;
@@ -24,7 +25,11 @@ use Temporal\Workflow;
  */
 final class Awaiter
 {
-    private const CALLBACK_SEARCH_DEPTH = 8;
+    private const READ_ONLY = -1;
+    private const INLINE_CALLBACK = -2;
+    private const SETTLE = -3;
+    private const ENABLE_BLOCKING_CALLBACKS = ' To call it inside a callback of a promise that the SDK returns, '
+        . 'set Temporal\Worker\FeatureFlags::$allowBlockingPromiseCallbacks to true.';
 
     /** @var \WeakMap<\Fiber, true>|null */
     private static ?\WeakMap $managedFibers = null;
@@ -34,6 +39,9 @@ final class Awaiter
 
     /** @var list<int|null> */
     private static array $cancelling = [];
+
+    /** @var list<int> */
+    private static array $cancellingDepths = [];
 
     /** @var \WeakMap<\Fiber, int>|null */
     private static ?\WeakMap $suspensions = null;
@@ -57,13 +65,7 @@ final class Awaiter
     public static function await(PromiseInterface $promise): mixed
     {
         self::assertManagedFiber();
-
-        if (\in_array(\end(self::$running), self::$cancelling, true)) {
-            throw new InvalidSuspendException(
-                'Temporal workflow APIs that suspend execution cannot be called inside an onCancel handler. '
-                . 'Start the cleanup that must wait with Workflow::asyncDetached().',
-            );
-        }
+        $promise = WorkflowPromise::unwrap($promise);
 
         $context = Workflow::getCurrentContext();
 
@@ -101,21 +103,6 @@ final class Awaiter
     public static function assertManaged(): void
     {
         self::assertManagedFiber();
-
-        if (self::isInsidePromiseCallback()) {
-            $error = new InvalidSuspendException(
-                'Temporal workflow APIs that suspend execution cannot be called inside a promise callback. '
-                . 'Use an API that returns a promise, for example an *Async method, '
-                . 'or start the code that must wait with Workflow::async().',
-            );
-            $context = Workflow::getCurrentContext();
-
-            if ($context instanceof WorkflowContext) {
-                $context->request(new Panic($error), false, false);
-            }
-
-            throw $error;
-        }
     }
 
     public static function isManaged(): bool
@@ -130,6 +117,46 @@ final class Awaiter
         self::$running[] = $fiber === null ? null : \spl_object_id($fiber);
     }
 
+    public static function enterReadOnly(): void
+    {
+        self::$running[] = self::READ_ONLY;
+    }
+
+    public static function enterInlineCallback(): void
+    {
+        self::$running[] = self::INLINE_CALLBACK;
+    }
+
+    public static function enterSettle(): void
+    {
+        self::$running[] = self::SETTLE;
+    }
+
+    public static function isReadOnly(): bool
+    {
+        return \end(self::$running) === self::READ_ONLY;
+    }
+
+    public static function forbidsCallbackFibers(): bool
+    {
+        if (self::$cancelling === []) {
+            return false;
+        }
+
+        $fiber = \Fiber::getCurrent();
+        if (\end(self::$cancelling) !== ($fiber === null ? null : \spl_object_id($fiber))) {
+            return false;
+        }
+
+        foreach (\array_slice(self::$running, (int) \end(self::$cancellingDepths)) as $entry) {
+            if ($entry !== self::SETTLE) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public static function leave(): void
     {
         \array_pop(self::$running);
@@ -139,11 +166,13 @@ final class Awaiter
     {
         $fiber = \Fiber::getCurrent();
         self::$cancelling[] = $fiber === null ? null : \spl_object_id($fiber);
+        self::$cancellingDepths[] = \count(self::$running);
     }
 
     public static function leaveCancelHandlers(): void
     {
         \array_pop(self::$cancelling);
+        \array_pop(self::$cancellingDepths);
     }
 
     public static function register(\Fiber $fiber): void
@@ -278,8 +307,27 @@ final class Awaiter
         self::$previousErrorHandlers[$handler] = $previous;
     }
 
+    private static function panic(InvalidSuspendException $error): never
+    {
+        $context = Workflow::getCurrentContext();
+
+        if ($context instanceof WorkflowContext) {
+            $context->request(new Panic($error), false, false);
+        }
+
+        throw $error;
+    }
+
     private static function assertManagedFiber(): void
     {
+        if (\end(self::$running) === self::INLINE_CALLBACK) {
+            self::panic(new InvalidSuspendException(
+                'Temporal workflow APIs that suspend execution cannot be called inside a promise callback. '
+                . 'Use an API that returns a promise, for example an *Async method, '
+                . 'or start the code that must wait with Workflow::async().',
+            ));
+        }
+
         $context = Workflow::getCurrentContext();
         $fiber = \Fiber::getCurrent();
 
@@ -288,31 +336,27 @@ final class Awaiter
                 $context->assertWritable();
             }
 
-            throw new InvalidSuspendException(
-                'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. '
-                . 'This one was called from a promise callback or another unmanaged context.',
-            );
+            $message = 'Temporal workflow APIs that suspend execution can only be called inside a managed workflow '
+                . 'Fiber. This one was called from a promise callback or another unmanaged context.';
+
+            if (\end(self::$running) === self::READ_ONLY) {
+                throw new InvalidSuspendException($message);
+            }
+
+            self::panic(new InvalidSuspendException(
+                FeatureFlags::$allowBlockingPromiseCallbacks ? $message : $message . self::ENABLE_BLOCKING_CALLBACKS,
+            ));
+        }
+
+        if (\in_array(\end(self::$running), self::$cancelling, true)) {
+            self::panic(new InvalidSuspendException(
+                'Temporal workflow APIs that suspend execution cannot be called inside an onCancel handler. '
+                . 'Start the cleanup that must wait with Workflow::asyncDetached().',
+            ));
         }
 
         if ($context instanceof WorkflowContext) {
             $context->assertOutsideReadOnlyCallback();
         }
-    }
-
-    private static function isInsidePromiseCallback(): bool
-    {
-        foreach (\debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS, self::CALLBACK_SEARCH_DEPTH) as $frame) {
-            $class = $frame['class'] ?? '';
-
-            if ($class === \Fiber::class) {
-                return false;
-            }
-
-            if (\str_starts_with($class, 'React\\Promise\\')) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

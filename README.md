@@ -227,16 +227,17 @@ private function helper(): string
 }
 ```
 
-Do not call an API that waits in a `then()` callback, a `Promise::map()` mapper or a `new Promise()` resolver.
-The workflow task fails with an `InvalidSuspendException`. Use an `*Async()` method or `Workflow::async()`:
+Set `FeatureFlags::$allowBlockingPromiseCallbacks = true` to call an API that waits in a `then()`, `catch()` or `finally()` callback of a promise that the SDK returns, a `Promise::map()` mapper or a `Promise::reduce()` reducer.
+With the flag off, such a call fails the workflow task with a message that names the flag.
 
-```php
-// Before
-$promise->then(fn($id) => $this->activity->notify($id));
+The flag brings these differences:
 
-// After
-$promise->then(fn($id) => Workflow::async(fn() => $this->activity->notify($id)));
-```
+- The callback runs in its own Fiber, not on the main stack of the worker.
+- A library promise that adopts a promise of the SDK does not pass `cancel()` to it: `Deferred::resolve()`, a library `then()` callback that returns a promise of the SDK, and `React\Promise\all()`.
+
+The callback runs in the cancellation scope that settles the promise. The scope that calls `then()` only owns the callback for the eviction of the workflow.
+
+A callback of a promise that you make with the library, for example your own `Deferred` or `new Promise()`, must not call an API that waits, with the flag on or off. The SDK cannot see this call.
 
 A `scoped` OpenTelemetry span in `handleUpdate` stays active while the fiber of the update is suspended.
 In `handleUpdate`, the code after `$next()` runs after the update body, as for a plain handler on master. A migrated generator handler gets the other order.

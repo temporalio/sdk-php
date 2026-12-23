@@ -20,6 +20,7 @@ use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Transport\Request\CancelExternalWorkflow;
 use Temporal\Internal\Transport\Request\SignalExternalWorkflow;
+use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Worker\Transport\Command\RequestInterface;
 use Temporal\Workflow;
@@ -50,7 +51,7 @@ final class ExternalWorkflowStub implements ExternalWorkflowStubInterface
 
     public function signalAsync(string $name, array $args = []): PromiseInterface
     {
-        return $this->callsInterceptor->with(
+        return WorkflowPromise::of($this->callsInterceptor->with(
             function (SignalExternalWorkflowInput $input): PromiseInterface {
                 return $this->request(
                     new SignalExternalWorkflow(
@@ -74,7 +75,7 @@ final class ExternalWorkflowStub implements ExternalWorkflowStubInterface
             EncodedValues::fromValues($args),
             false,
             Header::empty(),
-        ));
+        )));
     }
 
     public function cancel(?string $reason = null): void
@@ -86,7 +87,7 @@ final class ExternalWorkflowStub implements ExternalWorkflowStubInterface
 
     public function cancelAsync(?string $reason = null): PromiseInterface
     {
-        return $this->callsInterceptor->with(
+        return WorkflowPromise::of($this->callsInterceptor->with(
             fn(CancelExternalWorkflowInput $input): PromiseInterface => $this
                 ->request(new CancelExternalWorkflow(
                     $input->namespace,
@@ -101,7 +102,7 @@ final class ExternalWorkflowStub implements ExternalWorkflowStubInterface
             $this->execution->getID(),
             $this->execution->getRunID(),
             $reason,
-        ));
+        )));
     }
 
     private function request(RequestInterface $request): PromiseInterface

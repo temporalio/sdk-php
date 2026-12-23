@@ -22,6 +22,7 @@ use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteNexusOperationInput;
 use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\Marshaller\MarshallerInterface;
+use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\Transport\Request\ExecuteNexusOperation;
 use Temporal\Internal\Transport\Request\GetNexusOperationStarted;
 use Temporal\Internal\Workflow\Process\Awaiter;
@@ -68,9 +69,14 @@ class NexusOperationStub implements NexusServiceStubInterface
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
         array $nexusHeaders = [],
     ): PromiseInterface {
-        return $this
-            ->startAsync($operation, $args, $returnType, $nexusHeaders)
-            ->then(static fn(NexusOperationHandle $handle): PromiseInterface => $handle->getResultAsync());
+        return WorkflowPromise::of(
+            WorkflowPromise::unwrap($this->startAsync($operation, $args, $returnType, $nexusHeaders))
+                ->then(
+                    static fn(NexusOperationHandle $handle): PromiseInterface => WorkflowPromise::unwrap(
+                        $handle->getResultAsync(),
+                    ),
+                ),
+        );
     }
 
     public function start(
@@ -90,7 +96,7 @@ class NexusOperationStub implements NexusServiceStubInterface
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
         array $nexusHeaders = [],
     ): PromiseInterface {
-        return $this->callsInterceptor->with(
+        return WorkflowPromise::of($this->callsInterceptor->with(
             fn(ExecuteNexusOperationInput $input): PromiseInterface => $this->startOperation($input),
             'executeNexusOperation',
         )(new ExecuteNexusOperationInput(
@@ -101,7 +107,7 @@ class NexusOperationStub implements NexusServiceStubInterface
             $this->options,
             $returnType,
             $nexusHeaders,
-        ));
+        )));
     }
 
     protected function request(RequestInterface $request, bool $cancellable = true): PromiseInterface

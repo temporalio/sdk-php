@@ -19,6 +19,7 @@ use Temporal\DataConverter\Type;
 use Temporal\Interceptor\Header;
 use Temporal\Interceptor\HeaderInterface;
 use Temporal\Internal\Marshaller\MarshallerInterface;
+use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Internal\Transport\Request\ExecuteActivity;
 use Temporal\Internal\Transport\Request\ExecuteLocalActivity;
@@ -84,7 +85,7 @@ final class ActivityStub implements ActivityStubInterface
             ? new ExecuteLocalActivity($name, $arguments, $this->getOptionsArray(), $this->header, $taskQueue)
             : new ExecuteActivity($name, $arguments, $this->getOptionsArray(), $this->header, $taskQueue);
 
-        return EncodedValues::decodePromise($this->request($request), $returnType);
+        return WorkflowPromise::of(EncodedValues::decodePromise($this->request($request), $returnType));
     }
 
     protected function request(RequestInterface $request): PromiseInterface

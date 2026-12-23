@@ -29,6 +29,7 @@ use Temporal\Internal\Workflow\ChildWorkflowProxy;
 use Temporal\Internal\Workflow\ContinueAsNewProxy;
 use Temporal\Internal\Workflow\ExternalWorkflowProxy;
 use Temporal\Internal\Workflow\NexusServiceProxy;
+use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Worker\FeatureFlags;
 use Temporal\Workflow\ActivityStubInterface;
@@ -1280,7 +1281,7 @@ final class Workflow extends Facade
                 });
 
                 $outcome = null;
-                $scope->then(
+                WorkflowPromise::raw($scope)->then(
                     static function (array $value) use (&$outcome): void {
                         $outcome = $value;
                     },

@@ -82,6 +82,18 @@ final class DeferredFiber
         self::$idleFibers = [];
     }
 
+    public static function takeIdleFiber(): \Fiber
+    {
+        return \array_pop(self::$idleFibers) ?? self::createFiber();
+    }
+
+    public static function returnIdleFiber(\Fiber $fiber): void
+    {
+        if (\count(self::$idleFibers) < self::IDLE_FIBER_LIMIT) {
+            self::$idleFibers[] = $fiber;
+        }
+    }
+
     public function start(): mixed
     {
         if ($this->started) {

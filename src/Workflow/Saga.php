@@ -13,6 +13,7 @@ namespace Temporal\Workflow;
 
 use React\Promise\PromiseInterface;
 use Temporal\Exception\CompensationException;
+use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Workflow;
 
@@ -84,7 +85,7 @@ final class Saga
                         $scope = Workflow::asyncDetached(self::awaitResult($handler, $returned));
 
                         if (\is_array($returned) && $returned[0] instanceof PromiseInterface) {
-                            $scope->catch(static fn(): null => null);
+                            WorkflowPromise::raw($scope)->catch(static fn(): null => null);
                             Workflow::await($returned[0]);
                         } else {
                             $scope->await();

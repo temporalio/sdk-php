@@ -229,7 +229,7 @@ final class DeferredFiberTestCase extends TestCase
         $this->assertFailure(
             static fn() => Awaiter::await(Promise::resolve(null)),
             InvalidSuspendException::class,
-            'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. This one was called from a promise callback or another unmanaged context.',
+            'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. This one was called from a promise callback or another unmanaged context. To call it inside a callback of a promise that the SDK returns, set Temporal\\Worker\\FeatureFlags::$allowBlockingPromiseCallbacks to true.',
         );
     }
 
