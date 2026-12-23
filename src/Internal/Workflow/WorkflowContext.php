@@ -59,6 +59,7 @@ use Temporal\Internal\Declaration\WorkflowInstanceInterface;
 use Temporal\Internal\Interceptor\HeaderCarrier;
 use Temporal\Internal\Interceptor\Pipeline;
 use Temporal\Internal\ServiceContainer;
+use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\Support\DateInterval;
 use Temporal\Internal\Support\StackRenderer;
 use Temporal\Internal\Transport\ClientInterface;
@@ -77,6 +78,7 @@ use Temporal\Internal\Transport\Request\SignalExternalWorkflow;
 use Temporal\Internal\Transport\Request\UpsertMemo;
 use Temporal\Internal\Transport\Request\UpsertSearchAttributes;
 use Temporal\Internal\Transport\Request\UpsertTypedSearchAttributes;
+use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Internal\Workflow\Process\HandlerState;
 use Temporal\Promise;
 use Temporal\Worker\FeatureFlags;
@@ -200,14 +202,19 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
 
     public function assertWritable(): void
     {
+        $this->assertOutsideReadOnlyCallback();
+
+        if ($this->readonly) {
+            throw new \RuntimeException('Workflow is not initialized.');
+        }
+    }
+
+    public function assertOutsideReadOnlyCallback(): void
+    {
         if ($this->inReadOnlyCallback) {
             throw new IllegalStateException(
                 'Workflow calls that send commands are not allowed inside read-only callbacks.',
             );
-        }
-
-        if ($this->readonly) {
-            throw new \RuntimeException('Workflow is not initialized.');
         }
     }
 
@@ -218,16 +225,22 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
      */
     public function runReadOnly(callable $callback): mixed
     {
-        if ($this->inReadOnlyCallback || !FeatureFlags::$readOnlyWorkflowCallbacks) {
-            return $callback();
-        }
-
-        $this->inReadOnlyCallback = true;
+        Awaiter::enterReadOnly();
 
         try {
-            return $callback();
+            if ($this->inReadOnlyCallback || !FeatureFlags::$readOnlyWorkflowCallbacks) {
+                return $callback();
+            }
+
+            $this->inReadOnlyCallback = true;
+
+            try {
+                return $callback();
+            } finally {
+                $this->inReadOnlyCallback = false;
+            }
         } finally {
-            $this->inReadOnlyCallback = false;
+            Awaiter::leave();
         }
     }
 
@@ -308,14 +321,14 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
 
     public function getVersion(string $changeId, int $minSupported, int $maxSupported): PromiseInterface
     {
-        return $this->callsInterceptor->with(
+        return WorkflowPromise::of($this->callsInterceptor->with(
             fn(GetVersionInput $input): PromiseInterface => EncodedValues::decodePromise(
                 $this->request(new GetVersion($input->changeId, $input->minSupported, $input->maxSupported)),
                 Type::TYPE_ANY,
             ),
             /** @see WorkflowOutboundCallsInterceptor::getVersion() */
             'getVersion',
-        )(new GetVersionInput($changeId, $minSupported, $maxSupported));
+        )(new GetVersionInput($changeId, $minSupported, $maxSupported)));
     }
 
     public function sideEffect(callable $context, ?SideEffectOptions $options = null): PromiseInterface
@@ -334,7 +347,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
                 );
             }
         } catch (\Throwable $e) {
-            return $this->panic($e);
+            return WorkflowPromise::of($this->panic($e));
         }
 
         $returnType = null;
@@ -353,7 +366,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             ),
             $returnType,
         );
-        return $last();
+        return WorkflowPromise::of($last());
     }
 
     public function isReplaying(): bool
@@ -377,7 +390,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             $this->signalDispatcher->clearSignalQueue();
         }
 
-        return $this->callsInterceptor->with(
+        return WorkflowPromise::of($this->callsInterceptor->with(
             function (CompleteInput $input): PromiseInterface {
                 $values = $input->result !== null
                     ? EncodedValues::fromValues($input->result)
@@ -390,12 +403,12 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             },
             /** @see WorkflowOutboundCallsInterceptor::complete() */
             'complete',
-        )(new CompleteInput($result, $failure));
+        )(new CompleteInput($result, $failure)));
     }
 
     public function panic(?\Throwable $failure = null): PromiseInterface
     {
-        return $this->callsInterceptor->with(
+        return WorkflowPromise::of($this->callsInterceptor->with(
             function (PanicInput $failure): PromiseInterface {
                 if ($failure->failure !== null) {
                     TemporalFailure::bindSerializationContext($failure->failure, $this->getSerializationContext());
@@ -405,7 +418,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             },
             /** @see WorkflowOutboundCallsInterceptor::panic() */
             'panic',
-        )(new PanicInput($failure));
+        )(new PanicInput($failure)));
     }
 
     public function continueAsNew(
@@ -413,7 +426,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
         array $args = [],
         ?ContinueAsNewOptions $options = null,
     ): PromiseInterface {
-        return $this->callsInterceptor->with(
+        return WorkflowPromise::of($this->callsInterceptor->with(
             function (ContinueAsNewInput $input): PromiseInterface {
                 $this->continueAsNew = true;
 
@@ -429,7 +442,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             },
             /** @see WorkflowOutboundCallsInterceptor::continueAsNew() */
             'continueAsNew',
-        )(new ContinueAsNewInput($type, $args, $options));
+        )(new ContinueAsNewInput($type, $args, $options)));
     }
 
     public function newContinueAsNewStub(string $class, ?ContinueAsNewOptions $options = null): object
@@ -452,13 +465,13 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
         ?ChildWorkflowOptions $options = null,
         mixed $returnType = null,
     ): PromiseInterface {
-        return $this->callsInterceptor->with(
-            fn(ExecuteChildWorkflowInput $input): PromiseInterface => $this
+        return WorkflowPromise::of($this->callsInterceptor->with(
+            fn(ExecuteChildWorkflowInput $input): PromiseInterface => WorkflowPromise::unwrap($this
                 ->newUntypedChildWorkflowStub($input->type, $input->options)
-                ->execute($input->args, $input->returnType),
+                ->executeAsync($input->args, $input->returnType)),
             /** @see WorkflowOutboundCallsInterceptor::executeChildWorkflow() */
             'executeChildWorkflow',
-        )(new ExecuteChildWorkflowInput($type, $args, $options, $returnType));
+        )(new ExecuteChildWorkflowInput($type, $args, $options, $returnType)));
     }
 
     public function newUntypedChildWorkflowStub(
@@ -514,21 +527,21 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
     ): PromiseInterface {
         $isLocal = $options instanceof LocalActivityOptions;
 
-        return $isLocal
+        return WorkflowPromise::of($isLocal
             ? $this->callsInterceptor->with(
-                fn(ExecuteLocalActivityInput $input): PromiseInterface => $this
+                fn(ExecuteLocalActivityInput $input): PromiseInterface => WorkflowPromise::unwrap($this
                     ->newUntypedActivityStub($input->options)
-                    ->execute($input->type, $input->args, $input->returnType, true),
+                    ->executeAsync($input->type, $input->args, $input->returnType, true)),
                 /** @see WorkflowOutboundCallsInterceptor::executeLocalActivity() */
                 'executeLocalActivity',
             )(new ExecuteLocalActivityInput($type, $args, $options, $returnType))
             : $this->callsInterceptor->with(
-                fn(ExecuteActivityInput $input): PromiseInterface => $this
+                fn(ExecuteActivityInput $input): PromiseInterface => WorkflowPromise::unwrap($this
                     ->newUntypedActivityStub($input->options)
-                    ->execute($input->type, $input->args, $input->returnType),
+                    ->executeAsync($input->type, $input->args, $input->returnType)),
                 /** @see WorkflowOutboundCallsInterceptor::executeActivity() */
                 'executeActivity',
-            )(new ExecuteActivityInput($type, $args, $options, $returnType));
+            )(new ExecuteActivityInput($type, $args, $options, $returnType)));
     }
 
     public function newUntypedActivityStub(
@@ -605,20 +618,20 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
     ): PromiseInterface {
         return $this
             ->newUntypedNexusServiceStub($options ?? NexusOperationOptions::new())
-            ->execute($operation, $args, $returnType);
+            ->executeAsync($operation, $args, $returnType);
     }
 
     public function timer($interval, ?TimerOptions $options = null): PromiseInterface
     {
         $dateInterval = DateInterval::parse($interval, DateInterval::FORMAT_SECONDS);
 
-        return $this->callsInterceptor->with(
+        return WorkflowPromise::of($this->callsInterceptor->with(
             fn(TimerInput $input): PromiseInterface => $this->request(
                 new NewTimer(new AwaitOptions($input->interval, $options)),
             ),
             /** @see WorkflowOutboundCallsInterceptor::timer() */
             'timer',
-        )(new TimerInput($dateInterval, $options));
+        )(new TimerInput($dateInterval, $options)));
     }
 
     public function request(
@@ -640,7 +653,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
 
                 if (!$waitResponse) {
                     $this->client->send($request);
-                    return Promise::resolve();
+                    return resolve(null);
                 }
 
                 return $this->client->request($request, $this);
@@ -758,11 +771,11 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
 
     public function await(callable|Mutex|PromiseInterface ...$conditions): PromiseInterface
     {
-        return $this->callsInterceptor->with(
+        return WorkflowPromise::of($this->callsInterceptor->with(
             fn(AwaitInput $input): PromiseInterface => $this->awaitRequest(...$input->conditions),
             /** @see WorkflowOutboundCallsInterceptor::await() */
             'await',
-        )(new AwaitInput($conditions));
+        )(new AwaitInput(\array_map(WorkflowPromise::unwrap(...), $conditions))));
     }
 
     public function awaitWithTimeout($intervalOrOptions, callable|Mutex|PromiseInterface ...$conditions): PromiseInterface
@@ -771,7 +784,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             ? $intervalOrOptions
             : AwaitOptions::new($intervalOrOptions);
 
-        return $this->callsInterceptor->with(
+        return WorkflowPromise::of($this->callsInterceptor->with(
             function (AwaitWithTimeoutInput $input): PromiseInterface {
                 /** Bypassing {@see timer()} to acquire a timer request ID */
                 $request = new NewTimer(new AwaitOptions($input->interval, $input->timerOptions));
@@ -805,7 +818,11 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             },
             /** @see WorkflowOutboundCallsInterceptor::awaitWithTimeout() */
             'awaitWithTimeout',
-        )(new AwaitWithTimeoutInput($options->interval, $conditions, $options->options));
+        )(new AwaitWithTimeoutInput(
+            $options->interval,
+            \array_map(WorkflowPromise::unwrap(...), $conditions),
+            $options->options,
+        )));
     }
 
     /**
@@ -941,18 +958,20 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
         }
 
         $result = [];
-        $conditionGroupId = Uuid::v4();
+        $conditionGroupId = null;
         $this->recordTrace();
 
         foreach ($conditions as $condition) {
-            // Wrap Mutex into callable
-            $condition instanceof Mutex and $condition = static fn(): bool => !$condition->isLocked();
+            if ($condition instanceof Mutex) {
+                $condition = static fn(): bool => !$condition->isLocked();
+            }
 
             if (\is_callable($condition)) {
                 $condition = $condition(...);
             }
 
             if ($condition instanceof \Closure) {
+                $conditionGroupId ??= Uuid::v4();
                 $callableResult = $this->runReadOnly(
                     static fn(): mixed => $condition($conditionGroupId),
                 );
@@ -965,7 +984,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             }
 
             if ($condition instanceof PromiseInterface) {
-                $result[] = $condition;
+                $result[] = WorkflowPromise::unwrap($condition);
             }
         }
 
@@ -977,13 +996,14 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             return $result[0];
         }
 
+        $conditionGroupId ??= Uuid::v4();
         $onResolved = function (mixed $result) use ($conditionGroupId): mixed {
             $this->resolveConditionGroup($conditionGroupId);
             return $result;
         };
 
         if (FeatureFlags::$settleAwaitOnFirstSettledCondition) {
-            return Promise::race($result)->then(
+            return WorkflowPromise::unwrap(Promise::race($result))->then(
                 $onResolved,
                 function (\Throwable $reason) use ($conditionGroupId): never {
                     $this->rejectConditionGroup($conditionGroupId);
@@ -992,7 +1012,7 @@ class WorkflowContext implements WorkflowContextInterface, HeaderCarrier, Destro
             );
         }
 
-        return Promise::any($result)->then(
+        return WorkflowPromise::unwrap(Promise::any($result))->then(
             $onResolved,
             function (\Throwable $reason) use ($conditionGroupId): void {
                 $this->rejectConditionGroup($conditionGroupId);

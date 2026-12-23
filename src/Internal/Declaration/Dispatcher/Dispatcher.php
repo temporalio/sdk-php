@@ -12,6 +12,8 @@ declare(strict_types=1);
 namespace Temporal\Internal\Declaration\Dispatcher;
 
 use JetBrains\PhpStorm\Pure;
+use Temporal\Internal\Workflow\Process\Awaiter;
+use Temporal\Worker\FeatureFlags;
 
 class Dispatcher implements DispatcherInterface
 {
@@ -89,9 +91,15 @@ class Dispatcher implements DispatcherInterface
     private function createExecutorFromMethod(\ReflectionMethod $fun): \Closure
     {
         return static function (object $object, array $arguments) use ($fun) {
+            $suspensions = Awaiter::suspensionCount();
+
             try {
                 return $fun->invokeArgs($object, $arguments);
             } catch (\ReflectionException $e) {
+                if (Awaiter::keepsBodyError($suspensions)) {
+                    throw $e;
+                }
+
                 throw new \BadMethodCallException($e->getMessage(), $e->getCode(), $e);
             }
         };
@@ -102,6 +110,7 @@ class Dispatcher implements DispatcherInterface
      */
     private function createExecutorFromFunction(\ReflectionFunction $fun): \Closure
     {
+        /** @psalm-suppress UnusedVariable */
         return static function (object $ctx, array $arguments) use ($fun) {
             $closure = $fun->getClosure();
 
@@ -112,12 +121,44 @@ class Dispatcher implements DispatcherInterface
                     throw new \BadMethodCallException($message, $type, $error);
                 });
 
-
-                return $fun->isStatic()
-                    ? ($closure->bindTo(null, $ctx::class) ?? $closure)(...$arguments)
-                    : $closure->call($ctx, ...$arguments);
+                $bound = $fun->isStatic()
+                    ? $closure->bindTo(null, $ctx::class)
+                    : \Closure::bind($closure, $ctx, $ctx::class);
             } finally {
                 \restore_error_handler();
+            }
+
+            $keepsErrors = FeatureFlags::$keepHandlerBodyErrors && Awaiter::keepsBodyError(Awaiter::suspensionCount());
+            if (!$keepsErrors) {
+                /** @var mixed $previous */
+                $previous = null;
+                /** @var \WeakReference<\Closure>|null $self */
+                $self = null;
+                $handler = static function (int $type, string $message, string $file, int $line) use (&$self, &$previous): bool {
+                    $handler = $self?->get();
+                    if ($handler !== null && Awaiter::isStaleErrorHandler($handler)) {
+                        return \is_callable($previous) ? $previous($type, $message, $file, $line) !== false : false;
+                    }
+
+                    throw new \BadMethodCallException($message, $type, new \ErrorException($message, $type, $type, $file, $line));
+                };
+                $self = \WeakReference::create($handler);
+                $previous = Awaiter::setErrorHandlerUntilSuspension($handler);
+                unset($previous, $handler);
+            }
+
+            try {
+                if (!$fun->isStatic()) {
+                    return $closure->call($ctx, ...$arguments);
+                }
+
+                return $bound === null
+                    ? $closure(...$arguments)
+                    : $bound(...$arguments);
+            } finally {
+                if (!$keepsErrors) {
+                    Awaiter::restoreErrorHandlerBeforeSuspension();
+                }
             }
         };
     }

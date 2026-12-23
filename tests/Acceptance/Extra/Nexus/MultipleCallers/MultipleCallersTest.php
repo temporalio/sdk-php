@@ -96,9 +96,9 @@ class SharedHandlerWorkflow
     private bool $unblocked = false;
 
     #[WorkflowMethod(name: 'Extra_Nexus_MultipleCallers_SharedHandler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
-        yield Workflow::await(fn() => $this->unblocked);
+        Workflow::await(fn() => $this->unblocked);
         return 'shared-handler-result';
     }
 
@@ -113,7 +113,7 @@ class SharedHandlerWorkflow
 class MultipleCallersCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_MultipleCallers_Caller')]
-    public function run(string $endpoint, string $handlerWorkflowId)
+    public function run(string $endpoint, string $handlerWorkflowId): string
     {
         $stub = Workflow::newNexusServiceStub(
             SharedAsyncService::class,
@@ -122,6 +122,6 @@ class MultipleCallersCallerWorkflow
                 ->withScheduleToCloseTimeout(CarbonInterval::seconds(15)),
         );
 
-        return yield $stub->run($handlerWorkflowId);
+        return $stub->run($handlerWorkflowId);
     }
 }

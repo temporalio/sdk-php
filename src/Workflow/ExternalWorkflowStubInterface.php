@@ -20,7 +20,19 @@ interface ExternalWorkflowStubInterface
     /**
      * @throws \LogicException
      */
-    public function signal(string $name, array $args = []): PromiseInterface;
+    public function signal(string $name, array $args = []): void;
 
-    public function cancel(?string $reason = null): PromiseInterface;
+    /**
+     * @return PromiseInterface<mixed>
+     *
+     * @throws \LogicException
+     */
+    public function signalAsync(string $name, array $args = []): PromiseInterface;
+
+    public function cancel(?string $reason = null): void;
+
+    /**
+     * @return PromiseInterface<mixed>
+     */
+    public function cancelAsync(?string $reason = null): PromiseInterface;
 }

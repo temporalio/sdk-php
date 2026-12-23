@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Activity;
 
-use React\Promise\PromiseInterface;
 use Temporal\Activity;
 use Temporal\Activity\ActivityInterface;
 use Temporal\Activity\ActivityMethod;
@@ -105,7 +104,7 @@ class SimpleActivity
     }
 
     #[ActivityMethod]
-    public function fail()
+    public function fail(): void
     {
         throw new \Error("failed activity");
     }
@@ -151,9 +150,6 @@ class SimpleActivity
         ];
     }
 
-    /**
-     * @return PromiseInterface<null>
-     */
     #[ActivityMethod]
     public function empty(): void
     {

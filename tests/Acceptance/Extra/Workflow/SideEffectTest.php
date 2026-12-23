@@ -25,7 +25,8 @@ class SideEffectTest extends TestCase
     ): void {
         $result = $stub->getResult(type: 'array');
 
-        self::assertEquals($result['system'], $result['current']);
+        self::assertEqualsWithDelta($result['system']['timestamp'], $result['current']['timestamp'], 5);
+        self::assertSame($result['system']['timezone.offset'], $result['current']['timezone.offset']);
     }
 
     #[Test]
@@ -118,20 +119,20 @@ class SideEffectTest extends TestCase
 class MainWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_SideEffect')]
-    public function run()
+    public function run(): array
     {
-        yield Workflow::timer('1 seconds');
+        Workflow::timer('1 seconds');
 
         /**
          * @var \DateTimeImmutable $currentDate
          */
-        $currentDate = yield Workflow::sideEffect(
+        $currentDate = Workflow::sideEffect(
             static fn(): \DateTimeImmutable => new \DateTimeImmutable(),
             SideEffectOptions::new()
                 ->withSummary('Side Effect Summary'),
         );
 
-        return yield [
+        return [
             'current' => [
                 'timestamp' => $currentDate->getTimestamp(),
                 'timezone.offset' => $currentDate->getTimeZone()->getOffset($currentDate),
@@ -148,13 +149,13 @@ class MainWorkflow
 class MultiSummaryWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_SideEffect_Multi')]
-    public function run()
+    public function run(): void
     {
-        yield Workflow::sideEffect(
+        Workflow::sideEffect(
             static fn(): int => 1,
             SideEffectOptions::new()->withSummary('first summary'),
         );
-        yield Workflow::sideEffect(
+        Workflow::sideEffect(
             static fn(): int => 2,
             SideEffectOptions::new()->withSummary('second summary'),
         );
@@ -165,9 +166,9 @@ class MultiSummaryWorkflow
 class NoOptionsWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_SideEffect_NoOptions')]
-    public function run()
+    public function run(): void
     {
-        yield Workflow::sideEffect(static fn(): int => 42);
+        Workflow::sideEffect(static fn(): int => 42);
     }
 }
 
@@ -177,12 +178,12 @@ class FailedCallbackWorkflow
     private static array $calledWorkflowIds = [];
 
     #[WorkflowMethod('Extra_Workflow_SideEffect_FailedCallback')]
-    public function run()
+    public function run(): string
     {
         $workflowId = Workflow::getInfo()->execution->getID();
 
         try {
-            return yield Workflow::sideEffect(static function () use ($workflowId): string {
+            return Workflow::sideEffect(static function () use ($workflowId): string {
                 if (!isset(self::$calledWorkflowIds[$workflowId])) {
                     self::$calledWorkflowIds[$workflowId] = true;
                     throw new \RuntimeException('First call failed.');

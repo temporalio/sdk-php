@@ -11,8 +11,10 @@ declare(strict_types=1);
 
 namespace Temporal\Workflow;
 
+use React\Promise\PromiseInterface;
 use Temporal\Exception\CompensationException;
-use Temporal\Promise;
+use Temporal\Internal\Promise\WorkflowPromise;
+use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Workflow;
 
 final class Saga
@@ -54,20 +56,23 @@ final class Saga
         $this->compensate[] = $handler;
     }
 
-    /**
-     * Run compensation strategy. Make sure to yield on tis method.
-     */
-    public function compensate(): CancellationScopeInterface
+    public function compensate(): void
+    {
+        Awaiter::assertManaged();
+        Awaiter::await($this->compensateAsync());
+    }
+
+    public function compensateAsync(): CancellationScopeInterface
     {
         return Workflow::asyncDetached(
-            function () {
+            function (): void {
                 if ($this->parallelCompensation) {
                     $scopes = [];
                     foreach ($this->compensate as $handler) {
-                        $scopes[] = Workflow::asyncDetached($handler);
+                        $scopes[] = Workflow::asyncDetached(self::awaitResult($handler));
                     }
 
-                    yield Promise::all($scopes);
+                    Workflow::all($scopes);
                     return;
                 }
 
@@ -76,7 +81,15 @@ final class Saga
                 for ($i = \count($this->compensate) - 1; $i >= 0; $i--) {
                     $handler = $this->compensate[$i];
                     try {
-                        yield Workflow::asyncDetached($handler);
+                        $returned = null;
+                        $scope = Workflow::asyncDetached(self::awaitResult($handler, $returned));
+
+                        if (\is_array($returned) && $returned[0] instanceof PromiseInterface) {
+                            WorkflowPromise::raw($scope)->catch(static fn(): null => null);
+                            Workflow::await($returned[0]);
+                        } else {
+                            $scope->await();
+                        }
                     } catch (\Throwable $e) {
                         if ($sagaException === null) {
                             $sagaException = new CompensationException($e->getMessage(), (int) $e->getCode(), $e);
@@ -95,5 +108,15 @@ final class Saga
                 }
             },
         );
+    }
+
+    private static function awaitResult(callable $handler, ?array &$returned = null): \Closure
+    {
+        return static function () use ($handler, &$returned): mixed {
+            $result = $handler();
+            $returned = [$result instanceof PromiseInterface ? $result->then() : $result];
+
+            return $returned[0] instanceof PromiseInterface ? Workflow::await($returned[0]) : $returned[0];
+        };
     }
 }

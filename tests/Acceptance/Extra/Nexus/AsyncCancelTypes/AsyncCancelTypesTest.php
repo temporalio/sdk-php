@@ -142,10 +142,10 @@ class CancelTypesServiceHandler
 class LongRunningHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncCancelTypes_LongHandler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
         try {
-            yield Workflow::timer(CarbonInterval::seconds(30));
+            Workflow::timer(CarbonInterval::seconds(30));
             return "completed:{$input}";
         } catch (CanceledFailure) {
             return "cancelled:{$input}";
@@ -177,9 +177,9 @@ class AbandonServiceHandler
 class AbandonHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncCancelTypes_AbandonHandler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
-        yield Workflow::timer(CarbonInterval::seconds(5));
+        Workflow::timer(CarbonInterval::seconds(5));
         return "completed:{$input}";
     }
 }
@@ -188,7 +188,7 @@ class AbandonHandlerWorkflow
 class CancelTypesCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncCancelTypes_Caller')]
-    public function run(string $endpoint, string $scenario)
+    public function run(string $endpoint, string $scenario): string
     {
         [$cancelType, $service, $operation] = $this->resolveScenario($scenario);
 
@@ -202,20 +202,20 @@ class CancelTypesCallerWorkflow
 
         $started = null;
         $scope = Workflow::async(static function () use ($stub, $operation, &$started): void {
-            $started = $stub->start($operation, ['payload'], 'string');
+            $started = $stub->startAsync($operation, ['payload'], 'string');
         });
         $result = $started->then(
-            static fn(NexusOperationHandle $handle): PromiseInterface => $handle->getResult(),
+            static fn(NexusOperationHandle $handle): PromiseInterface => $handle->getResultAsync(),
         );
 
         if ($scenario !== 'cancel-before-sent') {
-            yield $started;
-            yield Workflow::timer(CarbonInterval::seconds(NexusWorkerOptions::PRE_CANCEL_TIMER_SECONDS));
+            Workflow::await($started);
+            Workflow::timer(CarbonInterval::seconds(NexusWorkerOptions::PRE_CANCEL_TIMER_SECONDS));
         }
         $scope->cancel();
 
         try {
-            return yield $result;
+            return Workflow::await($result);
         } catch (NexusOperationFailure $e) {
             $cause = $e->getPrevious();
             if (!$cause instanceof CanceledFailure) {
@@ -223,7 +223,7 @@ class CancelTypesCallerWorkflow
                 return "wrong-cause:{$causeName}";
             }
             if ($scenario === 'abandon') {
-                yield Workflow::timer(CarbonInterval::seconds(8));
+                Workflow::timer(CarbonInterval::seconds(8));
             }
             return 'ok';
         }

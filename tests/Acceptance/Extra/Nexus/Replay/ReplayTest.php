@@ -191,9 +191,9 @@ class ReplayAsyncHandlerWorkflow
     private bool $finished = false;
 
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_AsyncHandler')]
-    public function handle()
+    public function handle(): string
     {
-        yield Workflow::await(fn(): bool => $this->finished);
+        Workflow::await(fn(): bool => $this->finished);
         return 'done';
     }
 
@@ -208,9 +208,9 @@ class ReplayAsyncHandlerWorkflow
 class ReplaySyncCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_SyncCaller')]
-    public function run(string $endpoint, string $name)
+    public function run(string $endpoint, string $name): string
     {
-        yield Workflow::timer(CarbonInterval::milliseconds(50));
+        Workflow::timer(CarbonInterval::milliseconds(50));
 
         $stub = Workflow::newNexusServiceStub(
             ReplaySyncService::class,
@@ -218,7 +218,7 @@ class ReplaySyncCallerWorkflow
                 ->withEndpoint($endpoint)
                 ->withScheduleToCloseTimeout(CarbonInterval::seconds(20)),
         );
-        return yield $stub->greet($name);
+        return $stub->greet($name);
     }
 }
 
@@ -226,7 +226,7 @@ class ReplaySyncCallerWorkflow
 class ReplayAsyncCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_AsyncCaller')]
-    public function run(string $endpoint, string $handlerWorkflowId)
+    public function run(string $endpoint, string $handlerWorkflowId): string
     {
         $stub = Workflow::newNexusServiceStub(
             ReplayAsyncService::class,
@@ -234,7 +234,7 @@ class ReplayAsyncCallerWorkflow
                 ->withEndpoint($endpoint)
                 ->withScheduleToCloseTimeout(CarbonInterval::seconds(20)),
         );
-        return yield $stub->waitForSignal($handlerWorkflowId);
+        return $stub->waitForSignal($handlerWorkflowId);
     }
 }
 
@@ -262,9 +262,9 @@ class ReplayCancelServiceHandler
 class ReplayCancelHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_CancelHandler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
-        yield Workflow::timer(CarbonInterval::seconds(30));
+        Workflow::timer(CarbonInterval::seconds(30));
         return "completed:{$input}";
     }
 }
@@ -273,7 +273,7 @@ class ReplayCancelHandlerWorkflow
 class ReplayCancelCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Replay_CancelCaller')]
-    public function run(string $endpoint, string $input)
+    public function run(string $endpoint, string $input): string
     {
         $stub = Workflow::newNexusServiceStub(
             ReplayCancelService::class,
@@ -283,23 +283,32 @@ class ReplayCancelCallerWorkflow
                 ->withCancellationType(NexusOperationCancellationType::WaitCompleted),
         );
 
-        $promise = null;
-        $scope = Workflow::async(static function () use ($stub, $input, &$promise): void {
-            $promise = $stub->longRunning($input);
+        $failure = null;
+        $completed = false;
+        $scope = Workflow::async(static function () use ($stub, $input, &$failure, &$completed): void {
+            try {
+                $stub->longRunning($input);
+                $completed = true;
+            } catch (NexusOperationFailure $e) {
+                $failure = $e;
+            }
         });
 
-        yield Workflow::timer(CarbonInterval::seconds(NexusWorkerOptions::PRE_CANCEL_TIMER_SECONDS));
+        Workflow::timer(CarbonInterval::seconds(NexusWorkerOptions::PRE_CANCEL_TIMER_SECONDS));
         $scope->cancel();
 
-        try {
-            yield $promise;
-        } catch (NexusOperationFailure $e) {
-            if ($e->getPrevious() instanceof CanceledFailure) {
-                return 'cancelled';
-            }
-            throw $e;
+        Workflow::await(static function () use (&$completed, &$failure): bool {
+            return $completed || $failure !== null;
+        });
+
+        if ($failure === null) {
+            return 'unexpected-completion';
         }
 
-        return 'unexpected-completion';
+        if ($failure->getPrevious() instanceof CanceledFailure) {
+            return 'cancelled';
+        }
+
+        throw $failure;
     }
 }

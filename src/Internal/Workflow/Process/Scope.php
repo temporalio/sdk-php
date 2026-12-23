@@ -19,9 +19,12 @@ use Temporal\DataConverter\ValuesInterface;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\TemporalFailure;
 use Temporal\Exception\InvalidArgumentException;
+use Temporal\Exception\InvalidSuspendException;
 use Temporal\Interceptor\WorkflowInbound\UpdateInput;
+use Temporal\Internal\Declaration\Dispatcher\AutowiredPayloads;
 use Temporal\Internal\Declaration\MethodHandler;
 use Temporal\Internal\Promise\Abandoned;
+use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\ServiceContainer;
 use Temporal\Internal\Support\Facade;
 use Temporal\Internal\Transport\CompletableResult;
@@ -36,8 +39,6 @@ use Temporal\Workflow;
 use Temporal\Workflow\CancellationScopeInterface;
 
 /**
- * Unlike Java implementation, PHP has merged coroutine and cancellation scope into a single instance.
- *
  * @internal CoroutineScope is an internal library class, please do not use it in your code.
  * @psalm-internal Temporal\Internal
  * @implements CancellationScopeInterface<mixed>
@@ -46,54 +47,38 @@ class Scope implements CancellationScopeInterface, Destroyable
 {
     protected ServiceContainer $services;
 
-    /**
-     * Workflow context.
-     *
-     * @psalm-suppress PropertyNotSetInConstructor
-     */
+    /** @psalm-suppress PropertyNotSetInConstructor */
     protected WorkflowContext $context;
 
-    /**
-     * Coroutine scope context.
-     *
-     * @psalm-suppress PropertyNotSetInConstructor
-     */
+    /** @psalm-suppress PropertyNotSetInConstructor */
     protected ScopeContext $scopeContext;
 
     protected Deferred $deferred;
+    protected DeferredFiber $coroutine;
+    private ?PromiseInterface $callbackPromise = null;
 
-    /**
-     * Worker handler generator that yields promises and requests that are processed in the {@see self::next()} method.
-     */
-    protected DeferredGenerator $coroutine;
-
-    /**
-     * Every coroutine runs on its own loop layer.
-     *
-     * @var non-empty-string
-     */
+    /** @var non-empty-string */
     private string $layer = LoopInterface::ON_TICK;
 
-    /**
-     * Each onCancel receives unique ID.
-     */
     private int $cancelID = 0;
 
-    /**
-     * @var array<callable>
-     */
+    /** @var array<callable> */
     private array $onCancel = [];
 
-    /**
-     * @var array<callable(mixed): mixed>
-     */
+    /** @var array<callable(mixed): mixed> */
     private array $onClose = [];
 
     private bool $detached = false;
     private bool $cancelled = false;
     private bool $closed = false;
+    private bool $ownsContext = true;
+    private bool $skipInvalidArguments = false;
     private ?\Throwable $cancelReason = null;
     private ?PromiseInterface $awaiting = null;
+
+    /** @var \WeakReference<ScopeContext>|null */
+    private ?\WeakReference $releasedScopeContext = null;
+
     private \WeakMap $scopes;
     private \WeakMap $owned;
 
@@ -104,6 +89,19 @@ class Scope implements CancellationScopeInterface, Destroyable
         $this->deferred = new Deferred();
         $this->scopes = new \WeakMap();
         $this->owned = new \WeakMap();
+    }
+
+    public static function cancellationOf(PromiseInterface $promise): ?\Throwable
+    {
+        if (!$promise instanceof CancellationScopeInterface || !$promise->isCancelled()) {
+            return null;
+        }
+
+        $reason = FeatureFlags::$propagateCancellationToNewScopes && $promise instanceof self
+            ? $promise->cancelReason
+            : null;
+
+        return $reason ?? new CanceledFailure('');
     }
 
     /**
@@ -134,9 +132,8 @@ class Scope implements CancellationScopeInterface, Destroyable
      */
     public function start(MethodHandler|\Closure $handler, ValuesInterface $values, bool $deferred): void
     {
-        // Create a coroutine generator
-        $this->coroutine = DeferredGenerator::fromHandler($handler, $values)
-            ->catch($this->onException(...));
+        $this->coroutine = DeferredFiber::fromHandler($handler, $values)
+            ->catch($this->onCoroutineException(...));
 
         $deferred
             ? $this->services->loop->once($this->layer, fn(): mixed => Facade::usingContext($this->scopeContext, $this->next(...)))
@@ -149,23 +146,21 @@ class Scope implements CancellationScopeInterface, Destroyable
      */
     public function startUpdate(callable $handler, UpdateInput $input, Deferred $resolver): void
     {
-        // Update handler counter
         $id = $this->context->getHandlerState()->addUpdate($input->updateId, $input->updateName);
-        $this->then(
+        $this->deferred->promise()->then(
             fn() => $this->context->getHandlerState()->removeUpdate($id),
             fn() => $this->context->getHandlerState()->removeUpdate($id),
         );
 
-        $this->then(
+        $this->deferred->promise()->then(
             $resolver->resolve(...),
             function (\Throwable $error) use ($resolver): void {
                 $this->services->exceptionInterceptor->isRetryable($error)
-                    ? $this->scopeContext->panic($error)
+                    ? $this->scopeContext()->panic($error)
                     : $resolver->reject($error);
             },
         );
 
-        // Create a coroutine generator
         $this->coroutine = $this->callSignalOrUpdateHandler($handler, $input->arguments);
         $this->next();
     }
@@ -176,28 +171,14 @@ class Scope implements CancellationScopeInterface, Destroyable
      */
     public function startSignal(callable $handler, ValuesInterface $values, string $name): void
     {
-        // Update handler counter
         $id = $this->context->getHandlerState()->addSignal($name);
-        $this->then(
+        $this->deferred->promise()->then(
             fn() => $this->context->getHandlerState()->removeSignal($id),
             fn() => $this->context->getHandlerState()->removeSignal($id),
         );
 
-        // Create a coroutine generator
         $this->coroutine = $this->callSignalOrUpdateHandler($handler, $values);
         $this->next();
-    }
-
-    /**
-     * @return $this
-     */
-    public function attach(\Generator $generator): self
-    {
-        $this->coroutine = DeferredGenerator::fromGenerator($generator)
-            ->catch($this->onException(...));
-
-        $this->next();
-        return $this;
     }
 
     public function onCancel(callable $then): self
@@ -218,7 +199,11 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     public function cancel(?\Throwable $reason = null): void
     {
-        if ($this->detached || $this->isEvicted()) {
+        if ($this->isEvicted()) {
+            return;
+        }
+
+        if ($this->detached && !FeatureFlags::$cancelDetachedScopesExplicitly) {
             return;
         }
 
@@ -229,13 +214,19 @@ class Scope implements CancellationScopeInterface, Destroyable
         $this->cancelled = true;
         $this->cancelReason = $reason;
 
-        Facade::usingContext($this->scopeContext, function () use ($reason): void {
-            foreach ($this->onCancel as $i => $handler) {
-                $this->makeCurrent();
-                unset($this->onCancel[$i]);
-                $handler($reason);
-            }
-        });
+        Awaiter::enterCancelHandlers();
+
+        try {
+            Facade::usingContext($this->scopeContext(), function () use ($reason): void {
+                foreach ($this->onCancel as $i => $handler) {
+                    $this->makeCurrent();
+                    unset($this->onCancel[$i]);
+                    $handler($reason);
+                }
+            });
+        } finally {
+            Awaiter::leaveCancelHandlers();
+        }
     }
 
     /**
@@ -247,8 +238,20 @@ class Scope implements CancellationScopeInterface, Destroyable
             return new self($this->services);
         }
 
+        $savedContext = Facade::getCurrentContext();
         $scope = $this->createScope($detached, $layer);
-        $scope->start($handler(...), EncodedValues::empty(), false);
+
+        try {
+            $scope->start($handler(...), EncodedValues::empty(), false);
+        } finally {
+            if (FeatureFlags::$isolateScopeContexts) {
+                Workflow::setCurrentContext($savedContext);
+            }
+        }
+
+        if ($scope->closed) {
+            self::rethrowInvalidSuspend($scope);
+        }
 
         return $scope;
     }
@@ -258,22 +261,28 @@ class Scope implements CancellationScopeInterface, Destroyable
         return $this->deferred->promise();
     }
 
+    public function await(): mixed
+    {
+        Awaiter::assertManaged();
+        return Awaiter::await($this);
+    }
+
     public function then(
         ?callable $onFulfilled = null,
         ?callable $onRejected = null,
         ?callable $onProgress = null,
     ): PromiseInterface {
-        return $this->deferred->promise()->then($onFulfilled, $onRejected);
+        return $this->callbackPromise()->then($onFulfilled, $onRejected);
     }
 
     public function catch(callable $onRejected): PromiseInterface
     {
-        return $this->deferred->promise()->catch($onRejected);
+        return $this->callbackPromise()->catch($onRejected);
     }
 
     public function finally(callable $onFulfilledOrRejected): PromiseInterface
     {
-        return $this->deferred->promise()->finally($onFulfilledOrRejected);
+        return $this->callbackPromise()->finally($onFulfilledOrRejected);
     }
 
     /**
@@ -292,6 +301,21 @@ class Scope implements CancellationScopeInterface, Destroyable
         return $this->finally($onFulfilledOrRejected);
     }
 
+    public function deferCallback(\Closure $tick): void
+    {
+        $this->defer($tick);
+    }
+
+    public function ownCallback(CallbackFiber $callback): void
+    {
+        $this->owned[$callback] = true;
+    }
+
+    public function disownCallback(CallbackFiber $callback): void
+    {
+        unset($this->owned[$callback]);
+    }
+
     public function own(PromiseInterface $promise): void
     {
         $this->owned[$promise] = true;
@@ -306,9 +330,8 @@ class Scope implements CancellationScopeInterface, Destroyable
             $deferred->reject($e ?? new CanceledFailure(''));
         });
 
-        // do not cancel already complete promises
         $cleanup = function () use ($cancelID): void {
-            Facade::usingContext($this->scopeContext, function () use ($cancelID): void {
+            Facade::usingContext($this->scopeContext(), function () use ($cancelID): void {
                 $this->context->resolveConditions();
                 unset($this->onCancel[$cancelID]);
             });
@@ -329,6 +352,12 @@ class Scope implements CancellationScopeInterface, Destroyable
 
         $owned = self::keysOf($this->owned);
 
+        foreach ($owned as $callback) {
+            if ($callback instanceof CallbackFiber) {
+                $callback->close();
+            }
+        }
+
         foreach ([...\array_column($scopes, 'awaiting'), ...$owned] as $promise) {
             if ($promise instanceof PromiseInterface && !$promise instanceof CompletableResult) {
                 Abandoned::dissolve($promise);
@@ -341,7 +370,6 @@ class Scope implements CancellationScopeInterface, Destroyable
             }
         }
 
-        // A Destroyable workflow instance may use the Workflow facade from its destroy().
         Facade::usingContext($this->scopeContext, function (): void {
             $this->context?->destroy();
             $this->scopeContext?->destroy();
@@ -364,6 +392,7 @@ class Scope implements CancellationScopeInterface, Destroyable
         $scope = new Scope($this->services);
         $scope->setContext($context ?? $this->context, $updateContext);
         $scope->detached = $detached;
+        $scope->ownsContext = false;
         $scope->scopes = $this->scopes;
         $scope->owned = $this->owned;
         $this->scopes[$scope] = true;
@@ -372,7 +401,7 @@ class Scope implements CancellationScopeInterface, Destroyable
             $scope->layer = $layer;
         }
 
-        $cancelID = $this->addOnCancel($scope->cancel(...));
+        $cancelID = $this->addOnCancel($scope->cancelFromParent(...));
 
         $scope->onClose(
             function () use ($cancelID): void {
@@ -399,16 +428,12 @@ class Scope implements CancellationScopeInterface, Destroyable
      *
      * @param callable(ValuesInterface): mixed $handler
      */
-    protected function callSignalOrUpdateHandler(callable $handler, ValuesInterface $values): DeferredGenerator
+    protected function callSignalOrUpdateHandler(callable $handler, ValuesInterface $values): DeferredFiber
     {
-        return DeferredGenerator::fromHandler(static function (ValuesInterface $values) use ($handler): mixed {
-            try {
-                return $handler($values);
-            } catch (InvalidArgumentException) {
-                // Skip deserialization errors
-                return null;
-            }
-        }, $values)->catch($this->onException(...));
+        $this->skipInvalidArguments = true;
+
+        return DeferredFiber::fromHandler($handler(...), $values)
+            ->catch($this->onSignalOrUpdateException(...));
     }
 
     protected function onRequest(RequestInterface $request, PromiseInterface $promise, bool $cancellable = true): void
@@ -421,21 +446,19 @@ class Scope implements CancellationScopeInterface, Destroyable
             }
 
             if (!$cancellable) {
-                // non-cancellable request
                 if ($request instanceof RejectedOnCancelInterface) {
-                    $client->request(new Cancel($request->getID()), $this->scopeContext);
+                    $client->request(new Cancel($request->getID()), $this->scopeContext());
                     $client->reject($request, new CanceledFailure('nexus operation cancelled'));
                 }
 
                 return;
             }
 
-            $client->request(new Cancel($request->getID()), $this->scopeContext);
+            $client->request(new Cancel($request->getID()), $this->scopeContext());
         }, $cancellable);
 
-        // do not cancel already complete promises
         $cleanup = function () use ($cancelID): void {
-            Facade::usingContext($this->scopeContext, function () use ($cancelID): void {
+            Facade::usingContext($this->scopeContext(), function () use ($cancelID): void {
                 $this->context->resolveConditions();
                 unset($this->onCancel[$cancelID]);
             });
@@ -446,58 +469,30 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     protected function makeCurrent(): void
     {
-        Workflow::setCurrentContext($this->scopeContext);
+        Workflow::setCurrentContext($this->scopeContext());
     }
 
     protected function next(): void
     {
         $this->makeCurrent();
-        begin:
         $this->context->resolveConditions();
 
         try {
-            if (!$this->coroutine->valid()) {
-                $this->onResult($this->coroutine->getReturn());
-                return;
-            }
+            $suspended = $this->coroutine->start();
         } catch (\Throwable) {
-            $this->onResult(null);
             return;
         }
 
-        $current = $this->coroutine->current();
-        $this->context->resolveConditions();
-
-        switch (true) {
-            case $current instanceof Workflow\Mutex:
-                $this->nextPromise($this->context->await($current));
-                break;
-
-            case $current instanceof PromiseInterface:
-                $this->nextPromise($current);
-                break;
-
-            case $current instanceof Deferred:
-                $this->nextPromise($current->promise());
-                break;
-
-                // todo ->context or ->scopeContext?
-            case $current instanceof RequestInterface:
-                $this->nextPromise($this->context->getClient()->request($current, $this->scopeContext));
-                break;
-
-            case $current instanceof \Generator:
-                $this->nextPromise($this->createScope(false)->attach($current));
-                break;
-
-            default:
-                try {
-                    $this->coroutine->send($current);
-                } catch (\Throwable) {
-                    // Ignore
-                }
-                goto begin;
+        if (FeatureFlags::$isolateScopeContexts) {
+            $this->makeCurrent();
         }
+
+        if ($this->coroutine->isTerminated()) {
+            $this->settleReturn();
+            return;
+        }
+
+        $this->advance($suspended);
     }
 
     private static function keysOf(\WeakMap $map): array
@@ -510,13 +505,72 @@ class Scope implements CancellationScopeInterface, Destroyable
         return $keys;
     }
 
+    private static function rethrowInvalidSuspend(self $scope): void
+    {
+        $invalidSuspend = null;
+        $scope->deferred->promise()->catch(static function (\Throwable $e) use (&$invalidSuspend): void {
+            if ($e instanceof InvalidSuspendException) {
+                $invalidSuspend = $e;
+            }
+        });
+
+        if ($invalidSuspend !== null) {
+            throw $invalidSuspend;
+        }
+    }
+
+    private function callbackPromise(): PromiseInterface
+    {
+        return $this->callbackPromise ??= WorkflowPromise::of($this->deferred->promise());
+    }
+
+    private function advance(mixed $suspended): void
+    {
+        $this->skipInvalidArguments = false;
+        $this->context->resolveConditions();
+
+        if ($this->coroutine->isTerminated()) {
+            $this->settleReturn();
+            return;
+        }
+
+        if (!$suspended instanceof FiberSuspension) {
+            $this->onException(FiberSuspension::unsupported($suspended));
+            return;
+        }
+
+        $this->nextPromise($suspended->promise);
+    }
+
+    private function settleReturn(): void
+    {
+        $this->restoreExitContext();
+
+        try {
+            $this->onResult($this->coroutine->getReturn());
+        } catch (\Throwable $e) {
+            $this->onException($e);
+        }
+    }
+
     private function addOnCancel(callable $handler, bool $cancellable = true): int
     {
         $id = ++$this->cancelID;
 
         if (FeatureFlags::$propagateCancellationToNewScopes && $this->cancelled && $cancellable) {
-            $this->makeCurrent();
-            $handler($this->cancelReason);
+            $savedContext = Facade::getCurrentContext();
+            Awaiter::enterCancelHandlers();
+
+            try {
+                $this->makeCurrent();
+                $handler($this->cancelReason);
+            } finally {
+                Awaiter::leaveCancelHandlers();
+                if (FeatureFlags::$isolateScopeContexts) {
+                    Workflow::setCurrentContext($savedContext);
+                }
+            }
+
             return $id;
         }
 
@@ -526,11 +580,9 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     private function nextPromise(PromiseInterface $promise): void
     {
-        if ($promise instanceof CancellationScopeInterface && $promise->isCancelled()) {
-            $reason = FeatureFlags::$propagateCancellationToNewScopes && $promise instanceof self
-                ? $promise->cancelReason
-                : null;
-            $this->handleError($reason ?? new CanceledFailure(''));
+        $cancellation = self::cancellationOf($promise);
+        if ($cancellation !== null) {
+            $this->handleError($cancellation);
             return;
         }
 
@@ -538,12 +590,19 @@ class Scope implements CancellationScopeInterface, Destroyable
             $this->defer(
                 function () use ($result): void {
                     $this->makeCurrent();
+
                     try {
-                        $this->coroutine->send($result);
-                        $this->next();
+                        $suspended = $this->coroutine->resume($result);
+                    } catch (\Throwable) {
+                        return;
+                    }
+
+                    $this->makeCurrent();
+
+                    try {
+                        $this->advance($suspended);
                     } catch (\Throwable $e) {
                         $this->onException($e);
-                        return;
                     }
                 },
             );
@@ -565,9 +624,8 @@ class Scope implements CancellationScopeInterface, Destroyable
             throw $e;
         };
 
-        $this->awaiting = $promise
+        $this->awaiting = ($promise instanceof self ? $promise->deferred->promise() : $promise)
             ->then($onFulfilled, $onRejected)
-            // Handle last error
             ->then(null, static fn(\Throwable $e) => null);
     }
 
@@ -581,13 +639,48 @@ class Scope implements CancellationScopeInterface, Destroyable
         $this->makeCurrent();
 
         try {
-            $this->coroutine->throw($e);
-        } catch (\Throwable $e) {
-            $this->onException($e);
+            $suspended = $this->coroutine->throw($e);
+        } catch (\Throwable) {
             return;
         }
 
-        $this->next();
+        $this->makeCurrent();
+        $this->advance($suspended);
+    }
+
+    private function onSignalOrUpdateException(\Throwable $e): void
+    {
+        $this->restoreExitContext();
+
+        if ($this->skipInvalidArguments && $this->isSkippedHandlerError($e)) {
+            $this->skipInvalidArguments = false;
+            $this->onResult(null);
+            return;
+        }
+
+        $this->onException($e);
+    }
+
+    private function isSkippedHandlerError(\Throwable $e): bool
+    {
+        if (FeatureFlags::$keepHandlerBodyErrors) {
+            return AutowiredPayloads::isArgumentError($e);
+        }
+
+        return $e instanceof InvalidArgumentException;
+    }
+
+    private function onCoroutineException(\Throwable $e): void
+    {
+        $this->restoreExitContext();
+        $this->onException($e);
+    }
+
+    private function restoreExitContext(): void
+    {
+        if (!FeatureFlags::$isolateScopeContexts) {
+            Workflow::setCurrentContext($this->coroutine->getExitContext());
+        }
     }
 
     private function onException(\Throwable $e): void
@@ -597,14 +690,10 @@ class Scope implements CancellationScopeInterface, Destroyable
         }
 
         $this->closed = true;
-        $this->deferred->reject($e);
-
-        $this->makeCurrent();
+        $this->settle(fn() => $this->deferred->reject($e));
         $this->context->resolveConditions();
 
-        foreach ($this->onClose as $close) {
-            $close($e);
-        }
+        $this->releaseExecutionState($e);
     }
 
     private function onResult(mixed $result): void
@@ -614,23 +703,96 @@ class Scope implements CancellationScopeInterface, Destroyable
         }
 
         $this->closed = true;
-        $this->deferred->resolve($result);
-
-        $this->makeCurrent();
+        $this->settle(fn() => $this->deferred->resolve(
+            FeatureFlags::$allowBlockingPromiseCallbacks && $result instanceof PromiseInterface
+                ? WorkflowPromise::raw($result)
+                : $result,
+        ));
         $this->context->resolveConditions();
 
-        foreach ($this->onClose as $close) {
-            $close($result);
+        $this->releaseExecutionState($result);
+    }
+
+    private function settle(\Closure $settle): void
+    {
+        if (!FeatureFlags::$isolateScopeContexts) {
+            $settle();
+            $this->makeCurrent();
+            return;
         }
+
+        $this->makeCurrent();
+        $settle();
+    }
+
+    private function releaseExecutionState(mixed $result): void
+    {
+        $onClose = $this->onClose;
+        $this->onClose = [];
+
+        try {
+            unset($this->coroutine);
+        } catch (\Throwable) {
+        }
+
+        try {
+            foreach ($onClose as $close) {
+                $close($result);
+            }
+        } finally {
+            if (!$this->ownsContext) {
+                $this->releasedScopeContext = \WeakReference::create($this->scopeContext);
+                unset($this->scopeContext);
+            }
+        }
+    }
+
+    /**
+     * @psalm-suppress RedundantPropertyInitializationCheck
+     */
+    private function scopeContext(): ScopeContext
+    {
+        $scopeContext = $this->scopeContext ?? $this->releasedScopeContext?->get();
+        if ($scopeContext !== null) {
+            return $scopeContext;
+        }
+
+        $this->setContext($this->context);
+        $scopeContext = $this->scopeContext;
+
+        if ($this->closed && !$this->ownsContext) {
+            $this->releasedScopeContext = \WeakReference::create($scopeContext);
+            unset($this->scopeContext);
+        }
+
+        return $scopeContext;
     }
 
     private function defer(\Closure $tick): void
     {
         $this->services->loop->once(
             $this->layer,
-            fn(): mixed => $this->isEvicted() ? null : Facade::usingContext($this->scopeContext, $tick),
+            fn(): mixed => $this->isEvicted() ? null : Facade::usingContext($this->scopeContext(), $tick),
         );
-        $this->services->queue->count() === 0 and $this->services->loop->tick();
+
+        if ($this->services->queue->count() === 0) {
+            Awaiter::enter(null);
+
+            try {
+                $this->services->loop->tick();
+            } finally {
+                Awaiter::leave();
+            }
+        }
+    }
+
+    private function cancelFromParent(?\Throwable $reason = null): void
+    {
+        if ($this->detached) {
+            return;
+        }
+
+        $this->cancel($reason);
     }
 
     /**
@@ -643,7 +805,7 @@ class Scope implements CancellationScopeInterface, Destroyable
 
     private function closeCoroutine(): void
     {
-        Facade::usingContext($this->scopeContext, function (): void {
+        Facade::usingContext($this->scopeContext(), function (): void {
             try {
                 unset($this->coroutine);
             } catch (\Throwable) {

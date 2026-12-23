@@ -20,13 +20,13 @@ class QueryHeadersWorkflow
     private bool $signalled = false;
 
     #[WorkflowMethod(name: 'InterceptorQueryHeadersWorkflow')]
-    public function handler(): mixed
+    public function handler(): void
     {
         Workflow::registerDynamicQuery(
             static fn(): array => \iterator_to_array(Workflow::getCurrentContext()->getHeader()->getIterator()),
         );
 
-        yield Workflow::await(fn() => $this->signalled);
+        Workflow::await(fn() => $this->signalled);
     }
 
     #[Workflow\SignalMethod]

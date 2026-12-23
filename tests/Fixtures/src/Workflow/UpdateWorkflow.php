@@ -14,7 +14,6 @@ namespace Temporal\Tests\Workflow;
 use Ramsey\Uuid\Uuid;
 use Ramsey\Uuid\UuidInterface;
 use Temporal\Activity\ActivityOptions;
-use Temporal\Promise;
 use Temporal\Tests\Activity\SimpleActivity;
 use Temporal\Workflow;
 use Temporal\Workflow\WorkflowInterface;
@@ -27,21 +26,21 @@ class UpdateWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Update.greet")]
-    public function greet()
+    public function greet(): array
     {
-        yield Workflow::await(fn() => $this->exit);
+        Workflow::await(fn() => $this->exit);
         return $this->greetings;
     }
 
     #[Workflow\UpdateMethod]
-    public function addNameWithoutValidation(string $name): mixed
+    public function addNameWithoutValidation(string $name): string
     {
         $this->greetings[] = $result = \sprintf('Hello, %s!', $name);
         return $result;
     }
 
     #[Workflow\UpdateMethod]
-    public function addName(string $name): mixed
+    public function addName(string $name): string
     {
         $this->greetings[] = $result = \sprintf('Hello, %s!', $name);
         return $result;
@@ -56,26 +55,21 @@ class UpdateWorkflow
     }
 
     #[Workflow\UpdateMethod]
-    public function randomizeName(int $count = 1): mixed
+    public function randomizeName(int $count = 1): array
     {
-        $promises = [];
         for ($i = 0; $i < $count; $i++) {
-            $promises[] = Workflow::sideEffect(
+            $this->greetings[] = Workflow::sideEffect(
                 static fn(): string => \sprintf('Hello, %s!', ['Antony', 'Alexey', 'John'][\random_int(0, 2)]),
-            )->then(
-                function (string $greeting) {
-                    $this->greetings[] = $greeting;
-                }
             );
         }
-        yield Promise::all($promises);
+
         return $this->greetings;
     }
 
     #[Workflow\UpdateMethod]
-    public function addNameViaActivity(string $name): mixed
+    public function addNameViaActivity(string $name): string
     {
-        $name = yield Workflow::newActivityStub(
+        $name = Workflow::newActivityStub(
             SimpleActivity::class,
             ActivityOptions::new()->withStartToCloseTimeout('10 seconds'),
         )->lower($name);
@@ -84,7 +78,7 @@ class UpdateWorkflow
     }
 
     #[Workflow\UpdateMethod]
-    public function throwException(string $name): mixed
+    public function throwException(string $name): void
     {
         throw new \Exception("Test exception with $name");
     }
@@ -97,7 +91,7 @@ class UpdateWorkflow
 
     #[Workflow\UpdateMethod]
     #[Workflow\ReturnType(UuidInterface::class)]
-    public function returnUuid(UuidInterface $datetime)
+    public function returnUuid(UuidInterface $datetime): UuidInterface
     {
         return $datetime;
     }
@@ -106,7 +100,7 @@ class UpdateWorkflow
     #[Workflow\ReturnType('object')]
     public function returnAsObject(mixed $mixed): object
     {
-        return (object)(array)$mixed;
+        return (object) (array) $mixed;
     }
 
     #[Workflow\SignalMethod]

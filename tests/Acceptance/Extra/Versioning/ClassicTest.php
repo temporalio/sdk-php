@@ -39,17 +39,17 @@ class ClassicTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: "Extra_Versioning_Classic")]
-    public function handle()
+    public function handle(): string
     {
-        $version = yield Workflow::getVersion('test', Workflow::DEFAULT_VERSION, 2);
+        $version = Workflow::getVersion('test', Workflow::DEFAULT_VERSION, 2);
 
         if ($version === 1) {
-            yield Workflow::sideEffect(static fn(): string => 'test');
+            Workflow::sideEffect(static fn(): string => 'test');
             return 'v1';
         }
 
         if ($version === 2) {
-            return yield Workflow::executeActivity(
+            return Workflow::executeActivity(
                 /** @see TestActivity::handler() */
                 'Extra_Versioning_Classic.handler',
                 args: ['v2'],

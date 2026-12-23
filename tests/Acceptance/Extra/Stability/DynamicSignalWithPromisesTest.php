@@ -41,20 +41,20 @@ class DynamicSignalWithPromisesTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Stability_DynamicSignalWithPromises')]
-    public function handler()
+    public function handler(): int
     {
         $value = 0;
-        Workflow::registerQuery('value', static function () use (&$value) {
+        Workflow::registerQuery('value', static function () use (&$value): int {
             return $value;
         });
 
-        yield $this->promiseSignal('begin');
+        Workflow::await($this->promiseSignal('begin'));
         $value++;
 
-        yield $this->promiseSignal('next1');
+        Workflow::await($this->promiseSignal('next1'));
         $value++;
 
-        yield $this->promiseSignal('next2');
+        Workflow::await($this->promiseSignal('next2'));
         $value++;
 
         return $value;

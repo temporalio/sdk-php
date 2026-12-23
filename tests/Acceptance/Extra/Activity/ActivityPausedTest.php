@@ -60,7 +60,7 @@ class ActivityPausedTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: "Extra_Activity_ActivityPaused")]
-    public function handle()
+    public function handle(): string
     {
         $stub = Workflow::newUntypedActivityStub(
             Activity\ActivityOptions::new()
@@ -69,14 +69,14 @@ class TestWorkflow
         );
 
         /** @see TestActivity::sleep() */
-        $run = $stub->execute('Extra_Activity_ActivityPaused.sleep', args: [10]);
+        $run = $stub->executeAsync('Extra_Activity_ActivityPaused.sleep', args: [10]);
 
-        $timerFired = ! yield Workflow::awaitWithTimeout(
+        $timerFired = !Workflow::awaitWithTimeout(
             '10 seconds',
             $run,
         );
 
-        return $timerFired ? 'timeout' : yield $run;
+        return $timerFired ? 'timeout' : Workflow::await($run);
     }
 }
 

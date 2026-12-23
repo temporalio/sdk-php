@@ -68,7 +68,7 @@ class TestWorkflow
 
     public function __construct() {
         // Register update methods in constructor
-        Workflow::registerUpdate(self::UPDATE_METHOD, function () {
+        Workflow::registerUpdate(self::UPDATE_METHOD, function (): string {
             // Also Update context is tested
             $id = Workflow::getUpdateContext()->getUpdateId();
             return $this->result[self::UPDATE_METHOD] = $id;
@@ -76,7 +76,7 @@ class TestWorkflow
     }
 
     #[WorkflowMethod(name: "Extra_Update_DynamicUpdate")]
-    public function handle()
+    public function handle(): array
     {
         // Update method with validation
         Workflow::registerUpdate(
@@ -84,7 +84,7 @@ class TestWorkflow
             fn(int $value): int => $value,
             fn(int $value) => $value > 0 or throw new \InvalidArgumentException('Value must be positive'),
         );
-        yield Workflow::await(fn() => $this->exit);
+        Workflow::await(fn() => $this->exit);
         return $this->result;
     }
 

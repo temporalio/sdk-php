@@ -11,8 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Workflow;
 
-use Temporal\Activity\ActivityOptions;
-use Temporal\Tests\Activity\SampleActivityInterface;
 use Temporal\Workflow;
 use Temporal\Workflow\WorkflowMethod;
 
@@ -20,13 +18,13 @@ use Temporal\Workflow\WorkflowMethod;
 class UpsertSearchAttributesWorkflow
 {
     #[WorkflowMethod]
-    public function handler()
+    public function handler(): string
     {
         Workflow::upsertSearchAttributes(
             [
                 'attr1' => 'attr1-value',
                 'attr2' => true,
-            ]
+            ],
         );
 
         return 'done';

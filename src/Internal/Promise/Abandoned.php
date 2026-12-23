@@ -8,6 +8,7 @@ use React\Promise\Internal\CancellationQueue as ReactCancellationQueue;
 use React\Promise\Promise;
 use React\Promise\PromiseInterface;
 use Temporal\Internal\Transport\CompletableResult;
+use Temporal\Internal\Workflow\Process\CallbackFiber;
 use Temporal\Promise as TemporalPromise;
 
 use function React\Promise\all;
@@ -89,7 +90,7 @@ final class Abandoned implements PromiseInterface
         $pending = [$promise];
 
         while ($pending !== []) {
-            $promise = \array_pop($pending);
+            $promise = WorkflowPromise::unwrap(\array_pop($pending));
             if (!$promise instanceof Promise || isset($dissolved[$promise])) {
                 continue;
             }
@@ -154,11 +155,12 @@ final class Abandoned implements PromiseInterface
             return $callback;
         }
 
-        if ($scope === CompletableResult::class) {
+        if ($scope === CompletableResult::class || $scope === WorkflowPromise::class) {
             return self::resolverOf($variables['callback'] ?? null);
         }
 
         if ($scope === TemporalPromise::class
+            || $scope === CallbackFiber::class
             || $function->getFileName() === (new \ReflectionFunction(all(...)))->getFileName()
         ) {
             return self::resolverOf($variables['resolve'] ?? null);

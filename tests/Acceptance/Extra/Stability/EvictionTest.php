@@ -75,26 +75,27 @@ class TestWorkflow
     private Sentinel $sentinel;
 
     #[WorkflowMethod('Extra_Stability_Eviction')]
-    public function handle(): \Generator
+    public function handle(): string
     {
         $this->logger = LoggerFactory::createServerLogger(Workflow::getInfo()->taskQueue);
         $this->sentinel = new Sentinel($this->logger);
 
-        Workflow::async(fn(): \Generator => $this->guarded('async'));
-        $held = Promise::all([Workflow::timer(3600), Workflow::timer(3600)]);
+        Workflow::async(fn() => $this->guarded('async'));
+        $context = Workflow::getCurrentContext();
+        $held = Promise::all([$context->timer(3600), $context->timer(3600)]);
         $cancellable = new Deferred(fn() => $this->logger->info('canceller'));
-        $fork = all([Workflow::timer(3600), $cancellable->promise()]);
+        $fork = all([$context->timer(3600), $cancellable->promise()]);
         $fork->then(fn() => $this->logger->info('callback'));
 
-        yield Workflow::await(fn(): bool => $this->finish);
+        Workflow::await(fn(): bool => $this->finish);
 
         return 'done';
     }
 
     #[Workflow\SignalMethod('wait', unfinishedPolicy: HandlerUnfinishedPolicy::Abandon)]
-    public function wait(): \Generator
+    public function wait(): void
     {
-        yield from $this->guarded('signal');
+        $this->guarded('signal');
     }
 
     #[Workflow\SignalMethod('finish')]
@@ -103,10 +104,10 @@ class TestWorkflow
         $this->finish = true;
     }
 
-    private function guarded(string $scope): \Generator
+    private function guarded(string $scope): void
     {
         try {
-            yield Workflow::timer(3600);
+            Workflow::timer(3600);
         } catch (\Throwable) {
             $this->logger->info('catch', ['scope' => $scope]);
         } finally {

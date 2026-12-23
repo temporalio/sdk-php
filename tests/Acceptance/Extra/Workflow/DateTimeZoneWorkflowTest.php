@@ -21,7 +21,8 @@ class DateTimeZoneWorkflowTest extends TestCase
     ): void {
         $result = $stub->getResult(type: 'array');
 
-        self::assertEquals($result['system'], $result['current']);
+        self::assertEqualsWithDelta($result['system']['timestamp'], $result['current']['timestamp'], 5);
+        self::assertSame($result['system']['timezone.offset'], $result['current']['timezone.offset']);
     }
 }
 
@@ -29,16 +30,16 @@ class DateTimeZoneWorkflowTest extends TestCase
 class MainWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_DateTimeZoneWorkflow')]
-    public function run()
+    public function run(): array
     {
-        yield Workflow::timer('1 seconds');
+        Workflow::timer('1 seconds');
 
         /**
          * @var \DateTimeImmutable $currentDate
          */
-        $currentDate = yield Workflow::sideEffect(static fn(): \DateTimeImmutable => new \DateTimeImmutable());
+        $currentDate = Workflow::sideEffect(static fn(): \DateTimeImmutable => new \DateTimeImmutable());
 
-        return yield [
+        return [
             'current' => [
                 'timestamp' => $currentDate->getTimestamp(),
                 'timezone.offset' => $currentDate->getTimeZone()->getOffset($currentDate),

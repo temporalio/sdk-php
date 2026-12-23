@@ -30,20 +30,20 @@ class TestWorkflow
     private const MEASURED_REQUESTS = 4000;
 
     #[WorkflowMethod('Extra_Stability_SettledRequestsMemory')]
-    public function handle(): \Generator
+    public function handle(): int
     {
-        yield from $this->settleRequests(self::WARM_UP_REQUESTS);
+        $this->settleRequests(self::WARM_UP_REQUESTS);
         $before = $this->usedMemory();
 
-        yield from $this->settleRequests(self::MEASURED_REQUESTS);
+        $this->settleRequests(self::MEASURED_REQUESTS);
 
         return $this->usedMemory() - $before;
     }
 
-    private function settleRequests(int $count): \Generator
+    private function settleRequests(int $count): void
     {
         for ($i = 0; $i < $count; $i++) {
-            yield Workflow::sideEffect(static fn(): int => 1);
+            Workflow::sideEffect(static fn(): int => 1);
         }
     }
 

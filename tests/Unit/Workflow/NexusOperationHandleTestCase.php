@@ -13,7 +13,7 @@ use Temporal\Workflow\NexusOperationHandle;
 #[CoversClass(NexusOperationHandle::class)]
 final class NexusOperationHandleTestCase extends AbstractUnit
 {
-    public function testGetResultReturnsTheWrappedPromise(): void
+    public function testGetResultAsyncReturnsTheWrappedPromise(): void
     {
         $deferred = new Deferred();
         $handle = new NexusOperationHandle(
@@ -22,7 +22,7 @@ final class NexusOperationHandleTestCase extends AbstractUnit
         );
 
         $received = null;
-        $handle->getResult()->then(
+        $handle->getResultAsync()->then(
             function ($v) use (&$received): void {
                 $received = $v;
             },
@@ -32,14 +32,14 @@ final class NexusOperationHandleTestCase extends AbstractUnit
         self::assertSame('hello', $received);
     }
 
-    public function testGetResultIsIdempotent(): void
+    public function testGetResultAsyncIsIdempotent(): void
     {
         $handle = new NexusOperationHandle(
             operationToken: null,
             rawResult: (new Deferred())->promise(),
         );
 
-        self::assertSame($handle->getResult(), $handle->getResult());
+        self::assertSame($handle->getResultAsync(), $handle->getResultAsync());
     }
 
     public static function operationTokens(): iterable

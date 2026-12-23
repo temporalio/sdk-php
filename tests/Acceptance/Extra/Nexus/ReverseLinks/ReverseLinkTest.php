@@ -95,7 +95,7 @@ class ReverseLinkHandlerWorkflow
 class ReverseLinkCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_ReverseLinks_Caller')]
-    public function run(string $endpoint, string $handlerWorkflowId)
+    public function run(string $endpoint, string $handlerWorkflowId): string
     {
         $stub = Workflow::newNexusServiceStub(
             ReverseLinkService::class,
@@ -104,6 +104,6 @@ class ReverseLinkCallerWorkflow
                 ->withScheduleToCloseTimeout(CarbonInterval::seconds(20)),
         );
 
-        return yield $stub->backedByWorkflow($handlerWorkflowId);
+        return $stub->backedByWorkflow($handlerWorkflowId);
     }
 }

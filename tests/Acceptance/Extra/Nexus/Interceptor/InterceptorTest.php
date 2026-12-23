@@ -292,10 +292,10 @@ class InterceptorCancelServiceHandler
 class CancelHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Interceptor_CancelHandler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
         try {
-            yield Workflow::timer(CarbonInterval::seconds(30));
+            Workflow::timer(CarbonInterval::seconds(30));
             return "completed:{$input}";
         } catch (CanceledFailure) {
             return "cancelled:{$input}";
@@ -307,7 +307,7 @@ class CancelHandlerWorkflow
 class CancelCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Interceptor_CancelCaller')]
-    public function run(string $endpoint, string $handlerWorkflowId)
+    public function run(string $endpoint, string $handlerWorkflowId): string
     {
         $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
@@ -319,15 +319,15 @@ class CancelCallerWorkflow
 
         $started = null;
         $scope = Workflow::async(static function () use ($stub, $handlerWorkflowId, &$started): void {
-            $started = $stub->start('longRunning', [$handlerWorkflowId], 'string');
+            $started = $stub->startAsync('longRunning', [$handlerWorkflowId], 'string');
         });
 
-        $handle = yield $started;
-        yield Workflow::timer(CarbonInterval::seconds(NexusWorkerOptions::PRE_CANCEL_TIMER_SECONDS));
+        $handle = Workflow::await($started);
+        Workflow::timer(CarbonInterval::seconds(NexusWorkerOptions::PRE_CANCEL_TIMER_SECONDS));
         $scope->cancel();
 
         try {
-            yield $handle->getResult();
+            $handle->getResult();
         } catch (NexusOperationFailure $e) {
             if ($e->getPrevious() instanceof CanceledFailure) {
                 return 'cancelled';
@@ -343,7 +343,7 @@ class CancelCallerWorkflow
 class OutboundCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Interceptor_OutboundCaller')]
-    public function run(string $endpoint)
+    public function run(string $endpoint): array
     {
         $options = NexusOperationOptions::new()
             ->withEndpoint($endpoint)
@@ -351,13 +351,13 @@ class OutboundCallerWorkflow
             ->withScheduleToCloseTimeout(CarbonInterval::seconds(10));
 
         $untyped = Workflow::newUntypedNexusServiceStub($options);
-        $handle = yield $untyped->start('echo', ['untyped-start'], 'string');
+        $handle = $untyped->start('echo', ['untyped-start'], 'string');
 
         return [
-            yield $handle->getResult(),
-            yield $untyped->execute('echo', ['untyped-execute'], 'string'),
-            yield Workflow::newNexusServiceStub(OutboundEchoService::class, $options)->echo('typed'),
-            yield Workflow::executeNexusOperation('echo', ['facade'], $options, 'string'),
+            $handle->getResult(),
+            $untyped->execute('echo', ['untyped-execute'], 'string'),
+            Workflow::newNexusServiceStub(OutboundEchoService::class, $options)->echo('typed'),
+            Workflow::executeNexusOperation('echo', ['facade'], $options, 'string'),
         ];
     }
 }

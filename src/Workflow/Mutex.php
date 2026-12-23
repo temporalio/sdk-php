@@ -6,19 +6,10 @@ namespace Temporal\Workflow;
 
 use React\Promise\Deferred;
 use React\Promise\PromiseInterface;
+use Temporal\Internal\Promise\WorkflowPromise;
+use Temporal\Internal\Workflow\Process\Awaiter;
 use Temporal\Promise;
 
-/**
- * If a mutex is yielded without calling `lock()`, the Workflow will continue
- * only when the lock is released.
- *
- * ```
- *  $this->mutex = new Mutex();
- *
- *  // Continue only when the lock is released
- *  yield $this->mutex;
- * ```
- */
 final class Mutex
 {
     private bool $locked = false;
@@ -31,22 +22,32 @@ final class Mutex
      *
      * ```
      *  // Continue only when the lock is acquired
-     *  yield $this->mutex->lock();
+     *  $this->mutex->lock();
      * ```
      *
+     * @return self The acquired mutex.
+     */
+    public function lock(): self
+    {
+        Awaiter::assertManaged();
+        Awaiter::await($this->lockAsync());
+
+        return $this;
+    }
+
+    /**
      * @return PromiseInterface<self> A promise that resolves when the lock is acquired.
      */
-    public function lock(): PromiseInterface
+    public function lockAsync(): PromiseInterface
     {
-        if (!$this->locked) {
-            $this->locked = true;
+        if ($this->tryLock()) {
             return Promise::resolve($this);
         }
 
-        $deferred = new Deferred();
-        $this->waiters[] = $deferred;
+        $waiter = new Deferred();
+        $this->waiters[] = $waiter;
 
-        return $deferred->promise();
+        return WorkflowPromise::of($waiter->promise());
     }
 
     /**
@@ -56,7 +57,12 @@ final class Mutex
      */
     public function tryLock(): bool
     {
-        return !$this->locked and $this->locked = true;
+        if ($this->locked) {
+            return false;
+        }
+
+        $this->locked = true;
+        return true;
     }
 
     /**

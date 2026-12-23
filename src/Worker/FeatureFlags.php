@@ -98,4 +98,35 @@ final class FeatureFlags
      * @since SDK 2.20.0
      */
     public static bool $readOnlyWorkflowCallbacks = true;
+
+    /**
+     * @experimental
+     * @since SDK 2.23.0
+     */
+    public static bool $cancelDetachedScopesExplicitly = false;
+
+    /**
+     * @experimental
+     * @since SDK 2.23.0
+     */
+    public static bool $isolateScopeContexts = false;
+
+    /**
+     * @experimental
+     * @since SDK 2.23.0
+     */
+    public static bool $keepHandlerBodyErrors = false;
+
+    /**
+     * Run the callbacks of the promises that the SDK returns in their own Fibers. Then a callback
+     * can call a workflow API that waits, for example {@see Workflow::await()} or an activity method.
+     *
+     * Set it to FALSE only for code that calls cancel() on a promise of the library that adopted a promise
+     * of the SDK. With FALSE, the SDK returns the promises of the library, and a callback that calls
+     * a workflow API that waits fails the workflow task with a message that names this flag.
+     *
+     * @experimental
+     * @since SDK 2.23.0
+     */
+    public static bool $allowBlockingPromiseCallbacks = true;
 }

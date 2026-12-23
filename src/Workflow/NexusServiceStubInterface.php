@@ -31,7 +31,25 @@ interface NexusServiceStubInterface
         string $operation,
         array $args = [],
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
+    ): mixed;
+
+    /**
+     * @param non-empty-string $operation
+     */
+    public function executeAsync(
+        string $operation,
+        array $args = [],
+        Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
     ): PromiseInterface;
+
+    /**
+     * @param non-empty-string $operation
+     */
+    public function start(
+        string $operation,
+        array $args = [],
+        Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
+    ): NexusOperationHandle;
 
     /**
      * Start a Nexus operation. The returned promise resolves with a {@see NexusOperationHandle}
@@ -41,7 +59,7 @@ interface NexusServiceStubInterface
      * @param non-empty-string $operation
      * @return PromiseInterface<NexusOperationHandle>
      */
-    public function start(
+    public function startAsync(
         string $operation,
         array $args = [],
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,

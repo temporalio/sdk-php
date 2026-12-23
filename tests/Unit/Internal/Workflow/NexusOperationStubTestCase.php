@@ -105,7 +105,7 @@ final class NexusOperationStubTestCase extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage($message);
 
-        $stub->start($operation);
+        $stub->startAsync($operation);
     }
 
     public function testStartRejectsMoreThanOneInput(): void
@@ -120,7 +120,7 @@ final class NexusOperationStubTestCase extends TestCase
         );
 
         try {
-            $stub->start('place-order', ['order-1', 100]);
+            $stub->startAsync('place-order', ['order-1', 100]);
             self::fail('The second input was accepted.');
         } catch (\InvalidArgumentException $e) {
             self::assertSame('A Nexus operation accepts at most one input, 2 given.', $e->getMessage());
@@ -131,8 +131,8 @@ final class NexusOperationStubTestCase extends TestCase
 
     public static function startCalls(): iterable
     {
-        yield 'start' => ['start'];
-        yield 'execute' => ['execute'];
+        yield 'start async' => ['startAsync'];
+        yield 'execute async' => ['executeAsync'];
     }
 
     #[DataProvider('startCalls')]
@@ -192,7 +192,7 @@ final class NexusOperationStubTestCase extends TestCase
             $interceptor,
         );
 
-        $stub->start('place-order', ['order-1']);
+        $stub->startAsync('place-order', ['order-1']);
 
         $startRequest = $requests[0];
         self::assertInstanceOf(ExecuteNexusOperation::class, $startRequest);
@@ -222,7 +222,7 @@ final class NexusOperationStubTestCase extends TestCase
         );
 
         $received = null;
-        $stub->start('place-order')->then(static function (mixed $value) use (&$received): void {
+        $stub->startAsync('place-order')->then(static function (mixed $value) use (&$received): void {
             $received = $value;
         });
 

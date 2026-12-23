@@ -58,7 +58,7 @@ final class Activity extends Facade
      *
      * ```php
      *  #[ActivityMethod]
-     *  public function activityMethod(int $first, string $second)
+     *  public function activityMethod(int $first, string $second): void
      *  {
      *      $arguments = Activity::getInput();
      *
@@ -137,7 +137,7 @@ final class Activity extends Facade
      * Use to notify workflow that activity execution is alive.
      *
      * ```php
-     *  public function activityMethod()
+     *  public function activityMethod(): array
      *  {
      *      // An example method of deferred request
      *      $query = $this->db->query('SELECT * FROM table WHERE 1=1');

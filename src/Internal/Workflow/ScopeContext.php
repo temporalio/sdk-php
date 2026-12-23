@@ -16,6 +16,7 @@ use React\Promise\PromiseInterface;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\IllegalStateException;
 use Temporal\Internal\Transport\CompletableResult;
+use Temporal\Internal\Workflow\Process\CallbackFiber;
 use Temporal\Internal\Workflow\Process\Scope;
 use Temporal\Worker\Transport\Command\RequestInterface;
 use Temporal\Workflow\CancellationScopeInterface;
@@ -127,6 +128,21 @@ class ScopeContext extends WorkflowContext implements ScopedContextInterface
     public function own(PromiseInterface $promise): void
     {
         $this->scope->own($promise);
+    }
+
+    public function deferCallback(\Closure $tick): void
+    {
+        $this->scope->deferCallback($tick);
+    }
+
+    public function ownCallback(CallbackFiber $callback): void
+    {
+        $this->scope->ownCallback($callback);
+    }
+
+    public function disownCallback(CallbackFiber $callback): void
+    {
+        $this->scope->disownCallback($callback);
     }
 
     public function getUpdateContext(): ?UpdateContext

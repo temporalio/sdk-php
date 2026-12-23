@@ -103,9 +103,9 @@ class TestWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Extra_Workflow_Memo")]
-    public function handle()
+    public function handle(): ?array
     {
-        yield Workflow::await(
+        Workflow::await(
             fn(): bool => $this->exit,
         );
 

@@ -93,7 +93,7 @@ class WorkerFactory
 class DynamicWorkflow
 {
     #[WorkflowMethod(dynamic: true)]
-    public function handle(ValuesInterface $arguments)
+    public function handle(ValuesInterface $arguments): string
     {
         return 'dynamic';
     }

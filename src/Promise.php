@@ -16,10 +16,10 @@ use React\Promise\PromiseInterface;
 use Temporal\Internal\Promise\CancellationQueue;
 use Temporal\Internal\Promise\Reasons;
 use Temporal\Internal\Promise\RejectedValue;
+use Temporal\Internal\Promise\WorkflowPromise;
 use Temporal\Internal\Support\Facade;
 use Temporal\Internal\Workflow\ScopeContext;
 
-use function React\Promise\race;
 use function React\Promise\reject;
 use function React\Promise\resolve;
 
@@ -39,7 +39,7 @@ final class Promise
      */
     public static function all(iterable $promises): PromiseInterface
     {
-        return self::map($promises, static fn(mixed $val): mixed => $val);
+        return WorkflowPromise::of(self::mapAll($promises, static fn(mixed $val): mixed => $val));
     }
 
     /**
@@ -56,8 +56,9 @@ final class Promise
      */
     public static function any(iterable $promises): PromiseInterface
     {
-        return self::some([...$promises], 1)
-            ->then(static fn(array $values): mixed => \array_shift($values));
+        return WorkflowPromise::of(
+            self::settleSome([...$promises], 1)->then(static fn(array $values): mixed => \array_shift($values)),
+        );
     }
 
     /**
@@ -77,6 +78,169 @@ final class Promise
      * @param iterable<int, PromiseInterface|mixed> $promises
      */
     public static function some(iterable $promises, int $count): PromiseInterface
+    {
+        return WorkflowPromise::of(self::settleSome($promises, $count));
+    }
+
+    /**
+     * Applies a callback function to each item in `$promises`.
+     *
+     * This function behaves like `array_map()`, but it can handle input containing
+     * promises and/or values, and the `$callback` may return either a value or a promise.
+     *
+     * The `$callback` function receives each item as an argument, where the item is
+     * a fully resolved value of a promise or a value in `$promises`.
+     *
+     * @param iterable<int, PromiseInterface|mixed> $promises
+     * @psalm-param PromiseMapCallback $map
+     */
+    public static function map(iterable $promises, callable $map): PromiseInterface
+    {
+        return WorkflowPromise::of(self::mapAll($promises, WorkflowPromise::onValue($map)));
+    }
+
+    /**
+     * Applies a callback function to each item in `$promises`, reducing them to a single value.
+     *
+     * This function behaves like `array_reduce()`, but it can handle input containing
+     * promises and/or values. The `$reduce` callback may return either a value or a promise,
+     * and `$initial` may be a promise or a value for the starting value.
+     *
+     * @param iterable<int, PromiseInterface|mixed> $promises
+     * @param callable(mixed $current, mixed $carry, int $current, positive-int $items): mixed $reduce
+     * @psalm-param PromiseReduceCallback $reduce
+     */
+    public static function reduce(iterable $promises, callable $reduce, mixed $initial = null): PromiseInterface
+    {
+        $reduce = WorkflowPromise::callback($reduce);
+        $cancellationQueue = new CancellationQueue();
+        $cancellationQueue->enqueue($promises);
+
+        $promise = new \React\Promise\Promise(
+            static function (callable $resolve, callable $reject) use ($promises, $reduce, $initial, $cancellationQueue): void {
+                resolve(self::collect($promises))
+                    ->then(
+                        static function (iterable $array) use (
+                            $reduce,
+                            $initial,
+                            $cancellationQueue,
+                            $resolve,
+                            $reject,
+                        ): void {
+                            if (!\is_array($array)) {
+                                $array = [];
+                            }
+
+                            $total = \count($array);
+                            $i = 0;
+
+                            // Wrap the supplied $reduce with one that handles promises and then
+                            // delegates to the supplied.
+                            $wrappedReduceFunc = static function (PromiseInterface $current, mixed $val) use (
+                                $reduce,
+                                $cancellationQueue,
+                                $total,
+                                &$i
+                            ): PromiseInterface {
+                                $cancellationQueue->enqueue($val);
+
+                                return $current
+                                    ->then(static function (mixed $c) use ($reduce, $total, &$i, $val): PromiseInterface {
+                                        return resolve(WorkflowPromise::raw($val))
+                                            ->then(static function (mixed $value) use ($reduce, $total, &$i, $c): mixed {
+                                                return $reduce($c, $value, $i++, $total);
+                                            });
+                                    });
+                            };
+
+                            $cancellationQueue->enqueue($initial);
+
+                            \array_reduce($array, $wrappedReduceFunc, resolve(WorkflowPromise::raw($initial)))
+                                ->then($resolve, $reject);
+                        },
+                        $reject,
+                    );
+            },
+            $cancellationQueue,
+        );
+
+        $context = Facade::getCurrentContext();
+        if ($context instanceof ScopeContext) {
+            $context->own($promise);
+        }
+
+        return WorkflowPromise::of($promise);
+    }
+
+    /**
+     * Creates a fulfilled promise for the supplied `$promiseOrValue`.
+     *
+     * If `$promiseOrValue` is a value, it will be the resolution value of the
+     * returned promise.
+     *
+     * If `$promiseOrValue` is a thenable (any object that provides a `then()` method),
+     * a trusted promise that follows the state of the thenable is returned.
+     *
+     * If `$promiseOrValue` is a promise, it will be returned as is.
+     *
+     * @template T
+     * @param PromiseInterface<T>|T $promiseOrValue
+     * @return PromiseInterface<T>
+     */
+    public static function resolve(mixed $promiseOrValue = null): PromiseInterface
+    {
+        return WorkflowPromise::of(resolve($promiseOrValue));
+    }
+
+    /**
+     * Creates a rejected promise for the supplied `$promiseOrValue`.
+     *
+     * If `$reason` is not a `\Throwable`, the returned promise will be
+     * fulfilled with that value instead.
+     *
+     * @param \Throwable $reason
+     * @return PromiseInterface<never>
+     */
+    public static function reject(mixed $reason): PromiseInterface
+    {
+        return WorkflowPromise::of(reject($reason instanceof \Throwable ? $reason : new RejectedValue($reason)));
+    }
+
+    /**
+     * Initiates a competitive race that allows one winner. Returns a promise which is
+     * resolved in the same way the first settled promise resolves.
+     *
+     * The returned promise will become **infinitely pending** if  `$promisesOrValues`
+     * contains 0 items.
+     *
+     * @template T
+     * @param iterable<PromiseInterface<T>|T> $promisesOrValues
+     * @return PromiseInterface<T>
+     */
+    public static function race(iterable $promisesOrValues): PromiseInterface
+    {
+        $promisesOrValues = [...$promisesOrValues];
+        $cancellationQueue = new CancellationQueue();
+
+        /** @var PromiseInterface<T> $race */
+        $race = new \React\Promise\Promise(
+            /**
+             * @param callable(mixed): void $resolve
+             * @param callable(\Throwable): void $reject
+             */
+            static function (callable $resolve, callable $reject) use ($promisesOrValues, $cancellationQueue): void {
+                foreach ($promisesOrValues as $promiseOrValue) {
+                    $cancellationQueue->enqueue($promiseOrValue);
+                    resolve(WorkflowPromise::raw($promiseOrValue))->then($resolve, $reject);
+                }
+            },
+            $cancellationQueue,
+        );
+
+        return WorkflowPromise::of($race);
+    }
+
+    private static function settleSome(iterable $promises, int $count): PromiseInterface
     {
         $cancellationQueue = new CancellationQueue();
         $cancellationQueue->enqueue($promises);
@@ -137,7 +301,7 @@ final class Promise
 
                             $cancellationQueue->enqueue($promiseOrValue);
 
-                            resolve($promiseOrValue)->then($fulfiller, $rejecter);
+                            resolve(WorkflowPromise::raw($promiseOrValue))->then($fulfiller, $rejecter);
                         }
                     },
                     $reject,
@@ -147,19 +311,7 @@ final class Promise
         );
     }
 
-    /**
-     * Applies a callback function to each item in `$promises`.
-     *
-     * This function behaves like `array_map()`, but it can handle input containing
-     * promises and/or values, and the `$callback` may return either a value or a promise.
-     *
-     * The `$callback` function receives each item as an argument, where the item is
-     * a fully resolved value of a promise or a value in `$promises`.
-     *
-     * @param iterable<int, PromiseInterface|mixed> $promises
-     * @psalm-param PromiseMapCallback $map
-     */
-    public static function map(iterable $promises, callable $map): PromiseInterface
+    private static function mapAll(iterable $promises, callable $map): PromiseInterface
     {
         $cancellationQueue = new CancellationQueue();
         $cancellationQueue->enqueue($promises);
@@ -180,7 +332,7 @@ final class Promise
                             $cancellationQueue->enqueue($promiseOrValue);
                             $values[$i] = null;
 
-                            resolve($promiseOrValue)
+                            resolve(WorkflowPromise::raw($promiseOrValue))
                                 ->then($map)
                                 ->then(
                                     static function (mixed $mapped) use ($i, &$values, &$toResolve, $resolve): void {
@@ -197,128 +349,6 @@ final class Promise
             },
             $cancellationQueue,
         );
-    }
-
-    /**
-     * Applies a callback function to each item in `$promises`, reducing them to a single value.
-     *
-     * This function behaves like `array_reduce()`, but it can handle input containing
-     * promises and/or values. The `$reduce` callback may return either a value or a promise,
-     * and `$initial` may be a promise or a value for the starting value.
-     *
-     * @param iterable<int, PromiseInterface|mixed> $promises
-     * @param callable(mixed $current, mixed $carry, int $current, positive-int $items): mixed $reduce
-     * @psalm-param PromiseReduceCallback $reduce
-     */
-    public static function reduce(iterable $promises, callable $reduce, mixed $initial = null): PromiseInterface
-    {
-        $cancellationQueue = new CancellationQueue();
-        $cancellationQueue->enqueue($promises);
-
-        $promise = new \React\Promise\Promise(
-            static function (callable $resolve, callable $reject) use ($promises, $reduce, $initial, $cancellationQueue): void {
-                resolve(self::collect($promises))
-                    ->then(
-                        static function (iterable $array) use (
-                            $reduce,
-                            $initial,
-                            $cancellationQueue,
-                            $resolve,
-                            $reject,
-                        ): void {
-                            if (!\is_array($array)) {
-                                $array = [];
-                            }
-
-                            $total = \count($array);
-                            $i = 0;
-
-                            // Wrap the supplied $reduce with one that handles promises and then
-                            // delegates to the supplied.
-                            $wrappedReduceFunc = static function (PromiseInterface $current, mixed $val) use (
-                                $reduce,
-                                $cancellationQueue,
-                                $total,
-                                &$i
-                            ): PromiseInterface {
-                                $cancellationQueue->enqueue($val);
-
-                                return $current
-                                    ->then(static function (mixed $c) use ($reduce, $total, &$i, $val): PromiseInterface {
-                                        return resolve($val)
-                                            ->then(static function (mixed $value) use ($reduce, $total, &$i, $c): mixed {
-                                                return $reduce($c, $value, $i++, $total);
-                                            });
-                                    });
-                            };
-
-                            $cancellationQueue->enqueue($initial);
-
-                            \array_reduce($array, $wrappedReduceFunc, resolve($initial))
-                                ->then($resolve, $reject);
-                        },
-                        $reject,
-                    );
-            },
-            $cancellationQueue,
-        );
-
-        $context = Facade::getCurrentContext();
-        if ($context instanceof ScopeContext) {
-            $context->own($promise);
-        }
-
-        return $promise;
-    }
-
-    /**
-     * Creates a fulfilled promise for the supplied `$promiseOrValue`.
-     *
-     * If `$promiseOrValue` is a value, it will be the resolution value of the
-     * returned promise.
-     *
-     * If `$promiseOrValue` is a thenable (any object that provides a `then()` method),
-     * a trusted promise that follows the state of the thenable is returned.
-     *
-     * If `$promiseOrValue` is a promise, it will be returned as is.
-     *
-     * @template T
-     * @param PromiseInterface<T>|T $promiseOrValue
-     * @return PromiseInterface<T>
-     */
-    public static function resolve(mixed $promiseOrValue = null): PromiseInterface
-    {
-        return resolve($promiseOrValue);
-    }
-
-    /**
-     * Creates a rejected promise for the supplied `$promiseOrValue`.
-     *
-     * If `$reason` is not a `\Throwable`, the returned promise will be
-     * fulfilled with that value instead.
-     *
-     * @param \Throwable $reason
-     * @return PromiseInterface<never>
-     */
-    public static function reject(mixed $reason): PromiseInterface
-    {
-        return reject($reason instanceof \Throwable ? $reason : new RejectedValue($reason));
-    }
-
-    /**
-     * Initiates a competitive race that allows one winner. Returns a promise which is
-     * resolved in the same way the first settled promise resolves.
-     *
-     * The returned promise will become **infinitely pending** if  `$promisesOrValues`
-     * contains 0 items.
-     *
-     * @template T
-     * @param iterable<PromiseInterface<T>|T> $promisesOrValues
-     * @return PromiseInterface<T>
-     */
-    public static function race(iterable $promisesOrValues): PromiseInterface
-    {
-        return race([...$promisesOrValues]);
     }
 
     /**

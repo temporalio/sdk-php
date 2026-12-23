@@ -18,14 +18,14 @@ use Temporal\Workflow\WorkflowMethod;
 class DetachedScopeWorkflow
 {
     #[WorkflowMethod]
-    public function handler()
+    public function handler(): string
     {
-        yield Workflow::asyncDetached(
+        Workflow::asyncDetached(
             static function (): void {
-                // Don't add `yield` here. It's important for the tests.
-                Workflow::await(Workflow::timer(5000));
+                $context = Workflow::getCurrentContext();
+                $context->await($context->timer(5000));
             },
-        );
+        )->await();
 
         return 'ok';
     }

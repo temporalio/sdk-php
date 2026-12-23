@@ -50,7 +50,7 @@ class TestWorkflow
     private bool $ready = false;
 
     #[WorkflowMethod(name: 'Extra_Workflow_AwaitCallableCondition')]
-    public function handle(string $form): \Generator
+    public function handle(string $form): bool
     {
         $condition = match ($form) {
             'array' => [$this, 'isReady'],
@@ -58,7 +58,7 @@ class TestWorkflow
             'object' => $this,
         };
 
-        yield Workflow::await($condition);
+        Workflow::await($condition);
 
         return true;
     }

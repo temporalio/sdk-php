@@ -272,10 +272,12 @@ class TestWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Extra_Workflow_UserMetadata")]
-    public function handle()
+    public function handle(): array
     {
-        $timer = Workflow::timer(30, Workflow\TimerOptions::new()->withSummary('test timer summary'));
-        yield Workflow::await($timer, fn() => $this->exit);
+        $timer = Workflow::async(static function (): void {
+            Workflow::timer(30, Workflow\TimerOptions::new()->withSummary('test timer summary'));
+        });
+        Workflow::await($timer, fn() => $this->exit);
         return $this->result;
     }
 
@@ -286,9 +288,9 @@ class TestWorkflow
     }
 
     #[Workflow\UpdateMethod('await_with_timeout')]
-    public function awaitWithTimeout(string $summary)
+    public function awaitWithTimeout(string $summary): bool
     {
-        return yield Workflow::awaitWithTimeout(
+        return Workflow::awaitWithTimeout(
             Workflow\AwaitOptions::new(1)->withTimerOptions(
                 Workflow\TimerOptions::new()->withSummary($summary),
             ),
@@ -297,22 +299,22 @@ class TestWorkflow
     }
 
     #[Workflow\UpdateMethod('start_child')]
-    public function startChild(string $summary, string $details)
+    public function startChild(string $summary, string $details): string
     {
         $stub = Workflow::newUntypedChildWorkflowStub(
             'Extra_Workflow_UserMetadata',
             Workflow\ChildWorkflowOptions::new()->withStaticSummary($summary)->withStaticDetails($details),
         );
-        $execution = yield $stub->start();
+        $execution = $stub->start();
 
         return $execution->getID();
     }
 
     #[Workflow\UpdateMethod('execute_activity')]
-    public function executeActivity(string $summary)
+    public function executeActivity(string $summary): string
     {
         /** @see TestActivity::execute() */
-        return yield Workflow::executeActivity(
+        return Workflow::executeActivity(
             'Extra_Workflow_UserMetadata.execute',
             options: ActivityOptions::new()
                 ->withScheduleToCloseTimeout(30)
@@ -321,10 +323,10 @@ class TestWorkflow
     }
 
     #[Workflow\UpdateMethod('execute_local_activity')]
-    public function executeLocalActivity(string $summary)
+    public function executeLocalActivity(string $summary): string
     {
         /** @see TestActivity::execute() */
-        return yield Workflow::executeActivity(
+        return Workflow::executeActivity(
             'Extra_Workflow_UserMetadata.Local.execute',
             options: LocalActivityOptions::new()
                 ->withScheduleToCloseTimeout(30)

@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Internal\Workflow;
 
-use React\Promise\PromiseInterface;
 use Temporal\Internal\Declaration\Prototype\NexusOperationPrototype;
 use Temporal\Internal\Declaration\Prototype\NexusServicePrototype;
 use Temporal\Workflow\NexusOperationOptions;
@@ -42,7 +41,7 @@ final class NexusServiceProxy extends Proxy
         $this->operationsByMethod = $byMethod;
     }
 
-    public function __call(string $method, array $args = []): PromiseInterface
+    public function __call(string $method, array $args = []): mixed
     {
         $operation = $this->operationsByMethod[$method] ?? null;
 

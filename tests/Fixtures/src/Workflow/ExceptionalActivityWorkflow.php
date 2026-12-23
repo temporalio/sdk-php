@@ -21,16 +21,16 @@ use Temporal\Workflow\WorkflowMethod;
 class ExceptionalActivityWorkflow
 {
     #[WorkflowMethod(name: 'ExceptionalActivityWorkflow')]
-    public function handler()
+    public function handler(): void
     {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,
             ActivityOptions::new()->withStartToCloseTimeout(5)
                 ->withRetryOptions(
-                    RetryOptions::new()->withMaximumAttempts(1)
-                )
+                    RetryOptions::new()->withMaximumAttempts(1),
+                ),
         );
 
-        return yield $simple->fail();
+        $simple->fail();
     }
 }

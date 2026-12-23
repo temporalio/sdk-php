@@ -21,18 +21,18 @@ use Temporal\Workflow\WorkflowMethod;
 class CancelledWorkflow
 {
     #[WorkflowMethod(name: 'CancelledWorkflow')]
-    public function handler()
+    public function handler(): string
     {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,
-            ActivityOptions::new()->withStartToCloseTimeout(5)
+            ActivityOptions::new()->withStartToCloseTimeout(5),
         );
 
         // waits for 2 seconds
-        $slow = $simple->slow('DOING SLOW ACTIVITY');
+        $slow = Workflow::async(static fn() => $simple->slow('DOING SLOW ACTIVITY'));
 
         try {
-            return yield $slow;
+            return $slow->await();
         } catch (CanceledFailure $e) {
             return "CANCELLED";
         }

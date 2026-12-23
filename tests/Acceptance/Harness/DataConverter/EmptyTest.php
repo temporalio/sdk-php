@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Acceptance\Harness\DataConverter\Empty;
 
 use PHPUnit\Framework\Attributes\Test;
-use React\Promise\PromiseInterface;
 use Temporal\Activity\ActivityInterface;
 use Temporal\Activity\ActivityMethod;
 use Temporal\Activity\ActivityOptions;
@@ -58,9 +57,9 @@ class EmptyTest extends TestCase
 class FeatureWorkflow
 {
     #[WorkflowMethod('Harness_DataConverter_Empty')]
-    public function run()
+    public function run(): void
     {
-        yield Workflow::newActivityStub(
+        Workflow::newActivityStub(
             EmptyActivity::class,
             ActivityOptions::new()->withStartToCloseTimeout(10),
         )->nullActivity(null);
@@ -70,9 +69,6 @@ class FeatureWorkflow
 #[ActivityInterface]
 class EmptyActivity
 {
-    /**
-     * @return PromiseInterface<void>
-     */
     #[ActivityMethod('null_activity')]
     public function nullActivity(?string $input): void
     {

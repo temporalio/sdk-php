@@ -194,9 +194,9 @@ class InitWorkflow
 class ActivityWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Workflow_VariadicArguments_Activity')]
-    public function handle()
+    public function handle(): array
     {
-        return yield Workflow::newActivityStub(
+        return Workflow::newActivityStub(
             TestActivity::class,
             ActivityOptions::new()
                 ->withScheduleToCloseTimeout(10)
@@ -243,9 +243,9 @@ class HandlersWorkflow
     }
 
     #[WorkflowMethod(name: 'Extra_Workflow_VariadicArguments_Handlers')]
-    public function handle()
+    public function handle(): array
     {
-        yield Workflow::await(fn(): bool => $this->exit);
+        Workflow::await(fn(): bool => $this->exit);
 
         return [
             'signal' => $this->signal,

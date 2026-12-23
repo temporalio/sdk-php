@@ -13,6 +13,7 @@ use Temporal\Interceptor\Trait\WorkflowInboundCallsInterceptorTrait;
 use Temporal\Interceptor\WorkflowInboundCallsInterceptor;
 use Temporal\Interceptor\Header;
 use Temporal\Exception\IllegalStateException;
+use Temporal\Exception\InvalidSuspendException;
 use Temporal\Interceptor\WorkflowInbound\QueryInput;
 use Temporal\Interceptor\WorkflowInbound\UpdateInput;
 use Temporal\Internal\Declaration\Prototype\QueryDefinition;
@@ -112,10 +113,35 @@ final class ReadOnlyCallbackTestCase extends TestCase
 
         try {
             $workflow = new ConditionSendingWorkflow();
+            $workflow->nonBlocking = true;
             $this->start($workflow);
 
+            $commands = [];
+            foreach ($this->factory->getQueue() as $command) {
+                $commands[] = [$command->getName(), $command->getOptions()];
+            }
+
             self::assertNull($workflow->error);
-            self::assertGreaterThan(0, $this->factory->getQueue()->count());
+            self::assertSame([['NewTimer', ['ms' => 5000]], ['NewTimer', ['ms' => 5000]]], $commands);
+        } finally {
+            FeatureFlags::$readOnlyWorkflowCallbacks = true;
+        }
+    }
+
+    public function testAnAwaitConditionCannotSuspendWithTheGuardDisabled(): void
+    {
+        FeatureFlags::$readOnlyWorkflowCallbacks = false;
+
+        try {
+            $workflow = new ConditionSendingWorkflow();
+            $this->start($workflow);
+
+            self::assertInstanceOf(InvalidSuspendException::class, $workflow->error);
+            self::assertSame(
+                'Temporal workflow APIs that suspend execution can only be called inside a managed workflow Fiber. '
+                . 'This one was called from a promise callback or another unmanaged context.',
+                $workflow->error->getMessage(),
+            );
         } finally {
             FeatureFlags::$readOnlyWorkflowCallbacks = true;
         }
@@ -251,9 +277,9 @@ final class ReadOnlyCallbackTestCase extends TestCase
 final class QueryingWorkflow
 {
     #[WorkflowMethod(name: 'QueryingWorkflow')]
-    public function handle(): \Generator
+    public function handle(): void
     {
-        yield Workflow::await(static fn(): bool => false);
+        Workflow::await(static fn(): bool => false);
     }
 
     #[QueryMethod(name: 'sendsACommand')]
@@ -269,9 +295,9 @@ final class QueryingWorkflow
 final class ValidatingWorkflow
 {
     #[WorkflowMethod(name: 'ValidatingWorkflow')]
-    public function handle(): \Generator
+    public function handle(): void
     {
-        yield Workflow::await(static fn(): bool => false);
+        Workflow::await(static fn(): bool => false);
     }
 
     #[Workflow\UpdateMethod(name: 'sendsACommand')]
@@ -290,14 +316,19 @@ final class ValidatingWorkflow
 #[WorkflowInterface]
 final class ConditionSendingWorkflow
 {
+    public bool $nonBlocking = false;
     public ?\Throwable $error = null;
 
     #[WorkflowMethod(name: 'ConditionSendingWorkflow')]
-    public function handle(): \Generator
+    public function handle(): void
     {
-        yield Workflow::await(function (): bool {
+        Workflow::await(function (): bool {
             try {
-                Workflow::timer(5);
+                if ($this->nonBlocking) {
+                    Workflow::getCurrentContext()->timer(5);
+                } else {
+                    Workflow::timer(5);
+                }
             } catch (\Throwable $e) {
                 $this->error ??= $e;
             }
@@ -313,9 +344,9 @@ final class SideEffectSendingWorkflow
     public ?\Throwable $error = null;
 
     #[WorkflowMethod(name: 'SideEffectSendingWorkflow')]
-    public function handle(): \Generator
+    public function handle(): void
     {
-        yield Workflow::sideEffect(function (): int {
+        Workflow::sideEffect(function (): int {
             try {
                 Workflow::timer(5);
             } catch (\Throwable $e) {
@@ -325,7 +356,7 @@ final class SideEffectSendingWorkflow
             return 1;
         });
 
-        yield Workflow::await(static fn(): bool => false);
+        Workflow::await(static fn(): bool => false);
     }
 }
 
@@ -363,9 +394,9 @@ final class CommandSendingInboundInterceptor implements WorkflowInboundCallsInte
 final class HarmlessHandlersWorkflow
 {
     #[WorkflowMethod(name: 'HarmlessHandlersWorkflow')]
-    public function handle(): \Generator
+    public function handle(): void
     {
-        yield Workflow::await(static fn(): bool => false);
+        Workflow::await(static fn(): bool => false);
     }
 
     #[QueryMethod(name: 'harmless')]

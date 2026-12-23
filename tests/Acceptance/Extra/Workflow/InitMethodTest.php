@@ -64,7 +64,7 @@ class TestWorkflow
     }
 
     #[WorkflowMethod(name: "Extra_Workflow_InitMethod")]
-    public function handle(Input $input)
+    public function handle(Input $input): bool
     {
         return $this->initInput === \func_get_args();
     }
@@ -82,7 +82,7 @@ class TestWorkflowEmptyConstructor
     }
 
     #[WorkflowMethod(name: "Extra_Workflow_InitMethod__empty_constructor")]
-    public function handle(Input $input)
+    public function handle(Input $input): bool
     {
         return $this->initInput === \func_get_args();
     }
@@ -100,7 +100,7 @@ class TestWorkflowDifferentConstructorParams
     }
 
     #[WorkflowMethod(name: "Extra_Workflow_InitMethod__different_constructor_params")]
-    public function handle(Input $input)
+    public function handle(Input $input): bool
     {
         return $this->initInput === \func_get_args();
     }

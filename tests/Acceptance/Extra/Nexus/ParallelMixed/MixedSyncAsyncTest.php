@@ -14,7 +14,6 @@ use Temporal\Nexus\Attribute\Service;
 use Temporal\Nexus\Attribute\ServiceHandler;
 use Temporal\Nexus\Handler\OperationStartResult;
 use Temporal\Nexus\NexusClient;
-use Temporal\Promise;
 use Temporal\Tests\Acceptance\App\Attribute\Worker;
 use Temporal\Tests\Acceptance\App\Runtime\State;
 use Temporal\Tests\Acceptance\App\TestCase;
@@ -99,9 +98,9 @@ class MixedAsyncHandlerWorkflow
     private bool $finished = false;
 
     #[WorkflowMethod(name: 'Extra_Nexus_ParallelMixed_AsyncHandler')]
-    public function handle()
+    public function handle(): string
     {
-        yield Workflow::await(fn(): bool => $this->finished);
+        Workflow::await(fn(): bool => $this->finished);
         return 'done';
     }
 
@@ -116,7 +115,7 @@ class MixedAsyncHandlerWorkflow
 class MixedSyncAsyncCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_ParallelMixed_Caller')]
-    public function run(string $endpoint, string $handlerWorkflowId)
+    public function run(string $endpoint, string $handlerWorkflowId): string
     {
         $stub = Workflow::newNexusServiceStub(
             MixedSyncAsyncService::class,
@@ -125,9 +124,9 @@ class MixedSyncAsyncCallerWorkflow
                 ->withScheduleToCloseTimeout(CarbonInterval::seconds(30)),
         );
 
-        [$syncResult, $asyncResult] = yield Promise::all([
-            $stub->syncOp('x'),
-            $stub->asyncOp($handlerWorkflowId),
+        [$syncResult, $asyncResult] = Workflow::all([
+            Workflow::async(static fn(): string => $stub->syncOp('x')),
+            Workflow::async(static fn(): string => $stub->asyncOp($handlerWorkflowId)),
         ]);
 
         return "sync={$syncResult}|async={$asyncResult}";

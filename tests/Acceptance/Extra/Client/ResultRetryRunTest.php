@@ -151,7 +151,7 @@ final class FollowsNextRunIdInterceptor implements GrpcClientInterceptor
 class FailUntilWorkflow
 {
     #[WorkflowMethod('Extra_Client_ResultRetryRun_FailUntil')]
-    public function run(int $successfulAttempt)
+    public function run(int $successfulAttempt): string
     {
         $attempt = Workflow::getInfo()->attempt;
         if ($attempt < $successfulAttempt) {
@@ -166,11 +166,11 @@ class FailUntilWorkflow
 class TimeOutOnceWorkflow
 {
     #[WorkflowMethod('Extra_Client_ResultRetryRun_TimeOutOnce')]
-    public function run()
+    public function run(): string
     {
         $attempt = Workflow::getInfo()->attempt;
         if ($attempt === 1) {
-            yield Workflow::timer('1 minute');
+            Workflow::timer('1 minute');
         }
 
         return "attempt {$attempt} completed";
@@ -181,7 +181,7 @@ class TimeOutOnceWorkflow
 class FailThenContinueAsNewWorkflow
 {
     #[WorkflowMethod('Extra_Client_ResultRetryRun_FailThenContinueAsNew')]
-    public function run(bool $continued = false)
+    public function run(bool $continued = false): string
     {
         if ($continued) {
             return 'continued run completed';
@@ -192,7 +192,7 @@ class FailThenContinueAsNewWorkflow
             throw new ApplicationFailure("attempt {$attempt} failed", 'AttemptFailed', false);
         }
 
-        return yield Workflow::continueAsNew('Extra_Client_ResultRetryRun_FailThenContinueAsNew', [true]);
+        return Workflow::continueAsNew('Extra_Client_ResultRetryRun_FailThenContinueAsNew', [true]);
     }
 }
 
@@ -200,7 +200,7 @@ class FailThenContinueAsNewWorkflow
 class CronWorkflow
 {
     #[WorkflowMethod('Extra_Client_ResultRetryRun_Cron')]
-    public function run()
+    public function run(): string
     {
         return 'cron run completed';
     }

@@ -22,20 +22,21 @@ use Temporal\Tests\Activity\SimpleActivity;
 class AsyncActivityWorkflow
 {
     #[WorkflowMethod(name: 'AsyncActivityWorkflow')]
-    public function handler()
+    public function handler(): string
     {
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,
             ActivityOptions::new()
                 ->withStartToCloseTimeout(20)
                 ->withCancellationType(ActivityCancellationType::WAIT_CANCELLATION_COMPLETED)
-                ->withRetryOptions(RetryOptions::new()
-                    ->withMaximumAttempts(1)
-                    ->withInitialInterval(1)
-                    ->withMaximumInterval(2)
-                )
+                ->withRetryOptions(
+                    RetryOptions::new()
+                        ->withMaximumAttempts(1)
+                        ->withInitialInterval(1)
+                        ->withMaximumInterval(2),
+                ),
         );
 
-        return yield $simple->external();
+        return $simple->external();
     }
 }

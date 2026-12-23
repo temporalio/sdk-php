@@ -21,8 +21,8 @@ class QueryWorkflow
 
     #[Workflow\SignalMethod(name: "add")]
     public function add(
-        int $value
-    ) {
+        int $value,
+    ): void {
         $this->counter += $value;
     }
 
@@ -33,10 +33,10 @@ class QueryWorkflow
     }
 
     #[WorkflowMethod]
-    public function handler()
+    public function handler(): int
     {
         // collect signals during one second
-        yield Workflow::timer(1);
+        Workflow::timer(1);
 
         return $this->counter;
     }

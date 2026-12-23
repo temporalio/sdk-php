@@ -65,7 +65,7 @@ class JsonProtobufTest extends TestCase
 class FeatureWorkflow
 {
     #[WorkflowMethod('Harness_DataConverter_JsonProtobuf')]
-    public function run(DataBlob $data)
+    public function run(DataBlob $data): DataBlob
     {
         return $data;
     }

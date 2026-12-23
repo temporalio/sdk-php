@@ -20,14 +20,14 @@ use Temporal\Workflow\WorkflowMethod;
 class VoidActivityStubWorkflow
 {
     #[WorkflowMethod(name: 'VoidActivityStubWorkflow')]
-    public function handler()
+    public function handler(): null
     {
         // typed stub
         $simple = Workflow::newActivityStub(
             SimpleActivity::class,
-            ActivityOptions::new()->withStartToCloseTimeout(5)
+            ActivityOptions::new()->withStartToCloseTimeout(5),
         );
 
-        return yield $simple->empty();
+        return $simple->empty();
     }
 }

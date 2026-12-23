@@ -78,29 +78,29 @@ class FeatureWorkflow
     private bool $blocked = true;
 
     #[WorkflowMethod('Harness_Update_AsyncAccepted')]
-    public function run()
+    public function run(): string
     {
-        yield Workflow::await(fn(): bool => $this->done);
+        Workflow::await(fn(): bool => $this->done);
         return 'Hello, World!';
     }
 
     #[Workflow\SignalMethod('finish')]
-    public function finish()
+    public function finish(): void
     {
         $this->done = true;
     }
 
     #[Workflow\SignalMethod('unblock')]
-    public function unblock()
+    public function unblock(): void
     {
         $this->blocked = false;
     }
 
     #[Workflow\UpdateMethod('my_update')]
-    public function myUpdate(bool $block)
+    public function myUpdate(bool $block): int
     {
         if ($block) {
-            yield Workflow::await(fn(): bool => !$this->blocked);
+            Workflow::await(fn(): bool => !$this->blocked);
             $this->blocked = true;
             return 123;
         }

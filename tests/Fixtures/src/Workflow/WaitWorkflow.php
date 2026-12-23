@@ -24,16 +24,16 @@ class WaitWorkflow
 
     #[SignalMethod]
     public function unlock(
-        string $value
-    ) {
+        string $value,
+    ): void {
         $this->ready = true;
         $this->value = $value;
     }
 
     #[WorkflowMethod(name: 'WaitWorkflow')]
-    public function run()
+    public function run(): string
     {
-        yield Workflow::await(fn() => $this->ready);
+        Workflow::await(fn() => $this->ready);
 
         return $this->value;
     }

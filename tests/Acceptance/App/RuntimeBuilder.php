@@ -94,6 +94,9 @@ final class RuntimeBuilder
         FeatureFlags::$cancelAbandonedChildWorkflows = false;
         FeatureFlags::$warnOnActivityMethodWithoutAttribute = true;
         FeatureFlags::$propagateCancellationToNewScopes = true;
+        FeatureFlags::$cancelDetachedScopesExplicitly = true;
+        FeatureFlags::$isolateScopeContexts = true;
+        FeatureFlags::$keepHandlerBodyErrors = true;
     }
 
     /**

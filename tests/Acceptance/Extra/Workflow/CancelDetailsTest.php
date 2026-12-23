@@ -122,10 +122,10 @@ class CancelDetailsTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Workflow_CancelDetails')]
-    public function handle(bool $withDetails)
+    public function handle(bool $withDetails): void
     {
         try {
-            yield Workflow::await(static fn(): bool => false);
+            Workflow::await(static fn(): bool => false);
         } catch (CanceledFailure $e) {
             if ($withDetails) {
                 throw new CanceledFailure(
@@ -143,9 +143,9 @@ class TestWorkflow
 class WithoutRequestWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Workflow_CancelDetailsWithoutRequest')]
-    public function handle()
+    public function handle(): void
     {
-        yield Workflow::timer(1);
+        Workflow::timer(1);
 
         throw new CanceledFailure('canceled by itself', EncodedValues::fromValues(['canceled by itself']));
     }
@@ -158,7 +158,7 @@ class ActivityParentWorkflow
     private bool $activityStarted = false;
 
     #[WorkflowMethod(name: 'Extra_Workflow_CancelDetailsActivityParent')]
-    public function handle()
+    public function handle(): array
     {
         $activity = Workflow::newActivityStub(
             CancelableActivity::class,
@@ -169,17 +169,17 @@ class ActivityParentWorkflow
                 ->withCancellationType(ActivityCancellationType::WaitCancellationCompleted),
         );
 
-        $scope = Workflow::async(function () use ($activity) {
+        $scope = Workflow::async(function () use ($activity): void {
             try {
-                yield $activity->cancelWithDetails();
+                $activity->cancelWithDetails();
             } catch (ActivityFailure $e) {
                 $this->result = describeCanceledFailure($e);
             }
         });
-        yield Workflow::await(fn(): bool => $this->activityStarted);
+        Workflow::await(fn(): bool => $this->activityStarted);
         $scope->cancel();
 
-        yield Workflow::await(fn(): bool => $this->result !== null);
+        Workflow::await(fn(): bool => $this->result !== null);
 
         return $this->result;
     }
@@ -228,7 +228,7 @@ class CancelableActivity
 class UnexpectedActivityCancelWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Workflow_CancelDetailsUnexpectedActivityCancel')]
-    public function handle()
+    public function handle(): array
     {
         $activity = Workflow::newActivityStub(
             CancelableActivity::class,
@@ -238,7 +238,7 @@ class UnexpectedActivityCancelWorkflow
         );
 
         try {
-            yield $activity->cancelWithoutRequest();
+            $activity->cancelWithoutRequest();
         } catch (ActivityFailure $e) {
             $application = $e->getPrevious();
             $canceled = $application->getPrevious();
@@ -259,7 +259,7 @@ class ChildParentWorkflow
     private ?array $result = null;
 
     #[WorkflowMethod(name: 'Extra_Workflow_CancelDetailsChildParent')]
-    public function handle()
+    public function handle(): array
     {
         $child = Workflow::newUntypedChildWorkflowStub(
             'Extra_Workflow_CancelDetails',
@@ -267,17 +267,17 @@ class ChildParentWorkflow
                 ->withChildWorkflowCancellationType(ChildWorkflowCancellationType::WaitCancellationCompleted),
         );
 
-        $scope = Workflow::async(function () use ($child) {
+        $scope = Workflow::async(function () use ($child): void {
             try {
-                yield $child->execute([true]);
+                $child->execute([true]);
             } catch (ChildWorkflowFailure $e) {
                 $this->result = describeCanceledFailure($e);
             }
         });
-        yield Workflow::timer(1);
+        Workflow::timer(1);
         $scope->cancel();
 
-        yield Workflow::await(fn(): bool => $this->result !== null);
+        Workflow::await(fn(): bool => $this->result !== null);
 
         return $this->result;
     }

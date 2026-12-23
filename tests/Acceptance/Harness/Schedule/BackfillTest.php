@@ -83,7 +83,7 @@ class BackfillTest extends TestCase
 class FeatureWorkflow
 {
     #[WorkflowMethod('Harness_Schedule_Backfill')]
-    public function run(string $arg)
+    public function run(string $arg): string
     {
         return $arg;
     }

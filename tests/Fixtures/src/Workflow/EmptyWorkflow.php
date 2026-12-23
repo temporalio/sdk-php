@@ -18,7 +18,7 @@ use Temporal\Workflow;
 class EmptyWorkflow
 {
     #[WorkflowMethod]
-    public function handler()
+    public function handler(): int
     {
         return 42;
     }

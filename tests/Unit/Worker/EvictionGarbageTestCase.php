@@ -17,6 +17,7 @@ use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
 use Temporal\Tests\Unit\Framework\WorkerMock;
 use Temporal\Worker\WorkerFactoryInterface;
 use Temporal\Workflow;
+use Temporal\Workflow\CancellationScopeInterface;
 use Temporal\Workflow\WorkflowMethod;
 
 use function React\Promise\all;
@@ -65,6 +66,7 @@ final class EvictionGarbageTestCase extends AbstractUnit
         $this->runAndEvict($shape);
 
         self::assertSame(0, \gc_collect_cycles());
+        self::assertNull(EvictionShapeWorkflow::$instance->get());
         self::assertSame([], EvictionShapeWorkflow::$observed);
     }
 
@@ -159,6 +161,9 @@ final class EvictionShapeWorkflow
         'child_workflow',
         'side_effect',
         'get_version',
+        'parked_callback',
+        'parked_captured',
+        'parked_on_held_mutex',
     ];
 
     public const USER_CYCLES = [
@@ -169,13 +174,15 @@ final class EvictionShapeWorkflow
     public static array $observed = [];
     public static \WeakReference $instance;
     private string $shape = '';
+    private ?Workflow\Mutex $mutex = null;
 
     #[WorkflowMethod(name: 'EvictionShapeWorkflow')]
-    public function handler(string $shape): iterable
+    public function handler(string $shape): void
     {
         self::$instance = \WeakReference::create($this);
         $this->shape = $shape;
-        $timer = static fn(): mixed => Workflow::timer(100);
+        $context = Workflow::getCurrentContext();
+        $timer = static fn(): PromiseInterface => $context->timer(100);
         $observe = static function (mixed $value = null): mixed {
             self::$observed[] = 'callback';
             return $value;
@@ -183,7 +190,7 @@ final class EvictionShapeWorkflow
         $never = static fn(): bool => false;
 
         try {
-            yield match ($shape) {
+            $awaited = match ($shape) {
                 'timer', 'signal', 'update' => $timer(),
                 'temporal_all' => Promise::all([$timer(), $timer()]),
                 'temporal_any' => Promise::any([$timer(), $timer()]),
@@ -192,11 +199,11 @@ final class EvictionShapeWorkflow
                 'react_any' => any([$timer(), $timer()]),
                 'react_race' => race([$timer(), $timer()]),
                 'then_chain' => $timer()->then($observe)->then($observe, $observe)->catch($observe)->finally($observe),
-                'await_parallel' => Workflow::await($never, $timer(), $never),
-                'await_with_timeout' => Workflow::awaitWithTimeout(50, $never, $timer()),
-                'async' => Workflow::async(static fn(): \Generator => yield $timer()),
+                'await_parallel' => $context->await($never, $timer(), $never),
+                'await_with_timeout' => $context->awaitWithTimeout(50, $never, $timer()),
+                'async' => Workflow::async(static fn() => Workflow::timer(100)),
                 'async_detached' => self::detached($timer, $never),
-                'nested_generator' => self::nested($timer),
+                'nested_generator' => self::nested(),
                 'held_combinator' => self::held($never, Promise::all([$timer(), $timer()])),
                 'held_any' => self::held($never, Promise::any([$timer(), $timer()])),
                 'held_some' => self::held($never, Promise::some([$timer(), $timer()], 1)),
@@ -207,27 +214,27 @@ final class EvictionShapeWorkflow
                 'nested_temporal' => Promise::all([Promise::any([$timer(), $timer()]), $timer()]),
                 'react_then' => all([$timer(), $timer()])->then($observe, $observe),
                 'nested_temporal_race' => Promise::all([Promise::race([$timer(), $timer()]), $timer()]),
-                'user_deferred' => self::userDeferred($observe),
+                'user_deferred' => self::userDeferred($observe)->promise(),
                 'mutex_lock' => self::mutexLock(),
                 'mutex_await' => self::mutexAwait(),
                 'async_all' => Promise::all([
-                    Workflow::async(static fn(): \Generator => yield $timer()),
-                    Workflow::async(static fn(): \Generator => yield $timer()),
+                    Workflow::async(static fn() => Workflow::timer(100)),
+                    Workflow::async(static fn() => Workflow::timer(100)),
                 ]),
                 'activity' => Workflow::newUntypedActivityStub(
                     ActivityOptions::new()->withStartToCloseTimeout(10),
-                )->execute('Activity'),
-                'rejecting_canceller' => new Deferred(static function (callable $resolve, callable $reject): void {
+                )->executeAsync('Activity'),
+                'rejecting_canceller' => (new Deferred(static function (callable $resolve, callable $reject): void {
                     $reject(new \RuntimeException());
-                }),
+                }))->promise(),
                 'temporal_reduce' => Promise::reduce([$timer(), $timer()], static fn(mixed $carry, mixed $value): mixed => $value),
-                'detached_all' => Promise::all([Workflow::asyncDetached(static fn(): \Generator => yield $timer()), $timer()]),
+                'detached_all' => Promise::all([Workflow::asyncDetached(static fn() => Workflow::timer(100)), $timer()]),
                 'combinator_fork' => self::fork(Promise::all([$timer(), $timer()]), $observe),
                 'react_fork' => self::fork(all([$timer(), $timer()]), $observe),
                 'react_nested' => all([all([$timer(), $timer()]), race([$timer(), $timer()]), $timer()]),
                 'react_nested_temporal' => all([Promise::all([$timer(), $timer()]), $timer()]),
                 'temporal_nested_react' => Promise::all([all([$timer(), $timer()]), $timer()]),
-                'user_canceller' => self::cancellable(),
+                'user_canceller' => self::cancellable()->promise(),
                 'user_canceller_promise' => self::cancellable()->promise(),
                 'user_canceller_chain' => self::cancellable()->promise()->then($observe)->then($observe, $observe),
                 'user_canceller_fork' => self::fork(self::cancellable()->promise(), $observe),
@@ -246,39 +253,58 @@ final class EvictionShapeWorkflow
                 'held_user_cycle' => self::held($never, self::cycle()),
                 'local_activity' => Workflow::newUntypedActivityStub(
                     LocalActivityOptions::new()->withStartToCloseTimeout(10),
-                )->execute('LocalActivity'),
-                'child_workflow' => Workflow::newUntypedChildWorkflowStub('ChildWorkflow')->execute(),
-                'side_effect' => Workflow::sideEffect(static fn(): int => 1),
-                'get_version' => Workflow::getVersion('change', Workflow::DEFAULT_VERSION, 1),
+                )->executeAsync('LocalActivity'),
+                'child_workflow' => Workflow::newUntypedChildWorkflowStub('ChildWorkflow')->executeAsync(),
+                'side_effect' => $context->sideEffect(static fn(): int => 1),
+                'get_version' => $context->getVersion('change', Workflow::DEFAULT_VERSION, 1),
+                'parked_captured' => self::parkedCaptured(),
+                'parked_on_held_mutex' => $this->parkedOnHeldMutex(),
+                'parked_callback' => (new Workflow\Mutex())->lockAsync()->then(function (): void {
+                    $gate = new Deferred();
+                    Workflow::await($gate->promise());
+                }),
             };
+            if ($awaited !== null) {
+                Workflow::await($awaited);
+            }
         } catch (\Throwable) {
             self::$observed[] = 'catch';
         }
     }
 
+    private function parkedOnHeldMutex(): PromiseInterface
+    {
+        $this->mutex = new Workflow\Mutex();
+        $this->mutex->tryLock();
+
+        return (new Workflow\Mutex())->lockAsync()->then(function (): void {
+            $this->mutex?->lock();
+        });
+    }
+
     #[Workflow\SignalMethod(name: 'signal')]
-    public function signal(): iterable
+    public function signal(): void
     {
         if ($this->shape !== 'signal') {
             return;
         }
 
         try {
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } catch (\Throwable) {
             self::$observed[] = 'catch';
         }
     }
 
     #[Workflow\UpdateMethod(name: 'update')]
-    public function update(): iterable
+    public function update(): void
     {
         if ($this->shape !== 'update') {
             return;
         }
 
         try {
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } catch (\Throwable) {
             self::$observed[] = 'catch';
         }
@@ -286,26 +312,27 @@ final class EvictionShapeWorkflow
 
     private static function detached(\Closure $timer, \Closure $never): mixed
     {
-        Workflow::asyncDetached(static fn(): \Generator => yield $timer());
+        Workflow::asyncDetached(static fn() => Workflow::await($timer()));
 
         return Workflow::await($never);
     }
 
-    private static function nested(\Closure $timer): \Generator
+    private static function nested(): CancellationScopeInterface
     {
-        try {
-            yield $timer();
-        } catch (\Throwable) {
-            self::$observed[] = 'catch';
-        }
+        return Workflow::async(static function (): void {
+            try {
+                Workflow::await(Workflow::getCurrentContext()->timer(100));
+            } catch (\Throwable) {
+                self::$observed[] = 'catch';
+            }
+        });
     }
 
-    private static function held(\Closure $never, mixed $held): \Generator
+    private static function held(\Closure $never, mixed $held): CancellationScopeInterface
     {
-
-        yield Workflow::await($never);
-
-        return $held;
+        return Workflow::async(static function () use ($never, $held): void {
+            Workflow::await($never);
+        });
     }
 
     private static function captured(\Closure $timer, \Closure $observe): mixed
@@ -329,8 +356,9 @@ final class EvictionShapeWorkflow
     {
         $mutex = new Workflow\Mutex();
         $mutex->lock();
+        $mutex->lock();
 
-        return $mutex->lock();
+        return null;
     }
 
     private static function mutexAwait(): mixed
@@ -354,6 +382,13 @@ final class EvictionShapeWorkflow
         return new Deferred(static function (): void {
             self::$observed[] = 'canceller';
         });
+    }
+
+    private static function parkedCaptured(): PromiseInterface
+    {
+        $result = (new Workflow\Mutex())->lockAsync()->then(static fn() => Workflow::timer(100));
+
+        return $result->then(static fn() => $result);
     }
 
     private static function fork(PromiseInterface $combined, \Closure $observe): mixed

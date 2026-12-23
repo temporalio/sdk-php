@@ -21,10 +21,10 @@ interface AggregatedWorkflow
     #[SignalMethod]
     public function addValue(
         string $value
-    );
+    ): void;
 
     #[WorkflowMethod]
     public function run(
         int $count
-    );
+    ): array;
 }

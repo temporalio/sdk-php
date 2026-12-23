@@ -51,7 +51,7 @@ class SuccessfulStartTest extends TestCase
 class FeatureWorkflow
 {
     #[WorkflowMethod('Harness_EagerWorkflow_SuccessfulStart')]
-    public function run()
+    public function run(): string
     {
         return EXPECTED_RESULT;
     }

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Temporal\Tests\Acceptance\Extra\Activity\ActivityInfo;
 
 use PHPUnit\Framework\Attributes\Test;
-use React\Promise\PromiseInterface;
 use Temporal\Activity;
 use Temporal\Client\WorkflowStubInterface;
 use Temporal\Common\RetryOptions;
@@ -40,14 +39,14 @@ class TestWorkflow
     public const ARG_RETRY_OPTIONS = 'retryPolicy';
 
     #[WorkflowMethod(name: "Extra_Activity_ActivityInfo")]
-    public function handle(string $arg)
+    public function handle(string $arg): RetryOptions
     {
-        return yield match ($arg) {
+        return match ($arg) {
             self::ARG_RETRY_OPTIONS => $this->getRetryOptions(),
         };
     }
 
-    private function getRetryOptions(): PromiseInterface
+    private function getRetryOptions(): RetryOptions
     {
         return Workflow::newActivityStub(
             TestActivity::class,
@@ -69,7 +68,7 @@ class TestWorkflow
 class TestActivity
 {
     #[Activity\ActivityMethod]
-    public function retryOptions()
+    public function retryOptions(): RetryOptions
     {
         return Activity::getInfo()->retryOptions;
     }

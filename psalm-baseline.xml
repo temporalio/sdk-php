@@ -261,7 +261,7 @@
   </file>
   <file src="src/Exception/ExceptionInterceptor.php">
     <LessSpecificReturnStatement>
-      <code><![CDATA[new self([\Error::class])]]></code>
+      <code><![CDATA[new self([\Error::class, InvalidSuspendException::class])]]></code>
     </LessSpecificReturnStatement>
     <MoreSpecificReturnType>
       <code><![CDATA[static]]></code>
@@ -900,12 +900,6 @@
       <code><![CDATA[$name]]></code>
       <code><![CDATA[$name]]></code>
     </ArgumentTypeCoercion>
-    <LessSpecificReturnStatement>
-      <code><![CDATA[EncodedValues::decodePromise($this->request($request), $returnType)]]></code>
-    </LessSpecificReturnStatement>
-    <MoreSpecificReturnType>
-      <code><![CDATA[PromiseInterface]]></code>
-    </MoreSpecificReturnType>
   </file>
   <file src="src/Internal/Workflow/ChildWorkflowProxy.php">
     <MoreSpecificImplementedParamType>
@@ -916,44 +910,6 @@
     <ArgumentTypeCoercion>
       <code><![CDATA[$this->workflow]]></code>
     </ArgumentTypeCoercion>
-    <LessSpecificReturnStatement>
-      <code><![CDATA[$this->execution->promise()->then(
-            function (WorkflowExecution $execution) use ($name, $args): PromiseInterface {
-                return $this->callsInterceptor->with(
-                    fn(SignalExternalWorkflowInput $input): PromiseInterface => $this->request(
-                        new SignalExternalWorkflow(
-                            $input->namespace,
-                            $input->workflowId,
-                            $input->runId,
-                            $input->signal,
-                            $input->input,
-                            $input->childWorkflowOnly,
-                            $input->header,
-                        ),
-                    ),
-                    'signalExternalWorkflow',
-                )(new SignalExternalWorkflowInput(
-                    $this->resolveNamespace(),
-                    $execution->getID(),
-                    null,
-                    $name,
-                    EncodedValues::fromValues($args),
-                    true,
-                    Header::empty(),
-                ));
-            },
-        )]]></code>
-      <code><![CDATA[$this->start(...$args)->then(fn() => $this->getResult($returnType))]]></code>
-      <code><![CDATA[EncodedValues::decodePromise($started)]]></code>
-    </LessSpecificReturnStatement>
-    <MoreSpecificReturnType>
-      <code><![CDATA[PromiseInterface]]></code>
-      <code><![CDATA[PromiseInterface]]></code>
-      <code><![CDATA[PromiseInterface]]></code>
-    </MoreSpecificReturnType>
-    <PossiblyNullArgument>
-      <code><![CDATA[$this->result]]></code>
-    </PossiblyNullArgument>
   </file>
   <file src="src/Internal/Workflow/Input.php">
     <PropertyTypeCoercion>
@@ -966,11 +922,6 @@
       <code><![CDATA[$operation]]></code>
       <code><![CDATA[$service]]></code>
     </ArgumentTypeCoercion>
-  </file>
-  <file src="src/Internal/Workflow/Process/DeferredGenerator.php">
-    <UnevaluatedCode>
-      <code><![CDATA[yield;]]></code>
-    </UnevaluatedCode>
   </file>
   <file src="src/Internal/Workflow/Process/Process.php">
     <PropertyNotSetInConstructor>
@@ -1124,9 +1075,6 @@
     <InvalidOperand>
       <code><![CDATA[$promisesOrValues]]></code>
     </InvalidOperand>
-    <TooManyArguments>
-      <code><![CDATA[$reduce($c, $value, $i++, $total)]]></code>
-    </TooManyArguments>
   </file>
   <file src="src/Worker/ActivityInvocationCache/InMemoryActivityInvocationCache.php">
     <PossiblyUndefinedStringArrayOffset>

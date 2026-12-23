@@ -19,7 +19,7 @@ use Temporal\Workflow\WorkflowMethod;
 class UpsertTypedSearchAttributesWorkflow
 {
     #[WorkflowMethod]
-    public function handler(string $keyword = 'CustomValue')
+    public function handler(string $keyword = 'CustomValue'): string
     {
         Workflow::upsertTypedSearchAttributes(
             SearchAttributeKey::forKeyword('CustomKeyword')->valueSet($keyword),

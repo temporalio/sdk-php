@@ -124,9 +124,9 @@ class AsyncFailureServiceHandler
 class FailingHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncFailure_FailingHandler')]
-    public function handle(string $input)
+    public function handle(string $input): void
     {
-        yield Workflow::timer(CarbonInterval::milliseconds(50));
+        Workflow::timer(CarbonInterval::milliseconds(50));
         throw new ApplicationFailure('handler-workflow-failed', 'BusinessError', true);
     }
 }
@@ -135,9 +135,9 @@ class FailingHandlerWorkflow
 class BlockingHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncFailure_BlockingHandler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
-        yield Workflow::timer(CarbonInterval::seconds(30));
+        Workflow::timer(CarbonInterval::seconds(30));
         return "should-never-reach:{$input}";
     }
 }
@@ -146,7 +146,7 @@ class BlockingHandlerWorkflow
 class AsyncFailureCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_AsyncFailure_Caller')]
-    public function run(string $endpoint, string $operation)
+    public function run(string $endpoint, string $operation): string
     {
         $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
@@ -156,7 +156,7 @@ class AsyncFailureCallerWorkflow
         );
 
         try {
-            yield $stub->execute($operation, ['payload'], 'string');
+            $stub->execute($operation, ['payload'], 'string');
         } catch (NexusOperationFailure $e) {
             $cause = $e->getPrevious();
             if (!$cause instanceof TemporalFailure) {

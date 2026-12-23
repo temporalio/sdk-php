@@ -24,7 +24,7 @@ class SimpleNamedArgumentsWorkflow
         bool $bool = false,
         ?string $nullableString = null,
         array $array = [],
-    ) {
+    ): array {
         return [
             'int' => $int,
             'string' => $string,

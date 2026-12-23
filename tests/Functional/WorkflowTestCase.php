@@ -14,6 +14,7 @@ namespace Temporal\Tests\Functional;
 use PHPUnit\Framework\Attributes\Group;
 use Temporal\Api\Common\V1\Payloads;
 use Temporal\Common\Uuid;
+use Temporal\Internal\Workflow\Process\DeferredFiber;
 use Temporal\Tests\Fixtures\Splitter;
 use Temporal\Tests\Fixtures\WorkerMock;
 
@@ -424,6 +425,8 @@ class WorkflowTestCase extends AbstractFunctional
     public function setUp(): void
     {
         parent::setUp();
+
+        DeferredFiber::releaseIdleFibers();
 
         // emulate connection to parent server
         $_SERVER['RR_RPC'] = 'tcp://127.0.0.1:6001';

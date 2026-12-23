@@ -74,9 +74,9 @@ class CancelAfterCompleteServiceHandler
 class CancelAfterCompleteHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Cancel_AfterComplete_Handler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
-        yield Workflow::timer(CarbonInterval::milliseconds(50));
+        Workflow::timer(CarbonInterval::milliseconds(50));
         return "completed:{$input}";
     }
 }
@@ -85,7 +85,7 @@ class CancelAfterCompleteHandlerWorkflow
 class CancelAfterCompleteCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Cancel_AfterComplete_Caller')]
-    public function run(string $endpoint, string $input)
+    public function run(string $endpoint, string $input): string
     {
         $stub = Workflow::newNexusServiceStub(
             CancelAfterCompleteService::class,
@@ -95,20 +95,17 @@ class CancelAfterCompleteCallerWorkflow
                 ->withCancellationType(NexusOperationCancellationType::WaitRequested),
         );
 
-        $promise = null;
-        $scope = Workflow::async(static function () use ($stub, $input, &$promise): void {
-            $promise = $stub->quick($input);
-        });
+        $scope = Workflow::async(static fn(): string => $stub->quick($input));
 
         try {
-            $result = yield $promise;
+            $result = Workflow::await($scope);
         } catch (CanceledFailure) {
             return 'unexpected-cancel-before-completion';
         }
 
         $scope->cancel();
 
-        yield Workflow::timer(CarbonInterval::milliseconds(50));
+        Workflow::timer(CarbonInterval::milliseconds(50));
 
         return $result;
     }

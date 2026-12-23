@@ -9,22 +9,21 @@ use Temporal\Workflow\ChildWorkflowOptions;
 use Temporal\Workflow\ParentClosePolicy;
 use Temporal\Workflow\WorkflowMethod;
 
-
 #[Workflow\WorkflowInterface]
 class ParentWithAbandonedChildWorkflow
 {
     #[WorkflowMethod]
-    public function start(int $childTimeoutInSeconds, bool $shouldWaitForChild)
+    public function start(int $childTimeoutInSeconds, bool $shouldWaitForChild): string
     {
         $child = Workflow::newUntypedChildWorkflowStub(
             'abandoned_workflow',
             ChildWorkflowOptions::new()
-                ->withParentClosePolicy(ParentClosePolicy::POLICY_ABANDON)
+                ->withParentClosePolicy(ParentClosePolicy::POLICY_ABANDON),
         );
 
-        yield $child->start($childTimeoutInSeconds);
+        $child->start($childTimeoutInSeconds);
         if ($shouldWaitForChild) {
-           return yield $child->getResult();
+            return $child->getResult();
         }
 
         return 'Welcome from parent';

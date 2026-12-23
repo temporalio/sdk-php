@@ -30,14 +30,14 @@ class FeatureWorkflow
     private bool $done = false;
 
     #[WorkflowMethod('Harness_Update_Basic')]
-    public function run()
+    public function run(): string
     {
-        yield Workflow::await(fn(): bool => $this->done);
+        Workflow::await(fn(): bool => $this->done);
         return 'Hello, world!';
     }
 
     #[Workflow\UpdateMethod('my_update')]
-    public function myUpdate()
+    public function myUpdate(): string
     {
         $this->done = true;
         return 'Updated';

@@ -55,7 +55,7 @@ class SearchAttributesTest extends TestCase
             'testKeywordList' => ['baz'],
             'testDatetime' => (new \DateTimeImmutable('2019-01-01T00:00:00Z'))
                 ->format(\DateTimeInterface::RFC3339),
-        ], (array)$result);
+        ], (array) $result);
     }
 
     #[Test]
@@ -183,9 +183,9 @@ class TestWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Extra_Workflow_SearchAttributes")]
-    public function handle()
+    public function handle(): ?array
     {
-        yield Workflow::await(
+        Workflow::await(
             fn(): bool => $this->exit,
         );
 

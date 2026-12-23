@@ -93,10 +93,10 @@ class MainWorkflow
     public const ARG_RUN_MAIN_AS_CHILD = 'runMainAsChild';
 
     #[WorkflowMethod('Extra_Workflow_WorkflowInfo')]
-    public function run(array $actions)
+    public function run(array $actions): array|\stdClass|\Temporal\Common\RetryOptions|null
     {
         $action = \array_shift($actions);
-        return yield match ($action) {
+        return match ($action) {
             self::ARG_ROOT_EXECUTION => Workflow::newChildWorkflowStub(ChildWorkflow::class)->run(),
             self::ARG_RETRY_OPTIONS => Workflow::getInfo()->retryOptions,
             self::ARG_CONTINUE_AS_NEW => Workflow::continueAsNew('Extra_Workflow_WorkflowInfo', args: [$actions]),
@@ -110,9 +110,9 @@ class MainWorkflow
 class ChildWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_WorkflowInfo_Child')]
-    public function run()
+    public function run(): array
     {
-        return yield Workflow::newChildWorkflowStub(ChildWorkflow2::class)->run();
+        return Workflow::newChildWorkflowStub(ChildWorkflow2::class)->run();
     }
 }
 
@@ -120,7 +120,7 @@ class ChildWorkflow
 class ChildWorkflow2
 {
     #[WorkflowMethod('Extra_Workflow_WorkflowInfo_Child2')]
-    public function run()
+    public function run(): array
     {
         return Helper::dumpWorkflow();
     }

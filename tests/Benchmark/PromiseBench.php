@@ -14,7 +14,7 @@ use Temporal\Promise;
 #[ParamProviders('provideCounts')]
 #[Revs(200)]
 #[Iterations(50)]
-#[Warmup(1)]
+#[Warmup(200)]
 final class PromiseBench
 {
     public function provideCounts(): iterable

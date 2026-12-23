@@ -171,7 +171,7 @@ final class SyncHandlerErrorServiceImpl implements SyncHandlerErrorService
 class SyncFailureCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_SyncFailure_Caller')]
-    public function run(string $endpoint, string $service, array $operations)
+    public function run(string $endpoint, string $service, array $operations): array
     {
         $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
@@ -183,7 +183,7 @@ class SyncFailureCallerWorkflow
         $results = [];
         foreach ($operations as $operation) {
             try {
-                yield $stub->execute($operation, ['ignored']);
+                $stub->execute($operation, ['ignored']);
                 $results[$operation] = 'no-exception';
             } catch (NexusOperationFailure $e) {
                 $results[$operation] = self::describeCauses($e->getPrevious());

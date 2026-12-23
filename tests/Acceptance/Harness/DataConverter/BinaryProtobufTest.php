@@ -71,7 +71,7 @@ class BinaryProtobufTest extends TestCase
 class FeatureWorkflow
 {
     #[WorkflowMethod('Harness_DataConverter_BinaryProtobuf')]
-    public function run(DataBlob $data)
+    public function run(DataBlob $data): DataBlob
     {
         return $data;
     }

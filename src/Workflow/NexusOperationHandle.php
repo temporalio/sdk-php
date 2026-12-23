@@ -14,12 +14,14 @@ namespace Temporal\Workflow;
 use React\Promise\PromiseInterface;
 use Temporal\DataConverter\EncodedValues;
 use Temporal\DataConverter\Type;
+use Temporal\Internal\Workflow\Process\Awaiter;
+use Temporal\Internal\Promise\WorkflowPromise;
 
 /**
  * Handle to an in-flight Nexus operation started from a workflow. Fully populated
  * on creation — the start response has already arrived, so {@see self::getOperationToken()}
  * is final (server-issued `string` for async operations, `null` for sync) and
- * {@see self::getResult()} is wired (already-resolved for sync, pending for async).
+ * {@see self::getResultAsync()} is wired (already-resolved for sync, pending for async).
  *
  * @template T
  */
@@ -36,13 +38,23 @@ final class NexusOperationHandle
         PromiseInterface $rawResult,
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
     ) {
-        $this->resultPromise = EncodedValues::decodePromise($rawResult, $returnType);
+        $this->resultPromise = WorkflowPromise::of(EncodedValues::decodePromise($rawResult, $returnType));
+    }
+
+    /**
+     * @return T
+     */
+    public function getResult(): mixed
+    {
+        Awaiter::assertManaged();
+
+        return Awaiter::await($this->resultPromise);
     }
 
     /**
      * @return PromiseInterface<T>
      */
-    public function getResult(): PromiseInterface
+    public function getResultAsync(): PromiseInterface
     {
         return $this->resultPromise;
     }

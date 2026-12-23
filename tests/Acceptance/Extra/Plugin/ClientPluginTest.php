@@ -167,7 +167,7 @@ class ClientPluginTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Plugin_ClientPlugin')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
         return $input;
     }

@@ -70,16 +70,15 @@ class BuiltInPrefixedHandlersTest extends TestCase
         $stack = $enhancedStackTrace->getStacks()[0];
         self::assertInstanceOf(StackTrace::class, $stack);
 
-        $found = false;
+        $functions = [];
         foreach ($stack->getLocations() as $location) {
             self::assertInstanceOf(StackTraceFileLocation::class, $location);
             if ($location->getFilePath() === __FILE__) {
-                $found = true;
-                self::assertSame(Workflow::class . '::await', $location->getFunctionName());
+                $functions[] = $location->getFunctionName();
             }
         }
 
-        self::assertTrue($found, 'Expected to find a stack trace location for the current file.');
+        self::assertSame([Workflow::class . '::await', TestWorkflow::class . '->onExit'], $functions);
 
         $stub->signal('exit');
         $stub->getResult();
@@ -93,9 +92,9 @@ class TestWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Extra_Workflow_BuiltInPrefixedHandlers")]
-    public function handle()
+    public function handle(): void
     {
-        yield $this->onExit();
+        $this->onExit();
     }
 
     #[Workflow\UpdateMethod('register_query_with_prefix')]
@@ -137,9 +136,9 @@ class TestWorkflow
         $this->exit = true;
     }
 
-    private function onExit(): \Generator
+    private function onExit(): void
     {
-        yield Workflow::await(
+        Workflow::await(
             fn(): bool => $this->exit,
         );
     }

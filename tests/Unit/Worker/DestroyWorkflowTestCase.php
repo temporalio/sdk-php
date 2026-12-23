@@ -212,36 +212,39 @@ final class EvictedWorkflow
     public static string $runId;
 
     #[WorkflowMethod(name: 'EvictedWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
         self::$instance = \WeakReference::create($this);
         self::$runId = Workflow::getInfo()->execution->getRunID();
-        Workflow::asyncDetached(fn() => $this->guarded('detached', Workflow::timer(100)));
-        Workflow::async(fn() => $this->guarded('timeout', Workflow::awaitWithTimeout(
+        Workflow::asyncDetached(fn() => $this->guarded('detached', static fn() => Workflow::timer(100)));
+        Workflow::async(fn() => $this->guarded('timeout', static fn() => Workflow::awaitWithTimeout(
             100,
-            Workflow::awaitWithTimeout(50, static fn(): bool => false),
+            Workflow::getCurrentContext()->awaitWithTimeout(50, static fn(): bool => false),
             static fn(): bool => false,
         )));
-        Workflow::async(fn() => $this->guarded('all', Promise::all([Workflow::timer(100), Workflow::timer(200)])));
-        yield from $this->guarded('handler', Workflow::await(static fn(): bool => false));
+        Workflow::async(fn() => $this->guarded('all', static fn() => Workflow::await(Promise::all([
+            Workflow::getCurrentContext()->timer(100),
+            Workflow::getCurrentContext()->timer(200),
+        ]))));
+        $this->guarded('handler', static fn() => Workflow::await(static fn(): bool => false));
     }
 
     #[Workflow\SignalMethod(name: 'wait')]
-    public function wait(): iterable
+    public function wait(): void
     {
-        yield from $this->guarded('signal', Workflow::timer(100));
+        $this->guarded('signal', static fn() => Workflow::timer(100));
     }
 
     #[Workflow\SignalMethod(name: 'spawn')]
     public function spawn(): void
     {
-        Workflow::asyncDetached(fn() => $this->guarded('spawned', Workflow::timer(100)));
+        Workflow::asyncDetached(fn() => $this->guarded('spawned', static fn() => Workflow::timer(100)));
     }
 
-    private function guarded(string $name, mixed $promise): \Generator
+    private function guarded(string $name, \Closure $wait): void
     {
         try {
-            yield $promise;
+            $wait();
         } catch (\Throwable $e) {
             self::$caught[$name] = $e::class;
         } finally {
@@ -256,10 +259,10 @@ final class ThrowingFinallyWorkflow implements Destroyable
     public static bool $destroyed = false;
 
     #[WorkflowMethod(name: 'ThrowingFinallyWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
         try {
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } finally {
             throw new \RuntimeException('finally fails');
         }
@@ -277,20 +280,21 @@ final class CommandInFinallyWorkflow
     public static array $results = [];
 
     #[WorkflowMethod(name: 'CommandInFinallyWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
         try {
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } finally {
+            $context = Workflow::getCurrentContext();
             $promises = [
-                Workflow::timer(1),
-                Workflow::await(static function (): bool {
+                $context->timer(1),
+                $context->await(static function (): bool {
                     self::$results[] = 'condition';
                     return false;
                 }),
                 Workflow::newUntypedActivityStub(
                     ActivityOptions::new()->withStartToCloseTimeout(10),
-                )->execute('Activity'),
+                )->executeAsync('Activity'),
             ];
             foreach ($promises as $promise) {
                 $promise->then(
@@ -313,14 +317,14 @@ final class OnCancelWorkflow
     public static bool $cancelled = false;
 
     #[WorkflowMethod(name: 'OnCancelWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
-        $scope = Workflow::async(static fn(): \Generator => yield Workflow::timer(100));
+        $scope = Workflow::async(static fn() => Workflow::timer(100));
         $scope->onCancel(static function (): void {
             self::$cancelled = true;
         });
 
-        yield Promise::all([$scope, Workflow::timer(100)]);
+        Workflow::await(Promise::all([$scope, Workflow::getCurrentContext()->timer(100)]));
     }
 }
 
@@ -330,10 +334,10 @@ final class DestroyOrderWorkflow implements Destroyable
     public static array $events = [];
 
     #[WorkflowMethod(name: 'DestroyOrderWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
         try {
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } finally {
             self::$events[] = 'finally';
         }
@@ -351,19 +355,19 @@ final class NestedScopesWorkflow
     public static array $finally = [];
 
     #[WorkflowMethod(name: 'NestedScopesWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
-        Workflow::async(static function (): \Generator {
-            Workflow::async(static fn(): \Generator => yield from self::guarded('grandchild'));
-            yield from self::guarded('child');
+        Workflow::async(static function (): void {
+            Workflow::async(static fn() => self::guarded('grandchild'));
+            self::guarded('child');
         });
-        yield from self::guarded('main');
+        self::guarded('main');
     }
 
-    private static function guarded(string $name): \Generator
+    private static function guarded(string $name): void
     {
         try {
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } finally {
             self::$finally[] = $name;
         }
@@ -376,26 +380,26 @@ final class SiblingResolveWorkflow
     public static array $events = [];
 
     #[WorkflowMethod(name: 'SiblingResolveWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
         $deferred = new Deferred();
-        Workflow::async(static function () use ($deferred): \Generator {
+        Workflow::async(static function () use ($deferred): void {
             try {
-                yield $deferred->promise();
+                Workflow::await($deferred->promise());
                 self::$events[] = 'resumed';
             } finally {
                 self::$events[] = 'waiter';
             }
         });
-        Workflow::async(static function () use ($deferred): \Generator {
+        Workflow::async(static function () use ($deferred): void {
             try {
-                yield Workflow::timer(100);
+                Workflow::timer(100);
             } finally {
                 self::$events[] = 'closer';
                 $deferred->resolve(1);
             }
         });
-        yield Workflow::timer(100);
+        Workflow::timer(100);
     }
 }
 
@@ -405,10 +409,10 @@ final class ScopeInFinallyWorkflow
     public static array $events = [];
 
     #[WorkflowMethod(name: 'ScopeInFinallyWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
         try {
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } finally {
             self::$events[] = 'finally';
             Workflow::async(static function (): void {
@@ -427,12 +431,12 @@ final class CancelledScopeWorkflow
     public static array $cancelled = [];
 
     #[WorkflowMethod(name: 'CancelledScopeWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
-        $attached = Workflow::async(static fn(): \Generator => yield Workflow::timer(100));
-        $detached = Workflow::asyncDetached(static fn(): \Generator => yield Workflow::timer(100));
+        $attached = Workflow::async(static fn() => Workflow::timer(100));
+        $detached = Workflow::asyncDetached(static fn() => Workflow::timer(100));
         try {
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } finally {
             self::$cancelled = [$attached->isCancelled(), $detached->isCancelled()];
         }
@@ -445,21 +449,21 @@ final class ReplayModeWorkflow implements Destroyable
     public static array $replaying = [];
 
     #[WorkflowMethod(name: 'ReplayModeWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
         self::$replaying['run'] = Workflow::isReplaying();
         try {
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } finally {
             self::$replaying['finally'] = Workflow::isReplaying();
         }
     }
 
     #[Workflow\SignalMethod(name: 'wait')]
-    public function wait(): iterable
+    public function wait(): void
     {
         try {
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } finally {
             self::$replaying['signal'] = Workflow::isReplaying();
         }
@@ -477,15 +481,15 @@ final class CancelInFinallyWorkflow
     public static array $events = [];
 
     #[WorkflowMethod(name: 'CancelInFinallyWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
-        $scope = Workflow::async(static fn(): \Generator => yield Workflow::timer(100));
+        $scope = Workflow::async(static fn() => Workflow::timer(100));
         $scope->onCancel(static function (): void {
             self::$events[] = 'onCancel';
         });
 
         try {
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } finally {
             self::$events[] = 'finally';
             $scope->cancel();

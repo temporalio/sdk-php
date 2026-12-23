@@ -57,13 +57,13 @@ class ActivityMethodTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: "Extra_Activity_ActivityMethod")]
-    public function handle(string $method)
+    public function handle(string $method): array
     {
         $activityStub = Workflow::newActivityStub(
             TestActivity::class,
             Activity\ActivityOptions::new()->withScheduleToCloseTimeout(10),
         );
-        $result = yield $activityStub->{$method}();
+        $result = $activityStub->{$method}();
 
         return [
             'result' => $result,
@@ -76,17 +76,17 @@ class TestWorkflow
 class TestActivity
 {
     #[ActivityMethod]
-    public function withAttribute()
+    public function withAttribute(): int
     {
         return 1;
     }
 
-    public function withoutAttribute()
+    public function withoutAttribute(): int
     {
         return 2;
     }
 
-    public function __invoke()
+    public function __invoke(): int
     {
         return 3;
     }

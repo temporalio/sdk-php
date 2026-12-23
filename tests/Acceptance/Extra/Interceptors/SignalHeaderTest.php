@@ -175,7 +175,7 @@ class TestWorkflow
     private ?array $result = null;
 
     #[WorkflowMethod(name: 'Extra_Interceptors_SignalHeader')]
-    public function handle(bool $buffered, bool $dynamic): \Generator
+    public function handle(bool $buffered, bool $dynamic): ?array
     {
         if ($buffered) {
             Workflow::registerSignal('register', fn() => $this->register($dynamic));
@@ -183,7 +183,7 @@ class TestWorkflow
             $this->register($dynamic);
         }
 
-        yield Workflow::await(fn(): bool => $this->result !== null);
+        Workflow::await(fn(): bool => $this->result !== null);
 
         return $this->result;
     }
@@ -200,10 +200,10 @@ class TestWorkflow
         Workflow::registerSignal('trace', $this->trace(...));
     }
 
-    private function trace(?string $interceptorHeader): \Generator
+    private function trace(?string $interceptorHeader): void
     {
         $workflowHeader = Workflow::getCurrentContext()->getHeader()->getValue('trace');
-        $activityHeader = yield Workflow::executeActivity(
+        $activityHeader = Workflow::executeActivity(
             'Extra_Interceptors_SignalHeader.header',
             [],
             Activity\ActivityOptions::new()->withScheduleToCloseTimeout('10 seconds'),
@@ -220,9 +220,9 @@ class TestWorkflow
 class SenderWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Interceptors_SignalHeader_Sender')]
-    public function handle(string $workflowId): \Generator
+    public function handle(string $workflowId): void
     {
-        yield Workflow::newUntypedExternalWorkflowStub(new WorkflowExecution($workflowId))->signal('trace');
+        Workflow::newUntypedExternalWorkflowStub(new WorkflowExecution($workflowId))->signal('trace');
     }
 }
 
@@ -230,13 +230,13 @@ class SenderWorkflow
 class ParentWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Interceptors_SignalHeader_Parent')]
-    public function handle(): \Generator
+    public function handle(): array
     {
         $child = Workflow::newUntypedChildWorkflowStub('Extra_Interceptors_SignalHeader');
-        yield $child->start(false, false);
-        yield $child->signal('trace');
+        $child->start(false, false);
+        $child->signal('trace');
 
-        return yield $child->getResult('array');
+        return $child->getResult('array');
     }
 }
 

@@ -6,7 +6,6 @@ namespace Temporal\Tests\Unit\Internal\Workflow;
 
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
-use React\Promise\PromiseInterface;
 use Temporal\DataConverter\Type;
 use Temporal\Internal\Declaration\Prototype\NexusOperationPrototype;
 use Temporal\Internal\Declaration\Prototype\NexusServicePrototype;
@@ -14,8 +13,6 @@ use Temporal\Internal\Workflow\NexusOperationStub;
 use Temporal\Internal\Workflow\NexusServiceProxy;
 use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Workflow\NexusOperationOptions;
-
-use function React\Promise\resolve;
 
 #[CoversClass(NexusServiceProxy::class)]
 final class NexusServiceProxyTestCase extends TestCase
@@ -88,9 +85,9 @@ final class NexusServiceProxyTestCase extends TestCase
                         array $args = [],
                         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
                         array $nexusHeaders = [],
-                    ): PromiseInterface {
+                    ): mixed {
                         $this->calls[] = [$this->capturedOptions, $operation, $args, $returnType];
-                        return resolve(null);
+                        return null;
                     }
                 };
             });

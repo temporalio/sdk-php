@@ -39,8 +39,8 @@ class TestWorkflow
 class ProbeWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_Dynamic_ArrayParameter_Probe')]
-    public function handle()
+    public function handle(): int
     {
-        return yield Workflow::sideEffect(static fn(): int => \getmypid());
+        return Workflow::sideEffect(static fn(): int => \getmypid());
     }
 }

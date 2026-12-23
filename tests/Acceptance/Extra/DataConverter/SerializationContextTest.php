@@ -250,18 +250,18 @@ final class SignedDto
 class FeatureWorkflow
 {
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext')]
-    public function handle(SignedDto $input)
+    public function handle(SignedDto $input): SignedDto
     {
-        yield Workflow::sideEffect(static fn(): SignedDto => new SignedDto($input->value . '-side'));
+        Workflow::sideEffect(static fn(): SignedDto => new SignedDto($input->value . '-side'));
 
-        $fromActivity = yield Workflow::executeActivity(
+        $fromActivity = Workflow::executeActivity(
             'Extra_DataConverter_SerializationContext.echo',
             [$input],
             ActivityOptions::new()->withScheduleToCloseTimeout(10),
             SignedDto::class,
         );
 
-        yield Workflow::executeActivity(
+        Workflow::executeActivity(
             'Extra_DataConverter_SerializationContext.Local.echo',
             [$input],
             LocalActivityOptions::new()->withScheduleToCloseTimeout(10),
@@ -274,7 +274,7 @@ class FeatureWorkflow
                 ChildWorkflowOptions::new()
                     ->withWorkflowId(Workflow::getInfo()->execution->getID() . '-child'),
             );
-            yield $child->execute([$input], SignedDto::class);
+            $child->execute([$input], SignedDto::class);
         }
 
         return $fromActivity;
@@ -303,9 +303,9 @@ class FeatureLocalActivity
 class FailingWorkflow
 {
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext_Failure')]
-    public function handle()
+    public function handle(): void
     {
-        yield Workflow::timer(1);
+        Workflow::timer(1);
 
         throw new ApplicationFailure(
             'boom',
@@ -320,10 +320,10 @@ class FailingWorkflow
 class ActivityFailureWorkflow
 {
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext_ActivityFailure')]
-    public function handle()
+    public function handle(): string
     {
         try {
-            yield Workflow::executeActivity(
+            Workflow::executeActivity(
                 'Extra_DataConverter_SerializationContext_Failure.fail',
                 [],
                 ActivityOptions::new()->withScheduleToCloseTimeout(10),
@@ -363,9 +363,9 @@ class InteractiveWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext_Interactive')]
-    public function handle()
+    public function handle(): ?SignedDto
     {
-        yield Workflow::await(fn(): bool => $this->exit);
+        Workflow::await(fn(): bool => $this->exit);
 
         return $this->stored;
     }
@@ -402,13 +402,13 @@ class InteractiveWorkflow
 class ContinueAsNewWorkflow
 {
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext_ContinueAsNew')]
-    public function handle(SignedDto $input)
+    public function handle(SignedDto $input): SignedDto
     {
         if (!empty(Workflow::getInfo()->continuedExecutionRunId)) {
             return $input;
         }
 
-        return yield Workflow::continueAsNew(
+        return Workflow::continueAsNew(
             'Extra_DataConverter_SerializationContext_ContinueAsNew',
             args: [new SignedDto($input->value . '-continued')],
         );
@@ -419,7 +419,7 @@ class ContinueAsNewWorkflow
 class MemoWorkflow
 {
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext_Memo')]
-    public function handle()
+    public function handle(): string
     {
         /** @var SignedDto $memo */
         $memo = Workflow::getInfo()->memo['ser-ctx-memo'];
@@ -432,9 +432,9 @@ class MemoWorkflow
 class HeartbeatWorkflow
 {
     #[WorkflowMethod(name: 'Extra_DataConverter_SerializationContext_Heartbeat')]
-    public function handle()
+    public function handle(): SignedDto
     {
-        return yield Workflow::executeActivity(
+        return Workflow::executeActivity(
             'Extra_DataConverter_SerializationContext_Heartbeat.run',
             [],
             ActivityOptions::new()

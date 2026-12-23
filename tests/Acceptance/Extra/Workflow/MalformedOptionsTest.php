@@ -58,9 +58,9 @@ class MalformedOptionsTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Workflow_MalformedOptions')]
-    public function handle()
+    public function handle(): mixed
     {
-        return yield Workflow::executeActivity(
+        return Workflow::executeActivity(
             'any-activity',
             options: ActivityOptions::new()
                 ->withStartToCloseTimeout(10)

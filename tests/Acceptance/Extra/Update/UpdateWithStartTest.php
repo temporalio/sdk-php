@@ -239,10 +239,10 @@ class TestWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "Extra_Update_UpdateWithStart")]
-    public function handle()
+    public function handle(): array
     {
         $this->updateStarted or throw new \RuntimeException('Not started with update');
-        yield Workflow::await(fn() => $this->exit);
+        Workflow::await(fn() => $this->exit);
         return $this->awaits;
     }
 
@@ -255,7 +255,7 @@ class TestWorkflow
     {
         $this->updateStarted = true;
         $this->awaits[$name] ??= null;
-        yield Workflow::await(fn() => $this->awaits[$name] !== null);
+        Workflow::await(fn() => $this->awaits[$name] !== null);
         return $this->awaits[$name];
     }
 
@@ -293,9 +293,9 @@ class UseExistingWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: 'Extra_Update_UseExisting')]
-    public function handle(): \Generator
+    public function handle(): string
     {
-        yield Workflow::await(fn(): bool => $this->exit);
+        Workflow::await(fn(): bool => $this->exit);
         return 'done';
     }
 

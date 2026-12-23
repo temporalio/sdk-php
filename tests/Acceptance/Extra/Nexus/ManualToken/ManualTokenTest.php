@@ -178,7 +178,7 @@ final class UncancellableExternalHandler implements OperationHandlerInterface
 class TokenCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_ManualToken_TokenCaller')]
-    public function run(string $endpoint, string $input)
+    public function run(string $endpoint, string $input): ?string
     {
         $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
@@ -189,7 +189,7 @@ class TokenCallerWorkflow
         );
 
         /** @var NexusOperationHandle<string> $handle */
-        $handle = yield $stub->start('startCancellable', [$input], 'string');
+        $handle = $stub->start('startCancellable', [$input], 'string');
 
         return $handle->getOperationToken();
     }
@@ -202,7 +202,7 @@ class CancelCallerWorkflow
     private bool $finished = false;
 
     #[WorkflowMethod(name: 'Extra_Nexus_ManualToken_CancelCaller')]
-    public function run(string $endpoint, string $operation, string $input)
+    public function run(string $endpoint, string $operation, string $input): string
     {
         $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
@@ -213,23 +213,23 @@ class CancelCallerWorkflow
         );
 
         $handle = null;
-        $scope = Workflow::async(static function () use ($stub, $operation, $input, &$handle) {
-            $handle = yield $stub->start($operation, [$input], 'string');
-            yield $handle->getResult();
+        $scope = Workflow::async(static function () use ($stub, $operation, $input, &$handle): void {
+            $handle = $stub->start($operation, [$input], 'string');
+            $handle->getResult();
         });
 
-        yield Workflow::await(static function () use (&$handle): bool {
+        Workflow::await(static function () use (&$handle): bool {
             return $handle !== null;
         });
-        yield Workflow::timer(CarbonInterval::seconds(NexusWorkerOptions::PRE_CANCEL_TIMER_SECONDS));
+        Workflow::timer(CarbonInterval::seconds(NexusWorkerOptions::PRE_CANCEL_TIMER_SECONDS));
         $scope->cancel();
 
         try {
-            yield $scope;
+            Workflow::await($scope);
         } catch (\Throwable) {
         }
 
-        yield Workflow::await(fn(): bool => $this->finished);
+        Workflow::await(fn(): bool => $this->finished);
 
         return 'done';
     }

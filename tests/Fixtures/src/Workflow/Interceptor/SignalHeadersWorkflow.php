@@ -21,9 +21,9 @@ class SignalHeadersWorkflow
     private bool $signalled = false;
 
     #[WorkflowMethod(name: 'InterceptorSignalHeadersWorkflow')]
-    public function handler(): mixed
+    public function handler(): array
     {
-        yield Workflow::await(fn() => $this->signalled);
+        Workflow::await(fn() => $this->signalled);
         return $this->headers;
     }
 

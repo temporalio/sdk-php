@@ -54,18 +54,18 @@ class ChildStartFailureTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_ChildStartFailure')]
-    public function handle(string $call)
+    public function handle(string $call): void
     {
         $type = 'Extra_Workflow_ChildStartFailure_Child';
         $options = ChildWorkflowOptions::new()
             ->withWorkflowId(Workflow::getInfo()->execution->getID() . '-child');
 
-        yield Workflow::newUntypedChildWorkflowStub($type, $options)->start();
+        Workflow::newUntypedChildWorkflowStub($type, $options)->start();
 
         $duplicate = Workflow::newUntypedChildWorkflowStub($type, $options);
-        $duplicate->start();
+        $duplicate->startAsync();
 
-        yield match ($call) {
+        match ($call) {
             'execution' => $duplicate->getExecution(),
             'signal' => $duplicate->signal('ping'),
         };
@@ -76,8 +76,8 @@ class TestWorkflow
 class ChildWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_ChildStartFailure_Child')]
-    public function handle()
+    public function handle(): void
     {
-        yield Workflow::await(static fn(): bool => false);
+        Workflow::await(static fn(): bool => false);
     }
 }

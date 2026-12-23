@@ -29,6 +29,9 @@ use Temporal\Internal\Workflow\ChildWorkflowProxy;
 use Temporal\Internal\Workflow\ContinueAsNewProxy;
 use Temporal\Internal\Workflow\ExternalWorkflowProxy;
 use Temporal\Internal\Workflow\NexusServiceProxy;
+use Temporal\Internal\Promise\WorkflowPromise;
+use Temporal\Internal\Workflow\Process\Awaiter;
+use Temporal\Worker\FeatureFlags;
 use Temporal\Workflow\ActivityStubInterface;
 use Temporal\Workflow\AwaitOptions;
 use Temporal\Workflow\CancellationScopeInterface;
@@ -143,7 +146,7 @@ final class Workflow extends Facade
      *  interface ExampleWorkflowInterface
      *  {
      *      #[WorkflowMethod]
-     *      public function handle(int $first, string $second);
+     *      public function handle(int $first, string $second): void;
      *  }
      * ```
      *
@@ -177,24 +180,28 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // Create the new "group" of executions
-     *      $promise = Workflow::async(function() {
-     *          $first = yield Workflow::executeActivity('first');
-     *          $second = yield Workflow::executeActivity('second');
+     *      $scope = Workflow::async(function(): array {
+     *          $first = Workflow::async(
+     *              fn() => Workflow::executeActivity('first'),
+     *          );
+     *          $second = Workflow::async(
+     *              fn() => Workflow::executeActivity('second'),
+     *          );
      *
-     *          return yield Promise::all([$first, $second]);
+     *          return Workflow::all([$first, $second]);
      *      });
      *
      *      // Waiting for the execution result
-     *      yield $promise;
+     *      $result = Workflow::await($scope);
      *
      *      // Or cancel all group requests (activity executions)
-     *      $promise->cancel();
+     *      $scope->cancel();
      *
      *      // Or get information about the execution of the group
-     *      $promise->isCancelled();
+     *      $scope->isCancelled();
      *  }
      * ```
      *
@@ -202,7 +209,7 @@ final class Workflow extends Facade
      * asynchronous task in {@see CancellationScopeInterface} interface.
      *
      * @template TReturn
-     * @param callable(): (TReturn|\Generator<mixed, mixed, mixed, TReturn>) $task
+     * @param callable(): TReturn $task
      * @return CancellationScopeInterface<TReturn>
      *
      * @throws OutOfContextException in the absence of the workflow execution context.
@@ -256,7 +263,7 @@ final class Workflow extends Facade
      * Use asyncDetached to handle cleanup and compensation logic.
      *
      * @template TReturn
-     * @param callable(): (TReturn|\Generator<mixed, mixed, mixed, TReturn>) $task
+     * @param callable(): TReturn $task
      * @return CancellationScopeInterface<TReturn>
      *
      * @throws OutOfContextException in the absence of the workflow execution context.
@@ -269,6 +276,39 @@ final class Workflow extends Facade
     }
 
     /**
+     * @template T
+     * @param iterable<array-key, PromiseInterface<T>|T> $tasks
+     * @return array<array-key, T>
+     */
+    public static function all(iterable $tasks): array
+    {
+        Awaiter::assertManaged();
+        return Awaiter::await(Promise::all($tasks));
+    }
+
+    /**
+     * @template T
+     * @param iterable<array-key, PromiseInterface<T>|T> $tasks
+     * @return T
+     */
+    public static function any(iterable $tasks): mixed
+    {
+        Awaiter::assertManaged();
+        return Awaiter::await(Promise::any($tasks));
+    }
+
+    /**
+     * @template T
+     * @param iterable<array-key, PromiseInterface<T>|T> $tasks
+     * @return T
+     */
+    public static function race(iterable $tasks): mixed
+    {
+        Awaiter::assertManaged();
+        return Awaiter::await(Promise::race($tasks));
+    }
+
+    /**
      * Moves to the next step if the expression evaluates to `true`.
      *
      * Please note that a state change should ONLY occur if the internal
@@ -276,10 +316,10 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
-     *      yield Workflow::await(
-     *          Workflow::executeActivity('shouldByContinued')
+     *      Workflow::await(
+     *          Workflow::async(fn() => Workflow::executeActivity('shouldByContinued'))
      *      );
      *
      *      // ...do something
@@ -293,27 +333,29 @@ final class Workflow extends Facade
      *  private bool $continued = false;
      *
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
-     *      yield Workflow::await(fn() => $this->continued);
+     *      Workflow::await(fn() => $this->continued);
      *
      *      // ...continue execution
      *  }
      *
      *  #[SignalMethod]
-     *  public function continue()
+     *  public function continue(): void
      *  {
      *      $this->continued = true;
      *  }
      * ```
      *
-     * To wait for the first *fulfilled* condition and ignore rejected promise
-     * conditions, combine them explicitly:
-     * `yield Workflow::await(\Temporal\Promise::any([$a, $b]))`.
+     * When {@see FeatureFlags::$settleAwaitOnFirstSettledCondition} is enabled, a multi-condition
+     * await settles on the first *settled* condition, so a rejected promise condition is propagated
+     * instead of being ignored. To wait for the first *fulfilled* condition in that mode, combine
+     * the conditions explicitly: `Workflow::await(\Temporal\Promise::any([$a, $b]))`.
      */
-    public static function await(callable|Mutex|PromiseInterface ...$conditions): PromiseInterface
+    public static function await(callable|Mutex|PromiseInterface ...$conditions): mixed
     {
-        return self::getCurrentContext()->await(...$conditions);
+        Awaiter::assertManaged();
+        return Awaiter::await(self::getCurrentContext()->await(...$conditions));
     }
 
     /**
@@ -328,10 +370,10 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // Continue after 42 seconds or when bool "continued" will be true.
-     *      yield Workflow::awaitWithTimeout(42, fn() => $this->continued);
+     *      Workflow::awaitWithTimeout(42, fn() => $this->continued);
      *
      *      // ...continue execution
      *  }
@@ -341,7 +383,7 @@ final class Workflow extends Facade
      * for example to set its summary displayed in UI/CLI:
      *
      * ```php
-     *  yield Workflow::awaitWithTimeout(
+     *  Workflow::awaitWithTimeout(
      *      AwaitOptions::new(42)->withTimerOptions(
      *          TimerOptions::new()->withSummary('continued-wait'),
      *      ),
@@ -350,11 +392,11 @@ final class Workflow extends Facade
      * ```
      *
      * @param DateIntervalValue|AwaitOptions $intervalOrOptions Timeout value or await options.
-     * @return PromiseInterface<bool>
      */
-    public static function awaitWithTimeout($intervalOrOptions, callable|Mutex|PromiseInterface ...$conditions): PromiseInterface
+    public static function awaitWithTimeout($intervalOrOptions, callable|Mutex|PromiseInterface ...$conditions): bool
     {
-        return self::getCurrentContext()->awaitWithTimeout($intervalOrOptions, ...$conditions);
+        Awaiter::assertManaged();
+        return Awaiter::await(self::getCurrentContext()->awaitWithTimeout($intervalOrOptions, ...$conditions));
     }
 
     /**
@@ -372,7 +414,7 @@ final class Workflow extends Facade
      * Register a Query handler in the Workflow.
      *
      * ```php
-     * Workflow::registerQuery('query', function(string $argument) {
+     * Workflow::registerQuery('query', function(string $argument): void {
      *     echo sprintf('Executed query "query" with argument "%s"', $argument);
      * });
      * ```
@@ -398,7 +440,7 @@ final class Workflow extends Facade
      * Registers a Signal handler in the Workflow.
      *
      * ```php
-     * Workflow::registerSignal('signal', function(string $argument) {
+     * Workflow::registerSignal('signal', function(string $argument): void {
      *     echo sprintf('Executed signal "signal" with argument "%s"', $argument);
      * });
      * ```
@@ -546,23 +588,23 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
-     *      $version = yield Workflow::getVersion('new-activity-added', 1, 2);
+     *      $version = Workflow::getVersion('new-activity-added', 1, 2);
      *
-     *      $result = yield match($version) {
+     *      $result = match($version) {
      *          1 => Workflow::executeActivity('before'),   // Old behaviour
      *          2 => Workflow::executeActivity('after'),    // New behaviour
      *      }
      *  }
      * ```
      *
-     * @return PromiseInterface<int>
      * @throws OutOfContextException in the absence of the workflow execution context.
      */
-    public static function getVersion(string $changeId, int $minSupported, int $maxSupported): PromiseInterface
+    public static function getVersion(string $changeId, int $minSupported, int $maxSupported): int
     {
-        return self::getCurrentContext()->getVersion($changeId, $minSupported, $maxSupported);
+        Awaiter::assertManaged();
+        return Awaiter::await(self::getCurrentContext()->getVersion($changeId, $minSupported, $maxSupported));
     }
 
     /**
@@ -574,26 +616,27 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // ❌ Bad: Each call to workflow, the data will change.
      *      $time = hrtime(true);
      *
      *      // ✅ Good: The calculation of the data with the side-effect
      *      //          will be performed once.
-     *      $time = yield Workflow::sideEffect(fn() => hrtime(true));
+     *      $time = Workflow::sideEffect(fn() => hrtime(true));
      *  }
      * ```
      *
      * @template TReturn
      * @param callable(): TReturn $value
-     * @return PromiseInterface<TReturn>
+     * @return TReturn
      * @throws OutOfContextException in the absence of the workflow execution context.
      */
-    public static function sideEffect(callable $value, ?SideEffectOptions $options = null): PromiseInterface
+    public static function sideEffect(callable $value, ?SideEffectOptions $options = null): mixed
     {
+        Awaiter::assertManaged();
         /** @psalm-suppress TooManyArguments */
-        return self::getCurrentContext()->sideEffect($value, $options);
+        return Awaiter::await(self::getCurrentContext()->sideEffect($value, $options));
     }
 
     /**
@@ -606,26 +649,26 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // Wait 10 seconds
-     *      yield Workflow::timer(10);
+     *      Workflow::timer(10);
      *
      *      // Wait 42 hours
-     *      yield Workflow::timer(new \DateInterval('PT42H'));
+     *      Workflow::timer(new \DateInterval('PT42H'));
      *
      *      // Wait 23 months
-     *      yield Workflow::timer('23 months');
+     *      Workflow::timer('23 months');
      *  }
      * ```
      *
      * @param DateIntervalValue $interval
-     * @return PromiseInterface<null>
      * @throws OutOfContextException in the absence of the workflow execution context.
      */
-    public static function timer($interval, ?TimerOptions $options = null): PromiseInterface
+    public static function timer($interval, ?TimerOptions $options = null): void
     {
-        return self::getCurrentContext()->timer($interval, $options);
+        Awaiter::assertManaged();
+        Awaiter::await(self::getCurrentContext()->timer($interval, $options));
     }
 
     /**
@@ -653,9 +696,9 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): string
      *  {
-     *      return yield Workflow::continueAsNew('AnyAnotherWorkflow');
+     *      return Workflow::continueAsNew('AnyAnotherWorkflow');
      *  }
      * ```
      *
@@ -665,8 +708,9 @@ final class Workflow extends Facade
         string $type,
         array $args = [],
         ?ContinueAsNewOptions $options = null,
-    ): PromiseInterface {
-        return self::getCurrentContext()->continueAsNew($type, $args, $options);
+    ): mixed {
+        Awaiter::assertManaged();
+        return Awaiter::await(self::getCurrentContext()->continueAsNew($type, $args, $options));
     }
 
     /**
@@ -683,19 +727,19 @@ final class Workflow extends Facade
      *  interface ExampleWorkflow
      *  {
      *      #[WorkflowMethod]
-     *      public function handle(int $value);
+     *      public function handle(int $value): string;
      *  }
      *
      *  // Workflow::newContinueAsNewStub usage example:
      *
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): string
      *  {
      *      // ExampleWorkflow proxy
      *      $proxy = Workflow::newContinueAsNewStub(ExampleWorkflow::class);
      *
      *      // Executes ExampleWorkflow::handle(int $value)
-     *      return yield $proxy->handle(42);
+     *      return $proxy->handle(42);
      *  }
      * ```
      *
@@ -719,32 +763,28 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
-     *      $result = yield Workflow::executeChildWorkflow('AnyAnotherWorkflow');
+     *      $result = Workflow::executeChildWorkflow('AnyAnotherWorkflow');
      *
      *      // Do something else
      *  }
      * ```
      *
-     * Please note that due to the fact that PHP does not allow defining the
-     * type on {@see \Generator}, you sometimes need to specify the type of
-     * the child workflow result explicitly.
-     *
      * ```php
-     *  // External child workflow handler method with Generator return type-hint
-     *  public function handle(): \Generator
+     *  // External child workflow handler method with a native return type-hint
+     *  public function handle(): int
      *  {
-     *      yield Workflow::executeActivity('example');
+     *      Workflow::executeActivity('example');
      *
-     *      return 42; // Generator which returns int type (Type::TYPE_INT)
+     *      return 42; // int type (Type::TYPE_INT)
      *  }
      *
      *  // Child workflow execution
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
-     *      $result = yield Workflow::executeChildWorkflow(
+     *      $result = Workflow::executeChildWorkflow(
      *          type: 'ChildWorkflow',
      *          returnType: Type::TYPE_INT,
      *      );
@@ -756,7 +796,6 @@ final class Workflow extends Facade
      * @param non-empty-string $type
      * @param list<mixed> $args
      * @param Type|string|\ReflectionType|\ReflectionClass|null $returnType
-     * @return PromiseInterface<mixed>
      *
      * @throws OutOfContextException in the absence of the workflow execution context.
      */
@@ -765,8 +804,9 @@ final class Workflow extends Facade
         array $args = [],
         ?ChildWorkflowOptions $options = null,
         mixed $returnType = null,
-    ): PromiseInterface {
-        return self::getCurrentContext()->executeChildWorkflow($type, $args, $options, $returnType);
+    ): mixed {
+        Awaiter::assertManaged();
+        return Awaiter::await(self::getCurrentContext()->executeChildWorkflow($type, $args, $options, $returnType));
     }
 
     /**
@@ -784,19 +824,19 @@ final class Workflow extends Facade
      *  interface ChildWorkflowExample
      *  {
      *      #[WorkflowMethod]
-     *      public function handle(int $value);
+     *      public function handle(int $value): string;
      *  }
      *
      *  // Workflow::newChildWorkflowStub usage example:
      *
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // ExampleWorkflow proxy
      *      $proxy = Workflow::newChildWorkflowStub(ChildWorkflowExample::class);
      *
      *      // Executes ChildWorkflowExample::handle(int $value)
-     *      $result = yield $proxy->handle(42);
+     *      $result = $proxy->handle(42);
      *
      *      // etc ...
      *  }
@@ -824,7 +864,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // ExampleWorkflow proxy
      *      $workflow = Workflow::newUntypedChildWorkflowStub('WorkflowName');
@@ -839,11 +879,9 @@ final class Workflow extends Facade
      *  }
      * ```
      *
-     * To start abandoned child workflow use `yield` and method `start()`:
-     *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler()
+     *  public function handler(): void
      *  {
      *      // ExampleWorkflow proxy
      *      $workflow = Workflow::newUntypedChildWorkflowStub(
@@ -852,7 +890,7 @@ final class Workflow extends Facade
      *      );
      *
      *      // Start child workflow
-     *      yield $workflow->start(42);
+     *      $workflow->start(42);
      *  }
      * ```
      *
@@ -871,14 +909,14 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler(string $existingWorkflowId)
+     *  public function handler(string $existingWorkflowId): void
      *  {
      *      $externalWorkflow = Workflow::newExternalWorkflowStub(ClassName::class,
      *          new WorkflowExecution($existingWorkflowId)
      *      );
      *
      *      // The method "signalMethod" from the class "ClassName" will be called:
-     *      yield $externalWorkflow->signalMethod();
+     *      $externalWorkflow->signalMethod();
      *  }
      * ```
      *
@@ -899,7 +937,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler(string $existingWorkflowId)
+     *  public function handler(string $existingWorkflowId): void
      *  {
      *      $externalWorkflow = Workflow::newUntypedExternalWorkflowStub(
      *          new WorkflowExecution($existingWorkflowId)
@@ -925,34 +963,15 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler(string $existingWorkflowId)
+     *  public function handler(string $existingWorkflowId): void
      *  {
-     *      $result1 = yield Workflow::executeActivity('activityName');
-     *      $result2 = yield Workflow::executeActivity('anotherActivityName');
-     *  }
-     * ```
-     *
-     * In addition to this method of calling, you can use alternative methods
-     * of working with the result using Promise API ({@see PromiseInterface}).
-     *
-     * ```php
-     *  #[WorkflowMethod]
-     *  public function handler(string $existingWorkflowId)
-     *  {
-     *      Workflow::executeActivity('activityName')
-     *          ->then(function ($result) {
-     *              // Execution result
-     *          })
-     *          ->catch(function (\Throwable $error) {
-     *              // Execution error
-     *          })
-     *      ;
+     *      $result1 = Workflow::executeActivity('activityName');
+     *      $result2 = Workflow::executeActivity('anotherActivityName');
      *  }
      * ```
      *
      * @param non-empty-string $type
      * @param ActivityOptions|null $options
-     * @return PromiseInterface<mixed>
      * @throws OutOfContextException in the absence of the workflow execution context.
      */
     public static function executeActivity(
@@ -960,8 +979,9 @@ final class Workflow extends Facade
         array $args = [],
         ?ActivityOptionsInterface $options = null,
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
-    ): PromiseInterface {
-        return self::getCurrentContext()->executeActivity($type, $args, $options, $returnType);
+    ): mixed {
+        Awaiter::assertManaged();
+        return Awaiter::await(self::getCurrentContext()->executeActivity($type, $args, $options, $returnType));
     }
 
     /**
@@ -973,20 +993,20 @@ final class Workflow extends Facade
      *  #[ActivityInterface]
      *  class ExampleActivityClass
      *  {
-     *      public function firstActivity() { ... }
-     *      public function secondActivity() { ... }
-     *      public function thirdActivity() { ... }
+     *      public function firstActivity(): void { ... }
+     *      public function secondActivity(): void { ... }
+     *      public function thirdActivity(): void { ... }
      *  }
      *
      *  // Execution
      *  #[WorkflowMethod]
-     *  public function handler(string $existingWorkflowId)
+     *  public function handler(string $existingWorkflowId): void
      *  {
      *      $activities = Workflow::newActivityStub(ExampleActivityClass::class);
      *
      *      // Activity methods execution
-     *      yield $activities->firstActivity();
-     *      yield $activities->secondActivity();
+     *      $activities->firstActivity();
+     *      $activities->secondActivity();
      *  }
      * ```
      *
@@ -1010,7 +1030,7 @@ final class Workflow extends Facade
      *
      * ```php
      *  #[WorkflowMethod]
-     *  public function handler(string $existingWorkflowId)
+     *  public function handler(string $existingWorkflowId): void
      *  {
      *      $options = ActivityOptions::new()
      *          ->withTaskQueue('custom-task-queue')
@@ -1019,7 +1039,7 @@ final class Workflow extends Facade
      *      $activities = Workflow::newUntypedActivityStub($options);
      *
      *      // Executes an activity named "activity"
-     *      $result = yield $activities->execute('activity');
+     *      $result = $activities->execute('activity');
      *  }
      * ```
      *
@@ -1070,8 +1090,9 @@ final class Workflow extends Facade
         array $args = [],
         ?Workflow\NexusOperationOptions $options = null,
         Type|string|\ReflectionClass|\ReflectionType|null $returnType = null,
-    ): PromiseInterface {
-        return self::getCurrentContext()->executeNexusOperation($operation, $args, $options, $returnType);
+    ): mixed {
+        Awaiter::assertManaged();
+        return Awaiter::await(self::getCurrentContext()->executeNexusOperation($operation, $args, $options, $returnType));
     }
 
     /**
@@ -1091,7 +1112,7 @@ final class Workflow extends Facade
      * interruption of in-progress handlers by workflow exit:
      *
      * ```php
-     *  yield Workflow.await(static fn() => Workflow::allHandlersFinished());
+     *  Workflow::await(static fn() => Workflow::allHandlersFinished());
      * ```
      *
      * @return bool True if all handlers have finished executing.
@@ -1178,26 +1199,24 @@ final class Workflow extends Facade
 
     /**
      * Generate a UUID.
-     *
-     * @return PromiseInterface<UuidInterface>
      */
-    public static function uuid(): PromiseInterface
+    public static function uuid(): UuidInterface
     {
+        Awaiter::assertManaged();
         $context = self::getCurrentContext();
 
-        return $context->uuid();
+        return Awaiter::await($context->uuid());
     }
 
     /**
      * Generate a UUID version 4 (random).
-     *
-     * @return PromiseInterface<UuidInterface>
      */
-    public static function uuid4(): PromiseInterface
+    public static function uuid4(): UuidInterface
     {
+        Awaiter::assertManaged();
         $context = self::getCurrentContext();
 
-        return $context->uuid4();
+        return Awaiter::await($context->uuid4());
     }
 
     /**
@@ -1206,20 +1225,32 @@ final class Workflow extends Facade
      * @param \DateTimeInterface|null $dateTime An optional date/time from which
      *        to create the version 7 UUID. If not provided, the UUID is generated
      *        using the current date/time.
-     *
-     * @return PromiseInterface<UuidInterface>
      */
-    public static function uuid7(?\DateTimeInterface $dateTime = null): PromiseInterface
+    public static function uuid7(?\DateTimeInterface $dateTime = null): UuidInterface
     {
+        Awaiter::assertManaged();
         $context = self::getCurrentContext();
 
-        return $context->uuid7($dateTime);
+        return Awaiter::await($context->uuid7($dateTime));
     }
 
     /**
      * Run a function when the mutex is released.
      * The mutex is locked for the duration of the function.
      *
+     * @template T
+     * @param Mutex $mutex Mutex name or instance.
+     * @param callable(): T $callable Function to run.
+     *
+     * @return T
+     */
+    public static function runLocked(Mutex $mutex, callable $callable): mixed
+    {
+        Awaiter::assertManaged();
+        return Awaiter::await(self::runLockedAsync($mutex, $callable));
+    }
+
+    /**
      * Note that calling the method creates a non-detached asynchronous context {@see Workflow::async()}.
      * Closing the context using the `cancel()` method will reject the returned promise with a {@see CanceledFailure}.
      *
@@ -1229,17 +1260,65 @@ final class Workflow extends Facade
      *
      * @return CancellationScopeInterface<T>
      */
-    public static function runLocked(Mutex $mutex, callable $callable): CancellationScopeInterface
+    public static function runLockedAsync(Mutex $mutex, callable $callable): CancellationScopeInterface
     {
-        return Workflow::async(static function () use ($mutex, $callable): \Generator {
-            yield $mutex->lock();
+        $lockScope = null;
+        $callableScope = null;
+
+        $lockScope = Workflow::async(static function () use ($mutex, $callable, &$lockScope, &$callableScope): mixed {
+            $mutex->lock();
 
             try {
-                return yield $callable();
+                $suspended = false;
+                $scope = Workflow::async(static function () use ($callable, &$suspended): array {
+                    $suspensions = Awaiter::suspensionCount();
+
+                    try {
+                        return [$callable()];
+                    } finally {
+                        $suspended = Awaiter::suspensionCount() !== $suspensions;
+                    }
+                });
+
+                $outcome = null;
+                WorkflowPromise::raw($scope)->then(
+                    static function (array $value) use (&$outcome): void {
+                        $outcome = $value;
+                    },
+                    static function (\Throwable $error) use (&$outcome): void {
+                        $outcome = $error;
+                    },
+                );
+
+                if ($outcome === null) {
+                    try {
+                        $outcome = $scope->await();
+                    } catch (\Throwable $error) {
+                        $outcome = $error;
+                    }
+                } elseif (!$suspended) {
+                    if ($lockScope instanceof CancellationScopeInterface) {
+                        self::forwardCancel($lockScope, $scope);
+                    } else {
+                        $callableScope = $scope;
+                    }
+                }
+
+                if ($outcome instanceof \Throwable) {
+                    throw $outcome;
+                }
+
+                return $outcome[0] instanceof PromiseInterface ? Awaiter::await($outcome[0]) : $outcome[0];
             } finally {
                 $mutex->unlock();
             }
         });
+
+        if ($callableScope !== null) {
+            self::forwardCancel($lockScope, $callableScope);
+        }
+
+        return $lockScope;
     }
 
     /**
@@ -1264,5 +1343,17 @@ final class Workflow extends Facade
     public static function getInstance(): object
     {
         return self::getCurrentContext()->getInstance();
+    }
+
+    private static function forwardCancel(CancellationScopeInterface $from, CancellationScopeInterface $to): void
+    {
+        if ($from->isCancelled()) {
+            $to->cancel();
+            return;
+        }
+
+        $from->onCancel(static function () use ($to): void {
+            $to->cancel();
+        });
     }
 }

@@ -87,6 +87,163 @@ $response = $operatorClient->DeleteNamespace(
 > that change the behavior of the entire PHP worker.  
 > It's recommended to disable deprecated behavior.
 
+### Upgrade from `yield` to Fibers
+
+Workflow code runs in PHP Fibers. Workflow code does not use `yield`.
+A sync API suspends the workflow and returns the result. Remove `yield` from the workflow code.
+
+A plain sync call runs in sequence. The second activity starts only after the first activity completes:
+
+```php
+$first = $this->activity->first();
+$second = $this->activity->second();
+```
+
+For parallel work, use `Workflow::async()` and `Workflow::all()`:
+
+```php
+[$first, $second] = Workflow::all([
+    Workflow::async(fn() => $this->activity->first()),
+    Workflow::async(fn() => $this->activity->second()),
+]);
+```
+
+These APIs do not wait. They return a scope or a promise:
+
+- `Workflow::async()`, `Workflow::asyncDetached()`, `Workflow::runLockedAsync()` and `Saga::compensateAsync()` return a `CancellationScopeInterface`.
+- `Mutex::lockAsync()` returns a promise.
+- The `*Async()` methods of the stubs return a promise:
+  `ActivityStubInterface::executeAsync()`,
+  `ChildWorkflowStubInterface::executeAsync()`, `startAsync()`, `getExecutionAsync()`, `getResultAsync()`, `signalAsync()`,
+  `ExternalWorkflowStubInterface::signalAsync()`, `cancelAsync()`,
+  `NexusServiceStubInterface::executeAsync()`, `startAsync()` and `NexusOperationHandle::getResultAsync()`.
+- The methods of `WorkflowContextInterface` that wait return promises, for example `timer()`, `sideEffect()`, `getVersion()` and `await()`. The `Temporal\Workflow` facade waits for them.
+
+To wait for a scope or a promise, use `Workflow::await()` or `$scope->await()`.
+`Workflow::runLocked()` waits and returns the result of the callable. `Saga::compensate()` waits until the compensations complete.
+These methods returned a promise before and now wait: `ChildWorkflowStubInterface::getExecution()`, `Mutex::lock()`, `NexusServiceStubInterface::start()` and `execute()`, `NexusOperationHandle::getResult()` and `ActivityStubInterface::execute()`. Code that calls them sends its commands at a different time.
+
+#### Migration rules
+
+Replace `yield $this->helper()` with `Workflow::async(fn() => $this->helper())->await()` when the command order must stay the same as before.
+A plain call of the helper sends the commands of other scopes in a different order:
+
+```php
+// Before
+$result = yield $this->helper();
+
+// After
+$result = Workflow::async(fn() => $this->helper())->await();
+```
+
+For parallel activities, `executeAsync()` and `Workflow::all()` give the same commands as before.
+`Workflow::all([Workflow::async(...)])` adds one loop step for each scope:
+
+```php
+// Before
+[$first, $second] = yield Promise::all([
+    $this->activity->first(),
+    $this->activity->second(),
+]);
+
+// After
+$stub = Workflow::newUntypedActivityStub($options);
+[$first, $second] = Workflow::all([
+    $stub->executeAsync('First'),
+    $stub->executeAsync('Second'),
+]);
+```
+
+The typed proxies of child workflows, external workflows and activities wait for the result.
+To send a signal without a wait, or to start a child workflow and then signal it,
+use `startAsync()`, `executeAsync()` or `signalAsync()` of an untyped stub, or put the call in `Workflow::async()`:
+
+```php
+// Before
+$ext->ping(1);
+$result = $child->run();
+yield $child->unblock('unblock');
+return yield $result;
+
+// After
+Workflow::async(fn() => $ext->ping(1));
+$result = Workflow::async(fn() => $child->run());
+$child->unblock('unblock');
+return $result->await();
+```
+
+If a `Workflow::runLocked()` callable returned a promise before, return the promise of `executeAsync()`.
+The callable runs in a nested scope. The outer scope waits for a returned promise, as before. A wait inside the callable adds one loop step.
+A callable that returns without a wait unlocks the mutex at once, as a plain callable on master. A migrated generator callable that returned before its first `yield` unlocked one loop step later:
+
+```php
+// Before
+yield Workflow::runLocked($mutex, fn() => $this->activity->first());
+
+// After
+$stub = Workflow::newUntypedActivityStub($options);
+Workflow::runLocked($mutex, fn() => $stub->executeAsync('First'));
+```
+
+Do not give the results of sync calls to `Promise::all()`, `Promise::any()` or `Promise::race()`.
+The calls run in sequence before the combinator starts. Put each call in `Workflow::async()` and use `Workflow::all()`, `Workflow::any()` or `Workflow::race()`:
+
+```php
+// Before
+$winner = yield Promise::race([$this->activity->first(), $this->activity->second()]);
+
+// After
+$winner = Workflow::race([
+    Workflow::async(fn() => $this->activity->first()),
+    Workflow::async(fn() => $this->activity->second()),
+]);
+```
+
+A typed Nexus stub waits for the result, and `Workflow::async()` around it adds one loop step: to keep the winner of a race with an untyped `executeAsync()`, use `executeAsync()` of an untyped stub for each operation.
+
+Replace `yield $scope` with `$scope->await()`:
+
+```php
+// Before
+$result = yield $scope;
+
+// After
+$result = $scope->await();
+```
+
+A generator helper that you call without `yield` does not run. Remove its `\Generator` return type and its `yield` keywords:
+
+```php
+// Before
+private function helper(): \Generator
+{
+    return yield $this->activity->first();
+}
+
+// After
+private function helper(): string
+{
+    return $this->activity->first();
+}
+```
+
+A `then()`, `catch()` or `finally()` callback of a promise that the SDK returns, a `Promise::map()` mapper and a `Promise::reduce()` reducer can call an API that waits. No flag is necessary.
+The callback runs in its own Fiber, not on the main stack of the worker.
+A library promise that adopts a promise of the SDK does not pass `cancel()` to it: `Deferred::resolve()`, a library `then()` callback that returns a promise of the SDK, and `React\Promise\all()`.
+Set `FeatureFlags::$allowBlockingPromiseCallbacks = false` only for code that needs this `cancel()`.
+
+The callback runs in the cancellation scope that settles the promise. The scope that calls `then()` only owns the callback for the eviction of the workflow.
+
+For your own `Deferred` or `new Promise()`, wait in the callback of `Temporal\Promise::resolve($promise)->then(...)`.
+
+A `scoped` OpenTelemetry span in `handleUpdate` stays active while the fiber of the update is suspended.
+In `handleUpdate`, the code after `$next()` runs after the update body, as for a plain handler on master. A migrated generator handler gets the other order.
+Before its first suspension, a migrated generator handler treats errors as a plain handler on master: a signal or update handler skips an `InvalidArgumentException`, and a `TypeError` or `ReflectionException` from a workflow method is wrapped. Set `FeatureFlags::$keepHandlerBodyErrors` to keep these errors.
+
+A suspended Fiber uses about 17 KB of heap and 33 KB of RSS. A suspended generator uses about 0.8 KB.
+After a burst, the worker keeps up to 1024 idle fibers: about 17 MB of heap and 33 MB of RSS.
+Set `memory_limit` and the workflow cache size (`temporal.cache_size` in the RoadRunner config) to match.
+
 ## Testing
 
 The PHP SDK includes a toolkit for testing Workflows.

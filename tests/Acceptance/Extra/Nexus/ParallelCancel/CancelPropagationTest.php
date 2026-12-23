@@ -90,9 +90,9 @@ class CancelPropagationServiceHandler
 class CancelPropagationHandlerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_ParallelCancel_Handler')]
-    public function handle(string $input)
+    public function handle(string $input): string
     {
-        yield Workflow::timer(CarbonInterval::seconds(45));
+        Workflow::timer(CarbonInterval::seconds(45));
         return "completed:{$input}";
     }
 }
@@ -101,12 +101,12 @@ class CancelPropagationHandlerWorkflow
 class CancelPropagationCallerWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_ParallelCancel_Caller')]
-    public function run(string $endpoint)
+    public function run(string $endpoint): string
     {
-        $stub = Workflow::newNexusServiceStub(
-            CancelPropagationService::class,
+        $stub = Workflow::newUntypedNexusServiceStub(
             NexusOperationOptions::new()
                 ->withEndpoint($endpoint)
+                ->withService('CancelPropagationService')
                 ->withScheduleToCloseTimeout(CarbonInterval::seconds(60))
                 ->withCancellationType(NexusOperationCancellationType::WaitCompleted),
         );
@@ -115,19 +115,19 @@ class CancelPropagationCallerWorkflow
         $combined = null;
         $scope = Workflow::async(static function () use ($stub, &$combined, &$promises): void {
             $promises = [
-                $stub->longRunning('a'),
-                $stub->longRunning('b'),
-                $stub->longRunning('c'),
+                $stub->executeAsync('longRunning', ['a'], 'string'),
+                $stub->executeAsync('longRunning', ['b'], 'string'),
+                $stub->executeAsync('longRunning', ['c'], 'string'),
             ];
             $combined = Promise::all($promises);
         });
 
-        yield Workflow::timer(CarbonInterval::seconds(NexusWorkerOptions::PRE_CANCEL_TIMER_SECONDS));
+        Workflow::timer(CarbonInterval::seconds(NexusWorkerOptions::PRE_CANCEL_TIMER_SECONDS));
         $scope->cancel();
 
         $outcome = 'unexpected-no-failure';
         try {
-            yield $combined;
+            Workflow::await($combined);
         } catch (NexusOperationFailure $e) {
             $outcome = $e->getPrevious() instanceof CanceledFailure
                 ? 'cancelled'
@@ -138,7 +138,7 @@ class CancelPropagationCallerWorkflow
 
         foreach ($promises as $promise) {
             try {
-                yield $promise;
+                Workflow::await($promise);
             } catch (\Throwable) {
             }
         }

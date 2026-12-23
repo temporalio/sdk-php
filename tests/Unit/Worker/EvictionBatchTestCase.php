@@ -120,24 +120,24 @@ final class MutexHandoffWorkflow
     private Workflow\Mutex $mutex;
 
     #[WorkflowMethod(name: 'MutexHandoffWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
         $this->mutex = new Workflow\Mutex();
-        yield $this->mutex->lock();
-        yield Workflow::timer(1);
-        Workflow::timer(50);
+        $this->mutex->lock();
+        Workflow::timer(1);
+        Workflow::getCurrentContext()->timer(50);
         $this->mutex->unlock();
-        yield $this->mutex->lock();
+        $this->mutex->lock();
         $this->mutex->unlock();
-        yield Workflow::timer(100);
+        Workflow::timer(100);
     }
 
     #[Workflow\SignalMethod(name: 'handoff')]
-    public function handoff(): iterable
+    public function handoff(): void
     {
-        yield $this->mutex->lock();
+        $this->mutex->lock();
         $this->mutex->unlock();
-        yield $this->mutex->lock();
+        $this->mutex->lock();
         $this->mutex->unlock();
     }
 }
@@ -146,9 +146,9 @@ final class MutexHandoffWorkflow
 final class SingleTimerWorkflow
 {
     #[WorkflowMethod(name: 'SingleTimerWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
-        yield Workflow::timer(3);
+        Workflow::timer(3);
     }
 }
 
@@ -158,17 +158,17 @@ final class AwaitedCancellerWorkflow
     public static array $canceller = [];
 
     #[WorkflowMethod(name: 'AwaitedCancellerWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
         $deferred = new Deferred(static function (): void {
             self::$canceller[] = Workflow::getInfo()->execution->getRunID();
-            Workflow::timer(5)->then(static function (): void {
+            Workflow::getCurrentContext()->timer(5)->then(static function (): void {
                 self::$canceller[] = 'fulfilled';
             });
             self::$canceller[] = 'pending';
         });
 
-        yield Promise::all([$deferred->promise(), Workflow::timer(100)]);
+        Workflow::await(Promise::all([$deferred->promise(), Workflow::getCurrentContext()->timer(100)]));
     }
 }
 
@@ -176,12 +176,12 @@ final class AwaitedCancellerWorkflow
 final class TimerInFinallyWorkflow
 {
     #[WorkflowMethod(name: 'TimerInFinallyWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
         try {
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } finally {
-            Workflow::timer(1);
+            Workflow::getCurrentContext()->timer(1);
             Workflow::upsertMemo(['key' => 'value']);
         }
     }
@@ -193,16 +193,14 @@ final class HeldCancellerWorkflow
     public static array $canceller = [];
 
     #[WorkflowMethod(name: 'HeldCancellerWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
         $deferred = new Deferred(static function (): void {
             self::$canceller[] = Workflow::getInfo()->execution->getRunID();
         });
         $held = Promise::all([$deferred->promise()]);
 
-        yield Workflow::timer(100);
-
-        return $held;
+        Workflow::timer(100);
     }
 }
 
@@ -212,12 +210,12 @@ final class BatchResumeWorkflow
     public static array $events = [];
 
     #[WorkflowMethod(name: 'BatchResumeWorkflow')]
-    public function handler(): iterable
+    public function handler(): void
     {
         $deferred = new Deferred();
-        Workflow::async(static function () use ($deferred): \Generator {
+        Workflow::async(static function () use ($deferred): void {
             try {
-                yield $deferred->promise();
+                Workflow::await($deferred->promise());
                 self::$events[] = 'resumed';
             } finally {
                 self::$events[] = 'waiter';
@@ -225,10 +223,10 @@ final class BatchResumeWorkflow
         });
 
         try {
-            yield Workflow::timer(1);
+            Workflow::timer(1);
             $deferred->resolve(1);
             self::$events[] = Workflow::isReplaying() ? 'after evicted' : 'after';
-            yield Workflow::timer(100);
+            Workflow::timer(100);
         } finally {
             self::$events[] = 'main';
         }

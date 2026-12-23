@@ -11,7 +11,6 @@ declare(strict_types=1);
 
 namespace Temporal\Tests\Workflow;
 
-use React\Promise\PromiseInterface;
 use Temporal\Internal\Support\DateInterval;
 use Temporal\Workflow;
 use Temporal\Workflow\WorkflowInterface;
@@ -24,21 +23,20 @@ class AwaitsUpdateWorkflow
     private bool $exit = false;
 
     #[WorkflowMethod(name: "AwaitsUpdate.greet")]
-    public function greet()
+    public function greet(): array
     {
-        yield Workflow::await(fn() => $this->exit);
+        Workflow::await(fn() => $this->exit);
         return $this->awaits;
     }
 
     /**
      * @param non-empty-string $name
-     * @return mixed
      */
     #[Workflow\UpdateMethod(name: 'await')]
     public function add(string $name): mixed
     {
         $this->awaits[$name] ??= null;
-        yield Workflow::await(fn() => $this->awaits[$name] !== null);
+        Workflow::await(fn() => $this->awaits[$name] !== null);
         return $this->awaits[$name];
     }
 
@@ -50,7 +48,6 @@ class AwaitsUpdateWorkflow
 
     /**
      * @param non-empty-string $name
-     * @return PromiseInterface<bool>
      */
     #[Workflow\UpdateMethod(name: 'awaitWithTimeout')]
     public function addWithTimeout(string $name, string|int $timeout, mixed $value): mixed
@@ -60,7 +57,7 @@ class AwaitsUpdateWorkflow
             return $this->awaits[$name];
         }
 
-        $notTimeout = yield Workflow::awaitWithTimeout(
+        $notTimeout = Workflow::awaitWithTimeout(
             $timeout,
             fn() => $this->awaits[$name] !== null,
         );
@@ -78,13 +75,12 @@ class AwaitsUpdateWorkflow
         $value === null and throw new \InvalidArgumentException('Value must not be null');
         empty($name) and throw new \InvalidArgumentException('Name must not be empty');
         DateInterval::parse($timeout, DateInterval::FORMAT_SECONDS)->isEmpty() and throw new \InvalidArgumentException(
-            'Timeout must not be empty'
+            'Timeout must not be empty',
         );
     }
 
     /**
      * @param non-empty-string $name
-     * @return mixed
      */
     #[Workflow\UpdateMethod(name: 'resolveValue')]
     public function resolve(string $name, mixed $value): mixed
@@ -102,7 +98,6 @@ class AwaitsUpdateWorkflow
 
     /**
      * @param non-empty-string $name
-     * @return mixed
      */
     #[Workflow\QueryMethod(name: 'getValue')]
     public function get(string $name): mixed

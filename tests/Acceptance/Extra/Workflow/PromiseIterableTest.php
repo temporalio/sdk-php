@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Temporal\Tests\Acceptance\Extra\Workflow\PromiseIterable;
 
 use PHPUnit\Framework\Attributes\Test;
+use React\Promise\PromiseInterface;
 use Temporal\Activity\ActivityInterface;
 use Temporal\Activity\ActivityMethod;
 use Temporal\Activity\ActivityOptions;
@@ -101,25 +102,22 @@ class PromiseIterableTest extends TestCase
 class TestWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_PromiseIterable')]
-    public function run(string $operation, string $input)
+    public function run(string $operation, string $input): array|int
     {
-        $activity = Workflow::newActivityStub(
-            TestActivity::class,
-            ActivityOptions::new()->withStartToCloseTimeout(10),
-        );
+        $echo = echoAsync(...);
         $promises = $input === 'generator'
-            ? (static function () use ($activity): \Generator {
-                yield 'first' => $activity->echo(2);
-                yield 'second' => $activity->echo(3);
+            ? (static function () use ($echo): \Generator {
+                yield 'first' => $echo(2);
+                yield 'second' => $echo(3);
             })()
-            : new \ArrayIterator(['first' => $activity->echo(2), 'second' => $activity->echo(3)]);
+            : new \ArrayIterator(['first' => $echo(2), 'second' => $echo(3)]);
 
-        return yield match ($operation) {
+        return Workflow::await(match ($operation) {
             'all' => Promise::all($promises),
             'map' => Promise::map($promises, static fn(int $value): int => $value * 10),
             'some' => Promise::some($promises, 2),
             'reduce' => Promise::reduce($promises, static fn(int $carry, int $value): int => $carry + $value, 1),
-        };
+        });
     }
 }
 
@@ -127,17 +125,14 @@ class TestWorkflow
 class RepeatedKeysWorkflow
 {
     #[WorkflowMethod('Extra_Workflow_PromiseIterable_RepeatedKeys')]
-    public function run()
+    public function run(): array
     {
-        $activity = Workflow::newActivityStub(
-            TestActivity::class,
-            ActivityOptions::new()->withStartToCloseTimeout(10),
-        );
+        $echo = echoAsync(...);
 
-        return yield Promise::all((static function () use ($activity): \Generator {
-            yield from [$activity->echo(2)];
-            yield from [$activity->echo(3)];
-        })());
+        return Workflow::await(Promise::all((static function () use ($echo): \Generator {
+            yield from [$echo(2)];
+            yield from [$echo(3)];
+        })()));
     }
 }
 
@@ -149,4 +144,11 @@ class TestActivity
     {
         return $value;
     }
+}
+
+function echoAsync(int $value): PromiseInterface
+{
+    $activity = Workflow::newActivityStub(TestActivity::class, ActivityOptions::new()->withStartToCloseTimeout(10));
+
+    return Workflow::async(static fn(): int => $activity->echo($value));
 }

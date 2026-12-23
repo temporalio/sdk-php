@@ -58,13 +58,13 @@ class CoexistenceActivity
 class CoexistenceWorkflow
 {
     #[WorkflowMethod(name: 'Extra_Nexus_Coexistence_Wf')]
-    public function run()
+    public function run(): string
     {
         $activity = Workflow::newActivityStub(
             CoexistenceActivity::class,
             ActivityOptions::new()->withStartToCloseTimeout(10),
         );
-        return yield $activity->process('hello');
+        return $activity->process('hello');
     }
 }
 
