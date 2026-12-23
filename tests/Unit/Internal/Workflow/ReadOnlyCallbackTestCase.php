@@ -26,6 +26,7 @@ use Temporal\Internal\Workflow\WorkflowContext;
 use Temporal\Tests\Unit\Framework\WorkerFactoryMock;
 use Temporal\Worker\Logger\StderrLogger;
 use Temporal\Workflow;
+use Temporal\Tests\Unit\Framework\RestoresFeatureFlags;
 use Temporal\Worker\FeatureFlags;
 use Temporal\Workflow\HandlerUnfinishedPolicy;
 use Temporal\Workflow\QueryMethod;
@@ -35,6 +36,8 @@ use Temporal\Workflow\WorkflowMethod;
 
 final class ReadOnlyCallbackTestCase extends TestCase
 {
+    use RestoresFeatureFlags;
+
     private WorkerFactoryMock $factory;
 
     public function testAQueryHandlerCannotCreateACommand(): void
@@ -110,15 +113,11 @@ final class ReadOnlyCallbackTestCase extends TestCase
     {
         FeatureFlags::$readOnlyWorkflowCallbacks = false;
 
-        try {
-            $workflow = new ConditionSendingWorkflow();
-            $this->start($workflow);
+        $workflow = new ConditionSendingWorkflow();
+        $this->start($workflow);
 
-            self::assertNull($workflow->error);
-            self::assertGreaterThan(0, $this->factory->getQueue()->count());
-        } finally {
-            FeatureFlags::$readOnlyWorkflowCallbacks = true;
-        }
+        self::assertNull($workflow->error);
+        self::assertGreaterThan(0, $this->factory->getQueue()->count());
     }
 
     public function testAnAwaitConditionCannotCreateACommand(): void
