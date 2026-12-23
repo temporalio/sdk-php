@@ -56,11 +56,11 @@ final class CallbackFiber
     {
         $context = Facade::getCurrentContext();
 
-        if (!$context instanceof ScopeContext || $context->isReadonly() || Awaiter::forbidsCallbackFibers()) {
+        if (!$context instanceof ScopeContext || $context->isReadonly() || Awaiter::isReadOnly()) {
             return WorkflowPromise::raw($callback(...$arguments));
         }
 
-        if (self::$nested >= self::MAX_NESTED_CALLBACKS) {
+        if (self::$nested >= self::MAX_NESTED_CALLBACKS || Awaiter::forbidsCallbackFibers()) {
             return self::callInline($callback, $arguments);
         }
 

@@ -230,8 +230,9 @@ private function helper(): string
 A `then()`, `catch()` or `finally()` callback of a promise that the SDK returns can call an API that waits.
 This includes the promises of `Temporal\Promise`, the `Promise::map()` mapper and the `Promise::reduce()` reducer.
 The callback runs in its own Fiber. The promise that `then()` returns settles when the callback ends.
-A callback of a promise that you make yourself cannot wait and fails the workflow task with an `InvalidSuspendException`:
+A callback of a promise that you make yourself runs in the Fiber that settles the promise or calls `then()`:
 your own `Deferred`, `new Promise()` and its resolver or canceller, and the functions of `React\Promise`.
+If this callback calls an API that waits, the call that runs the callback waits too, for example `then()` or `Deferred::resolve()`.
 
 A `scoped` OpenTelemetry span in `handleUpdate` stays active while the fiber of the update is suspended.
 In `handleUpdate`, the code after `$next()` runs after the update body, as for a plain handler on master. A migrated generator handler gets the other order.

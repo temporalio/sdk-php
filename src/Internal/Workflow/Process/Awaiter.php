@@ -25,7 +25,6 @@ use Temporal\Workflow;
  */
 final class Awaiter
 {
-    private const CALLBACK_SEARCH_DEPTH = 16;
     private const READ_ONLY = -1;
     private const INLINE_CALLBACK = -2;
 
@@ -108,14 +107,6 @@ final class Awaiter
     public static function assertManaged(): void
     {
         self::assertManagedFiber();
-
-        if (self::isInsidePromiseCallback()) {
-            self::panic(new InvalidSuspendException(
-                'Temporal workflow APIs that suspend execution cannot be called inside a promise callback. '
-                . 'Use an API that returns a promise, for example an *Async method, '
-                . 'or start the code that must wait with Workflow::async().',
-            ));
-        }
     }
 
     public static function isManaged(): bool
@@ -140,12 +131,13 @@ final class Awaiter
         self::$running[] = self::INLINE_CALLBACK;
     }
 
+    public static function isReadOnly(): bool
+    {
+        return \end(self::$running) === self::READ_ONLY;
+    }
+
     public static function forbidsCallbackFibers(): bool
     {
-        if (\end(self::$running) === self::READ_ONLY) {
-            return true;
-        }
-
         if (self::$cancelling === [] || \end(self::$cancellingDepths) !== \count(self::$running)) {
             return false;
         }
@@ -349,34 +341,5 @@ final class Awaiter
         if ($context instanceof WorkflowContext) {
             $context->assertOutsideReadOnlyCallback();
         }
-    }
-
-    private static function isInsidePromiseCallback(): bool
-    {
-        $frames = \debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS, self::CALLBACK_SEARCH_DEPTH);
-        $found = self::findPromiseCallback($frames);
-
-        if ($found === null && \count($frames) === self::CALLBACK_SEARCH_DEPTH) {
-            $found = self::findPromiseCallback(\debug_backtrace(\DEBUG_BACKTRACE_IGNORE_ARGS));
-        }
-
-        return $found ?? false;
-    }
-
-    private static function findPromiseCallback(array $frames): ?bool
-    {
-        foreach ($frames as $frame) {
-            $class = $frame['class'] ?? '';
-
-            if ($class === \Fiber::class) {
-                return false;
-            }
-
-            if (\str_starts_with($class, 'React\\Promise\\')) {
-                return true;
-            }
-        }
-
-        return null;
     }
 }

@@ -40,7 +40,6 @@ use Temporal\Workflow;
 use Temporal\Workflow\AwaitOptions;
 use Temporal\Workflow\Mutex;
 
-use function React\Promise\resolve;
 
 final class ScopeFiberRuntimeGuardTestCase extends TestCase
 {
@@ -256,7 +255,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         self::assertSame('Attempt to send request to cancelled scope', $this->rootFailure?->getMessage());
     }
 
-    public function testBlockingCallbackOfAPromiseThatAnotherFiberResolvesPanicsTheTask(): void
+    public function testBlockingCallbackOfARawPromiseWaitsInTheFiberThatResolvesIt(): void
     {
         $this->startRoot(static function (): void {
             $gate = new Deferred();
@@ -265,19 +264,7 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         });
         $this->flush();
 
-        self::assertSame([['Panic', InvalidSuspendException::class, self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
-    }
-
-    public function testBlockingCallbackPanicsTheTaskWhenTheResolverScopeIsCancelled(): void
-    {
-        $this->startRoot(static function (): void {
-            $gate = new Deferred();
-            $gate->promise()->then(static fn() => Workflow::timer(3));
-            Workflow::async(static fn() => $gate->resolve(null))->cancel();
-        });
-        $this->flush();
-
-        self::assertSame([['Panic', InvalidSuspendException::class, self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
+        self::assertSame([['NewTimer', 3000]], \array_values($this->drainRequests()));
     }
 
     public function testBlockingCallbackOfAMutexThatAnotherFiberUnlocksRuns(): void
@@ -322,19 +309,6 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         $this->flush();
 
         self::assertSame([['Panic', self::UNMANAGED_SUSPENSION]], \array_values($this->drainRequests()));
-    }
-
-    public function testBlockingCallbackOfARawPromiseDeepInHelpersPanicsTheTask(): void
-    {
-        $this->startRoot(static function (): void {
-            $mutex = new Mutex();
-            $mutex->lock();
-            resolve(1)->then(static fn() => self::lockInHelpers($mutex, 20));
-            $mutex->unlock();
-        });
-        $this->flush();
-
-        self::assertSame([['Panic', InvalidSuspendException::class, self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
     }
 
     public function testBlockingCallbacksOfAnActivityRunWhileTheWorkflowContinues(): void
@@ -868,25 +842,15 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         self::assertSame([['NewTimer', 3000]], \array_values($this->drainRequests()));
     }
 
-    public function testBlockingCallbackOfASettledPromisePanicsTheTask(): void
+    public function testBlockingCallbackOfARawSettledPromiseWaitsInItsFiber(): void
     {
         $this->startRoot(static function (): void {
             \React\Promise\resolve(null)->then(static fn() => Workflow::timer(3));
+            Workflow::timer(4);
         });
         $this->flush();
 
-        self::assertSame([['Panic', InvalidSuspendException::class, self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
-    }
-
-    public function testScopeAwaitInACallbackPanicsTheTask(): void
-    {
-        $this->startRoot(static function (): void {
-            $scope = Workflow::async(static fn() => Workflow::await(static fn(): bool => false));
-            \React\Promise\resolve(null)->then(static fn() => $scope->await());
-        });
-        $this->flush();
-
-        self::assertSame([['Panic', InvalidSuspendException::class, self::CALLBACK_SUSPENSION]], $this->queuedCommandsWithFailures());
+        self::assertSame([['NewTimer', 3000]], \array_values($this->drainRequests()));
     }
 
     #[DataProvider('readOnlyCallbacksProvider')]
@@ -947,16 +911,6 @@ final class ScopeFiberRuntimeGuardTestCase extends TestCase
         FeatureFlags::$propagateCancellationToNewScopes = $this->propagateCancellationBackup;
         FeatureFlags::$isolateScopeContexts = false;
         Workflow::setCurrentContext(null);
-    }
-
-    private static function lockInHelpers(Mutex $mutex, int $depth): void
-    {
-        if ($depth === 0) {
-            $mutex->lock();
-            return;
-        }
-
-        self::lockInHelpers($mutex, $depth - 1);
     }
 
     private function startRoot(callable $handler): void
