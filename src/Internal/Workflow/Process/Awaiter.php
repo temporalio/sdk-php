@@ -38,7 +38,7 @@ final class Awaiter
     /** @var \WeakMap<\Fiber, int>|null */
     private static ?\WeakMap $suspensions = null;
 
-    /** @var \WeakMap<\Fiber, list<\Closure>>|null */
+    /** @var \WeakMap<\Fiber, list<array{\Closure, mixed}>>|null */
     private static ?\WeakMap $errorHandlers = null;
 
     /** @var \WeakMap<\Closure, bool>|null */
@@ -175,11 +175,11 @@ final class Awaiter
         self::$suspensions[$fiber] = (isset(self::$suspensions[$fiber]) ? (int) self::$suspensions[$fiber] : 0) + 1;
 
         if (self::$errorHandlers !== null && isset(self::$errorHandlers[$fiber])) {
-            /** @var list<\Closure> $handlers */
+            /** @var list<array{\Closure, mixed}> $handlers */
             $handlers = self::$errorHandlers[$fiber] ?? [];
-            unset(self::$errorHandlers[$fiber]);
-            foreach ($handlers as $handler) {
-                self::markErrorHandlerStale($handler);
+            self::$errorHandlers[$fiber] = [];
+            foreach ($handlers as [$handler, $previous]) {
+                self::markErrorHandlerStale($handler, $previous);
             }
         }
 
@@ -209,33 +209,29 @@ final class Awaiter
         }
     }
 
-    public static function setErrorHandlerUntilSuspension(\Closure $handler, mixed $previous): void
+    public static function setErrorHandlerUntilSuspension(\Closure $handler): mixed
     {
-        \set_error_handler($handler);
+        $previous = \set_error_handler($handler);
 
         $fiber = \Fiber::getCurrent();
         if ($fiber === null || !self::isManaged()) {
-            return;
+            return $previous;
         }
 
         if (self::$errorHandlers === null) {
-            /** @var \WeakMap<\Fiber, list<\Closure>> $handlers */
+            /** @var \WeakMap<\Fiber, list<array{\Closure, mixed}>> $handlers */
             $handlers = new \WeakMap();
             self::$errorHandlers = $handlers;
         }
 
-        /** @var list<\Closure> $handlers */
-        $handlers = self::$errorHandlers[$fiber] ?? [];
-        $handlers[] = $handler;
-        self::$errorHandlers[$fiber] = $handlers;
-
-        if (self::$previousErrorHandlers === null) {
-            /** @var \WeakMap<\Closure, mixed> $previousHandlers */
-            $previousHandlers = new \WeakMap();
-            self::$previousErrorHandlers = $previousHandlers;
+        if (!isset(self::$errorHandlers[$fiber])) {
+            self::$errorHandlers[$fiber] = [];
         }
 
-        self::$previousErrorHandlers[$handler] = $previous;
+        /** @psalm-suppress InvalidArgument */
+        self::$errorHandlers[$fiber][] = [$handler, $previous];
+
+        return $previous;
     }
 
     public static function restoreErrorHandlerBeforeSuspension(): void
@@ -246,20 +242,13 @@ final class Awaiter
             return;
         }
 
-        if (self::$errorHandlers === null || !isset(self::$errorHandlers[$fiber])) {
+        if (self::$errorHandlers === null || (self::$errorHandlers[$fiber] ?? []) === []) {
             self::popStaleErrorHandlers();
             return;
         }
 
-        /** @var list<\Closure> $handlers */
-        $handlers = self::$errorHandlers[$fiber] ?? [];
-        \array_pop($handlers);
-        if ($handlers === []) {
-            unset(self::$errorHandlers[$fiber]);
-        } else {
-            self::$errorHandlers[$fiber] = $handlers;
-        }
-
+        /** @psalm-suppress PossiblyNullArgument */
+        \array_pop(self::$errorHandlers[$fiber]);
         \restore_error_handler();
     }
 
@@ -271,7 +260,7 @@ final class Awaiter
         return $handler;
     }
 
-    private static function markErrorHandlerStale(\Closure $handler): void
+    private static function markErrorHandlerStale(\Closure $handler, mixed $previous): void
     {
         if (self::$staleErrorHandlers === null) {
             /** @var \WeakMap<\Closure, bool> $handlers */
@@ -279,7 +268,14 @@ final class Awaiter
             self::$staleErrorHandlers = $handlers;
         }
 
+        if (self::$previousErrorHandlers === null) {
+            /** @var \WeakMap<\Closure, mixed> $previousHandlers */
+            $previousHandlers = new \WeakMap();
+            self::$previousErrorHandlers = $previousHandlers;
+        }
+
         self::$staleErrorHandlers[$handler] = true;
+        self::$previousErrorHandlers[$handler] = $previous;
     }
 
     private static function assertManagedFiber(): void
