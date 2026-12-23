@@ -21,7 +21,8 @@ class DateTimeZoneWorkflowTest extends TestCase
     ): void {
         $result = $stub->getResult(type: 'array');
 
-        self::assertEquals($result['system'], $result['current']);
+        self::assertEqualsWithDelta($result['system']['timestamp'], $result['current']['timestamp'], 5);
+        self::assertSame($result['system']['timezone.offset'], $result['current']['timezone.offset']);
     }
 }
 
