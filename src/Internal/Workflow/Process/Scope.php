@@ -166,7 +166,8 @@ class Scope implements CancellationScopeInterface, Destroyable
         );
 
         // Create a coroutine generator
-        $this->coroutine = $this->callSignalOrUpdateHandler($handler, $input->arguments);
+        $this->coroutine = DeferredGenerator::fromHandler($handler(...), $input->arguments)
+            ->catch($this->onException(...));
         $this->next();
     }
 
@@ -184,7 +185,7 @@ class Scope implements CancellationScopeInterface, Destroyable
         );
 
         // Create a coroutine generator
-        $this->coroutine = $this->callSignalOrUpdateHandler($handler, $values);
+        $this->coroutine = $this->callSignalHandler($handler, $values);
         $this->next();
     }
 
@@ -395,11 +396,11 @@ class Scope implements CancellationScopeInterface, Destroyable
     }
 
     /**
-     * Call a Signal or Update method. In this case deserialization errors are skipped.
+     * Call a Signal method. In this case deserialization errors are skipped.
      *
      * @param callable(ValuesInterface): mixed $handler
      */
-    protected function callSignalOrUpdateHandler(callable $handler, ValuesInterface $values): DeferredGenerator
+    protected function callSignalHandler(callable $handler, ValuesInterface $values): DeferredGenerator
     {
         return DeferredGenerator::fromHandler(static function (ValuesInterface $values) use ($handler): mixed {
             try {
