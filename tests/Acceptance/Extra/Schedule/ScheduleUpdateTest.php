@@ -6,12 +6,16 @@ namespace Temporal\Tests\Acceptance\Extra\Schedule\ScheduleUpdate;
 
 use PHPUnit\Framework\Attributes\Test;
 use Temporal\Client\Schedule\Action\StartWorkflowAction;
+use Temporal\Client\Schedule\Policy\SchedulePolicies;
 use Temporal\Client\Schedule\Schedule;
 use Temporal\Client\Schedule\ScheduleOptions;
 use Temporal\Client\Schedule\Spec\ScheduleSpec;
 use Temporal\Client\Schedule\Update\ScheduleUpdate;
 use Temporal\Client\Schedule\Update\ScheduleUpdateInput;
 use Temporal\Client\ScheduleClientInterface;
+use Temporal\Common\Priority;
+use Temporal\Common\Versioning\VersioningOverride;
+use Temporal\Common\Versioning\WorkerDeploymentVersion;
 use Temporal\DataConverter\EncodedCollection;
 use Temporal\Tests\Acceptance\App\TestCase;
 
@@ -167,6 +171,47 @@ class ScheduleUpdateTest extends TestCase
             self::assertTrue($description->schedule->state->paused);
             self::assertEquals(2, $description->searchAttributes->count());
             self::assertSame('bar', $description->searchAttributes->getValue('foo'));
+        } finally {
+            $handle->delete();
+        }
+    }
+
+    #[Test]
+    public function updateKeepsPriorityVersioningOverrideAndWorkflowIdPolicy(
+        ScheduleClientInterface $client,
+    ): void {
+        $handle = $client->createSchedule(
+            Schedule::new()
+                ->withAction(
+                    StartWorkflowAction::new('TestWorkflow')
+                        ->withPriority(Priority::new(2)->withFairnessKey('tenant')->withFairnessWeight(3.5))
+                        ->withVersioningOverride(
+                            VersioningOverride::oneTime(WorkerDeploymentVersion::new('deployment', 'build.1')),
+                        ),
+                )->withSpec(
+                    ScheduleSpec::new()
+                        ->withStartTime('+1 hour'),
+                )->withPolicies(
+                    SchedulePolicies::new()
+                        ->withKeepOriginalWorkflowId(),
+                ),
+        );
+
+        try {
+            $handle->update(static fn(ScheduleUpdateInput $input): ScheduleUpdate => ScheduleUpdate::new(
+                $input->description->schedule->withState($input->description->schedule->state->withNotes('updated')),
+            ));
+
+            $schedule = $handle->describe()->schedule;
+            self::assertSame('updated', $schedule->state->notes);
+            self::assertTrue($schedule->policies->keepOriginalWorkflowId);
+            self::assertInstanceOf(StartWorkflowAction::class, $schedule->action);
+            self::assertSame(2, $schedule->action->priority?->priorityKey);
+            self::assertSame('tenant', $schedule->action->priority->fairnessKey);
+            self::assertSame(3.5, $schedule->action->priority->fairnessWeight);
+            self::assertTrue($schedule->action->versioningOverride?->oneTime);
+            self::assertSame('deployment', $schedule->action->versioningOverride->version?->deploymentName);
+            self::assertSame('build.1', $schedule->action->versioningOverride->version->buildId);
         } finally {
             $handle->delete();
         }

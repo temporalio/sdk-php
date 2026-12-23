@@ -48,11 +48,15 @@ final class SchedulePolicies
     #[Marshal(name: 'pause_on_failure')]
     public readonly bool $pauseOnFailure;
 
+    #[Marshal(name: 'keep_original_workflow_id')]
+    public readonly bool $keepOriginalWorkflowId;
+
     private function __construct()
     {
         $this->overlapPolicy = ScheduleOverlapPolicy::Unspecified;
         $this->catchupWindow = new \DateInterval('PT60S');
         $this->pauseOnFailure = false;
+        $this->keepOriginalWorkflowId = false;
     }
 
     public static function new(): self
@@ -98,5 +102,10 @@ final class SchedulePolicies
     public function withPauseOnFailure(bool $pauseOnFailure = true): self
     {
         return $this->cloneWith('pauseOnFailure', $pauseOnFailure);
+    }
+
+    public function withKeepOriginalWorkflowId(bool $keepOriginalWorkflowId = true): self
+    {
+        return $this->cloneWith('keepOriginalWorkflowId', $keepOriginalWorkflowId);
     }
 }
