@@ -121,7 +121,7 @@ pub fn plain_events(events: &[Value]) -> Vec<Value> {
         result
     };
 
-    events.iter().map(event).collect()
+    events.iter().filter(|event| event["event"] != "choice").map(event).collect()
 }
 
 pub fn only(value: &Value) -> &Value {

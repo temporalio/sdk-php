@@ -6,8 +6,16 @@ namespace Acme\Builder;
 
 use Temporal\Internal\Workflow\ChildWorkflowProxy;
 
+/**
+ * @method self withWorkflowId(string $id)
+ */
 final class ChildBuilder
 {
+    public function __call(string $name, array $arguments): self
+    {
+        return $this;
+    }
+
     /**
      * @template T of object
      * @param class-string<T> $class

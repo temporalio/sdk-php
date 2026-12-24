@@ -1,7 +1,9 @@
 use crate::ast::{At, Expr, Node, Operator};
 use crate::error::{Error, Result, caught};
-use crate::lost::lost_messages;
+use crate::lost::{lost_messages, message_methods};
 use crate::project::{Project, ProjectIndex, extends_itself, is_built_in_function};
+use crate::sdk::accept_sdk;
+use crate::stale::stale_locks;
 use mago_allocator::LocalArena;
 use mago_database::file::File;
 use mago_names::ResolvedNames;
@@ -15,6 +17,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+
+mod process_end;
+mod unbound_handler;
 
 const WORKFLOW: &str = "Temporal\\Workflow";
 const WORKFLOW_METHOD: &str = "Temporal\\Workflow\\WorkflowMethod";
@@ -677,6 +682,7 @@ enum Call {
     Function { given: Supplied, name: String, fallback: Option<String>, callbacks: Vec<Call>, writes: Vec<Hit>, reason: Option<&'static str>, place: Place },
     External { class: String, hit: Hit },
     Promise { stub: Option<String>, hit: Hit },
+    Handler(unbound_handler::Callback),
     Method { given: Supplied, receiver: Receiver, name: MethodName },
 }
 
@@ -776,7 +782,7 @@ pub fn lint_project(directory: &Path) -> Result<(Vec<ClassFinding>, Vec<Unreadab
             Err(error) => {
                 let line = match refused_at {
                     Some(line) => line,
-                    None => project.class(&class)?.line,
+                    None => project.class(&class).map_or(1, |class| class.line),
                 };
                 let message = format!("{}.", error.to_string().trim_end_matches('.'));
                 unreadable.push(Unreadable { file: file.to_string_lossy().into_owned(), line, message });
@@ -790,6 +796,7 @@ pub fn lint_project(directory: &Path) -> Result<(Vec<ClassFinding>, Vec<Unreadab
 pub fn lint(directory: &Path, workflow: &str) -> Result<Vec<Finding>> {
     let project = Project::open(directory)?;
     project.declared_once(workflow)?;
+    accept_sdk(&project)?;
     let mut index = Index { project: &project, directory, units: HashMap::new(), members: HashMap::new(), functions: HashMap::new(), parsed: HashSet::new() };
     index.read_function_files()?;
     let mut queue = VecDeque::new();
@@ -874,6 +881,11 @@ pub fn lint(directory: &Path, workflow: &str) -> Result<Vec<Finding>> {
                         hits.push((hit.place, hit.construct.clone(), hit.reason));
                     }
                 }
+                Call::Handler(callback) => {
+                    if let Some(hit) = unbound_handler::unbound(&mut index, workflow, receiver.as_deref(), body.owner.as_deref(), callback)? {
+                        hits.push((hit.place, hit.construct, hit.reason));
+                    }
+                }
                 Call::Method { given, receiver: kind, name } => {
                     let resolved;
                     let name = match name {
@@ -919,7 +931,15 @@ pub fn lint(directory: &Path, workflow: &str) -> Result<Vec<Finding>> {
             queue.push_back((receiver, target, next, given.clone()));
         }
     }
-    findings.extend(caught(|| lost_messages(&project, directory, workflow)).unwrap_or_default());
+    let unsafe_data = caught(|| {
+        let handlers = message_methods(&project, workflow)?;
+        Ok([lost_messages(&project, workflow, &handlers)?, stale_locks(&project, workflow, &handlers)?].concat())
+    });
+    for finding in unsafe_data.unwrap_or_default() {
+        let source = std::fs::read(directory.join(&finding.file))?;
+        let line = source[..finding.start as usize].rsplit(|&byte| byte == b'\n').next().unwrap_or_default();
+        findings.push(Finding { column: line.len() as u32 + 1, ..finding });
+    }
 
     Ok(findings)
 }
@@ -966,7 +986,7 @@ impl Index<'_> {
     fn unit(&mut self, name: &str) -> Result<Option<Rc<Unit>>> {
         let key = name.to_ascii_lowercase();
         if !self.units.contains_key(&key)
-            && let Some(path) = self.project.own_path(name)
+            && let Some(path) = self.project.own_path(name)?
         {
             self.read(&path)?;
         }
@@ -980,7 +1000,7 @@ impl Index<'_> {
         }
         let key = name.to_ascii_lowercase();
         if !self.members.contains_key(&key)
-            && let Some(path) = self.project.path(name)
+            && let Some(path) = self.project.path(name)?
         {
             let shown = path.strip_prefix(self.directory).unwrap_or(&path).display().to_string();
             for unit in parse(&self.project.index(), &path, &shown)?.units {
@@ -992,10 +1012,14 @@ impl Index<'_> {
     }
 
     fn lineage(&mut self, name: &str) -> Result<Vec<Rc<Unit>>> {
+        self.ancestors(name, Self::unit)
+    }
+
+    fn ancestors(&mut self, name: &str, find: fn(&mut Self, &str) -> Result<Option<Rc<Unit>>>) -> Result<Vec<Rc<Unit>>> {
         let mut result: Vec<Rc<Unit>> = vec![];
         let mut queue = VecDeque::from([name.to_string()]);
         while let Some(name) = queue.pop_front() {
-            if let Some(unit) = self.unit(&name)?.filter(|unit| !result.iter().any(|other| Rc::ptr_eq(other, unit))) {
+            if let Some(unit) = find(self, &name)?.filter(|unit| !result.iter().any(|other| Rc::ptr_eq(other, unit))) {
                 queue.extend(unit.traits.iter().chain(&unit.parent).chain(&unit.interfaces).cloned());
                 result.push(unit);
             }
@@ -1011,7 +1035,7 @@ impl Index<'_> {
         let mut names = vec![CONSTRUCTOR.to_string()];
         let mut seen = HashSet::from([CONSTRUCTOR.to_ascii_lowercase()]);
         let mut has_workflow_method = false;
-        for unit in self.lineage(workflow)? {
+        for unit in self.ancestors(workflow, Self::member)? {
             for method in &unit.methods {
                 let handler = method.attributes.iter().filter(|attribute| HANDLERS.contains(&attribute.as_str()));
                 let handler: Vec<_> = handler.collect();
@@ -1671,6 +1695,11 @@ impl<'a> Scan<'a> {
         {
             let hit = Hit { construct: format!("{class}::{method}()"), reason, place: self.place(site) };
             found.calls.push(Call::External { class: class.clone(), hit });
+        }
+        if let (Receiver::Class(class), MethodName::Known(method)) = (&receiver, &method)
+            && class.eq_ignore_ascii_case(WORKFLOW)
+        {
+            found.calls.extend(unbound_handler::callbacks(self, method, list, found).into_iter().map(Call::Handler));
         }
         found.calls.push(Call::Method { given: Supplied::from_list(list), receiver, name: method });
     }
@@ -2558,6 +2587,14 @@ impl<'ast, 'arena> Walker<'ast, 'arena, Found<'arena>> for Scan<'_> {
             self.as_string(value, found);
         }
         self.hit(echo, "echo".into(), OUTPUT, found);
+    }
+
+    fn walk_in_exit_construct(&self, exit: &'ast cst::ExitConstruct<'arena>, found: &mut Found<'arena>) {
+        self.hit(exit, "exit".into(), process_end::REASON, found);
+    }
+
+    fn walk_in_die_construct(&self, die: &'ast cst::DieConstruct<'arena>, found: &mut Found<'arena>) {
+        self.hit(die, "die".into(), process_end::REASON, found);
     }
 
     fn walk_in_print_construct(&self, print: &'ast cst::PrintConstruct<'arena>, found: &mut Found<'arena>) {

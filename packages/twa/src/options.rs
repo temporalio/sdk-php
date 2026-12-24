@@ -1,3 +1,6 @@
+use crate::api::failures::Questions;
+use crate::api::given::Given;
+use crate::breadth::Breadth;
 use crate::error::{Error, Result, nested_json};
 use crate::rules::Rule;
 use crate::tla;
@@ -36,7 +39,7 @@ impl Arguments {
 pub struct Case {
     pub arguments: Option<Vec<String>>,
     pub results: IndexMap<String, Vec<Value>>,
-    pub failures: IndexMap<String, Vec<String>>,
+    pub failures: IndexMap<String, Vec<Given>>,
     pub signals: IndexMap<String, Vec<Vec<Value>>>,
     pub updates: IndexMap<String, Vec<Vec<Value>>>,
     pub cancellable: Option<bool>,
@@ -70,7 +73,7 @@ impl Case {
                 Arguments::Named(tuples.iter().filter(|(name, _)| names.contains(name)).map(|(name, arguments)| (name.clone(), arguments.clone())).collect());
         }
         if let Some(value) = subset(&self.failures, &world.failures, &mut case.failures) {
-            return refusal(format!("adds the failure {} of {}", value.1, value.0));
+            return refusal(format!("adds the failure {} of {}", value.1.label(), value.0));
         }
         if let Some((name, value)) = subset(&self.results, &world.results, &mut case.results) {
             return refusal(format!("adds the result {} of {name}", serde_json::to_string(value).unwrap_or_default()));
@@ -183,7 +186,7 @@ pub struct ModelOptions {
     #[serde(skip)]
     pub(crate) arguments_omitted: bool,
     pub results: IndexMap<String, Vec<Value>>,
-    pub failures: IndexMap<String, Vec<String>>,
+    pub failures: IndexMap<String, Vec<Given>>,
     pub signals: IndexMap<String, Vec<Vec<Value>>>,
     pub updates: IndexMap<String, Vec<Vec<Value>>>,
     pub max_messages: usize,
@@ -211,7 +214,11 @@ pub struct ModelOptions {
     #[serde(skip)]
     pub(crate) cache: Option<PathBuf>,
     #[serde(skip)]
-    pub(crate) small_world: bool,
+    pub(crate) breadth: Breadth,
+    #[serde(skip)]
+    pub(crate) known_messages: bool,
+    #[serde(skip)]
+    pub(crate) questions: Questions,
     #[serde(skip)]
     pub(crate) minimum_versions: Option<String>,
     #[serde(skip)]
@@ -231,7 +238,11 @@ const LARGEST_MEMORY: u64 = 1048576;
 const OPTIONS: &[(&str, Form, &str)] = &[
     ("arguments", Form::Text("be a list of arguments or an object with at least one named list"), r#"{"small": [1]}"#),
     ("results", Form::Text("map each operation name to a list of results"), r#"{"pay": [true, false]}"#),
-    ("failures", Form::Text("map each operation name to a list of failure messages"), r#"{"pay": ["closed"]}"#),
+    (
+        "failures",
+        Form::Text("map each operation name to a list of failures. Each failure is a message or an object with class, message, type or nonRetryable"),
+        r#"{"pay": ["closed"]}"#,
+    ),
     ("signals", Form::Text("map each signal name to a list of deliveries. Each delivery is a list of arguments"), r#"{"addName": [["Anna"]]}"#),
     ("updates", Form::Text("map each update name to a list of deliveries. Each delivery is a list of arguments"), r#"{"add": [[1]]}"#),
     ("maxMessages", Form::Integer(0, LARGEST_COUNT, ""), "2"),
@@ -448,7 +459,9 @@ impl Default for ModelOptions {
             without_sampling: false,
             parallel_checks: 0,
             cache: None,
-            small_world: false,
+            known_messages: false,
+            breadth: Breadth::Wide,
+            questions: Questions::default(),
             minimum_versions: None,
             only_checks: None,
             matcher_keys: false,

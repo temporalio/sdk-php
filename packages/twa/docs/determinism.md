@@ -61,6 +61,8 @@ The check also examines workflows that the converter refuses.
 | Reason | Constructs |
 |---|---|
 | Replay can change the workflow result or its actions. | `Workflow::isReplaying()` selects a branch that sends a request, yields a promise, writes a property, returns or throws. The value is an argument, a property, a result or the condition of a loop. |
+| The SDK cannot bind a method of another object or of a parent class to the workflow, so each message fails. | `Workflow::registerSignal()`, `registerUpdate()` and `registerQuery()` with a method that the class of the workflow does not declare, also for the validator. A dynamic handler has no finding, because the SDK calls it without a bind. |
+| It stops the PHP process of the worker, so the workflow task fails each time and the workflow does not go on. | `exit` and `die` |
 | `random value` | PHP random functions, random engines without a seed, `password_hash`, `uniqid`, Sodium and OpenSSL random generation, UUID and ULID generators |
 | `wall clock`, `blocking sleep` | Current time, dates without fixed input, partial date formats, Carbon makers, `IntlCalendar` and PHP sleep functions |
 | `process`, `environment`, `shared state` | Process control, POSIX calls, worker memory, resource usage, host information, environment variables, locale and configuration |
@@ -88,9 +90,32 @@ An answer that arrives while `ask` runs is lost, and the workflow waits for ever
   empty array to a property of `$this` when all of these are true: a signal method or an update method also writes the
   property, no code read the property after the last `yield`, and the next `yield` waits for the property with
   `Workflow::await()` or `Workflow::awaitWithTimeout()`.
+- It gives no finding when each write of the message methods puts the same constant into the property, for example `true`.
 - It gives no finding when the message methods read a different property that the workflow writes after the last `yield`,
   because such a property can close the workflow for messages during that `yield`.
 - It does not examine a class that the converter cannot read.
+
+### Data that the workflow reads before a lock
+
+`lint` finds a value or a condition that the code computes before a lock and that the locked code makes old. The reason is
+`The code reads the data before it gets the lock, and the locked code changes the data. A different call can change the data between.`
+
+```php
+$removed = $this->units - $units;
+yield Workflow::runLocked($this->mutex, function () use ($removed, $units) {
+    yield $this->payments->refund($removed);
+    $this->units = $units;
+});
+```
+
+Two updates that arrive together compute `$removed` from the same `$this->units`, and the second refund is too large.
+Compute the value in the locked code.
+
+- The check knows `Workflow::runLocked()` with a closure, and `$mutex->lock()` with an `$mutex->unlock()` after it.
+- It reports a variable that the locked code uses, and a condition of an `if` that guards the lock, when they read data of `$this`
+  that the locked code writes. A call of a method of the class that can throw is such a condition too. It follows the methods of the class and the variables that hold an object of `$this`.
+- It gives no finding when the locked code reads the data again before the write, when the code writes the data between the
+  read and the lock, or when no signal or update method can run the code or write the data.
 
 ### Keep replay deterministic
 
@@ -109,6 +134,8 @@ yield `Promise::all()`.
 
 - `Workflow::async()`, `Workflow::asyncDetached()` and `Workflow::continueAsNew()` are permitted. Use
   `Workflow::async()` for an operation that runs beside the workflow.
+- An open timer has no effect after the end of the run, so `StandardNoOpenOperationAtTheEnd` permits it. Only this check
+  reports a timer that no code waits for.
 - The check does not find a promise that a second assignment to the same variable replaces.
 - It does not find a promise that a method returns to a caller that ignores it.
 - It assumes that a workflow method is a generator. A fork of the SDK where a call waits without `yield` gets findings
@@ -152,7 +179,8 @@ A name-based UUID, a seeded engine and a hash of data already in memory do not r
 - The function names follow the namespace rules of PHP. A function of the project with the same short name, for example
   `App\time()`, is not the built-in function. The check knows the functions in the files of the examined classes and in
   the `files` of the `autoload` and `autoload-dev` sections of `composer.json`.
-- The check finds a class at its PSR-4 path or in a file that `classmap` or `files` of `composer.json` lists, as `check` does.
+- The check finds a class at its PSR-4 path or in a file that `classmap` or `files` of `composer.json` lists, or in a
+  [file outside the autoload](usage.md#classes-outside-the-autoload), as `check` does.
 
 The check does not see:
 

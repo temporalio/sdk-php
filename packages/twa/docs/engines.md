@@ -38,6 +38,7 @@ A refusal of the converter names the file and the line. Then one more sentence t
 | A PHP construct that the converter does not know | `To check this code, give the option "engine": "run".` |
 | A missing or wrong value in `arguments`, `signals`, `updates`, `results` or `failures` | `Give the option ...` with the option and its JSON shape, for example `"arguments" with a value for $x, for example "arguments": [<value>]` |
 | A value without a declared type, an array without a declared item type, an activity ID that a foreign builder makes | `Write ... in its place, because the tool reads that construct.` with the construct, for example `an activity stub from Workflow::newActivityStub()` |
+| A class that PHP cannot load: a method with `yield` and a return type such as `void`, or a parameter type that is different from the type in the interface | `Declare the return type \Generator.` or `Declare the same parameter type, or import the class with use.` |
 | A call on a class or `new` of a class that has no source in the project, with an argument that is not data | `Run composer install so that vendor/composer/installed.json lists its package, or add its source to autoload in composer.json.` |
 | `new` of a `Temporal\` class in a project without the Temporal PHP SDK in `vendor` | `Run composer install in the project directory, so that vendor contains the package temporal/sdk.` The reason is `The project has no Temporal PHP SDK, so the class <class> does not exist` |
 | A call on the result of a method that returns a class with no source in the project | The same `Run composer install ...` sentence. |
@@ -72,6 +73,8 @@ The run engine:
   `The PHP worker of the tool needs temporal/sdk 2.22 or later, but the project has no temporal/sdk or an older one. Install the version of temporal/sdk that this package belongs to.`
   `test --run` gives this text as the error of each test that needs the run engine. The model engine does not load the
   SDK of the project. Its semantics are those of `temporal/sdk` 2.22 for each project.
+  The tool refuses a project whose `temporal/sdk` gives the result of an activity call and not a promise, for example a
+  fork that waits in the call: `The temporal/sdk of the project gives the result of an activity call and not a promise. The tool has the rules of the official temporal/sdk, where the call gives a promise. Install the official temporal/sdk.`
 - loads the project with the `vendor/autoload.php` of the project. The worker script is in `php/worker`. The binary
   contains a copy of it and writes the copy into a temporary directory. When the autoloader does not find the workflow
   class, the run stops with `The autoloader of the project does not find the class <class>. Check the autoload paths in composer.json.`
@@ -149,7 +152,7 @@ The two engines give a Nexus operation the same replies:
 - An asynchronous start gives a handle with the token `token-<id>`. The result or the failure comes later.
 - A synchronous start gives a handle with the token `null`. The result comes in the same workflow task.
 - A failed start gives the start and the operation the same `NexusOperationFailure`. Its previous error is the
-  `ApplicationFailure` from `failures`.
+  failure from `failures`.
 
 The option `cancellationType` sets the replies after a cancel:
 

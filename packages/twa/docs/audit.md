@@ -7,20 +7,25 @@ twa audit --seconds 20 --memory 1024 tests/php/audit target/audit
 ```
 
 The command searches the PSR-4 directories, the `classmap` paths and the `files` of the root Composer manifest. It skips vendor code.
+It also searches the [files outside the autoload](usage.md#classes-outside-the-autoload). It reports the workflow classes of a test
+folder only when the manifest names that folder.
+A class of the project is also a workflow when the interface with the attribute is in an installed package.
 It parses the PHP files that contain the text `WorkflowInterface` and finds the classes and interfaces with the attribute.
 Then it parses the files that contain the short name of such a class or interface, until it finds no new name.
 A workflow class declares the attribute, or it extends or implements a class or an interface that declares it.
 The command skips an abstract class. Its concrete child classes are the workflows.
-A file of `classmap` or `files` that the tool cannot parse is in the report with its path as the class name.
+A file of `classmap` or `files`, or a file outside the autoload, that has such a name and that the tool cannot parse is
+in the report with its path as the class name.
 The model engine checks each workflow with the options `{"standard": true, "engine": "model", "alternatives": "types"}`.
 It never executes the PHP code.
 
 The world of each class holds each input that the code declares:
 
 - Each signal method and each update method of the class is in `signals` or `updates`. Its arguments are the type
-  alternatives of its parameter types. An object parameter gets one value from its public properties. A method with a
-  parameter that has no value, for example a parameter without a type, is not in the world. `uncovered` names it, for
-  example `the signal deliver`. Then a `StandardCanFinish` that finds no run is `undetermined`, and also a
+  alternatives of its parameter types. A parameter that has no value, for example a parameter without a type, gets a
+  value that the model does not know, see [Unknown conditions](model.md#unknown-conditions). When the model cannot run
+  the class with this value, the command leaves the message out and checks the class again. `uncovered` names the
+  message, for example `the signal deliver`. Then a `StandardCanFinish` that finds no run is `undetermined`, and also a
   `StandardFinishes` whose run waits for ever: `The world does not hold the signal deliver.`. A run that a PHP error
   stops stays a violation of `StandardFinishes`.
 - A handler that the code registers is in the world as a declared handler. A dynamic handler gets each name that it
@@ -38,30 +43,47 @@ The world of each class holds each input that the code declares:
   Each start constant gives one more start of the workflow beside the start with the default values. A trace shows the
   values of the start arguments.
 - A declared `array` start argument, signal or update argument or result has two alternatives: the empty array and a list
-  with one element. The element has the element type of the docblock, for example `@return int[]`, or else it is an integer.
-  A public `array` property of an object start argument or of an object result is such an input too: each other start and
-  each other object result changes one property. Its docblock is `@var` or the `@param` of the constructor.
-- An `int` input has the alternatives 0 and 1. The inputs are the start arguments, the results of activities and child
-  workflows, and the public `int` properties of an object start argument or of an object result. Each other start
-  changes one argument or one property, and each other object result changes one property. A loop that adds such an
-  input to its counter does not advance with 0, so the universal checks of that class become `undetermined` at the
-  bound.
-- An enum input has each case when the enum has up to 4 cases. A larger enum has its first and its last case. A public
-  enum property of an object start argument is such an input too: each other start changes one property.
+  with one element. The element of an activity result has the element type of the docblock when it is `int`,
+  `string`, `bool` or a list, for example `@return list<string>`. Each other element is an integer.
+  An element with the docblock type `array{sku: string, units: int}` has a value for each of these keys.
+- An `int` input has the alternatives 0 and 1. A loop that adds such an input to its counter does not advance with 0, so
+  the universal checks of that class become `undetermined` at the bound.
+- An enum input has each case when the enum has up to 4 cases. A larger enum has its first and its last case.
+- An object of a class of the project has one value for each of these alternatives of a public property: each case of
+  an enum (up to 4 cases, else the first and the last case), `true` and `false`, the integers 0 and 1, the empty array
+  and a list with one element, and one value for another type. A nullable property also has `null`. For a start argument
+  and a result, only the properties that the code reads change.
+- When the object has at most 8 combinations of these alternatives, the world holds each combination. Else each value of
+  each property is in the world at least one time: one object has the first values, and each other object changes one
+  property. Then `uncovered` contains `each combination of the properties of <Class>`.
+- When a part of a type has no value, the full value is a value that the model does not know, also when the type is
+  nullable. `null` alone is not the world of `?Parcel`. The parts are the class of a nullable object, a property without
+  a default value, and the class of the elements of a documented list, for example `@var list<Parcel>`.
+- When no limit stopped the first world, the command can make one more world. An outcome of this world replaces the
+  outcome of the first world only when it finds more: a violation, or a run that a `StandardStarts_<name>` or
+  `StandardCanFinish` check looks for. `world` and `uncovered` stay those of the first world.
+- When a limit stops the last round and a message has an argument that the tool does not know, the command makes one more world
+  without this message. This world is smaller, so its search gets further. An outcome of this world replaces an outcome in
+  the same way, but not the outcome of `StandardFinishes`, because the message can end the wait.
+- The world with pairs finds the defects that need two parallel operations. The command makes it when the first world has an
+  `int` or an array input. In this world an `int` input has the alternatives 1 and 2, and an
+  array input is empty or has two different elements. An array property of an
+  object is such an array too, and an activity result with a docblock type such as `list<string>`. A message of such an outcome ends with
+  `The run needs a list with two elements or the integer 2 in an input.`. The trace shows the values.
 - Each `getVersion()` call returns its maximum version, as for a run that started after the change. All checks use this
   start. When a `StandardStarts_<name>` check is violated in a class that calls `Workflow::getVersion()`, the command
   checks it again with a start in which each `getVersion()` call returns its minimum version, as for a run that started
   before the change. If a run of that start starts the operation, the check holds, and the text report of its trace shows
   `start(...) with the minimum version of each getVersion() call`. The other checks do not use this start.
-- When a limit also stops the round with one event in a batch and these array, enum and int alternatives, the command drops them and checks the
-  class again with the empty array, the first enum case of a start argument and one `int` value of a start argument or of
-  an object. An enum result and an enum argument of a message keep the cases that they had in the first round. When the
+- When a limit also stops the round with one event in a batch and these array, enum and int alternatives, the command
+  drops them and checks the class again with the empty array, the first enum case of a start argument and one `int` value
+  of a start argument. An object then has only a small number of values, in which each value of each property is present
+  at least one time. An enum result and an enum argument of a message keep the cases that they had in the first round. When the
   class has nothing to drop, the report keeps the first round.
 - A `StandardStarts_<name>` check that finds no run is `undetermined`, not `violated`, when the tool made the world
   smaller: `No run starts <name> in the world of the audit. The world does not hold <inputs>.`. The inputs are each
   combination of the parameters of a message, the cases of an enum with more than 4 cases between its first and its last
-  case, the other values of the properties of an object start argument or an object result (the world gives the object
-  one value), the other elements of an array start argument, a variadic start argument or an array result, or the
+  case, the other values or combinations of the properties of an object start argument or an object result, the other elements of an array start argument, a variadic start argument or an array result, or the
   alternatives that the command dropped at the limit.
 - `maxMessages` is the number of these methods. This bound limits the total. The same message can arrive more than once.
   When `StandardCanFinish` finds no run and the world has a signal or an update, the command runs only this check again
@@ -70,7 +92,9 @@ The world of each class holds each input that the code declares:
   `No run of the workflow finishes in the world of the audit with maxMessages = 8.`. It starts no new round after three times
   `--seconds`. The other checks keep the first `maxMessages`: when a run is
   still open after these messages, `StandardFinishes` is `undetermined`. A class without a signal and an update stays `violated`.
-- Each activity and each child workflow has one failure in `failures` beside its type alternatives.
+- Each activity and each child workflow has the failure `{}` in `failures` beside its type alternatives. The kind of this
+  failure is not known. The model takes each kind that the class asks for, see
+  [Failures of operations](model.md#failures-of-operations).
 - The first world has no cancellation request. After it, a class with a `catch` that catches `CanceledFailure`, with a
   `finally` or with a scope of `Workflow::async` or `Workflow::asyncDetached` gets a second world with a cancellation
   request. The second world does not start when a limit stopped the first world. It does this work:
@@ -105,7 +129,9 @@ The world of each class holds each input that the code declares:
   also for a check that found no violation, and no limit stopped a run, the command checks the class again with the double bound: 16, 32, and so on up to 512.
   It starts no new round after the class used three times `--seconds`.
 - A class whose runs never end stays `undetermined`. The message gives the bound of the last round. When the bound 512
-  still stops a run, the message ends with `Larger bounds up to 512 operations did not help.`.
+  still stops a run, the message ends with `Larger bounds up to 512 operations did not help.`. In a class with more than
+  one start, the message also names the start of the run that the bound stopped: `The run begins with
+  start({"total":1,"size":0}).`. For the other starts, look at the options `arguments`.
 - A workflow task has at most two events (`batchSize` 2). When a limit stops the first round, the command checks the
   class again with one event. A violation that the search with two events found stays in the report, also when the command checks a smaller world after
   that. The line of the
@@ -121,7 +147,9 @@ the check outcomes, the bounds `maxOperations` and `batchSize`, and the wall tim
 A checked class also has the keys `world` and `uncovered`. `world` holds the inputs of the world that gave the outcomes:
 `arguments` (a list of start arguments, or an object with one list for each start), `results` and `failures` (one list
 for each activity and child workflow), `signals` and `updates` (one list of arguments for each delivery). After a limit,
-it is the smaller world. `uncovered` lists the inputs that the world does not hold, in the words of the messages above,
+it is the smaller world. The key `unknown` of `world` names the inputs that the model does not know: `arguments`, `results`,
+`signals` and `updates`. The text report shows them as `start($parcel = a value that the model does not know)` and
+`parcel returns a value that the model does not know or fails`. `uncovered` lists the inputs that the world does not hold, in the words of the messages above,
 and also `other int values`, `other strings`, `other elements of an array input` (also for a
 signal argument or an object property), `a cancellation request` (with the exceptions of the second world) and the minimum versions of `getVersion()`. The
 verdicts hold only for the world.

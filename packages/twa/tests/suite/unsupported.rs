@@ -396,11 +396,6 @@ fn object_result_that_is_not_an_object() {
 }
 
 #[test]
-fn type_test_of_a_mixed_value() {
-    check("MixedTypeTestWorkflow", "Unsupported arguments of is_int()", 16);
-}
-
-#[test]
 fn function_of_the_namespace_with_the_name_of_a_built_in_function() {
     check("ShadowedFunctionWorkflow", "Unsupported call of the user function App\\Unsupported\\strtolower()", 24);
 }
@@ -432,6 +427,23 @@ fn private_property_with_the_name_of_a_property_of_a_child() {
             action: RUN.into(),
         })
     );
+}
+
+#[test]
+fn exit_of_the_process() {
+    let action = "Throw an ApplicationFailure to fail the workflow, or return to finish it.";
+
+    check_with("ExitWorkflow", &ModelOptions::default(), "Unsupported exit, because it stops the worker process", 18, action);
+}
+
+#[test]
+fn property_that_keeps_the_hook_of_the_parent_class() {
+    check("InheritedHookWorkflow", "Unsupported property hook", 13);
+}
+
+#[test]
+fn hook_of_a_promoted_property() {
+    check("PromotedHookWorkflow", "Unsupported property hook", 14);
 }
 
 #[test]
@@ -984,8 +996,12 @@ fn foreach_by_reference_of_an_array_that_a_closure_changes() {
 }
 
 #[test]
-fn handler_of_another_object() {
-    check_registration("ForeignHandlerWorkflow", "Unsupported handler that is a method of another object", 23);
+fn query_handler_of_another_object() {
+    check_registration(
+        "ForeignQueryWorkflow",
+        "Unsupported query handler that PHP cannot bind to the workflow, because the SDK answers each query with an error",
+        26,
+    );
 }
 
 #[test]

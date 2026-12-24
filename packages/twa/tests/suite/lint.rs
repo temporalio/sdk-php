@@ -1490,3 +1490,65 @@ fn write_that_erases_the_data_of_a_message() {
 fn write_that_erases_no_data_of_a_message() {
     assert_eq!(findings("KeptMessageWorkflow"), vec![]);
 }
+
+#[test]
+fn handler_that_the_sdk_cannot_bind() {
+    let given: Vec<_> = findings("UnboundHandlerWorkflow").into_iter().map(|finding| (finding.construct, finding.line, finding.reason)).collect();
+    let reason = "The SDK cannot bind a method of another object or of a parent class to the workflow, so each message fails. Give an arrow function, for example fn (string $x) => $this->saga->onCancel($x).";
+    let expected = [
+        ("App\\Lint\\Saga::onCancel()", 59),
+        ("App\\Lint\\Saga::onCancel()", 60),
+        ("App\\Lint\\SagaWorkflow::onClose()", 61),
+        ("App\\Lint\\Saga::check()", 62),
+        ("App\\Lint\\Saga::status()", 63),
+        ("App\\Lint\\Saga::__invoke()", 64),
+        ("App\\Lint\\Saga::onCancel()", 29),
+    ];
+
+    assert_eq!(given, expected.map(|(construct, line)| (construct.to_string(), line, reason.to_string())));
+}
+
+#[test]
+fn exit_of_the_process() {
+    let given: Vec<_> = findings("ExitWorkflow").into_iter().map(|finding| (finding.construct, finding.line, finding.reason)).collect();
+    let reason = "It stops the PHP process of the worker, so the workflow task fails each time and the workflow does not go on. Throw an ApplicationFailure to fail the workflow, or return to finish it.";
+
+    assert_eq!(given, [("exit", 17), ("exit", 20), ("die", 22)].map(|(construct, line)| (construct.to_string(), line, reason.to_string())));
+}
+
+#[test]
+fn data_that_the_code_reads_before_a_lock() {
+    let workflow = "StaleLockWorkflow";
+    let reason = "The code reads the data before it gets the lock, and the locked code changes the data. A different call can change the data between.";
+    let method = |name: &str| format!("App\\Lint\\StaleLockWorkflow::{name}");
+    let stale = |construct: &str, place: [u32; 4], name: &str| Finding { chain: vec![method(name)], ..found(workflow, construct, reason, place) };
+
+    assert_eq!(
+        findings(workflow),
+        vec![
+            stale("$removed before the lock", [41, 9, 810, 853], "change"),
+            stale("$left before the lock", [53, 9, 1166, 1190], "take"),
+            stale("condition before the lock", [63, 13, 1395, 1408], "pay"),
+        ]
+    );
+}
+
+#[test]
+fn data_that_the_locked_code_reads_again() {
+    assert_eq!(findings("FreshLockWorkflow"), vec![]);
+}
+
+#[test]
+fn object_that_the_locked_code_asks_again() {
+    assert_eq!(findings("WalletWorkflow"), vec![]);
+}
+
+#[test]
+fn value_that_no_message_changes_before_a_lock() {
+    assert_eq!(findings("TicketWorkflow"), vec![]);
+}
+
+#[test]
+fn condition_before_and_after_a_lock() {
+    assert_eq!(findings("DeskWorkflow"), vec![]);
+}

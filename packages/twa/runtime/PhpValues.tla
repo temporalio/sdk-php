@@ -7,6 +7,32 @@ Initialized(value) == IF value = Uninitialized THEN Null ELSE value
 
 Throwable(class, message, previous) == [class |-> class, message |-> message, previous |-> previous]
 
+IsUnknown(error, doubt) == error \notin {Null, Opaque} /\ doubt \in DOMAIN error
+
+Detail(error, name) == IF name \in DOMAIN error THEN error[name] ELSE Opaque
+
+OriginalMessage(error) ==
+    IF "originalMessage" \in DOMAIN error THEN error.originalMessage
+    ELSE IF error.class \in {"ActivityFailure", "ChildWorkflowFailure"} THEN ""
+    ELSE IF error.class \in {"CanceledFailure", "NexusOperationFailure"} THEN error.message
+    ELSE Opaque
+
+CauseMessage(error, failures) ==
+    IF error.previous \in {Null, Opaque} THEN Opaque
+    ELSE IF error.previous.class \in failures THEN Detail(error.previous, "text")
+    ELSE error.previous.message
+
+KnownResult(value, getter) ==
+    IF Assert(value /= Opaque, "The model does not know the result of " \o getter \o "() of this exception. To check this code, give the option \"engine\": \"run\".")
+    THEN value ELSE Null
+
+NoMethod(error, method) ==
+    IF error = Null THEN "Call to a member function " \o method \o "() on null"
+    ELSE "Call to undefined method " \o (IF error.class = "HandlerException" THEN "Temporal\\Nexus\\Exception\\" ELSE "Temporal\\Exception\\Failure\\") \o error.class \o "::" \o method \o "()"
+
+Noticed(s, choice) ==
+    [s EXCEPT !.guessed = TRUE, !.choices = IF \E i \in DOMAIN @ : ToString(@[i]) = ToString(choice) THEN @ ELSE Append(@, choice)]
+
 RECURSIVE InChain(_, _)
 InChain(chain, error) == chain /= Null /\ (chain = error \/ InChain(chain.previous, error))
 
@@ -40,6 +66,16 @@ Truth(value) ==
     IF Assert(ToString(value) /= ToString(Opaque), "The model does not know the value of this condition. To check this code, give the option \"engine\": \"run\".")
     THEN ToString(value) \notin {ToString(Null), "FALSE", "0", "\"\"", "\"0\"", "<<>>"}
     ELSE FALSE
+
+HasType(value, test) ==
+    LET shown == ToString(value)
+        first == SubSeq(shown, 1, 1)
+    IN IF Assert(shown /= ToString(Opaque), "The model does not know the type of this value. To check this code, give the option \"engine\": \"run\".")
+       THEN CASE test = "is_string" -> first = "\""
+              [] test = "is_array" -> first = "<"
+              [] test = "is_int" -> first \in Digits
+              [] test = "is_bool" -> shown \in {"TRUE", "FALSE"}
+       ELSE FALSE
 
 LooselySame(left, right) ==
     LET first == ToString(left)
@@ -95,6 +131,12 @@ Keys(array) == [i \in 1..Len(array) |-> array[i].key]
 ArrayValues(array) == List(Values(array))
 
 ArrayKeys(array) == List(Keys(array))
+
+FirstKey(array) == IF array = <<>> THEN Null ELSE array[1].key
+
+LastKey(array) == IF array = <<>> THEN Null ELSE array[Len(array)].key
+
+IsList(array) == \A i \in 1..Len(array) : ~IsText(array[i].key) /\ array[i].key = i - 1
 
 RECURSIVE Unique(_)
 Unique(array) ==
@@ -251,6 +293,33 @@ Unhandled(value) ==
 Trim(text) == IF Assert(\A i \in 1..Len(text) : SubSeq(text, i, i) \in Ascii, "The model does not trim a text that is not ASCII.") THEN TrimEnd(TrimStart(text)) ELSE text
 
 ByteLength(text) == IF Assert(\A i \in 1..Len(text) : SubSeq(text, i, i) \in Ascii, "The model does not count the bytes of a text that is not ASCII.") THEN Len(text) ELSE 0
+
+TextOrder == "\t\n\r !\"#$%&'()*+,-./0123456789:;<=>?@" \o UpperLetters \o "[\\]^_`" \o LowerLetters \o "{|}~"
+
+SymbolRank(symbol) == CHOOSE i \in 1..Len(TextOrder) : SubSeq(TextOrder, i, i) = symbol
+
+RECURSIVE TextPrecedes(_, _)
+TextPrecedes(text, other) ==
+    IF Len(other) = 0 THEN FALSE
+    ELSE IF Len(text) = 0 THEN TRUE
+    ELSE LET first == SubSeq(text, 1, 1)
+             second == SubSeq(other, 1, 1)
+         IN IF first = second THEN TextPrecedes(SubSeq(text, 2, Len(text)), SubSeq(other, 2, Len(other))) ELSE SymbolRank(first) < SymbolRank(second)
+
+IsPlainText(key) ==
+    IsText(key) /\ (\A i \in 1..Len(key) : SubSeq(key, i, i) \in Ascii) /\ (Len(key) > 0 => SubSeq(key, 1, 1) \notin Digits \cup Blanks \cup {"+", "."})
+
+KeySorted(array) ==
+    LET size == Len(array)
+        areTexts == \A i \in 1..size : IsPlainText(array[i].key)
+        hasOneOrder == areTexts \/ \A i \in 1..size : ~IsText(array[i].key)
+        precedes(key, other) == IF areTexts THEN TextPrecedes(key, other) ELSE key < other
+        place == [i \in 1..size |-> 1 + Cardinality({j \in 1..size : precedes(array[j].key, array[i].key)})]
+    IN IF Assert(hasOneOrder, "The model does not know the order of keys that are integers and texts, or texts that can be numbers. To check this code, give the option \"engine\": \"run\".")
+       THEN [position \in 1..size |-> array[CHOOSE i \in 1..size : place[i] = position]]
+       ELSE array
+
+KeyReversed(array) == LET sorted == KeySorted(array) IN [position \in 1..Len(sorted) |-> sorted[Len(sorted) + 1 - position]]
 
 NumberSpaces == {" ", "\t", "\n", "\r", "\f"}
 

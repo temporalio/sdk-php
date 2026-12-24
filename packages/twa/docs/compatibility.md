@@ -62,7 +62,15 @@ A negative duration returns an error. The checker compares the commands that fol
 The same rules apply to `awaitWithTimeout`.
 The checker compares commands in the last task too. If the old run completed, the new run must complete.
 If the old run continued as new, the new run must continue as new. Other end kinds impose no such condition.
+A new run that ends sends no more commands. If the old run sends a command after that task, the versions are not compatible.
+A PHP `\Error` in the old version stops the workflow task. The server keeps no command of this task, and it gives the same
+events, signals and updates again until a worker completes the task. Thus the checker compares nothing in this task and after
+it, and a repair of the error is compatible. All tasks before it must match. The result does not tell that the new version
+has no PHP error in this task.
+A new version that stops with a PHP `\Error` in a task that the old version completed is not compatible. The message names
+the error, for example `The new version stops with the PHP error DivisionByZeroError in the workflow task 2: Division by zero.`
 The checker ignores the result and the arguments of the next run.
+When the options permit a failure of an operation, the old run gets each kind of the failure that the old or the new code asks for. A snapshot holds each kind, because the new code is not known.
 For example, the Go replayer rejects a closed history if the new code adds an activity after the last activity.
 The checker compares all tasks with one invariant. If the first difference closes the old run,
 the checker searches again for a difference in an open run. It reports an open difference first.
@@ -85,7 +93,7 @@ The comparison ignores version markers and their search attribute updates.
   of them is different, each version takes its own answer. A condition that reads a static variable, or a static property
   that the code changes, also takes its own answer in each version, because a new worker process starts with the first
   value. The line of the condition has no effect. If the comparison uses this rule, the output names it in `assumptions`.
-- Exit code 1 means that the commands differ or the new code does not support a version. The output gives the tasks up to the first difference.
+- Exit code 1 means that the commands differ, the new code stops with a PHP error, or the new code does not support a version. The output gives the tasks up to the first difference.
 - Exit code 2 means that the converter or the checker stopped with an error.
 - Exit code 3 also means that the versions send the same commands only for some answers of a
   [choice](model.md#unknown-conditions). The message names each choice.

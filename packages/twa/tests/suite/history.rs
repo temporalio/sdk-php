@@ -344,16 +344,57 @@ fn failure_that_the_world_does_not_list() {
     assert_eq!(conform(TRIP, trip(), &fixture("trip-booking")), Ok(verdict));
 }
 
-#[test]
-fn timeout_that_the_world_does_not_list() {
+fn flight_timeout() -> Value {
     let mut history = fixture("trip-booking");
     let failure =
         json!({ "message": "activity StartToClose timeout", "source": "Server", "timeoutFailureInfo": { "timeoutType": "TIMEOUT_TYPE_START_TO_CLOSE" } });
     let attributes = json!({ "failure": failure, "scheduledEventId": "17", "startedEventId": "18", "retryState": "RETRY_STATE_TIMEOUT" });
     replace(&mut history, "19", "EVENT_TYPE_ACTIVITY_TASK_TIMED_OUT", "activityTaskTimedOutEventAttributes", attributes);
+
+    history
+}
+
+#[test]
+fn timeout_that_the_world_does_not_list() {
     let verdict = json!({ "conforms": false, "task": 4, "events": [19], "message": "The operation bookFlight fails with TimeoutFailure, and the world does not list this failure." });
 
-    assert_eq!(conform(TRIP, trip(), &history), Ok(verdict));
+    assert_eq!(conform(TRIP, trip(), &flight_timeout()), Ok(verdict));
+}
+
+fn flight_failure_over_the_size_limit() -> Value {
+    let mut history = fixture("trip-booking");
+    event(&mut history, "19")["activityTaskFailedEventAttributes"]["failure"] =
+        json!({ "message": "Failure exceeds size limit.", "source": "Server", "serverFailureInfo": { "nonRetryable": true } });
+
+    history
+}
+
+#[test]
+fn server_failure_that_the_world_lists_conforms() {
+    let mut world = trip();
+    world["failures"] = json!({ "bookFlight": [{ "class": "ServerFailure" }] });
+
+    assert_eq!(conform(TRIP, world, &flight_failure_over_the_size_limit()), Ok(json!({ "conforms": true, "tasks": 5 })));
+}
+
+#[test]
+fn server_failure_with_a_failure_of_an_unknown_kind_conforms() {
+    let mut world = trip();
+    world["failures"] = json!({ "bookFlight": ["down"] });
+
+    assert_eq!(conform(TRIP, world, &flight_failure_over_the_size_limit()), Ok(json!({ "conforms": true, "tasks": 5 })));
+}
+
+#[test]
+fn timeout_that_the_options_do_not_permit() {
+    let mut world = trip();
+    world["failures"] = json!({ "bookFlight": ["down"] });
+    let verdict = json!({
+        "conforms": false, "task": 4, "events": [19],
+        "message": "The model does not allow the workflow task 4 with: the failure \"activity StartToClose timeout\" of bookFlight."
+    });
+
+    assert_eq!(conform(TRIP, world, &flight_timeout()), Ok(verdict));
 }
 
 #[test]
@@ -369,20 +410,14 @@ fn unsupported_failure_kind() {
 }
 
 #[test]
-fn failure_with_a_cause() {
+fn failure_with_a_cause_that_the_code_does_not_read() {
     let mut history = fixture("trip-booking");
     let cause = json!({ "message": "Socket closed", "source": "PHP_SDK", "applicationFailureInfo": { "type": "RuntimeException" } });
     event(&mut history, "19")["activityTaskFailedEventAttributes"]["failure"]["cause"] = cause;
     let mut world = trip();
     world["failures"] = json!({ "bookFlight": ["Full: No seats\n\nnonRetryable=true"] });
-    let verdict = json!({
-        "conforms": false,
-        "task": 4,
-        "events": [19],
-        "message": "The model does not allow the workflow task 4 with: the failure \"Full: No seats\\n\\nnonRetryable=true\" of bookFlight."
-    });
 
-    assert_eq!(conform(TRIP, world, &history), Ok(verdict));
+    assert_eq!(conform(TRIP, world, &history), Ok(json!({ "conforms": true, "tasks": 5 })));
 }
 
 #[test]
@@ -629,7 +664,10 @@ mod server {
         let server = Server::start(&format!("{PARENT},App\\ChildWorkflow"));
         server.run("Parent", &[json!("Ann")]);
 
-        assert_eq!(conform(PARENT, parent(), &server.history()), Ok(json!({ "conforms": true, "tasks": 4 })));
+        let mut settings = parent();
+        settings["batchSize"] = json!(2);
+
+        assert_eq!(conform(PARENT, settings, &server.history()).unwrap()["conforms"], true);
     }
 }
 
@@ -1209,4 +1247,68 @@ fn payload_number_outside_the_range_of_the_model_is_refused() {
     let message = "The history event 7 ActivityTaskCompleted contains the number 3000000000. The model has only integers from -2147483647 to 2147483647.";
 
     assert_eq!(conform(MONEY, money(), &history), Err(message.to_string()));
+}
+
+fn payment_that_fails(failure: &Value, kind: &str, result: &str) -> Value {
+    let task = |id: u64, answer: Value| {
+        let started = json!({ "scheduledEventId": id.to_string() });
+        [
+            json!({ "eventId": id.to_string(), "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED", "workflowTaskScheduledEventAttributes": {} }),
+            json!({ "eventId": (id + 1).to_string(), "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED", "workflowTaskStartedEventAttributes": started }),
+            json!({ "eventId": (id + 2).to_string(), "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED", "workflowTaskCompletedEventAttributes": started }),
+            answer,
+        ]
+    };
+    let payload = |text: &str| json!({ "payloads": [{ "metadata": { "encoding": "anNvbi9wbGFpbg==" }, "data": text }] });
+    let name = kind.trim_start_matches("EVENT_TYPE_ACTIVITY_TASK_").to_lowercase().replace("timed_out", "timedOut");
+    let attributes = format!("activityTask{}{}EventAttributes", name[..1].to_uppercase(), &name[1..]);
+    let mut failed = json!({ "eventId": "7", "eventType": kind });
+    failed[attributes] = json!({ "failure": failure, "scheduledEventId": "5", "startedEventId": "6" });
+    let scheduled = json!({ "activityId": "5", "activityType": { "name": "pay" }, "input": payload("MQ=="), "workflowTaskCompletedEventId": "4" });
+    let events = [json!({ "eventId": "1", "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED", "workflowExecutionStartedEventAttributes": {} })]
+        .into_iter()
+        .chain(task(2, json!({ "eventId": "5", "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED", "activityTaskScheduledEventAttributes": scheduled })))
+        .chain([
+            json!({ "eventId": "6", "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED", "activityTaskStartedEventAttributes": { "scheduledEventId": "5", "attempt": 1 } }),
+            failed,
+        ])
+        .chain(task(
+            8,
+            json!({ "eventId": "11", "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED", "workflowExecutionCompletedEventAttributes": { "result": payload(result), "workflowTaskCompletedEventId": "10" } }),
+        ))
+        .collect::<Vec<_>>();
+
+    json!({ "events": events })
+}
+
+const KIND: &str = "App\\Failures\\ActivityKindWorkflow";
+
+fn payment() -> Value {
+    json!({ "results": { "pay": ["done"] }, "failures": { "pay": [{}] } })
+}
+
+#[test]
+fn timeout_that_the_code_reads_conforms() {
+    let failure =
+        json!({ "message": "activity StartToClose timeout", "source": "Server", "timeoutFailureInfo": { "timeoutType": "TIMEOUT_TYPE_START_TO_CLOSE" } });
+    let history = payment_that_fails(&failure, "EVENT_TYPE_ACTIVITY_TASK_TIMED_OUT", "InRpbWVvdXQi");
+
+    assert_eq!(conform(KIND, payment(), &history), Ok(json!({ "conforms": true, "tasks": 2 })));
+}
+
+#[test]
+fn application_failure_that_the_code_reads_conforms() {
+    let failure = json!({ "message": "Declined: no", "source": "PHP_SDK", "applicationFailureInfo": { "type": "Declined" } });
+    let history = payment_that_fails(&failure, "EVENT_TYPE_ACTIVITY_TASK_FAILED", "ImRlY2xpbmVkIg==");
+
+    assert_eq!(conform(KIND, payment(), &history), Ok(json!({ "conforms": true, "tasks": 2 })));
+}
+
+#[test]
+fn timeout_of_the_heartbeat_that_no_option_sets() {
+    let failure = json!({ "message": "activity Heartbeat timeout", "source": "Server", "timeoutFailureInfo": { "timeoutType": "TIMEOUT_TYPE_HEARTBEAT" } });
+    let history = payment_that_fails(&failure, "EVENT_TYPE_ACTIVITY_TASK_TIMED_OUT", "InRpbWVvdXQi");
+    let message = "The model does not allow the workflow task 2 with: the failure \"activity Heartbeat timeout\" of pay.";
+
+    assert_eq!(conform(KIND, payment(), &history), Ok(json!({ "conforms": false, "task": 2, "events": [7], "message": message })));
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Run;
 
 use Temporal\Activity\ActivityOptions;
+use Temporal\Common\RetryOptions;
 use Temporal\Workflow;
 use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
@@ -16,7 +17,7 @@ final class ActivityMessageWorkflow
     public function run(bool $store)
     {
         try {
-            yield Workflow::executeActivity('a', [], ActivityOptions::new()->withStartToCloseTimeout(5), 'string');
+            yield Workflow::executeActivity('a', [], ActivityOptions::new()->withStartToCloseTimeout(5)->withRetryOptions(RetryOptions::new()->withMaximumAttempts(1)), 'string');
         } catch (\Throwable $e) {
             if ($store) {
                 $message = $e->getPrevious()->getMessage();

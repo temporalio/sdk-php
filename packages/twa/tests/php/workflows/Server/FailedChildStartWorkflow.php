@@ -19,8 +19,8 @@ final class FailedChildStartWorkflow
         $child = Workflow::newUntypedChildWorkflowStub('Lab_QuickChild', ChildWorkflowOptions::new()->withWorkflowId('existing-child'));
         try {
             return yield $child->execute();
-        } catch (ChildWorkflowFailure) {
-            return 'ChildWorkflowFailure';
+        } catch (ChildWorkflowFailure $failure) {
+            return $failure->getPrevious()->isNonRetryable() ? 'final' : 'ChildWorkflowFailure';
         }
     }
 }

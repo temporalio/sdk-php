@@ -440,7 +440,7 @@ fn snapshot_reorder() {
 #[test]
 fn snapshot_world() {
     let directory = snapshot("Single", Some(json!({"failures": {"alpha": ["closed"]}})));
-    assert_eq!(from_snapshot(&directory, "Argument"), (0, json!({"compatible": true, "states": 4}), String::new()));
+    assert_eq!(from_snapshot(&directory, "Argument"), (0, json!({"compatible": true, "states": 17}), String::new()));
 }
 
 #[test]
@@ -454,7 +454,7 @@ fn failure_of_an_operation_with_an_unknown_result() {
 fn snapshot_failure_of_an_operation_with_an_unknown_result() {
     let directory = snapshot("UnknownResult", Some(json!({"failures": {"load": ["closed"]}})));
 
-    assert_eq!(from_snapshot(&directory, "UnknownResult"), (0, json!({"compatible": true, "states": 4}), String::new()));
+    assert_eq!(from_snapshot(&directory, "UnknownResult"), (0, json!({"compatible": true, "states": 17}), String::new()));
 }
 
 #[test]
@@ -862,6 +862,126 @@ fn end_difference(old: &str, new: &str) -> (i32, Value) {
     )
 }
 
+fn ship_after_the_end(new: &str) {
+    let ship = json!({ "command": "ExecuteActivity ship", "at": ["workflows/Compatible/ShipsOnNote.php:27"] });
+    let answer = json!({
+        "compatible": false,
+        "tasks": [
+            { "batch": [{ "event": "start" }], "earlier": [], "later": [] },
+            { "batch": [{ "event": "signal", "message": { "note": [] } }], "earlier": [ship], "later": [] }
+        ],
+        "message": "The new version sends other commands in the workflow task 2."
+    });
+    assert_eq!(check("ShipsOnNote", new, Some(json!({ "signals": { "note": [[]] } }))), (1, answer));
+}
+
+#[test]
+fn command_after_the_new_run_completed() {
+    ship_after_the_end("EndsBeforeNote");
+}
+
+#[test]
+fn command_after_the_new_run_failed() {
+    ship_after_the_end("FailsBeforeNote");
+}
+
+#[test]
+fn command_after_the_new_run_continued_as_new() {
+    ship_after_the_end("ContinuesBeforeNote");
+}
+
+#[test]
+fn command_of_a_choice_after_the_new_run_completed() {
+    let message = "The new version sends other commands in the workflow task 2. The run takes a branch on data that the model does not know: Workflow::now()->getTimestamp() > 5 is true in workflows/Compatible/MayShipOnNote.php:27. Give the option \"arguments\", \"results\", \"signals\" or \"updates\" that sets this data.";
+
+    assert_eq!(
+        check("MayShipOnNote", "MayEndBeforeNote", Some(json!({ "signals": { "note": [[]] } }))),
+        (3, json!({ "verdict": "undetermined", "message": message }))
+    );
+}
+
+#[test]
+fn new_run_that_ends_before_an_old_run_without_commands() {
+    assert_eq!(check("WaitsForNote", "EndsWithoutNote", Some(json!({ "signals": { "note": [[]] } }))), (0, json!({ "compatible": true, "states": 3 })));
+}
+
+#[test]
+fn repair_after_a_php_error() {
+    assert_eq!(check("StopsAfterAlpha", "RepairedAfterAlpha", None), (0, json!({ "compatible": true, "states": 3 })));
+}
+
+#[test]
+fn repair_after_a_php_error_in_the_first_task() {
+    assert_eq!(check("StopsAtOnce", "Sequential", None), (0, json!({ "compatible": true, "states": 2 })));
+}
+
+#[test]
+fn repair_of_a_signal_handler_with_a_php_error() {
+    assert_eq!(check("StopsOnNote", "ShipsOnNote", Some(json!({ "signals": { "note": [[]] } }))), (0, json!({ "compatible": true, "states": 3 })));
+}
+
+#[test]
+fn repair_of_an_update_handler_with_a_php_error() {
+    assert_eq!(check("StopsOnChange", "RepairedOnChange", Some(json!({ "updates": { "change": [[]] } }))), (0, json!({ "compatible": true, "states": 3 })));
+}
+
+#[test]
+fn repair_after_a_php_error_in_a_snapshot() {
+    let directory = snapshot("StopsAfterAlpha", None);
+
+    assert_eq!(from_snapshot(&directory, "RepairedAfterAlpha"), (0, json!({ "compatible": true, "states": 3 }), String::new()));
+}
+
+#[test]
+fn repair_after_a_possible_php_error() {
+    assert_eq!(check("MayStopAfterAlpha", "RepairedAfterAlpha", None), (0, json!({ "compatible": true, "states": 5 })));
+}
+
+#[test]
+fn other_command_before_the_task_with_the_php_error() {
+    let (status, answer) = check("StopsAfterAlpha", "Reordered", None);
+
+    assert_eq!(status, 1);
+    assert_eq!(answer["message"], "The new version sends other commands in the workflow task 1.");
+}
+
+#[test]
+fn new_php_error() {
+    assert_eq!(
+        check("RepairedAfterAlpha", "StopsAfterAlpha", None),
+        (
+            1,
+            json!({
+                "compatible": false,
+                "tasks": [
+                    {
+                        "batch": [{ "event": "start" }],
+                        "earlier": [{ "command": "ExecuteActivity alpha", "at": ["workflows/Compatible/RepairedAfterAlpha.php:20"] }],
+                        "later": [{ "command": "ExecuteActivity alpha", "at": ["workflows/Compatible/StopsAfterAlpha.php:20"] }]
+                    },
+                    {
+                        "batch": [{ "event": "reply", "id": 1, "ok": true, "value": [1] }],
+                        "earlier": [{ "command": "ExecuteActivity gamma", "at": ["workflows/Compatible/RepairedAfterAlpha.php:21"] }],
+                        "later": [{ "command": "ExecuteActivity beta", "at": ["workflows/Compatible/StopsAfterAlpha.php:21"] }, { "command": "Panic" }]
+                    }
+                ],
+                "message": "The new version stops with the PHP error DivisionByZeroError in the workflow task 2: Division by zero."
+            })
+        )
+    );
+}
+
+#[test]
+fn new_possible_php_error() {
+    let (status, answer) = check("RepairedAfterAlpha", "MayStopAfterAlpha", None);
+
+    assert_eq!(status, 3);
+    assert_eq!(
+        answer["message"],
+        "The new version stops with the PHP error DivisionByZeroError in the workflow task 2: Division by zero. The run takes a branch on data that the model does not know: Workflow::now()->getTimestamp() > 5 is true in workflows/Compatible/MayStopAfterAlpha.php:21. Give the option \"arguments\", \"results\", \"signals\" or \"updates\" that sets this data."
+    );
+}
+
 #[test]
 fn completed_to_continued() {
     assert_eq!(check("EndResult", "EndContinue", None), end_difference("completed", "continued"));
@@ -1059,4 +1179,18 @@ fn snapshot_names_the_file_and_the_count_of_commands() {
         (output.status.code(), String::from_utf8(output.stdout).unwrap()),
         (Some(0), "The tool wrote the snapshot of App\\Compatible\\Sequential with 3 commands to old.json.\n".to_string())
     );
+}
+
+#[test]
+fn new_version_that_asks_for_the_kind_of_a_failure() {
+    let world = json!({"failures": {"alpha": [{}]}});
+
+    assert_eq!(check("QuietFailure", "AskingFailure", Some(world)).1["compatible"], false);
+}
+
+#[test]
+fn new_version_that_asks_for_the_kind_of_a_failure_in_a_snapshot() {
+    let directory = snapshot("QuietFailure", Some(json!({"failures": {"alpha": [{}]}})));
+
+    assert_eq!(from_snapshot(&directory, "AskingFailure").1["compatible"], false);
 }

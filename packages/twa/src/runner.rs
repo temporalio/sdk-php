@@ -1,5 +1,7 @@
+use crate::api::given::Given;
 use crate::ast::{Argument, Class, ClassKind, Expr, Function, Kind, Node, Operator, Shape, Statement};
 use crate::cache;
+use crate::deliveries::handlers;
 use crate::error::{Error, MAX_NESTING, Nesting, Result, caught};
 use crate::model::{Cases, Classed, MEMORY, Outcome, cores, units};
 use crate::options::{Engine, ModelOptions};
@@ -494,18 +496,20 @@ impl Reader<'_> {
                 let mut values = values_of(rest, line)?;
                 let (target, prefix) = if name.starts_with("with") { (&mut world.options, "with") } else { (&mut world.given, "only") };
                 let kind = key(prefix);
-                if kind == "failures" && values.iter().any(|value| !value.is_string()) {
-                    return Err(Unread { line, message: format!("calls {name}() with an invalid failure. Use a string for each failure") });
+                if kind == "failures" && values.iter().any(|value| !Given::is_valid(value)) {
+                    return Err(Unread {
+                        line,
+                        message: format!(
+                            "calls {name}() with an invalid failure. Use a message or an array with the keys class, message, type or nonRetryable for each failure"
+                        ),
+                    });
                 }
                 if matches!(kind.as_str(), "signals" | "updates") {
                     if values.is_empty() && prefix == "with" {
                         values.push(json!([]));
                     }
-                    let handler = self.project.workflow(&world.class).ok().and_then(|workflow| {
-                        let methods = if kind == "signals" { workflow.signals } else { workflow.updates };
-                        let (_, method) = methods.into_iter().find(|(alias, _)| alias == &operation)?;
-                        self.project.method(&world.class, &method).ok().flatten()
-                    });
+                    let handlers = handlers(self.project, &world.class, kind.trim_end_matches('s'), &operation);
+                    let handler = handlers.iter().min_by_key(|handler| handler.needed);
                     for value in &values {
                         let Some(args) = value.as_array() else {
                             let argument = match value {
@@ -520,13 +524,13 @@ impl Reader<'_> {
                                 ),
                             });
                         };
-                        if let Some(method) = &handler {
-                            let count = method.parameters.iter().rposition(|p| p.default.is_none() && !p.variadic).map_or(0, |last| last + 1);
+                        if let Some(handler) = handler {
+                            let count = handler.needed;
                             if args.len() < count {
                                 let unit = if count == 1 { "argument" } else { "arguments" };
                                 return Err(Unread {
                                     line,
-                                    message: format!("calls {name}() with too few arguments for {}(). The method needs {count} {unit}", method.name),
+                                    message: format!("calls {name}() with too few arguments for {} needs {count} {unit}", handler.name),
                                 });
                             }
                         }

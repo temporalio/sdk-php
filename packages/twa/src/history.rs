@@ -1,4 +1,6 @@
 use crate::api;
+use crate::api::given::{APPLICATION_FAILURE, CHILD_EXISTS, Given};
+use crate::api::observed::Observed;
 use crate::ast::Node;
 use crate::compatible::undetermined;
 use crate::compiler::OPAQUE;
@@ -52,6 +54,8 @@ struct Reader {
     versions: Vec<(usize, String)>,
     effects: Vec<String>,
     outside_the_model: Vec<(u64, Error)>,
+    failures: HashMap<u64, Observed>,
+    worlds: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -71,6 +75,7 @@ pub fn conform(project: &Project, class: &str, options: &ModelOptions, output: &
     let model = Model::convert(project, class, &world)?;
     model.check_replay()?;
     reader.forget_unknown_results(&model.unknown)?;
+    reader.find_worlds(project, &model, options)?;
     if !reader.signal_namespaces.is_empty() {
         for method in project.methods(class)? {
             for statement in &method.body {
@@ -131,6 +136,7 @@ pub fn conform(project: &Project, class: &str, options: &ModelOptions, output: &
             initial = format!("[Runtime!Guessing({initial}) EXCEPT !.tape = {answers}]");
             run = "[Runtime!Run(state, events) EXCEPT !.answers = <<>>]";
         }
+        let worlds = tla::sequence(reader.worlds.iter().cloned());
         format!(
             r#"---- MODULE {name} ----
 EXTENDS {}
@@ -140,7 +146,11 @@ ReplayInit ==
 
 IsSent(operation) == operation.kind \notin {{"child", "childStart"}} \/ operation.status /= "cancelled"
 HistoryId(id) == 1 + Cardinality({{i \in DOMAIN state.operations : i < id /\ IsSent(state.operations[i])}})
-HistoryEvent(e) == IF e.event = "reply" THEN Runtime!Reply(HistoryId(e.id), e.ok, Runtime!ReplyValue(e)) ELSE e
+HistoryWorlds == {worlds}
+HistoryError(error) ==
+    LET same == {{i \in DOMAIN HistoryWorlds : HistoryWorlds[i] \in {{error, error.previous}}}}
+    IN IF same = {{}} THEN Throwable(error.class, error.message, error.previous) ELSE [class |-> error.class, world |-> CHOOSE i \in same : TRUE]
+HistoryEvent(e) == IF e.event = "reply" THEN Runtime!Reply(HistoryId(e.id), e.ok, IF e.ok THEN Runtime!ReplyValue(e) ELSE HistoryError(Runtime!ReplyValue(e))) ELSE e
 
 ReplayNext ==
     \/ \E events \in Runtime!Batches(state) :
@@ -263,7 +273,10 @@ fn compared(model: &Model, output: &Path, name: &str, mut reader: Reader, replay
 }
 
 fn run(model: &Model, output: &Path, name: &str, lines: &[Line]) -> Result<std::result::Result<Value, Value>> {
-    let trace: Vec<_> = lines.iter().map(|line| json!({ "action": "ReplayNext", "state": { "batch": line.batch } }).to_string()).collect();
+    let trace: Vec<_> = lines
+        .iter()
+        .map(|line| json!({ "action": "ReplayNext", "state": { "batch": line.batch.iter().map(with_world).collect::<Vec<_>>() } }).to_string())
+        .collect();
     std::fs::write(output.join(TRACE), trace.join("\n") + "\n")?;
     let arguments = ["conform", "-json", "-behavior", "-trace", TRACE, "-config", CONFIG, &format!("{name}.tla")].map(String::from);
     let result = match model.start_checker(output, &arguments)? {
@@ -586,18 +599,20 @@ impl Reader {
                         "TimerFired" => reader.reply(id, operation, Ok(json!([]))),
                         "ChildWorkflowExecutionStarted" => reader.reply(id, operation + 1, Ok(Value::Null)),
                         "ExternalWorkflowExecutionSignaled" => reader.reply(id, operation, Ok(Value::Null)),
-                        "SignalExternalWorkflowExecutionFailed" => reader.reply(id, operation, Err(application("unknown external workflow execution"))),
+                        "SignalExternalWorkflowExecutionFailed" => reader.fail(id, operation, None, application("unknown external workflow execution")),
                         "StartChildWorkflowExecutionFailed" => {
-                            let error = wrapped("ChildWorkflowFailure", application("child workflow execution already started"));
-                            reader.reply(id, operation, Err(error.clone()));
-                            reader.reply(id, operation + 1, Err(error));
+                            reader.fail(id, operation, Some("ChildWorkflowFailure"), application(CHILD_EXISTS));
+                            reader.fail(id, operation + 1, Some("ChildWorkflowFailure"), application(CHILD_EXISTS));
                         }
                         _ => {
-                            if attributes["retryState"] == "RETRY_STATE_MAXIMUM_ATTEMPTS_REACHED" && kind == "ActivityTaskTimedOut" {
+                            let is_lost = attributes["retryState"] == "RETRY_STATE_MAXIMUM_ATTEMPTS_REACHED" && kind == "ActivityTaskTimedOut";
+                            if is_lost {
                                 reader.lost.push(lost(id, operation, reader.tasks + 1));
                             }
                             let class = if kind == "ChildWorkflowExecutionFailed" { "ChildWorkflowFailure" } else { "ActivityFailure" };
-                            reader.reply(id, operation, Err(wrapped(class, failure(id, &attributes["failure"])?)));
+                            let mut failure = failure(id, &attributes["failure"])?;
+                            failure.is_lost = is_lost;
+                            reader.fail(id, operation, Some(class), failure);
                         }
                     }
                 }
@@ -675,6 +690,12 @@ impl Reader {
         self.push(event, reply, input);
     }
 
+    fn fail(&mut self, event: u64, operation: u64, wrapper: Option<&str>, failure: Observed) {
+        let error = json!({ "class": failure.class, "message": failure.message, "previous": null });
+        self.reply(event, operation, Err(wrapper.map_or(error.clone(), |class| wrapped(class, error))));
+        self.failures.insert(operation, failure);
+    }
+
     fn forget_unknown_results(&mut self, unknown: &[String]) -> Result<()> {
         let is_unknown = |names: &HashMap<u64, String>, operation: u64| names.get(&operation).is_some_and(|name| unknown.contains(name));
         if let Some(index) = self.outside_the_model.iter().position(|(operation, _)| !is_unknown(&self.names, *operation)) {
@@ -684,6 +705,26 @@ impl Reader {
             let operation = event["id"].as_u64().unwrap_or_default();
             if is_unknown(&self.names, operation) {
                 event["value"] = json!({ operation.to_string(): OPAQUE });
+            }
+        }
+
+        Ok(())
+    }
+
+    fn find_worlds(&mut self, project: &Project, model: &Model, options: &ModelOptions) -> Result<()> {
+        for (operation, failure) in &self.failures {
+            let Some(name) = self.names.get(operation).or_else(|| self.names.get(&(operation - 1))) else { continue };
+            let listed = options.operation(&options.failures, name).map_or(&[][..], Vec::as_slice);
+            let mut world = None;
+            for limits in model.limits.get(name).into_iter().flatten() {
+                world = world.or(model.questions.world_of(failure, listed, limits, &|class, target| project.is_a(class, target))?);
+            }
+            if let Some(world) = world.as_ref().filter(|world| !self.worlds.contains(world)) {
+                self.worlds.push(world.clone());
+            }
+            let position = self.worlds.iter().position(|known| Some(known) == world.as_ref()).map_or(0, |index| index + 1);
+            for event in self.lines.iter_mut().flat_map(|line| &mut line.batch).filter(|event| event["event"] == "reply" && event["id"] == *operation) {
+                event["error"][operation.to_string()]["world"] = json!(position);
             }
         }
 
@@ -862,11 +903,12 @@ impl Reader {
                     Some(name) => {
                         let error = &event["error"][id.to_string()]["previous"];
                         let class = error["class"].as_str().unwrap_or_default();
-                        if class != "ApplicationFailure" {
+                        let message = error["message"].as_str().unwrap_or_default();
+                        let is_listed = |test: &dyn Fn(&Given) -> bool| options.failures.get(name).is_some_and(|failures| failures.iter().any(test));
+                        if class != APPLICATION_FAILURE && !is_listed(&|given| given.names(class)) {
                             return format!("The operation {name} fails with {class}, and the world does not list this failure.");
                         }
-                        let message = error["message"].as_str().unwrap_or_default();
-                        if !options.failures.get(name).is_some_and(|messages| messages.iter().any(|other| other == message)) {
+                        if !is_listed(&|given| given.names(class) && given.has_message(class, message)) {
                             return format!("The operation {name} fails with {}, and the world does not list this failure.", json!(message));
                         }
                         format!("the failure {} of {name}", json!(message))
@@ -918,7 +960,7 @@ fn decode(payloads: &Value, id: u64, kind: &str) -> Result<Vec<Value>> {
     Ok(values)
 }
 
-fn decoded(payloads: &Value, id: u64, kind: &str) -> Result<Vec<Value>> {
+pub(crate) fn decoded(payloads: &Value, id: u64, kind: &str) -> Result<Vec<Value>> {
     let mut values = vec![];
     for payload in payloads["payloads"].as_array().into_iter().flatten() {
         let encoding = String::from_utf8(base64(payload["metadata"]["encoding"].as_str().unwrap_or_default())).unwrap_or_default();
@@ -988,7 +1030,18 @@ fn key(name: &str) -> Value {
     }
 }
 
-fn failure(id: u64, value: &Value) -> Result<Value> {
+fn with_world(event: &Value) -> Value {
+    let mut event = event.clone();
+    for error in
+        event.get_mut("error").and_then(Value::as_object_mut).into_iter().flat_map(|errors| errors.values_mut()).filter(|error| error["world"].is_u64())
+    {
+        *error = json!({ "class": error["class"], "world": error["world"] });
+    }
+
+    event
+}
+
+fn failure(id: u64, value: &Value) -> Result<Observed> {
     let mut class = "ApplicationFailure";
     if let Some(fields) = value.as_object() {
         for key in fields.keys().filter(|key| key.ends_with("FailureInfo")) {
@@ -1000,21 +1053,22 @@ fn failure(id: u64, value: &Value) -> Result<Value> {
                 "serverFailureInfo" => "ServerFailure",
                 "activityFailureInfo" => "ActivityFailure",
                 "childWorkflowExecutionFailureInfo" => "ChildWorkflowFailure",
+                "nexusHandlerFailureInfo" => "HandlerException",
                 _ => return Err(Error::Project(format!("The history event {id} has the failure {key}, which is not supported."))),
             };
         }
     }
-    let previous = if value["cause"].is_null() { Value::Null } else { failure(id, &value["cause"])? };
+    let previous = if value["cause"].is_null() { None } else { Some(failure(id, &value["cause"])?) };
 
-    Ok(json!({ "class": class, "message": value["message"].as_str().unwrap_or_default(), "previous": previous }))
+    Ok(Observed::new(class, value, previous))
 }
 
 fn lost(event: u64, operation: u64, task: usize) -> Line {
     Line { lost: true, task, events: vec![event], batch: vec![json!({ "event": "lost", "id": operation })], inputs: vec![Value::Null] }
 }
 
-fn application(message: &str) -> Value {
-    json!({ "class": "ApplicationFailure", "message": message, "previous": null })
+fn application(message: &str) -> Observed {
+    Observed::new(APPLICATION_FAILURE, &json!({ "message": message, "applicationFailureInfo": {} }), None)
 }
 
 fn wrapped(class: &str, previous: Value) -> Value {

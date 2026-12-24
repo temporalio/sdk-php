@@ -70,6 +70,14 @@ fn input_of_the_workflow_and_of_a_signal() {
 }
 
 #[test]
+fn whole_input_as_a_value() {
+    let assumption =
+        "The tool does not know the object of the input in WholeInputWorkflow.php:21. It takes the result as a value that the model does not know.";
+
+    check("WholeInput", json!({ "arguments": [3] }), 3, 1, &[assumption]);
+}
+
+#[test]
 fn input_without_the_value() {
     check("AbsentInput", json!({}), 3, 1, &[]);
 }
@@ -186,4 +194,49 @@ fn handlers_and_a_query_share_a_variable_by_reference() {
 
     check("SharedVariable", world, 8, 4, &[]);
     compare("App\\Messages\\SharedVariableWorkflow", settings, &[]);
+}
+
+fn unbound(file: &str, line: u32) -> String {
+    format!(
+        "The tool does not know the text of the error for a handler that PHP cannot bind to the workflow in {file}Workflow.php:{line}. It takes the result as a value that the model does not know."
+    )
+}
+
+#[test]
+fn method_of_another_object_as_a_handler() {
+    let settings = json!({ "signals": { "cancel": [[2]] }, "updates": { "change": [[3]] }, "maxMessages": 2 });
+
+    check("ForeignHandler", settings, 9, 5, &[&unbound("ForeignHandler", 40), &unbound("ForeignHandler", 41)]);
+}
+
+#[test]
+fn method_of_a_parent_class_as_a_handler() {
+    check("ParentMethod", json!({ "updates": { "add": [[3]] } }), 5, 2, &[&unbound("ParentMethod", 27)]);
+}
+
+#[test]
+fn methods_of_another_object_as_dynamic_handlers() {
+    let settings = json!({ "signals": { "a": [[2]] }, "updates": { "b": [[]] }, "maxMessages": 2 });
+
+    check("ForeignDynamic", settings, 28, 15, &[]);
+}
+
+#[test]
+fn dynamic_query_of_another_object() {
+    let query = json!({ "name": "any", "arguments": [1] });
+    let rules = json!({ "One": asked(&query, &json!(1)), "Two": asked(&query, &json!(2)), "Four": asked(&query, &json!(4)) });
+
+    compare("App\\Messages\\ForeignDynamicWorkflow", json!({ "signals": { "a": [[2]] }, "updates": { "b": [[]] }, "maxMessages": 2, "rules": rules }), &[]);
+}
+
+#[test]
+fn handlers_of_another_object_from_a_variable() {
+    let settings = json!({ "signals": { "a": [[]] }, "updates": { "b": [[]], "close": [[3]] }, "maxMessages": 2 });
+
+    check("HeldHandler", settings, 27, 13, &[&unbound("HeldHandler", 50)]);
+}
+
+#[test]
+fn dynamic_handlers_with_private_members_of_a_parent_class() {
+    check("InheritedDynamic", json!({ "signals": { "a": [[2]] }, "updates": { "b": [[3]] }, "maxMessages": 3 }), 31, 15, &[]);
 }

@@ -11,12 +11,12 @@ use Temporal\Workflow\WorkflowMethod;
 final class NullableUnknownWorkflow
 {
     #[WorkflowMethod]
-    public function run(?\DateTimeInterface $x)
+    public function run(?float $x)
     {
         return $this->size($x);
     }
 
-    private function size(\DateTimeInterface $value): string
+    private function size(float $value): string
     {
         return 'a';
     }

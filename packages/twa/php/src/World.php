@@ -26,7 +26,7 @@ final class World
         return $this;
     }
 
-    public function withFailures(string $name, string ...$messages): self
+    public function withFailures(string $name, string|array ...$failures): self
     {
         return $this;
     }
@@ -71,7 +71,7 @@ final class World
         return $this;
     }
 
-    public function onlyFailures(string $name, string ...$messages): self
+    public function onlyFailures(string $name, string|array ...$failures): self
     {
         return $this;
     }

@@ -71,7 +71,7 @@ World::of(OrderWorkflow::class)
 | `withArguments($name, ...$arguments)` | one named argument tuple. A new name adds a tuple. The same name replaces the tuple |
 | `withResults($name, ...$results)` | `results` |
 | `withNoResult($name)` | `results` with an empty list: the operation never succeeds. It needs at least one failure |
-| `withFailures($name, ...$messages)` | `failures` |
+| `withFailures($name, ...$failures)` | `failures`. Each failure is a message or an array with the keys `class`, `message`, `type` and `nonRetryable` |
 | `withSignals($name, ...$arguments)`, `withUpdates($name, ...$arguments)` | `signals`, `updates` |
 | `withCancellation()` | `cancellable` |
 | `withLostAttempts($count)`, `withMaxMessages($count)`, `withBatchSize($size)`, `withMaxOperations($count)` | `lostAttempts`, `maxMessages`, `batchSize`, `maxOperations` |
@@ -83,7 +83,7 @@ These methods make the case of the rule (the `given` of the rule, see [Cases](ru
 | Method | The case keeps |
 |---|---|
 | `onlyArguments(...$names)` | the argument tuples with these names |
-| `onlyFailures($name, ...$messages)`, `onlyResults($name, ...$results)` | these values of the activity |
+| `onlyFailures($name, ...$failures)`, `onlyResults($name, ...$results)` | these values of the activity |
 | `withoutResults(...$names)` | no result of these activities. The case must keep a failure of each activity |
 | `onlySignals($name, ...$arguments)`, `onlyUpdates($name, ...$arguments)` | these argument lists of the message |
 | `withoutFailures(...$names)` | no failure of these activities. Without a name: no failure of each activity |
@@ -156,8 +156,8 @@ These assertions need no rule. They look only at the outcomes of their own check
 |---|---|
 | `assertCanFinish()` | `StandardCanFinish`: some run finishes |
 | `assertFinishes()` | `StandardFinishes`: each run finishes when each signal and update of the world arrives. With `withCancellation()` also `StandardFinishesAfterCancel`: each run finishes after a cancellation request |
-| `assertNoOpenOperationAtTheEnd()` | `StandardNoOpenOperationAtTheEnd`: no run finishes with an open operation |
-| `assertNoPhpError()` | `StandardNoPhpError`: PHP raises no `\Error` in the workflow code |
+| `assertNoOpenOperationAtTheEnd()` | `StandardNoOpenOperationAtTheEnd`: no run finishes with an open operation. An open timer does not count |
+| `assertNoPhpError()` | `StandardNoPhpError`: PHP raises no `\Error` in the workflow code, and no call of a typed stub is wrong |
 | `assertHandlersFinishAtTheEnd()` | `StandardHandlersFinishAtTheEnd`: no run finishes while a signal or update handler runs. A handler with `HandlerUnfinishedPolicy::Abandon` does not count |
 | `assertEachOperationStarts()` | each `StandardStarts_<name>`: some run starts each activity and child workflow |
 | `assertSound()` | all the standard checks |

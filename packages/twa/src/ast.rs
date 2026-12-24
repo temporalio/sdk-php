@@ -126,6 +126,8 @@ pub enum Node {
     Invoke { callee: Box<Expr>, arguments: Vec<Argument> },
     Unpack(Box<Expr>),
     Reference { variable: Box<Expr>, method: String, parameter: String },
+    Unknown(&'static str),
+    Exit,
     Unsupported(&'static str),
 }
 
@@ -177,6 +179,7 @@ pub enum Hint {
     Union(Vec<Hint>),
     Object,
     Generic(String, Vec<Hint>),
+    Shape(Vec<(String, Hint)>),
     Other,
 }
 
@@ -245,6 +248,7 @@ pub struct Property {
     pub is_static: bool,
     pub is_readonly: bool,
     pub is_hooked: bool,
+    pub has_hook_body: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -377,6 +381,8 @@ impl Expr {
             | Node::StaticProperty { .. }
             | Node::StaticVariable(_)
             | Node::Closure(_)
+            | Node::Unknown(_)
+            | Node::Exit
             | Node::Unsupported(_) => vec![],
         }
     }

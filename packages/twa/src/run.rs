@@ -1,3 +1,4 @@
+use crate::api::given::{APPLICATION_FAILURE, CHILD_EXISTS, Given};
 use crate::cache;
 use crate::compiler::CANCEL_EXTERNAL;
 use crate::error::{Action, Error, Result};
@@ -18,7 +19,6 @@ use std::path::Path;
 
 pub const PATHS: usize = 20000;
 const SENT_SIGNAL: &str = "childSignal";
-const CHILD_EXISTS: &str = "child workflow execution already started";
 const FINISHED: [&str; 4] = ["completed", "failed", "cancelled", "continued"];
 
 pub struct Exploration {
@@ -366,7 +366,7 @@ fn outcome(check: &Check, progress: &Progress, cut: Option<usize>, stop: Option<
     let (verdict, message) = if let Some(reason) = stop.filter(|_| !decided) {
         (Verdict::Undetermined, Some(reason.to_string()))
     } else if let Some(bound) = cut.filter(|_| check.holds && !decided) {
-        (Verdict::Undetermined, Some(model::looped(rules::unviolated(&check.name, bound), repeats)))
+        (Verdict::Undetermined, Some(model::looped(rules::unviolated(&check.name, bound, ""), repeats)))
     } else if let Some(messages) = waits.filter(|_| !decided && matches!((&check.failure, &check.test), (Failure::CanFinish, _) | (_, Test::Finishes))) {
         (Verdict::Undetermined, Some(rules::unfinished(&check.failure, messages)))
     } else if check.holds != decided {
@@ -559,7 +559,7 @@ fn value(test: &Expression, state: &State) -> Value {
         Expression::Or(items) => Value::Bool(items.iter().any(|item| truth(item, state))),
         Expression::Implies(left, right) => Value::Bool(!truth(left, state) || truth(right, state)),
         Expression::OneOf(items) => value(&rules::one_of(items), state),
-        Expression::OpenOperation => Value::Bool(state.operations.values().any(|operation| operation.status == "open")),
+        Expression::OpenOperation => Value::Bool(state.operations.keys().any(|id| state.is_left_open(*id))),
         Expression::HandlerRunning => Value::Bool(!state.handlers),
         Expression::PhpError => Value::Bool(!state.php_error.is_null()),
         Expression::CancelRequested => Value::Bool(state.cancel_requested),
@@ -731,10 +731,8 @@ impl Explorer<'_> {
         for (id, operation) in state.operations.iter().filter(|(_, operation)| operation.status == "open") {
             let accepted = json!({ "event": "reply", "id": id, "ok": true, "value": null });
             let refused = |name: &str| {
-                let messages = self.options.failures.get(name).map_or(&[][..], Vec::as_slice);
-                messages
-                    .iter()
-                    .map(|message| json!({ "event": "reply", "id": id, "ok": false, "error": throwable("ApplicationFailure", message, Value::Null) }))
+                let failures = self.options.failures.get(name).map_or(&[][..], Vec::as_slice);
+                failures.iter().map(|given| json!({ "event": "reply", "id": id, "ok": false, "error": given.error() }))
             };
             match operation.kind.as_str() {
                 "activity" if !has_attempt(operation) => {
@@ -746,13 +744,8 @@ impl Explorer<'_> {
                 "child" => result.extend(self.outcomes(*id, operation, "ChildWorkflowFailure")?),
                 "childStart" => {
                     result.push(accepted);
-                    if self
-                        .options
-                        .failures
-                        .get(&state.operations[&(id - 1)].name)
-                        .is_some_and(|messages| messages.iter().any(|message| message == CHILD_EXISTS))
-                    {
-                        let error = throwable("ChildWorkflowFailure", "", throwable("ApplicationFailure", CHILD_EXISTS, Value::Null));
+                    if self.options.failures.get(&state.operations[&(id - 1)].name).is_some_and(|failures| failures.iter().any(Given::is_a_failed_start)) {
+                        let error = throwable("ChildWorkflowFailure", "", throwable(APPLICATION_FAILURE, CHILD_EXISTS, Value::Null));
                         result.push(json!({ "event": "reply", "id": id, "ok": false, "error": error }));
                     }
                 }
@@ -801,7 +794,7 @@ impl Explorer<'_> {
         let results = match self.options.results.get(name).or_else(|| self.default_results(id, operation)) {
             Some(results) => results.clone(),
             _ if let Some(object) =
-                self.host.types.get(&id).cloned().flatten().map(|class| model::object_default(self.project, &class)).transpose()?.flatten() =>
+                self.host.types.get(&id).cloned().flatten().map(|class| model::object_default(self.project, &class, true)).transpose()?.flatten() =>
             {
                 vec![object]
             }
@@ -821,8 +814,8 @@ impl Explorer<'_> {
             let shape = format!("\"results\": {{\"{name}\": [<result>]}} or \"failures\": {{\"{name}\": [\"<message>\"]}}");
             return Err(Error::Project(format!("The operation {name} has no result and no failure. {}", Action::Give(&shape).text())));
         }
-        let failures = failures.iter().filter(|message| operation.kind != "child" || *message != CHILD_EXISTS);
-        let mut errors: Vec<Value> = failures.map(|message| throwable("ApplicationFailure", message, Value::Null)).collect();
+        let failures = failures.iter().filter(|given| operation.kind != "child" || !given.is_a_failed_start());
+        let mut errors: Vec<Value> = failures.map(Given::error).collect();
         if operation.cancelled {
             errors.push(throwable("CanceledFailure", "", Value::Null));
         }

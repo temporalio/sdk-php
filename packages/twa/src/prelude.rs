@@ -1,8 +1,11 @@
 use crate::ast::{Argument, Arm, At, Cast, Expr, Function, Item, Kind, Node, Operator, Parameter, Shape, Statement};
+use crate::function_reference::function_reference;
 use crate::project::is_built_in_function;
 use crate::types::WORKFLOW;
 use std::collections::HashMap;
 use std::rc::Rc;
+
+mod removed;
 
 pub const PRELUDE: &str = "Twa\\Prelude";
 pub const PRELUDE_FILE: &str = "Prelude.php";
@@ -47,6 +50,7 @@ pub fn rewritten(node: Node, at: &At) -> Node {
         ("call_user_func_array", [callback, Expr { node: Node::Array(items), .. }]) if items.iter().flatten().all(|item| item.key.is_none()) => {
             applied(callback, items.iter().flatten().map(|item| positional(item.value.clone())).collect())
         }
+        ("array_splice", [array, rest @ ..]) if values.iter().all(|value| crate::parser::is_repeatable(value)) => Some(removed::by_splice(array, rest, at)),
         ("preg_match" | "preg_match_all", [pattern, subject, matches]) => {
             let call = Node::Function {
                 name: name.clone(),
@@ -80,9 +84,10 @@ pub fn statement(expression: Expr) -> Kind {
             callable(callback, 2).map(|callback| with_elements(callback, array, &[0, 1])).map(|callback| prelude(&function, vec![array.clone(), callback]))
         }
         ("uksort", [callback]) => callable(callback, 2).map(|callback| prelude("uksort", vec![array.clone(), callback])),
-        ("sort" | "rsort" | "asort" | "arsort" | "ksort" | "krsort" | "shuffle" | "natsort" | "array_splice", _) => {
+        ("sort" | "rsort" | "asort" | "arsort" | "ksort" | "krsort" | "shuffle" | "natsort", _) => {
             Some(prelude(&function, std::iter::once(array.clone()).chain(others).collect()))
         }
+        ("array_splice", [_, ..]) => Some(removed::rest(std::iter::once(array.clone()).chain(others).collect(), at)),
         ("array_walk", [callback]) => {
             let walked = callable(callback, 2).map(|callback| with_elements(callback, array, &[0]));
             let call = walked.map(|callback| prelude(&function, vec![array.clone(), callback]));
@@ -333,6 +338,9 @@ pub fn reference(at: &At, target: Expr) -> Node {
     if matches!(&target.node, Node::Array(items) if matches!(&items[0], Some(Item { value: Expr { node: Node::ClassConstant { class, .. }, .. }, .. }) if class == WORKFLOW))
     {
         return target.node;
+    }
+    if let Some(function) = function_reference(&target) {
+        return Node::Closure(Rc::new(Function { reference: Some(Box::new(target)), ..function }));
     }
     let node = arrow(at, 1, |mut arguments| {
         let given = arguments.remove(0).value;

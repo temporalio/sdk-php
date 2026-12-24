@@ -880,7 +880,7 @@ fn audit_text_names_a_possible_verdict_and_the_bound_of_a_loop() {
     assert_eq!(
         text,
         r#"Example\Branches\Selling   src/Selling.php   engine: model
-  World: start(); sell returns null or fails; price fails
+  World: start(); sell returns null or fails; price returns a value that the model does not know or fails
   Not covered: more than 2 rounds of the loop in Selling.php:20
   undetermined  StandardFinishes: The check StandardFinishes found no violation. The model does not run more than 2 rounds of the loop in Selling.php:20.
   undetermined  StandardNoOpenOperationAtTheEnd: The check StandardNoOpenOperationAtTheEnd found no violation. The model does not run more than 2 rounds of the loop in Selling.php:20.
@@ -1150,4 +1150,46 @@ fn signal_that_writes_an_unknown_text_ends_the_wait_for_null() {
     let settings = json!({ "signals": { "name": [[]] }, "maxMessages": 1 });
 
     assert_eq!(activities("NullUntilSignalWorkflow", settings), ["ship"]);
+}
+
+#[test]
+fn queue_of_unknown_items_ends() {
+    assert_eq!(activities("QueueWorkflow", json!({})), ["rows", "rows ship", "rows ship ship"]);
+}
+
+#[test]
+fn stack_of_unknown_items_ends() {
+    assert_eq!(activities("StackWorkflow", json!({})), ["rows", "rows ship", "rows ship ship"]);
+}
+
+#[test]
+fn queue_of_unknown_batches_ends() {
+    assert_eq!(activities("BatchWorkflow", json!({})), ["rows", "rows ship", "rows ship ship"]);
+}
+
+#[test]
+fn item_that_goes_back_to_the_queue_gives_a_new_answer() {
+    assert_eq!(
+        activities("ReturnedQueueWorkflow", json!({})),
+        ["rows", "rows ship", "rows ship label", "rows ship label ship", "rows ship label ship label", "rows ship ship", "rows ship ship label"]
+    );
+}
+
+#[test]
+fn queue_with_a_known_length_takes_each_item() {
+    assert_eq!(activities("KnownCountQueueWorkflow", json!({})), ["price price price ship ship ship"]);
+}
+
+#[test]
+fn loop_that_ends_at_a_break_on_unknown_data_runs_zero_one_or_two_times() {
+    assert_eq!(activities("DrainedQueueWorkflow", json!({})), ["rows", "rows ship", "rows ship ship"]);
+    assert_eq!(
+        assumptions("DrainedQueueWorkflow")[0],
+        "The model runs at most 2 rounds of the loop in DrainedQueueWorkflow.php:18 in which its condition uses a value that the model does not know."
+    );
+}
+
+#[test]
+fn queue_that_starts_with_a_round_runs_one_or_two_times() {
+    assert_eq!(activities("FilledQueueWorkflow", json!({})), ["rows ship", "rows ship ship"]);
 }

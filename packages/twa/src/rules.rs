@@ -3,7 +3,7 @@ use crate::error::{Action, Error, Result};
 use crate::options::{Case, ModelOptions};
 use crate::tla;
 use crate::types::{Objects, Types};
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::{Map, Value};
 use std::cell::{Cell, RefCell};
@@ -14,6 +14,7 @@ pub const NEVER_STOPS: &str = "StandardNeverStops";
 const STATUSES: [&str; 7] = ["new", "running", "completed", "failed", "cancelled", "continued", "stuck"];
 const FINISHED: &str = "Status \\in {\"completed\", \"failed\", \"cancelled\", \"continued\"}";
 const OPEN: &str = "state.operations[id].status = \"open\"";
+const LEFT_OPEN: &str = "state.operations[id].status = \"open\" /\\ state.operations[id].kind /= \"timer\" /\\ ~Runtime!IsDetached(state, id)";
 const SENT_SIGNAL: &str = "state.operations[id].kind = \"childSignal\"";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -226,16 +227,12 @@ pub fn stopped(loops: &[String]) -> String {
 }
 
 pub fn guessed(choices: &[&Value]) -> String {
-    let mut advice: Vec<&str> = vec![];
-    for choice in choices {
-        let text = choice["give"].as_str().unwrap_or_default();
-        if !advice.contains(&text) {
-            advice.push(text);
-        }
-    }
+    let different = |field: &str| -> IndexSet<&str> { choices.iter().filter_map(|choice| choice[field].as_str()).collect() };
+    let advice: Vec<&str> = different("give").into_iter().collect();
+    let reasons: String = different("reason").into_iter().map(|reason| format!(" {reason}.")).collect();
     let texts: Vec<String> = choices.iter().map(|choice| choice_text(choice)).collect();
 
-    format!("The run takes a branch on data that the model does not know: {}. Give {}.", texts.join(", "), advice.join(" and "))
+    format!("The run takes a branch on data that the model does not know: {}.{reasons} Give {}.", texts.join(", "), advice.join(" and "))
 }
 
 impl Failure {
@@ -267,8 +264,8 @@ impl Failure {
 
 pub const BOUND_ADVICE: &str = " Give a larger maxOperations.";
 
-pub fn unviolated(check: &str, bound: usize) -> String {
-    format!("The check {check} found no violation before the bound maxOperations = {bound} stopped a run.{BOUND_ADVICE}")
+pub fn unviolated(check: &str, bound: usize, start: &str) -> String {
+    format!("The check {check} found no violation before the bound maxOperations = {bound} stopped a run.{start}{BOUND_ADVICE}")
 }
 
 pub const OPERATIONS_BOUND: &str = "before the bound maxOperations";
@@ -445,7 +442,7 @@ pub fn standard(names: &Names, bounded: bool, cancellable: bool) -> Vec<Check> {
         ),
         check(
             "StandardNoOpenOperationAtTheEnd".into(),
-            format!("~({finished} /\\ {})", exists(OPEN)),
+            format!("~({finished} /\\ {})", exists(LEFT_OPEN)),
             false,
             true,
             Failure::Message("A run finishes with an open operation.".into()),
@@ -770,7 +767,7 @@ impl Names<'_> {
             Expression::Implies(left, right) => Ok(format!("({} => {})", self.expression(left, rule)?, self.expression(right, rule)?)),
             Expression::OneOf(items) if !items.is_empty() => self.expression(&one_of(items), rule),
             Expression::OneOf(_) => Err(Error::Project("The expression oneOf has no value.".into())),
-            Expression::OpenOperation => Ok(exists(OPEN)),
+            Expression::OpenOperation => Ok(exists(LEFT_OPEN)),
             Expression::HandlerRunning => Ok("HandlersAreInterrupted(state)".into()),
             Expression::PhpError => Ok("state.phpError /= Null".into()),
             Expression::CancelRequested => Ok("state.cancelRequested".into()),

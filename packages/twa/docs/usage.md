@@ -45,7 +45,8 @@ workflow classes when the project has 1 to 6 of them. When the PSR-4 file of the
 file. When two files of the PSR-4 directories, `classmap` and `files` of `composer.json` declare the same workflow class, `check`, `lint` and
 `audit` refuse the class with exit code 2 and name both files. A second declaration under `vendor` does not count.
 The tool accepts a workflow class only when Composer can load it: from the PSR-4 path of the class, or from a file that
-`classmap` or `files` of `composer.json` lists. Else `check`, `lint` and `audit` refuse the class with exit code 2. The
+`classmap` or `files` of `composer.json` lists. A class without a PSR-4 prefix of the project is different, see
+[Classes outside the autoload](#classes-outside-the-autoload). Else `check`, `lint` and `audit` refuse the class with exit code 2. The
 message names the file and the PSR-4 path. `audit` and `lint` of a project refuse that class and go on with the others.
 
 The name of the model module is the short name of the class. A PHP name that is not an ASCII TLA+ identifier, for
@@ -73,7 +74,7 @@ This invariant fails. A failed compensation replaces the original failure of the
 |---|---|---|
 | `arguments` | The arguments of the workflow method: a list, or an object of named lists | the default of each parameter, or one value of its declared type, or a value that the model does not know |
 | `results` | Possible results of each activity or child workflow. An empty list prevents success and requires at least one failure | The model uses `null` for `void` or `null`, both values for `bool`, `1` for `int` and the operation name for `string`. An operation with no return type and no `#[ReturnType]` gives a value that the model does not know, and the run engine gives `null` to such an activity. The model does not know the value of a result of another type. Set `results` for other types, and in the run engine also for a child workflow with no declared type |
-| `failures` | The failure messages of each activity, child workflow or signal to another workflow | none |
+| `failures` | The failures of each activity, child workflow or Nexus operation or signal to another workflow. A text is the message of an `ApplicationFailure`. The kind of the failure is then not known. An object can have the keys `class`, `message`, `type` and `nonRetryable`, for example `{"class": "ApplicationFailure", "type": "Declined", "nonRetryable": true}` or `{"class": "TimeoutFailure", "type": "StartToClose"}`. The model does not know a key that you omit, so `{}` is a failure with nothing known. A failure with the key `class` has no cause, except the wrapper classes such as `ActivityFailure`. The run engine uses an `ApplicationFailure` when `class` is absent. See [Failures of operations](model.md#failures-of-operations) for the possible classes | none |
 | `signals`, `updates` | The possible arguments of each signal or update: a list of deliveries, and each delivery is a list of arguments. For example `"signals": {"exit": [[]]}` permits one delivery of `exit` with no arguments, and `"signals": {"addName": [["Anna"]]}` one delivery with the argument `"Anna"`. An empty list `[]` permits no delivery | none |
 | `maxMessages` | The maximum number of signals and updates in one run | `1` |
 | `cancellable` | The workflow can get a cancellation request | `false` |
@@ -88,7 +89,7 @@ This invariant fails. A failed compensation replaces the original failure of the
 | `engine` | The engine of `twa check`: `"model"` or `"run"`, see [Engines](engines.md#engines) | `"model"` |
 | `seconds` | The maximum processor time of one check, in seconds, see [Limits of a run](#limits-of-a-run) | 60 in the commands `check`, `test`, `compatible` and `conform`, 20 in `audit` |
 | `memory` | The memory budget of the whole tool in megabytes: the tool process and its model checker processes together. Set at least 2 MB, see [Limits of a run](#limits-of-a-run) | 1024 |
-| `alternatives` | `"types"`: an activity or child workflow without `results` gets the results of its declared return type. `bool` gives `true` and `false`. `int` gives `0` and `1`. An enum gives each case. `array` and `iterable` give an empty array. A nullable type also gives `null`. For other types the model uses the defaults in `results` above. If the type gives no value, the model stops with `Set the results of <name>. Give the option "results": {"<name>": [<result>]}.` | the defaults in `results` above |
+| `alternatives` | `"types"`: an activity or child workflow without `results` gets the results of its declared return type. `bool` gives `true` and `false`. `int` gives `0` and `1`. An enum gives each case. An object gives the alternatives of the properties that the code reads, see [Check a whole project](audit.md). `array` and `iterable` give an empty array. A nullable type also gives `null`. For other types the model uses the defaults in `results` above. If the type gives no value, the model stops with `Set the results of <name>. Give the option "results": {"<name>": [<result>]}.` | the defaults in `results` above |
 | `matcherKeys` | The model looks up `results` and `failures` by exact name first. If that fails and this option is `true`, it uses the first key with the same text after the last dot. For example, `Old.pay` matches `New.pay`. | `false`. `snapshot` and `compatible` set it to `true` |
 
 The integer options have these ranges: `maxMessages`, `lostAttempts` and `maxOperations` from 0 to 2147483647, `batchSize`
@@ -139,6 +140,23 @@ A formula can use these names:
 - `Workflow` contains the properties of the workflow object.
 - `Executed(name)` counts successful replies and lost attempts. A failed reply adds nothing.
 
+### Classes outside the autoload
+
+A project can load its classes with an autoloader of its own. Thus the tool also finds a class in a `.php` file that
+`composer.json` does not name. The name of the file is free.
+
+- A class of the autoload of the project or of an installed package wins over a class outside the autoload.
+- A class with a PSR-4 prefix of the project must be at its PSR-4 path or in `classmap` or `files`, because Composer loads it
+  from there only. The tool ignores such a class in another folder.
+- When two files outside the autoload declare one class, the tool names both files and refuses each workflow that needs
+  the class. It goes on with the other workflows.
+- The tool does not enter `vendor`, `node_modules`, `test`, `tests`, `stub`, `stubs`, links, and folders whose name starts
+  with a dot. The case of the letters is free.
+- A folder with its own `composer.json` is another project. The tool does not enter it. Give that folder as the project
+  directory.
+- A file that the tool cannot parse is an error only for a workflow that needs its class. `audit` and `lint` of a project
+  also name such a file when it contains the name of a workflow class or interface.
+
 ### Limits of a run
 
 The commands `check`, `test`, `compatible` and `conform` use 60 seconds when you give no `seconds`. A check that needs more
@@ -187,7 +205,7 @@ sentence of the checker as an error. Only a checker output with `java.lang.OutOf
 
 The bound `maxOperations` also stops runs. A check that must hold for each run gets `holds` only when the bound stops
 no run of its model. When the bound stops a run and the check finds no violation, the verdict is `undetermined` with
-the message `The check <check> found no violation before the bound maxOperations = <n> stopped a run. Give a larger maxOperations.`
+the message `The check <check> found no violation before the bound maxOperations = <n> stopped a run. Give a larger maxOperations.` When the check has more than one start, the message also names the start of that run, for example `The run begins with start(1, 0).`
 When a handler of the workflow has a loop with the condition `true` and no `break`, `return` or `throw` in it, and the
 last operations of the stopped run repeat, the advice changes to
 `The run repeats <operations> and can go on with no end. Give a world that ends the loop with the option signals, updates, failures or cancellable.`

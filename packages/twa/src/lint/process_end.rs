@@ -1,0 +1,1 @@
+pub(super) const REASON: &str = "It stops the PHP process of the worker, so the workflow task fails each time and the workflow does not go on. Throw an ApplicationFailure to fail the workflow, or return to finish it.";

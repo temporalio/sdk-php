@@ -50,14 +50,8 @@
 - A caught error, the result of `getPrevious()` and a value of `??` on such values are instances of `\Throwable`.
   They fit a parameter of the type `\Throwable`. The model keeps one type for a variable in a function: a name that
   catches two classes has the type of a throwable with no known class.
-- `getOriginalMessage()` of an SDK failure gives the text of the SDK: an empty text for `ActivityFailure` and
-  `ChildWorkflowFailure`, and the message for `CanceledFailure`. On `$e->getPrevious()` of an `ActivityFailure` or a
-  `ChildWorkflowFailure`, `getOriginalMessage()`, `getType()` and `isNonRetryable()` of the `ApplicationFailure` give
-  the message of the option `failures`, an empty text and `false`. On another exception, for example a variable that
-  holds the result of `getPrevious()`, the result is an unknown value that `assumptions` names. When `getPrevious()`
-  has no value, the check stops with an error that names the run engine. The check also stops for the direct form
-  `$e->getPrevious()->...` and for `getOriginalMessage()` of a caught variable without a class of the SDK that gives the
-  text, when the model does not know the details of the exception.
+- `getOriginalMessage()` gives an empty text for `ActivityFailure` and `ChildWorkflowFailure`, and the message for
+  `CanceledFailure`. The getters of the other failures are in [Failures of operations](#failures-of-operations).
 - A promise, a deferred, a scope or a stub in the arguments or in the result of an operation, also in an array, is an
   unknown value that `assumptions` names. The operation does not wait for the promise.
 - A `NexusOperationFailure` gives the message `nexus operation completed unsuccessfully` and the endpoint, the service,
@@ -71,12 +65,22 @@
   converter of the SDK does. An object result of an activity or a child workflow gets its properties from the
   JSON object in `results`. The model does not call the constructor. A public property gets the value of its key.
   A private or protected property keeps its default value, as the JSON converter of the SDK does.
-  The elements of an `array` property have the types of the JSON values.
+  The elements of an `array` property have the types of the JSON values. A JSON object in it has one type for each key.
   A property without a key and without a default value stays not initialized: the converter refuses a read of it.
   The converter stops with an error when a value does not fit the type of its property. A property of a union
   type of `int`, `string`, `bool` and `array` gets a value that fits exactly one member. The converter refuses
   another union type, a property with a `#[Marshal...]` or `#[Scope]` attribute, a property hook,
   and an object argument of an update validator.
+- The SDK decodes the start arguments with the parameter types of the workflow method, also for the `#[WorkflowInit]`
+  constructor. When the constructor has more parameters than the workflow method, the SDK decodes the other arguments
+  without a type. An `int`, a `string` and a `bool` stay the same. An object or an enum becomes a `stdClass`, or a text for a
+  date, so the constructor raises a `TypeError` and no run gets to the workflow method. The model gives this error for a
+  parameter with a class type that is not nullable and has no default value, and `assumptions` gives the reason. Declare the same parameters in the
+  workflow method.
+- A workflow can wait for a mutex with `yield $mutex`. It is the same as `yield Workflow::await($mutex)`.
+- The type name in `Workflow::continueAsNew(Workflow::getInfo()->type->name)` is the name of the running workflow.
+- A generator method without parameters can call itself, for example `return yield $this();` after a timer. The call
+  starts the method again as a new coroutine. The converter refuses each other recursion.
 - An enum case is an object. The model keeps it as `{"name": ..., "value": ...}`, as the JSON converter of the SDK
   encodes it. A JSON value of an enum argument, result or property is such an object, or a backing value for a property.
   An argument of the workflow method that has an enum type accepts only `{"name": <case>}`, because the JSON converter
@@ -116,8 +120,8 @@
 - A named argument of a call of an own method, a static method, a closure, a constructor or a stub binds to the parameter
   of that name. `...` with a literal array binds its text keys by name, as in PHP. A name that a positional argument or an
   earlier named argument gives raises the `Error` of PHP `Named parameter $x overwrites previous argument`. A name that the
-  method does not declare raises `Unknown named parameter $x`. On a stub, a name that a positional argument gives or that
-  the method does not declare is a refusal, because the SDK orders the arguments itself. A positional argument after a named argument or after `...`, and `...` after a named
+  method does not declare raises `Unknown named parameter $x`. On a stub, the SDK orders the
+  arguments itself, see the wrong calls of a stub below. A positional argument after a named argument or after `...`, and `...` after a named
   argument, stop the converter with the compile error of PHP. The converter refuses a named argument of a method with a
   variadic parameter and a named argument after `...` with a value that is not a literal array.
 - A variadic parameter is a list of its values in each method, handler and closure. With no value it is `[]`. Each value
@@ -126,15 +130,25 @@
   fail the element type.
 - Named arguments of a call of a typed activity stub, child workflow stub or continue-as-new stub go in the order of the
   parameters, and a parameter with no argument gets its default value, as `Reflection::orderArguments()` of the SDK does.
-  The converter refuses a name that the method does not declare, a name of a parameter that a positional argument
-  gives, a missing argument of a parameter with no default value, and a method with a variadic parameter.
+  The converter refuses a name that the method does not declare, because the SDK drops this argument without an error, and
+  a method with a variadic parameter.
+- A wrong call of a typed stub raises the exception of the SDK, and the check `StandardNoPhpError` reports it with the line of
+  the call, also when the workflow catches the exception. The run engine reports it only when the exception leaves the workflow
+  code. These calls are wrong:
+  - A method that the interface of the stub does not declare. The SDK compares the letter case, thus `Pay()` is not `pay()`.
+    A child workflow stub accepts the workflow method one time, and after it the signal methods. An external stub accepts the
+    signal methods. A Nexus stub accepts the methods with `#[Operation]`, and a continue-as-new stub accepts the workflow method.
+  - A named argument for a parameter that has a positional argument, more arguments than parameters when one of them has a
+    name, and named arguments without a parameter that has no default value.
+  - Too few arguments without names. The SDK sends such a call, and the PHP code of the called method raises the
+    `ArgumentCountError`. The report says that the activity or the called workflow raises it. The model compares the call with the declaration that the stub names. The run engine does not report it.
 - The refusal of a call on a value that the model does not know names where the value comes from: a class that has no
   source in the project, a function that the project and its installed packages do not define, or a method that returns
   a type that the model does not know. The converter reads the sources from the `autoload` and `autoload-dev` entries of
-  `composer.json` and from `vendor/composer/installed.json`.
+  `composer.json`, from `vendor/composer/installed.json` and from the [files outside the autoload](usage.md#classes-outside-the-autoload).
 - A method of a `#[LocalActivityInterface]` interface on a stub with `LocalActivityOptions` sends `ExecuteLocalActivity`, and
   `Workflow::executeActivity()` with `LocalActivityOptions` too. A local activity gets its results and failures from the
-  options as an activity does, but its failure is the `ApplicationFailure` itself, without an `ActivityFailure`. Its reply
+  options as an activity does, but its failure is the cause itself, without an `ActivityFailure`. Its reply
   has a batch of its own, because the RoadRunner plugin sends it inside the workflow task. A lost attempt of a local
   activity is a run in a workflow task that fails: the retry limit does not limit it. A cancellation does not wait for a
   local activity. The converter refuses a
@@ -147,6 +161,9 @@
   case the model raises the PHP `Error` "must not be accessed before initialization" at the await, as the SDK does
   when it calls the closure. The converter refuses the read when the class unsets the property, and in other places of
   a condition.
+- When a constructor with `#[WorkflowInit]` throws, the SDK still runs a handler whose message is in the same workflow task.
+  A handler that reads a typed property then gets the PHP `Error` "must not be accessed before initialization" when a
+  statement of the constructor before the assignment can throw.
 - `Workflow::isReplaying()` is `false` in a check and `true` in `compatible`, `conform` and `replay`, and `assumptions`
   names each place, because a check does not see a replay. A branch on this value can break a replay. `twa lint` reports
   such a use. No assumption is necessary for an `if` with only calls of the logger of `Workflow::getLogger()` under it.
@@ -162,14 +179,19 @@
   - A dynamic handler gets a message only when no handler has its name. The world gives the name: a name that the code
     does not declare is correct in `signals`, `updates` and a query of a rule only when the class has a dynamic handler
     or a registration with a calculated name.
-  - The handler is a closure, a variable that holds a closure, or a method of `$this`. The converter refuses a method of
-    another object or of a parent class, a handler that registers itself, a name that the model does not know, and a
-    registration in an object that is not the workflow. It also refuses a by-reference capture when the workflow method
-    does not create the handler: PHP gives each call its own copy then.
+  - The handler is a closure, a variable that holds a closure, or a method of an object that the model knows. The SDK
+    calls a dynamic handler as it is. It binds each other handler to the workflow object first. PHP cannot bind a method
+    of another object or of a parent class, thus each message to such a handler ends with a `BadMethodCallException`: a
+    signal fails the workflow and an update fails. The converter refuses such a query handler.
+  - The converter refuses a handler that registers itself, a name that the model does not know, and a registration in an
+    object that is not the workflow. For a handler that is not dynamic, it also refuses a private member of a parent
+    class, and a by-reference capture when the workflow method does not create the handler: PHP gives each call its own
+    copy then.
 - `Workflow::getInput()`, the second parameter of a dynamic handler and the parameter of a dynamic workflow hold the
   arguments of the world. `getValue()`, `getValues()`, `count()` and `isEmpty()` give exact values. An index outside the
   arguments raises the `OutOfBoundsException` of the SDK. The converter refuses a value that does not have the type of
-  the call. The name of the type of a dynamic workflow is an unknown value.
+  the call. The object itself, for example as the result of the workflow, is an unknown value, and `assumptions` names
+  the place. The name of the type of a dynamic workflow is an unknown value.
 - `Workflow::getUpdateContext()` is `null` in the workflow method and in a signal handler. In an update handler the ID of
   the update is an unknown value, because the client can choose it. `assumptions` names each place that reads it.
 - A handler with `HandlerUnfinishedPolicy::Abandon` can run at the end of the workflow without a violation of
@@ -205,6 +227,8 @@
   With the name of the signal in `failures`, a signal to an external or a child workflow can also fail with an
   `ApplicationFailure`, for example `{"note": ["unknown external workflow execution"]}`. The name `CancelExternalWorkflow`
   does the same for the cancellation of an external workflow. The failure applies to each operation with this name.
+- The converter refuses an untyped child workflow stub whose workflow name it does not know, for example a name that the
+  code reads with `ReflectionClass`.
 - An activity ID or a child workflow ID that is not constant is unknown. `assumptions` names the place, and
   `compatible` does not compare the ID.
 - `Workflow::newNexusServiceStub()` supports the operations of an interface with `#[Service]`.
@@ -225,10 +249,16 @@
 - By default, an activity without `results` gets these values from its return type: `null` for `void`, `true` and `false` for `bool`,
   `true` for `true`, `false` for `false`, `1` for `int`, the name of the activity for `string`. For a class of the
   project it gives a JSON object with each public property: the default value of the property, else the value of the
-  property type by the same rules, `null` for a nullable type and the first case for an enum. When the calls of one
+  property type by the same rules, `null` for a nullable type and the first case for an enum. When the code reads other
+  properties of this object, the activity gets more objects, so that each alternative of each of these properties is
+  present at least one time: each case of an enum, both values of a `bool`, 0 and 1, `null` and one value. When a part of
+  the type has no value, for example a property of the class `DateTimeImmutable`, the result is a value that the model
+  does not know. When no run finishes, or no run starts an operation, with values that the tool chose in this way, the
+  check is `undetermined` and its message names the activity. When the calls of one
   activity ask different return types, the converter stops with
   `The calls of <name> ask different result types. Set the results of <name>. Give the option "results": {"<name>": [<result>]}.`
-- Use `yield Workflow::getVersion('swap', Workflow::DEFAULT_VERSION, 1)` with a constant text ID and constant integer bounds.
+- Use `yield Workflow::getVersion('swap', Workflow::DEFAULT_VERSION, 1)` with constant integer bounds.
+  The ID is a constant text or a text that the model knows in each run, for example `'round-' . $round` with an `int`.
   In `check`, the first call for each ID returns the maximum version. Further calls return the same value in that run.
   The call resumes in the same workflow task. Rules do not count the version marker or its search attribute update.
   The converter refuses a call with a minimum version larger than its maximum version, because the Go SDK of the
@@ -242,8 +272,15 @@
   The check stops with an error for another text. `trim` uses no second argument.
 - `in_array` without the argument `true` compares integers, texts, booleans and `null` as `==` of PHP does. The check
   stops with an error for a text that can be a number and is not equal to the other value.
-- `++` of `null` gives `1`. The converter refuses `--` of a value that can be `null`.
-- `is_array`, `is_string`, `is_int` and `is_bool` need a value with a known type.
+- `++` of `null` gives `1`, and `--` of `null` gives `null`, as in PHP.
+- `is_array`, `is_string`, `is_int` and `is_bool` are exact for a value with a known type and for an element of a list with
+  mixed items. For a value that the model does not know, they make a choice.
+- `is_string(...)` and the first class callable of `boolval` or of another `is_` type test are closures of one argument that
+  accept each type. `yield from $step()` runs a generator closure that a parameter holds.
+- `$failure instanceof Refused` gives `$failure` the class `Refused` in the branch that the test selects: in the body of the
+  `if`, on the right side of `&&` and after an `if` that leaves the function. The result of a method of a class of a
+  package is a value that the model does not know.
+- `array_merge(...$lists)` is exact for a known list of lists.
 - `array_filter` without a callback keeps the values that are true in PHP, with their keys. For
   a value that the model does not know, see [Unknown conditions](#unknown-conditions).
 - `intdiv`, `%`, `**`, `&`, `|`, `^`, `<<`, `>>` and `<=>` of integers follow PHP, also for negative numbers. A zero on
@@ -268,25 +305,45 @@
   `in_array` and `array_key_exists` with an argument that is not an array. PHP raises a `TypeError` for some of these
   values, and the model does not convert the others. `array_sum` of an array that is not an array of integers gives an
   unknown number.
+- `array_key_first`, `array_key_last` and `array_is_list` are exact for each array that the model knows, also with unknown
+  values in it. For an unknown array they give an unknown value.
+- An array literal can hold an unknown value beside integers, texts, booleans, `null`, enum cases, objects and arrays of these. The
+  converter refuses such an array as a result when it also holds a closure, a promise or an exception.
 - `array_unique` with one argument is exact for an array of integers, texts, booleans and `null`. With a flag or with other
   elements it gives an unknown array.
+- `array_shift`, `array_pop` and `array_splice` of an unknown array give an unknown value, and the array stays unknown. A
+  loop such as `while ($item = array_shift($queue))` then follows [Unknown conditions](#unknown-conditions). The
+  converter refuses the result of `array_splice` when its arguments contain a call.
 - A PHP function that the model describes gives an unknown value for an argument that the model does not know, and
   `assumptions` says that the function accepts the value.
 - `runtime/Prelude.php` contains the PHP code of `array_map` with one array, `array_filter`,
   `array_reduce`, `array_chunk`, `array_walk`, `sort`, `rsort`, `asort`, `arsort`, `end` and `reset`.
   The converter reads this code as a class of the project, so a callback can start operations. The four sort functions
-  are exact for an array of integers without flags. Another sort, `ksort`, `krsort`, `shuffle`, `array_splice` and the
-  matches of `preg_match` give an unknown array. An unknown array with a callback that has no effect also gives an
+  are exact for an array of integers without flags. `ksort` and `krsort` without flags are exact when the keys are
+  integers, or ASCII texts that cannot be numbers, also with values that the model does not know. The check stops with an
+  error for other keys that the code computes. `array_splice` is exact for a known array with integers and an array as
+  arguments. Another sort, `shuffle` and the matches of `preg_match` give an unknown array. An unknown array with a
+  callback that has no effect also gives an
   unknown value. With a callback that can have an effect, the callback runs for zero, one or two unknown items.
 - `usort` of a known array gives an array of the same length with unknown items. `uasort` and `uksort` give an unknown
   array. The converter refuses a callback of these three functions that can have an effect or throw an exception, because
   the model does not know which items PHP compares. It also refuses an array of objects.
 - `echo` and `print` have no effect in the model.
+- A read of a property with a `get` hook runs the hook. The hook can read other properties and call methods. The converter
+  refuses a hook that writes a value or reads its own property, a write to a property with a hook, and a property with
+  only a `set` hook.
+- The converter refuses `exit` and `die`. They stop the PHP process of the worker. Temporal then runs the workflow task
+  again, and the process stops again. The run engine gives an error for them.
 - `goto` works for a label in the same statement list or in a statement list around it. Another `goto` is a refusal.
 - `from()` and `tryFrom()` of an enum are exact for a known value. `from()` with no case raises the `ValueError` of PHP
   with an unknown message. A method of an enum runs as a method of a class.
 - A statement `$this->x = ...` at the top level of the constructor creates the property `x` when the class does not
   declare it.
+- The doc comment `@var list<Parcel>` or `@param list<Parcel> $parcels` of an array property gives the class of each
+  element when the model does not know the array. `assumptions` names the loop that uses the class, because the JSON
+  converter of the SDK gives arrays as elements. Only a data converter of the project gives the objects.
+- `$case->value` and `$case->name` of an enum that can be `null` stop the check with an error when the value is `null`
+  in a run.
 - `null` in arithmetic is `0`, as in PHP. A comparison of `null` with an integer compares two booleans, as in PHP.
   For example, `null < -1` is `true`.
 - `sprintf` with fewer arguments than conversions raises the `ArgumentCountError` of PHP. `%s`, `%d` and `%%` are exact,
@@ -423,6 +480,129 @@
 - The JSON converter of the SDK gives arrays, not objects, for the elements of an `array` property without
   `#[MarshalArray]`, also when a docblock names an element class. The converter refuses a property read on such an element.
 - The converter reads the `psr-4`, `classmap` and `files` autoload entries of the project and of the installed packages.
+  Then it reads the [files outside the autoload](usage.md#classes-outside-the-autoload).
+
+## Failures of operations
+
+An operation fails with a wrapper: `ActivityFailure`, `ChildWorkflowFailure` or `NexusOperationFailure`. `getPrevious()`
+of the wrapper gives the cause. A local activity, a signal to another workflow and a cancellation of another workflow give
+the cause without a wrapper. The options of a call decide the kind of the cause. Each kind has one of three classes:
+
+- A **certain** kind can occur with these options. A violation that needs only certain kinds is `violated`.
+- A **possible** kind needs one more thing that the code does not tell. A violation that needs it is `possible`, and the
+  message names the kind and what it needs.
+- An **impossible** kind never occurs with these options. The model does not use it.
+
+`instanceof`, `$e::class`, `catch` of a cause without a wrapper or that the code throws again, and `getTimeoutType()` all use this rule. For
+one kind, the first line of the table whose options agree with the call decides the class.
+
+| Operation | Class of the cause | Options | The kind is | Proof |
+|---|---|---|---|---|
+| Activity | `ApplicationFailure`, `isNonRetryable()` is `true` | each | certain | history `a-application` |
+| Activity | `ApplicationFailure`, `isNonRetryable()` is `false` | `maximumAttempts` is above 0 | certain | history `a-plain`, `a-absent`, `a-exit`, `a-retry-twice` |
+| Activity | `ApplicationFailure`, `isNonRetryable()` is `false` | ScheduleToClose is set | certain | history `r-window-ends` |
+| Activity | `ApplicationFailure`, `isNonRetryable()` is `false` | `nonRetryableExceptions` is not empty | possible, needs an exception of nonRetryableExceptions | server `mutable_state_impl.go` |
+| Activity | `ApplicationFailure`, `isNonRetryable()` is `false` | other | possible, needs a run timeout of the client | history `r-run-ends` |
+| Activity | `TimeoutFailure`, type 1 | StartToClose is not set, or ScheduleToClose is not longer | impossible | history `r-start-over`, `r-start-equal`, `a-window-only-once` |
+| Activity | `TimeoutFailure`, type 1 | `maximumAttempts` is not set | impossible | history `a-s2c-window`, `r-run-times-out` |
+| Activity | `TimeoutFailure`, type 1 | `maximumAttempts` is 1, or ScheduleToClose is not set | certain | history `a-s2c-once`, `a-window-once`, `r-heartbeat-over`, `r-heartbeat-equal`, `r-heartbeat-beats`, `r-short-all` |
+| Activity | `TimeoutFailure`, type 1 | other | possible, needs attempts that all end in the ScheduleToClose timeout | server `workflow/retry.go` |
+| Activity | `TimeoutFailure`, type 2 | ScheduleToStart or ScheduleToClose is set | certain | history `a-queue-start`, `a-queue-window` |
+| Activity | `TimeoutFailure`, type 2 | other | impossible | server `activity/validator.go` |
+| Activity | `TimeoutFailure`, type 3 | `maximumAttempts` is 1, and ScheduleToClose is not set | impossible | history `r-run-once` |
+| Activity | `TimeoutFailure`, type 3 | ScheduleToClose is not set | possible, needs a run timeout of the client | history `r-run-times-out` |
+| Activity | `TimeoutFailure`, type 3 | ScheduleToStart or `maximumAttempts` is not set, or StartToClose is not set or not shorter than ScheduleToClose | certain | history `a-s2c-window`, `a-window-only-once`, `a-heartbeat-window`, `a-retry-window`, `r-start-over`, `r-start-equal`, `r-third` |
+| Activity | `TimeoutFailure`, type 3 | `maximumAttempts` is 1, and ScheduleToStart plus StartToClose is shorter than ScheduleToClose | impossible | history `r-short-all` |
+| Activity | `TimeoutFailure`, type 3 | other | possible, needs an attempt that starts late in the ScheduleToClose timeout | server `timer_queue_active_task_executor.go` |
+| Activity | `TimeoutFailure`, type 4 | Heartbeat is not set, or StartToClose or ScheduleToClose is not longer | impossible | history `r-heartbeat-over`, `r-heartbeat-equal` |
+| Activity | `TimeoutFailure`, type 4 | `maximumAttempts` is not set | impossible | history `a-heartbeat-window` |
+| Activity | `TimeoutFailure`, type 4 | `maximumAttempts` is 1, or ScheduleToClose is not set | certain | history `a-heartbeat-once` |
+| Activity | `TimeoutFailure`, type 4 | other | possible, needs attempts that all end in the ScheduleToClose timeout | server `workflow/retry.go` |
+| Activity | `ServerFailure` | each | possible, needs a failure or a result above the size limit of the server | history `a-large` |
+| Local activity | `ApplicationFailure`, `isNonRetryable()` is `true` | each | certain | history `l-application` |
+| Local activity | `ApplicationFailure`, `isNonRetryable()` is `false` | each | certain | history `l-plain` |
+| Local activity | `TimeoutFailure`, type 1 | StartToClose is set, and ScheduleToClose is longer or not set | certain | history `l-s2c`, `l-both` |
+| Local activity | `TimeoutFailure`, type 1 | other | impossible | history `l-window` |
+| Local activity | `TimeoutFailure`, type 3 | ScheduleToClose is not set | impossible | history `l-s2c` |
+| Local activity | `TimeoutFailure`, type 3 | StartToClose is not set, or is not shorter than ScheduleToClose | certain | history `l-window` |
+| Local activity | `TimeoutFailure`, type 3 | other | possible, needs an attempt that starts late in the ScheduleToClose timeout | Go SDK `internal_task_pollers.go` |
+| Local activity | `CanceledFailure` | each | possible, needs a local activity that throws it | history `l-canceled` |
+| Child workflow | `ApplicationFailure`, `isNonRetryable()` is `false` | each | possible, needs a child workflow that ends with it | history `c-exists` |
+| Child workflow | `ApplicationFailure`, `isNonRetryable()` is `true` | each | possible, needs a child workflow that ends with it | history `c-application` |
+| Child workflow | `ActivityFailure` | each | possible, needs a child workflow that ends with it | history `c-activity` |
+| Child workflow | `ChildWorkflowFailure` | each | possible, needs a child workflow that ends with it | history `c-child` |
+| Child workflow | `NexusOperationFailure` | each | possible, needs a child workflow that ends with it | Go SDK `failure_converter.go` |
+| Child workflow | `TimeoutFailure`, type 1 | WorkflowExecution is set | certain | history `c-whole-timeout` |
+| Child workflow | `TimeoutFailure`, type 1 | WorkflowRun is set, and the retry options have no `maximumAttempts` | possible, needs an end of the retries of the child workflow | server `timer_queue_active_task_executor.go` |
+| Child workflow | `TimeoutFailure`, type 1 | WorkflowRun is set | certain | history `c-run-timeout` |
+| Child workflow | `TimeoutFailure`, type 1 | other | impossible | server `timer_queue_active_task_executor.go` |
+| Child workflow | `TerminatedFailure` | each | certain | history `c-terminated-by-hand` |
+| Child workflow | `CanceledFailure` | each | certain | history `c-cancelled-by-hand` |
+| Nexus operation | `HandlerException` | each | certain | history `n-badRequest`, `n-operation` |
+| Nexus operation | `ApplicationFailure`, `isNonRetryable()` is `false` | each | possible, needs a Nexus handler that gives it | Go SDK `failure_converter.go` |
+| Nexus operation | `ApplicationFailure`, `isNonRetryable()` is `true` | each | possible, needs a Nexus handler that gives it | history `n-failed`, `n-async-fails` |
+| Nexus operation | `TimeoutFailure`, type 1 | StartToClose is set, and ScheduleToClose is longer or not set | certain | history `n-async-timeout` |
+| Nexus operation | `TimeoutFailure`, type 1 | other | impossible | history `n-retries` |
+| Nexus operation | `TimeoutFailure`, type 2 | ScheduleToStart is set | possible, needs a server that gives it, and no history shows this | server `task_handler_helpers.go` |
+| Nexus operation | `TimeoutFailure`, type 2 | other | impossible | history `n-async-timeout` |
+| Nexus operation | `TimeoutFailure`, type 3 | ScheduleToClose is not set | impossible | history `n-async-timeout` |
+| Nexus operation | `TimeoutFailure`, type 3 | ScheduleToStart plus StartToClose is shorter than ScheduleToClose | possible, needs a server that gives it, and no history shows this | server `task_handler_helpers.go` |
+| Nexus operation | `TimeoutFailure`, type 3 | other | certain | history `n-retries` |
+| Nexus operation | `TerminatedFailure` | each | possible, needs a Nexus handler that gives it | acceptance test `AsyncFailureTest` of the SDK |
+| Nexus operation | `CanceledFailure` | each | possible, needs a Nexus handler that gives it | history `n-canceled` |
+| Nexus operation | `ServerFailure` | each | possible, needs a server that gives it, and no history shows this | server `task_handler_helpers.go` |
+| Signal or cancellation to another workflow | `ApplicationFailure`, `isNonRetryable()` is `false` | each | certain | Go SDK `failure_converter.go` |
+
+"History" is a run of the PHP SDK on the server 1.32.2 with RoadRunner 3.3.2. The histories are in
+`tests/histories/failures`. A test compares this table with the data in `src/api/kinds.rs`, and another test compares each
+history with its line. Type 1 is start to close, type 2 is schedule to start, type 3 is schedule to close and type 4 is
+heartbeat. StartToClose is the option of `withStartToCloseTimeout()`, and the other timeouts have the same form.
+
+- Each call has the kinds of its own options, also when two calls start one operation.
+- An option that is not constant can have each value. A kind that only some values permit is possible.
+- The options do not name a run timeout that the client sets for the workflow. The model assumes that the client can set
+  one. The kinds that need it are thus possible.
+- When the option `failures` names the class, the class is certain. With `type` and `nonRetryable`, these values are certain
+  too. When a call cannot give a named failure, but another call of the same operation can, this call does not get it.
+- The code of the operation decides the value of `isNonRetryable()` and the cause of a cause. A violation that needs such a
+  value is `possible`, when the option `failures` does not give the value.
+- An activity that throws `TimeoutFailure`, `ServerFailure` or `TerminatedFailure` does not give this class to the
+  workflow. The worker sends no answer, and the activity ends with a timeout. An activity that throws `CanceledFailure`
+  without a request gives an `ApplicationFailure` with the type `wrapError`.
+- The model assumes that a child workflow and a Nexus handler do not throw the cause of a failure again. Such a child can
+  give a `TimeoutFailure` without a timeout. To check this case, name the class in the option `failures`.
+- The kind of a failure is a choice only when the workflow code asks for it: with `instanceof`, `$e::class`, a getter in the
+  table below, a second `getPrevious()`, or a `throw` of the cause. The model then takes one failure for each different
+  answer. Code that asks nothing gets one failure, and the number of states stays the same. A getter with a result that is
+  not known asks nothing: the result is not known for each kind.
+- The cause of a cause has one level in the model: an `ApplicationFailure` with an `ApplicationFailure` or a
+  `CanceledFailure`, a `TimeoutFailure` with an `ApplicationFailure` or a `TimeoutFailure`, and a `ServerFailure` or a
+  `HandlerException` with an `ApplicationFailure`.
+- Two reads of one failure always agree, because the failure keeps its kind.
+- The message of a `possible` violation names the read, the reason and the option `failures`.
+
+| Getter | Result in the model |
+|---|---|
+| `getTimeoutType()` | exact |
+| `isNonRetryable()` | each value that the options permit |
+| `getActivityType()`, `getWorkflowType()`, `getEndpoint()`, `getService()`, `getOperation()`, `getOperationToken()` | exact |
+| `getActivityId()` | exact when the options give a constant ID, else not known |
+| `getType()`, `getOriginalMessage()` | exact for a failure that the workflow makes, for the messages of the SDK and for the values of the option `failures`, else not known |
+| `getDetails()`, `getLastHeartbeatDetails()`, `getNextRetryDelay()`, `getApplicationErrorCategory()`, `getRetryState()`, `getIdentity()`, `getExecution()`, `getNamespace()`, `getScheduledEventId()`, `getStartedEventId()`, `getInitiatedEventId()`, `getOriginalStackTrace()`, `hasOriginalStackTrace()` | not known. The outcomes name this in `assumptions` |
+
+A getter that the class of the failure does not have gives the PHP error `Call to undefined method`.
+
+A failure that the workflow code throws has these effects in the model and in the SDK:
+
+| Place | Effect |
+|---|---|
+| The workflow method, a signal handler | The run fails. A `CanceledFailure` cancels the run |
+| An update handler, also after a wait | The update fails. The run continues |
+| An update validator | The server rejects the update. The run continues |
+| A query | The query fails. The run does not change |
+
+A class with its own constructor can change the message. The model knows the message only when the class is not an
+`ApplicationFailure` and the constructor gives `$message` to `parent::__construct()`.
 
 ## Limits
 
@@ -437,15 +617,17 @@
   See [Engines](engines.md#engines) for the child workflow count.
   The converter refuses `properties` together with `maxOperations`. Write a rule instead.
 - A lost attempt is an attempt that ran and gave no reply. When the last attempt is lost, the activity fails with an
-  `ActivityFailure` whose previous failure is the `TimeoutFailure` `activity StartToClose timeout`. A cancelled activity can
+  `ActivityFailure` whose previous failure is a `TimeoutFailure` that the options permit, usually
+  `activity StartToClose timeout`. The run engine always uses this one. A cancelled activity can
   also run: the option `lostAttempts` permits this attempt, also with a retry limit of 1. When the activity options contain
   `withRetryOptions(RetryOptions::new()->withMaximumAttempts(N))` with a constant `N > 0`, an activity loses at most
   `N` attempts. Each call uses the limit of its own stub: when two stubs call one activity type, each call has
   the limit of the stub that starts it. `N` can be a local variable or a constant that gets one constant value.
   When `N` is not constant, the call has no limit of its own: the check takes every count of lost attempts that
-  `lostAttempts` permits, and the outcomes name this in `assumptions`. Each such lost attempt is a
+  `lostAttempts` permits, each of them can be the last attempt, and the outcomes name this in `assumptions`. Each such lost attempt is a
   [choice](#unknown-conditions), because the real limit can be 1. The converter refuses a variable that gets
-  stubs with different retry limits.
+  stubs with different retry limits. The attribute `#[MethodRetry]` of the activity method gives the limit when the stub
+  does not set one, as in the SDK.
 - A stub that a foreign builder makes has the options of a stub without retry options. The converter reads only a
   cancellation type that is an argument of the static builder method, and the option setters in a builder method
   with one `return` statement. It does not read a retry limit or a cancellation type that the builder sets in a
@@ -513,8 +695,9 @@ When the model does not know the answer of a condition, it makes a choice: one r
   `assumptions` names the write: the model assumes that the workflow did not make the object. The converter refuses the
   write when unknown code or an unknown array gets an object of the workflow. It also refuses a parameter by reference.
 - The model stops a run at the third round of a loop in which the condition or the array is unknown. Rounds with a known
-  answer do not count. A check that finds no violation or no run is then `undetermined`, and the message names the loop with
-  the file and the line. `assumptions` names the bound. `audit` also names it in `Not covered`, for example
+  answer do not count. In a `while (true)` or a `for (;;)`, an `if` with an unknown condition that ends with `break`,
+  `return` or `throw` is also such a condition, when it is at the first level of the loop. A check that finds no
+  violation or no run is then `undetermined`, and the message names the loop with the file and the line. `assumptions` names the bound. `audit` also names it in `Not covered`, for example
   `more than 2 rounds of the loop in Selling.php:20`.
 - An unknown await condition makes a new choice after each write to a variable or to a property, also in the same workflow
   task. The SDK ends an await in its first test only for the value `true`, and later for each value that is true in PHP.

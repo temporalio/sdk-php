@@ -114,7 +114,9 @@ The tool changes the history events into the events of the model:
 - A version marker needs a change ID and an integer version. Search attribute updates need indexed fields.
   The reader accepts Go SDK language flags 1 through 9.
 - The tool decodes the payloads with the encodings `json/plain` and `binary/null`.
-- A failure gets the class from its info, the message from `message` and the previous failure from `cause`.
+- A failure gets the class from its info, the message from `message` and the previous failure from `cause`. The tool
+  compares only what the workflow code asks for, see [Failures of operations](model.md#failures-of-operations). A
+  `cause` that the code does not read does not change the verdict.
 - The result of an activity that comes after `ActivityTaskCancelRequested` goes to the workflow only when the call waits for
   the cancellation (`WAIT_CANCELLATION_COMPLETED`). The tool reads this from the state of the model after the workflow task
   that cancelled the activity.

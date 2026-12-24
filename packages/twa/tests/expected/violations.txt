@@ -66,7 +66,7 @@ FAILED  App\Rules\MoneyTransferViolationsTest::testRunningTransferCanFailInOneSt
   Repeat the check: twa check --text '.' 'App\MoneyTransferWorkflow' '<output>/test-7' '<output>/test-7.json'
 FAILED  App\Rules\MoneyTransferViolationsTest::testBoundHidesTheCompletion
   violations/MoneyTransferViolationsTest.php:54
-  undetermined  testBoundHidesTheCompletion: The check testBoundHidesTheCompletion found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.
+  undetermined  testBoundHidesTheCompletion: The check testBoundHidesTheCompletion found no violation before the bound maxOperations = 1 stopped a run. The run begins with start("A", "B", "ref", 10). Give a larger maxOperations.
   undetermined  testBoundHidesTheCompletionReaches: The rule testBoundHidesTheCompletion does not get to its goal before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.
       Within the bounds of this run, this part of the rule never becomes true: {"status":"completed"}
   Repeat the check: twa check --text '.' 'App\MoneyTransferWorkflow' '<output>/test-8' '<output>/test-8.json'

@@ -1,3 +1,5 @@
+use crate::api::given::Given;
+use crate::breadth::Breadth;
 use crate::cache;
 use crate::children::spent;
 use crate::error::{Error, Result, caught};
@@ -5,6 +7,7 @@ use crate::model::{Classed, STARTS, STOPPED, cores, declared_messages, units};
 use crate::options::{Alternatives, Standard};
 use crate::report::{escaped, not_holding, possible_count};
 use crate::rules::{BOUND_ADVICE, Expression, Kind, MESSAGES_ADVICE, OPERATIONS_BOUND, Rule};
+use crate::unknown_inputs::{UnknownInputs, shown_arguments, shown_result};
 use crate::{Cases, Model, ModelOptions, Outcome, Project, Verdict};
 use serde_json::{Value, json};
 use std::cmp::Reverse;
@@ -17,9 +20,14 @@ use std::time::{Duration, Instant};
 
 mod cancelled;
 mod endless;
+mod known;
+mod pairs;
+mod second;
 
-use cancelled::SecondWorld;
 use endless::ends_only_after_a_cancellation;
+use known::add_known_messages;
+use pairs::add_pairs;
+use second::SecondWorld;
 
 const TIMES: &str = "audit-milliseconds.json";
 const FIRST_BOUND: usize = 8;
@@ -31,8 +39,7 @@ const MESSAGES: &str = "Messages";
 pub(crate) const CAN_FINISH: &str = "StandardCanFinish";
 pub(crate) const FINISHES: &str = "StandardFinishes";
 const RUNNING: &str = "running";
-const FAILURE: &str = "failure";
-const NO_WORKFLOW: &str = "The project has no concrete workflow class. Put a class with the attribute #[WorkflowInterface] into a PSR-4 directory of composer.json, or add its file to classmap or files.";
+const NO_WORKFLOW: &str = "The project has no concrete workflow class. The tool searches the autoload paths of composer.json and the other folders of the project. It does not search vendor, test and stub folders and folders with a composer.json of their own. Give the project directory of a class with the attribute #[WorkflowInterface], or add its file to autoload in composer.json.";
 const CANCELLATION_HINT: &str = "The class handles a cancellation. Run check with the option cancellable.";
 const COMBINATIONS: &str = "each combination of the parameters of a message";
 const DROPPED: &str = "each array with an element, enum case and int value that the tool dropped at the limit";
@@ -44,6 +51,8 @@ const CANCELLATION: &str = "a cancellation request";
 const OTHER_CANCELLATIONS: &str =
     "a cancellation request for the checks other than StandardFinishesAfterCancel, StandardCleanupRunsAfterCancel and StandardStarts_<name>";
 const CANCELLATION_AND_FAILURE: &str = "a failure of an operation in a run with a cancellation request";
+const PAIRS: &str = "Pairs";
+const KNOWN_MESSAGES: &str = "KnownMessages";
 const AFTER_CANCEL: &str = "AfterCancel";
 const OTHER_VERSIONS: &str = "the minimum version of each getVersion() call for the checks other than StandardStarts_<name>";
 const FAILS: &str = "fails";
@@ -129,8 +138,14 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
                     possible += outcomes.iter().filter(|outcome| outcome.verdict == Verdict::Possible).count();
                     report["maxOperations"] = json!(bound);
                     report["batchSize"] = json!(world.batch_size);
-                    if let Some(outcome) = outcomes.first().filter(|outcome| !outcome.assumptions.is_empty()) {
-                        report["assumptions"] = json!(outcome.assumptions);
+                    let mut assumptions: Vec<&String> = vec![];
+                    for assumption in outcomes.iter().flat_map(|outcome| &outcome.assumptions) {
+                        if !assumptions.contains(&assumption) {
+                            assumptions.push(assumption);
+                        }
+                    }
+                    if !assumptions.is_empty() {
+                        report["assumptions"] = json!(assumptions);
                     }
                     report["outcomes"] = json!(outcomes.iter().map(|outcome| Classed { class: &jobs[index].0, outcome }).collect::<Vec<_>>());
                 }
@@ -192,11 +207,14 @@ fn text(value: &Value) -> &str {
 }
 
 fn world_line(world: &Value) -> String {
-    let call =
-        |name: &str, arguments: &Value| format!("{name}({})", arguments.as_array().into_iter().flatten().map(Value::to_string).collect::<Vec<_>>().join(", "));
+    let call = |name: &str, given: &Value, unknown: &Value| {
+        let given = given.as_array().into_iter().flatten().map(Value::to_string);
+        format!("{name}({})", given.chain(shown_arguments(unknown)).collect::<Vec<_>>().join(", "))
+    };
+    let start = |given: &Value| call("start", given, &world["unknown"]["arguments"]);
     let starts: Vec<String> = match &world["arguments"] {
-        Value::Object(tuples) => tuples.values().map(|arguments| call("start", arguments)).collect(),
-        arguments => vec![call("start", arguments)],
+        Value::Object(tuples) => tuples.values().map(start).collect(),
+        given => vec![start(given)],
     };
     let mut parts = vec![starts.join(" or ")];
     let empty = serde_json::Map::new();
@@ -210,11 +228,12 @@ fn world_line(world: &Value) -> String {
         parts.push(format!("{name} returns {}", outcomes.join(" or ")));
     }
     for name in failures.keys().filter(|name| !results.contains_key(*name)) {
-        parts.push(format!("{name} {FAILS}"));
+        let outcomes: Vec<String> = shown_result(world, name).into_iter().chain([FAILS.into()]).collect();
+        parts.push(format!("{name} {}", outcomes.join(" or ")));
     }
     for (kind, key) in [("signal", "signals"), ("update", "updates")] {
         for (name, deliveries) in world[key].as_object().unwrap_or(&empty) {
-            let calls: Vec<String> = deliveries.as_array().into_iter().flatten().map(|arguments| call(name, arguments)).collect();
+            let calls: Vec<String> = deliveries.as_array().into_iter().flatten().map(|given| call(name, given, &world["unknown"][key][name])).collect();
             parts.push(format!("{kind} {}", calls.join(" or ")));
         }
     }
@@ -225,6 +244,18 @@ fn world_line(world: &Value) -> String {
 type Checked = (usize, Vec<Outcome>, bool, ModelOptions, Value, Vec<String>);
 
 fn checked(project: &Project, class: &str, path: &Path, options: &ModelOptions, seconds: u64) -> Result<Checked> {
+    let found = checked_in_world(project, class, path, options, seconds);
+    let is_complete = |found: &Result<Checked>| found.as_ref().is_ok_and(|(_, outcomes, ..)| outcomes.iter().all(|outcome| outcome.verdict != Verdict::Error));
+    let known = ModelOptions { known_messages: true, ..options.clone() };
+    if is_complete(&found) || declared_messages(project, class, &known).is_ok_and(|(.., left_out)| left_out.is_empty()) {
+        return found;
+    }
+    let without_unknown_messages = checked_in_world(project, class, path, &known, seconds);
+
+    if is_complete(&without_unknown_messages) { without_unknown_messages } else { found }
+}
+
+fn checked_in_world(project: &Project, class: &str, path: &Path, options: &ModelOptions, seconds: u64) -> Result<Checked> {
     let wide = ModelOptions { batch_size: AUDIT_BATCH_SIZE, ..options.clone() };
     let (mut world, mut model, combined, mut uncovered, left_out) = audit_world(project, class, &wide)?;
     let (mut bound, mut outcomes) = deepen(project, class, path, &world, seconds)?;
@@ -234,17 +265,24 @@ fn checked(project: &Project, class: &str, path: &Path, options: &ModelOptions, 
         (world, model, ..) = audit_world(project, class, options)?;
         (bound, outcomes) = deepen(project, class, path, &world, seconds)?;
     }
-    let mut held = inputs(&model, &world);
+    let mut held = inputs(project, class, &model, &world)?;
     let mut not_held = other_values(&model, &world);
     let mut checked_world = world;
-    if outcomes.iter().any(limited) {
-        let (small, small_model, _, small_uncovered, _) = audit_world(project, class, &ModelOptions { small_world: true, ..options.clone() })?;
+    if !outcomes.iter().any(limited) {
+        if not_held.iter().any(|text| [OTHER_INTS, LONGER_ARRAYS].contains(&text.as_str())) {
+            add_pairs(&SecondWorld { project, class, path: path.join(PAIRS), is_cut: false, seconds }, options, &mut outcomes)?;
+        }
+    } else {
+        let (small, small_model, _, small_uncovered, _) = audit_world(project, class, &ModelOptions { breadth: Breadth::Small, ..options.clone() })?;
         if small_model.module != model.module {
             (bound, outcomes) = deepen(project, class, path, &small, seconds)?;
             uncovered = [small_uncovered, vec![DROPPED.into()]].concat();
-            held = inputs(&small_model, &small);
+            held = inputs(project, class, &small_model, &small)?;
             not_held = other_values(&small_model, &small);
             checked_world = small;
+        }
+        if outcomes.iter().any(limited) {
+            add_known_messages(&SecondWorld { project, class, path: path.join(KNOWN_MESSAGES), is_cut: false, seconds }, options, &left_out, &mut outcomes)?;
         }
     }
     for found in violated {
@@ -309,9 +347,9 @@ fn checked(project: &Project, class: &str, path: &Path, options: &ModelOptions, 
 
     if gets_cancellation {
         let is_cut = outcomes.iter().any(needs_operations);
-        let second = SecondWorld { project, class, path: path.join(AFTER_CANCEL), world: &checked_world, is_cut, seconds };
-        second.add_starts(&mut outcomes)?;
-        outcomes.extend(second.after_cancel()?);
+        let second = SecondWorld { project, class, path: path.join(AFTER_CANCEL), is_cut, seconds };
+        second.add_starts(&checked_world, &mut outcomes)?;
+        outcomes.extend(second.after_cancel(&checked_world)?);
         ends_only_after_a_cancellation(project, class, path, &checked_world, &mut outcomes, seconds)?;
         not_held.push(OTHER_CANCELLATIONS.into());
         if !checked_world.failures.is_empty() {
@@ -366,8 +404,16 @@ fn without(inputs: &[String]) -> String {
     if inputs.is_empty() { String::new() } else { format!(" The world does not hold {}.", listed(inputs)) }
 }
 
-fn inputs(model: &Model, world: &ModelOptions) -> Value {
-    json!({"arguments": model.arguments, "results": model.results, "failures": world.failures, "signals": world.signals, "updates": world.updates})
+fn inputs(project: &Project, class: &str, model: &Model, world: &ModelOptions) -> Result<Value> {
+    let mut held =
+        json!({"arguments": model.arguments, "results": model.results, "failures": world.failures, "signals": world.signals, "updates": world.updates});
+    let given = model.arguments.tuples().into_iter().map(|(_, given)| given).min_by_key(|given| given.len()).unwrap_or_default();
+    let unknown = UnknownInputs::find(project, class, world, given, &model.unknown)?;
+    if unknown != UnknownInputs::default() {
+        held["unknown"] = json!(unknown);
+    }
+
+    Ok(held)
 }
 
 fn other_values(model: &Model, world: &ModelOptions) -> Vec<String> {
@@ -410,7 +456,7 @@ type World = (ModelOptions, Model, bool, Vec<String>, Vec<String>);
 fn audit_world(project: &Project, class: &str, options: &ModelOptions) -> Result<World> {
     let (messages, combined, capped, left_out) = declared_messages(project, class, options)?;
     let model = Model::convert(project, class, &messages)?;
-    let world = ModelOptions { failures: model.results.keys().chain(&model.unknown).map(|name| (name.clone(), vec![FAILURE.into()])).collect(), ..messages };
+    let world = ModelOptions { failures: model.results.keys().chain(&model.unknown).map(|name| (name.clone(), vec![Given::default()])).collect(), ..messages };
     let mut uncovered: Vec<String> = combined.then(|| COMBINATIONS.to_string()).into_iter().chain(left_out.iter().cloned()).collect();
     uncovered.extend(model.fixed_inputs.iter().chain(&model.bounded_loops).cloned());
     for enumeration in model.capped.iter().chain(&capped) {

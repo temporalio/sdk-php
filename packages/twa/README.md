@@ -13,12 +13,14 @@ The tool does not need a Temporal server, a worker or a history. The default eng
 ## What it finds
 
 - A run that never finishes.
-- A run that finishes while an activity, a timer, a child workflow or a handler is still open.
+- A run that finishes while an activity, a child workflow or a handler is still open.
+- A timer that no code waits for.
 - A compensation that no run starts, or a compensation that hides the original failure.
 - A PHP `\Error` in the workflow code, in a signal handler, in an update handler or in a query.
 - A state that your own rule forbids, for example "the money left account A and never reached account B".
 - Code that gives different results on replay, for example `time()`, `rand()` or a database call.
 - A write that erases the data of a signal or an update before the workflow reads it.
+- A value that the workflow computes before a lock from data that the locked code changes.
 - A new version of a workflow that sends other commands than the old version for the same history.
 
 ## Install
@@ -91,7 +93,7 @@ Example\Pending   src/Pending.php   engine: model
 |---|---|
 | `StandardCanFinish` | Can some run finish? |
 | `StandardFinishes` | Does each run finish? |
-| `StandardNoOpenOperationAtTheEnd` | Is each activity, timer and child workflow closed at the end? |
+| `StandardNoOpenOperationAtTheEnd` | Is each activity and child workflow closed at the end? An open timer does not count. `lint` reports a timer that no code waits for |
 | `StandardHandlersFinishAtTheEnd` | Is each signal handler and update handler done at the end? |
 | `StandardNoPhpError` | Is the code free of a PHP `\Error`? |
 | `StandardStarts_<name>` | Does some run start the operation `<name>`? |

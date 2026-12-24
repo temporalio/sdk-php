@@ -46,7 +46,7 @@ This document gives the decisions behind the rule checks of `twa`.
    the bound stops a run. If no state is stopped, the search was complete and the verdict is `vacuous`.
    Else the answer can be after the bound and the verdict is `undetermined`.
 10. **Standard checks.** `"standard": true` adds checks that each workflow must pass: some run finishes,
-    each run finishes, no run ends with an open operation, with a PHP error or with a running handler, and
+    each run finishes, no run ends with an open operation other than a timer, with a PHP error or with a running handler, and
     some run starts each activity and child workflow. They use the same engine and give normal outcomes
     with fixed names. Without `standard` the output does not change. `"standard": {"given": {...}}` runs
     the standard checks on the model of a case. The tool narrows the world and refuses the case as for a rule.
@@ -278,3 +278,12 @@ The environment of both engines follows histories of a real Temporal server with
 
 ### 53. `audit` starts with two events in a workflow task
 Some defects need two events in one workflow task. With `batchSize` 2 the largest search has the same state count in 55 of 97 models of samples-php and features, because two events cannot occur there. Thus no static rule selects the bound: it saves no state. The cost is in few classes. CancellationScope of samples-php finishes in 13 seconds with one event and does not finish in 60 seconds with two. Thus a class that a limit stops goes back to one event, and the report names this bound beside the checks that hold. A violation from the search with two events stays, because its trace is a real run. `check` keeps the default 1, because the user selects its world.
+
+### 54. A part of a type without a value makes the full value unknown
+The first audit world gave `null` for `?Parcel` when the class had no value. Then code after `if ($parcel !== null)` was dead in the model, and the report said that nothing was missing. A value of a type is known to the tool only when each part of the type has a value: the class of a nullable object, each property without a default value and the documented elements of a list. Else the result or the argument is unknown data, and both branches of a condition on it run. This rule can give `possible` where the first world gave `violated` or `holds`. That is the correct direction: a world that names only a part of the values cannot prove a rule. A message with such an argument is also in the world. When the model cannot run the class with unknown data in a message, for example because a method of the unknown object writes a property, the command leaves out the message and names it, because a result for the other messages is better than a refusal.
+
+### 55. An object varies in the properties that the code reads
+One object for each result hides all code that depends on a status. A real approval process waits while the status is `Pending`, so with only the first case no run came to the code after the loop, and `StandardCanFinish` was a false alarm. All combinations of all properties are too many: a DTO with ten properties has thousands of them. Only a property that the code reads can change a run, so only these properties vary. The converter learns the names of these properties when it translates the class, and it translates the class again when it learns a new name. Up to 8 combinations are all in the world. Above this limit each value is present at least one time and `uncovered` names the missing combinations. `check` and `audit` use the same function for the values. `check` takes fewer objects, because the user can give `results`. An answer "no run" of `check` then depends on values that the tool chose, so it is `undetermined` and names the activity.
+
+### 56. An abandoned child is open only until it starts
+`ParentClosePolicy::Abandon` tells the server to keep the child when the parent closes. A parent that waits for the start of such a child and then finishes loses nothing, and real products use this form for detached work. The rule about open operations gave an alarm for each of them. The command of the child now has the field `abandoned` in both engines, and the rule does not count such a child after its start. A parent that finishes before the start of the child can lose it, so that case stays a violation.

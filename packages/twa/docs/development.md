@@ -37,7 +37,8 @@ Do not start a Temporal server or RoadRunner for the tests. The tests start and 
 
 One check goes through these steps:
 
-1. `src/project.rs` reads `composer.json` and finds the source of each class.
+1. `src/project.rs` reads `composer.json` and finds the source of each class. `src/unlisted.rs` finds the classes that
+   `composer.json` does not name.
 2. `src/parser.rs` parses the PHP code with Mago and makes the tree of `src/ast.rs`.
 3. `src/types.rs` finds the type of each expression.
 4. `src/compiler.rs` converts the methods of the workflow to blocks of TLA+. A block ends at a jump, a call, a `yield`, a
@@ -58,8 +59,11 @@ One check goes through these steps:
 | `src/audit.rs` | The world and the rounds of `audit` |
 | `src/lint.rs`, `src/mago.rs` | The determinism check and its Mago worker |
 | `src/lost.rs` | The check for data of a message that the workflow erases before it reads it |
+| `src/stale.rs` | The check for data that the workflow reads before a lock and changes under the lock |
 | `src/runner.rs`, `php/src` | The rule files and the PHP classes of the rule language |
 | `src/compatible.rs`, `src/history.rs` | The comparison of two versions and of a real history |
+| `src/sites.rs`, `src/definitions.rs` | The digests of the data that a condition reads. Only `compatible` calculates them |
+| `src/lookup.rs` | The memory of the class lookup: one question to the disk for each class name |
 | `src/children.rs`, `src/cache.rs` | The child processes and the result cache |
 
 [design.md](design.md) gives the reason for each decision. [model.md](model.md) lists what the model covers.

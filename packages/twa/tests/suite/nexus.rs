@@ -49,7 +49,7 @@ fn started_operation() {
 fn failed_operation() {
     check(
         "FailedNexusWorkflow",
-        json!({ "results": { "greet": [] }, "failures": { "greet": ["down"] } }),
+        json!({ "results": { "greet": [] }, "failures": { "greet": [{ "class": "ApplicationFailure", "message": "down", "type": "", "nonRetryable": true }] } }),
         json!([
             ["result", "nexus operation completed unsuccessfully", "greetings", "GreetingService", "greet", "token-1", true, "down"],
             ["start", "nexus operation completed unsuccessfully", "greetings", "GreetingService", "greet", "", true, "down"]

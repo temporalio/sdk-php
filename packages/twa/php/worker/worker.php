@@ -15,7 +15,10 @@ use Temporal\Api\Failure\V1\ApplicationFailureInfo;
 use Temporal\Api\Failure\V1\CanceledFailureInfo;
 use Temporal\Api\Failure\V1\ChildWorkflowExecutionFailureInfo;
 use Temporal\Api\Failure\V1\Failure;
+use Temporal\Api\Failure\V1\NexusHandlerFailureInfo;
 use Temporal\Api\Failure\V1\NexusOperationFailureInfo;
+use Temporal\Api\Failure\V1\ServerFailureInfo;
+use Temporal\Api\Failure\V1\TerminatedFailureInfo;
 use Temporal\Api\Failure\V1\TimeoutFailureInfo;
 use Google\Protobuf\Internal\Message as ProtobufMessage;
 use Temporal\DataConverter\Bytes;
@@ -38,6 +41,7 @@ use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteLocalActivityInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteNexusOperationInput;
 use Temporal\Interceptor\WorkflowOutboundCallsInterceptor;
 use Temporal\Interceptor\WorkflowOutboundRequestInterceptor;
+use Temporal\Internal\Support\Reflection;
 use Temporal\Internal\Transport\Request\ExecuteActivity;
 use Temporal\Internal\Transport\Request\ExecuteLocalActivity;
 use Temporal\Internal\Transport\Request\GetVersion;
@@ -45,6 +49,8 @@ use Temporal\Worker\Transport\Command\RequestInterface;
 use Temporal\Internal\Declaration\Prototype\WorkflowPrototype;
 use Temporal\Internal\Declaration\Reader\WorkflowReader;
 use Temporal\Internal\Declaration\WorkflowInstance\SignalQueueItem;
+use Temporal\Internal\Workflow\NexusOperationStub;
+use Temporal\Internal\Workflow\Proxy;
 use Spiral\Attributes\AttributeReader;
 use Temporal\Worker\FeatureFlags;
 use Temporal\Worker\Transport\Command\Client\Request;
@@ -178,15 +184,28 @@ final class Observer implements WorkflowInboundCallsInterceptor, WorkflowOutboun
     private function record(\Throwable $thrown): void
     {
         $error = $thrown;
-        while ($error !== null && !$error instanceof \Error) {
+        while ($error !== null && !$error instanceof \Error && !isMisuse($error)) {
             $error = $error->getPrevious();
         }
         if ($error === null || $this->error !== null) {
             return;
         }
-        $file = \substr(\realpath($error->getFile()), \strlen($this->project) + 1);
+        [$file, $line] = isMisuse($error) ? $this->callPlace($error) : [\realpath($error->getFile()), $error->getLine()];
+        $file = \substr($file, \strlen($this->project) + 1);
         $class = (new \ReflectionClass($error))->getShortName();
-        $this->error = "{$class}: {$error->getMessage()} at {$file}:{$error->getLine()}";
+        $this->error = "{$class}: {$error->getMessage()} at {$file}:{$line}";
+    }
+
+    private function callPlace(\Throwable $error): array
+    {
+        foreach ($error->getTrace() as $frame) {
+            $file = \realpath($frame['file'] ?? '') ?: '';
+            if (\str_starts_with($file, $this->project . '/') && !\str_starts_with($file, $this->project . '/vendor/')) {
+                return [$file, $frame['line']];
+            }
+        }
+
+        return [\realpath($error->getFile()), $error->getLine()];
     }
 
     public function returnType(int $id): ?string
@@ -376,21 +395,30 @@ final class ModelHost implements HostConnectionInterface, RPCConnectionInterface
 
     private function failure(array $error, int $id): Failure
     {
-        $failure = new Failure(['message' => $error['message']]);
+        $failure = new Failure(['message' => \is_string($error['message']) ? $error['message'] : '']);
+        $details = isset($error['details']) ? $this->encode($error['details']) : null;
         match ($error['class']) {
             'ActivityFailure' => $failure->setActivityFailureInfo(new ActivityFailureInfo([
-                'activity_type' => new ActivityType(['name' => 'activity']),
+                'activity_type' => new ActivityType(['name' => \is_string($error['activityType'] ?? null) ? $error['activityType'] : 'activity']),
+                'activity_id' => \is_string($error['activityId'] ?? null) ? $error['activityId'] : '',
             ])),
             'ChildWorkflowFailure' => $failure->setChildWorkflowExecutionFailureInfo(new ChildWorkflowExecutionFailureInfo([
-                'workflow_type' => new WorkflowType(['name' => 'child']),
+                'workflow_type' => new WorkflowType(['name' => \is_string($error['workflowType'] ?? null) ? $error['workflowType'] : 'child']),
                 'workflow_execution' => new WorkflowExecutionMessage(['workflow_id' => 'child']),
             ])),
             'NexusOperationFailure' => $failure->setNexusOperationExecutionFailureInfo(
                 new NexusOperationFailureInfo($this->observer->nexus[$id] ?? $this->observer->nexus[$id - 1]),
             ),
-            'CanceledFailure' => $failure->setCanceledFailureInfo(new CanceledFailureInfo()),
-            'TimeoutFailure' => $failure->setTimeoutFailureInfo(new TimeoutFailureInfo()),
-            'ApplicationFailure' => $failure->setApplicationFailureInfo(new ApplicationFailureInfo()),
+            'CanceledFailure' => $failure->setCanceledFailureInfo(new CanceledFailureInfo(['details' => $details])),
+            'ApplicationFailure' => $failure->setApplicationFailureInfo(new ApplicationFailureInfo([
+                'type' => \is_string($error['type'] ?? null) ? $error['type'] : '',
+                'non_retryable' => $error['nonRetryable'] ?? false,
+                'details' => $details,
+            ])),
+            'TimeoutFailure' => $failure->setTimeoutFailureInfo(new TimeoutFailureInfo(['timeout_type' => $error['timeoutType'] ?? 1, 'last_heartbeat_details' => $details])),
+            'TerminatedFailure' => $failure->setTerminatedFailureInfo(new TerminatedFailureInfo()),
+            'ServerFailure' => $failure->setServerFailureInfo(new ServerFailureInfo(['non_retryable' => $error['nonRetryable'] ?? true])),
+            'HandlerException' => $failure->setNexusHandlerFailureInfo(new NexusHandlerFailureInfo(['type' => $error['type'] ?? 'INTERNAL'])),
         };
 
         return $error['previous'] === null ? $failure : $failure->setCause($this->failure($error['previous'], $id));
@@ -432,6 +460,13 @@ function dump(mixed $value, array $path = []): mixed
         $value instanceof \Closure, $value instanceof \Generator, \str_starts_with($value::class, 'Temporal\\Internal\\') => $value::class,
         default => properties($value, $path),
     };
+}
+
+function isMisuse(\Throwable $error): bool
+{
+    $origin = $error->getTrace()[0]['class'] ?? '';
+
+    return \is_a($origin, Proxy::class, true) || \in_array($origin, [Reflection::class, NexusOperationStub::class], true);
 }
 
 function typeName(mixed $type): ?string

@@ -20,7 +20,7 @@ fn vendor_class_under_an_own_prefix_is_not_own() {
     assert!(!is_own);
 }
 
-fn timer_helper_project(name: &str, autoload: &str, helper: &str) -> Vec<(String, bool)> {
+fn mail_helper_project(name: &str, autoload: &str, helper: &str) -> Vec<(String, bool)> {
     let directory = twa::temp_directory(name).unwrap();
     let file = |path: &str, text: &str| {
         let path = directory.join(path);
@@ -31,11 +31,11 @@ fn timer_helper_project(name: &str, autoload: &str, helper: &str) -> Vec<(String
     file("vendor/composer/installed.json", r#"{"packages": []}"#);
     file(
         helper,
-        "<?php\n\nnamespace Helpers;\n\nuse Temporal\\Workflow;\n\nfinal class Timers\n{\n    public static function start()\n    {\n        return Workflow::timer(10);\n    }\n}\n",
+        "<?php\n\nnamespace Helpers;\n\nuse Temporal\\Activity\\ActivityOptions;\nuse Temporal\\Workflow;\n\nfinal class Mails\n{\n    public static function start()\n    {\n        return Workflow::executeActivity('send', [], ActivityOptions::new()->withStartToCloseTimeout(10), 'void');\n    }\n}\n",
     );
     file(
         "src/PendingWorkflow.php",
-        "<?php\n\nnamespace App;\n\nuse Helpers\\Timers;\nuse Temporal\\Workflow\\WorkflowInterface;\nuse Temporal\\Workflow\\WorkflowMethod;\n\n#[WorkflowInterface]\nfinal class PendingWorkflow\n{\n    #[WorkflowMethod]\n    public function run()\n    {\n        $pending = Timers::start();\n\n        return 1;\n    }\n}\n",
+        "<?php\n\nnamespace App;\n\nuse Helpers\\Mails;\nuse Temporal\\Workflow\\WorkflowInterface;\nuse Temporal\\Workflow\\WorkflowMethod;\n\n#[WorkflowInterface]\nfinal class PendingWorkflow\n{\n    #[WorkflowMethod]\n    public function run()\n    {\n        $pending = Mails::start();\n\n        return 1;\n    }\n}\n",
     );
     let options = serde_json::from_value(serde_json::json!({ "standard": true })).unwrap();
     let cases = Cases::convert(&Project::open(&directory).unwrap(), "App\\PendingWorkflow", &options).unwrap();
@@ -47,14 +47,14 @@ fn timer_helper_project(name: &str, autoload: &str, helper: &str) -> Vec<(String
 
 #[test]
 fn class_of_a_classmap_directory() {
-    let outcomes = timer_helper_project("classmap", r#""classmap": ["lib"]"#, "lib/Timers.php");
+    let outcomes = mail_helper_project("classmap", r#""classmap": ["lib"]"#, "lib/Mails.php");
 
     assert_eq!(outcomes, [("StandardNoOpenOperationAtTheEnd".to_string(), false)]);
 }
 
 #[test]
 fn class_of_an_autoload_file() {
-    let outcomes = timer_helper_project("files", r#""files": ["helpers/timers.php"]"#, "helpers/timers.php");
+    let outcomes = mail_helper_project("files", r#""files": ["helpers/mails.php"]"#, "helpers/mails.php");
 
     assert_eq!(outcomes, [("StandardNoOpenOperationAtTheEnd".to_string(), false)]);
 }
@@ -96,7 +96,7 @@ fn tool(arguments: &[&std::ffi::OsStr]) -> (Option<i32>, String) {
     (output.status.code(), String::from_utf8(output.stderr).unwrap())
 }
 
-fn place(name: &str) -> std::path::PathBuf {
+pub(crate) fn place(name: &str) -> std::path::PathBuf {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/places").join(name);
     fs::create_dir_all(&directory).unwrap();
     directory
@@ -275,7 +275,7 @@ fn absent_class_lists_a_short_list_of_workflow_classes() {
     );
 }
 
-const SIMPLE: &str = "<?php\n\nnamespace Rev;\n\nuse Temporal\\Workflow\\WorkflowInterface;\nuse Temporal\\Workflow\\WorkflowMethod;\n\n#[WorkflowInterface]\nfinal class Simple\n{\n    #[WorkflowMethod]\n    public function run()\n    {\n        return 1;\n    }\n}\n";
+pub(crate) const SIMPLE: &str = "<?php\n\nnamespace Rev;\n\nuse Temporal\\Workflow\\WorkflowInterface;\nuse Temporal\\Workflow\\WorkflowMethod;\n\n#[WorkflowInterface]\nfinal class Simple\n{\n    #[WorkflowMethod]\n    public function run()\n    {\n        return 1;\n    }\n}\n";
 const TWICE: &str = "The class Rev\\Simple is declared in src/Second.php and in src/Simple.php. Keep one declaration.\n";
 
 fn declared_twice(name: &str, second: &str) -> std::path::PathBuf {
@@ -566,7 +566,7 @@ fn helper_class_declared_in_two_files_is_no_workflow() {
     );
 }
 
-fn audited_classes(name: &str, autoload: &str, files: &[(&str, String)]) -> serde_json::Value {
+pub(crate) fn audited_classes(name: &str, autoload: &str, files: &[(&str, String)]) -> serde_json::Value {
     let project = place(name);
     fs::write(project.join("composer.json"), format!(r#"{{"autoload": {autoload}}}"#)).unwrap();
     for (path, text) in files {
@@ -579,7 +579,7 @@ fn audited_classes(name: &str, autoload: &str, files: &[(&str, String)]) -> serd
     report["classes"].as_array().into_iter().flatten().map(|class| serde_json::json!([class["class"], class["file"], class["error"]])).collect()
 }
 
-fn simple(class: &str) -> String {
+pub(crate) fn simple(class: &str) -> String {
     SIMPLE.replace("class Simple", &format!("class {class}"))
 }
 
@@ -608,4 +608,124 @@ fn audit_names_each_classmap_file_that_it_cannot_parse() {
 
     let error = |file: &str| format!("Expected one of `Semicolon`, `CloseTag`, found `RightBrace` in {file}:15. Correct the syntax of the file.");
     assert_eq!(classes, serde_json::json!([["lib/first.php", "lib/first.php", error("first.php")], ["lib/second.php", "lib/second.php", error("second.php")]]));
+}
+
+fn audited_project(files: &[(&str, &str)]) -> Vec<(String, String, Option<String>)> {
+    let directory = twa::temp_directory("unlisted").unwrap();
+    for (path, text) in files {
+        let path = directory.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    let report = twa::audit(&directory, &directory.join("target"), 20, 1024).map(|(report, _)| report).unwrap();
+    fs::remove_dir_all(&directory).unwrap();
+    let text = |value: &serde_json::Value| value.as_str().map(String::from);
+
+    let classes = report["classes"].as_array().unwrap();
+    classes.iter().map(|class| (text(&class["class"]).unwrap(), text(&class["file"]).unwrap(), text(&class["error"]))).collect()
+}
+
+const PARCEL_CONTRACT: &str = "<?php\n\nnamespace Shipping;\n\nuse Temporal\\Workflow\\WorkflowInterface;\nuse Temporal\\Workflow\\WorkflowMethod;\n\n#[WorkflowInterface]\ninterface ParcelContract\n{\n    #[WorkflowMethod]\n    public function run();\n}\n";
+const PARCEL_WORKFLOW: &str = "<?php\n\nnamespace Shipping;\n\nfinal class ParcelWorkflow implements ParcelContract\n{\n    public function run()\n    {\n        return Label::text();\n    }\n}\n";
+const LABEL: &str =
+    "<?php\n\nnamespace Shipping;\n\nfinal class Label\n{\n    public static function text(): string\n    {\n        return 'fragile';\n    }\n}\n";
+
+#[test]
+fn workflow_that_composer_does_not_load() {
+    let classes = audited_project(&[
+        ("composer.json", r#"{"autoload": {"files": ["helpers.php"]}}"#),
+        ("helpers.php", "<?php\n\nfunction now_text(): string\n{\n    return 'now';\n}\n"),
+        ("code/shipping/contract.php", PARCEL_CONTRACT),
+        ("code/shipping/workflow.php", PARCEL_WORKFLOW),
+        ("code/shipping/label.php", LABEL),
+        ("vendor/other/code/Copy.php", &PARCEL_WORKFLOW.replace("ParcelWorkflow", "VendorWorkflow")),
+    ]);
+
+    assert_eq!(classes, [("Shipping\\ParcelWorkflow".to_string(), "code/shipping/workflow.php".to_string(), None)]);
+}
+
+#[test]
+fn workflow_outside_the_autoload_of_a_project_with_a_loaded_workflow() {
+    let classes = audited_project(&[
+        ("composer.json", r#"{"autoload": {"psr-4": {"Shipping\\": "src"}}}"#),
+        ("src/ParcelContract.php", PARCEL_CONTRACT),
+        ("src/ParcelWorkflow.php", PARCEL_WORKFLOW),
+        ("src/Label.php", LABEL),
+        ("drafts/DraftWorkflow.php", &PARCEL_WORKFLOW.replace("ParcelWorkflow", "DraftWorkflow")),
+    ]);
+
+    assert_eq!(classes, [("Shipping\\ParcelWorkflow".to_string(), "src/ParcelWorkflow.php".to_string(), None)]);
+}
+
+#[test]
+fn workflow_of_an_interface_from_a_package() {
+    let classes = audited_project(&[
+        ("composer.json", r#"{"autoload": {"psr-4": {"App\\": "src"}}}"#),
+        ("vendor/composer/installed.json", r#"{"packages": [{"install-path": "../acme/contracts", "autoload": {"psr-4": {"Shipping\\": "src"}}}]}"#),
+        ("vendor/acme/contracts/src/ParcelContract.php", PARCEL_CONTRACT),
+        (
+            "src/Parcel.php",
+            "<?php\n\nnamespace App;\n\nuse Shipping\\ParcelContract;\nuse Temporal\\Workflow;\n\nfinal class Parcel implements ParcelContract\n{\n    public function run()\n    {\n        yield Workflow::timer(5);\n    }\n}\n",
+        ),
+        (
+            "src/Clock.php",
+            "<?php\n\nnamespace App;\n\nuse Temporal\\Workflow;\n\nfinal class Clock implements \\Stringable\n{\n    public function __toString(): string\n    {\n        return Workflow::now()->format('c');\n    }\n}\n",
+        ),
+    ]);
+
+    assert_eq!(classes, [("App\\Parcel".to_string(), "src/Parcel.php".to_string(), None)]);
+}
+
+#[test]
+fn sdk_whose_activity_call_waits_for_the_result() {
+    let proxy = "<?php\n\nnamespace Temporal\\Internal\\Workflow;\n\nfinal class ActivityProxy\n{\n    public function __call(string $method, array $args = []): mixed\n    {\n    }\n}\n";
+    let classes = audited_project(&[
+        ("composer.json", r#"{"autoload": {"psr-4": {"Shipping\\": "src"}}}"#),
+        ("vendor/composer/installed.json", r#"{"packages": [{"install-path": "../temporal/sdk", "autoload": {"psr-4": {"Temporal\\": "src"}}}]}"#),
+        ("vendor/temporal/sdk/src/Internal/Workflow/ActivityProxy.php", proxy),
+        ("src/ParcelContract.php", PARCEL_CONTRACT),
+        ("src/ParcelWorkflow.php", PARCEL_WORKFLOW),
+        ("src/Label.php", LABEL),
+    ]);
+    let reason = "The temporal/sdk of the project gives the result of an activity call and not a promise. The tool has the rules of the official temporal/sdk, where the call gives a promise. Install the official temporal/sdk.";
+
+    assert_eq!(classes, [("Shipping\\ParcelWorkflow".to_string(), "src/ParcelWorkflow.php".to_string(), Some(reason.to_string()))]);
+}
+
+fn refusal_of(contract: &str, workflow: &str) -> Option<String> {
+    let classes = audited_project(&[
+        ("composer.json", r#"{"autoload": {"psr-4": {"Shipping\\": "src"}}}"#),
+        ("src/ParcelContract.php", contract),
+        ("src/ParcelWorkflow.php", workflow),
+        ("src/Label.php", LABEL),
+    ]);
+
+    classes.into_iter().find(|(class, ..)| class == "Shipping\\ParcelWorkflow").and_then(|(_, _, error)| error)
+}
+
+const HEAD: &str =
+    "<?php\n\nnamespace Shipping;\n\nuse Temporal\\Workflow;\nuse Temporal\\Workflow\\WorkflowInterface;\nuse Temporal\\Workflow\\WorkflowMethod;\n\n";
+
+#[test]
+fn generator_method_with_the_return_type_void() {
+    let contract = format!("{HEAD}#[WorkflowInterface]\ninterface ParcelContract\n{{\n    #[WorkflowMethod]\n    public function run();\n}}\n");
+    let workflow = format!(
+        "{HEAD}final class ParcelWorkflow implements ParcelContract\n{{\n    public function run(): void\n    {{\n        yield Workflow::timer(1);\n    }}\n}}\n"
+    );
+    let reason = "PHP cannot load the class Shipping\\ParcelWorkflow, because the method run() contains yield and has the return type void in ParcelWorkflow.php:11. Declare the return type \\Generator.";
+
+    assert_eq!(refusal_of(&contract, &workflow), Some(reason.to_string()));
+}
+
+#[test]
+fn parameter_type_that_the_file_does_not_import() {
+    let contract = format!(
+        "{HEAD}use Ramsey\\Uuid\\UuidInterface;\n\n#[WorkflowInterface]\ninterface ParcelContract\n{{\n    #[WorkflowMethod]\n    public function run(UuidInterface $id);\n}}\n"
+    );
+    let workflow = format!(
+        "{HEAD}final class ParcelWorkflow implements ParcelContract\n{{\n    public function run(UuidInterface $id)\n    {{\n        yield Workflow::timer(1);\n    }}\n}}\n"
+    );
+    let reason = "PHP cannot load the class Shipping\\ParcelWorkflow, because the parameter $id of run() has the type Shipping\\UuidInterface and Shipping\\ParcelContract declares the type Ramsey\\Uuid\\UuidInterface in ParcelWorkflow.php:11. Declare the same parameter type, or import the class with use.";
+
+    assert_eq!(refusal_of(&contract, &workflow), Some(reason.to_string()));
 }

@@ -1,9 +1,10 @@
-use crate::api;
+use crate::api::{self, failures::Questions};
 use crate::ast::At;
 use crate::children;
 use crate::error::{ACTIVITY_STUB, Error, Result, read_file};
 use crate::model::{BEFORE_THE_BOUND, Positions, cut_loops, is_limit, senders};
 use crate::options::Standard;
+use crate::sites::Definitions;
 use crate::tla;
 use crate::{Arguments, Model, ModelOptions, Project, parse_value, rules};
 use indexmap::IndexMap;
@@ -56,6 +57,8 @@ LaterId(id) == CHOOSE i \in DOMAIN b.operations : OperationPosition(b, i) = Oper
 Translate(event) ==
     IF event.event = "reply" THEN B!Runtime!Reply(LaterId(event.id), event.ok, A!Runtime!ReplyValue(event))
     ELSE event
+Ended == [b EXCEPT !.commands = <<>>]
+HasNothingToCompare(earlier) == earlier.status = "stuck" \/ B!Runtime!Closed(b)
 
 Init ==
     /\ a = [childSequence |-> 0] @@ A!Prepared(A!Runtime!Initial)
@@ -68,14 +71,14 @@ Next ==
             replay == [b EXCEPT !.replay = TRUE, !.versions = earlier.versions, !.effects = effects]
         IN /\ a' = earlier
            /\ batch' = e
-           /\ b' = B!Runtime!Run(replay, [i \in DOMAIN e |-> Translate(e[i])])
+           /\ b' = IF HasNothingToCompare(earlier) THEN Ended ELSE B!Runtime!Run(replay, [i \in DOMAIN e |-> Translate(e[i])])
     \/ \E id \in A!Runtime!Losable(a) : A!Lose(id) /\ b' = B!Runtime!Lose(b, LaterId(id), TRUE)
     \/ UNCHANGED <<a, b, batch>>
 
 Spec == Init /\ [][Next]_<<a, b, batch>>
 StateKey == <<a, b>>
 BeforeTheBound == A!BeforeTheBound /\ ~IsCut
-CommandsMatch == IsCut \/ (b.unsupportedVersion = <<>> /\ CommandKeys(a) = CommandKeys(b))
+CommandsMatch == IsCut \/ a.status = "stuck" \/ (b.unsupportedVersion = <<>> /\ CommandKeys(a) = CommandKeys(b))
 EndMatch == IsCut \/ a.status \notin {"completed", "continued"} \/ a.status = b.status
 Match == CommandsMatch /\ EndMatch
 OpenMatch == A!Runtime!Closed(a) \/ CommandsMatch
@@ -115,9 +118,10 @@ const EARLIER_RUNS: &str = "        LET earliers == A!Runtime!Runs(a, e) IN
 ";
 const LATER_RUN: &str = "        IN /\\ a' = earlier
            /\\ batch' = e
-           /\\ b' = B!Runtime!Run(replay, [i \\in DOMAIN e |-> Translate(e[i])])
+           /\\ b' = IF HasNothingToCompare(earlier) THEN Ended ELSE B!Runtime!Run(replay, [i \\in DOMAIN e |-> Translate(e[i])])
 ";
-const LATER_RUNS: &str = "            laters == B!Runtime!Runs(replay, [position \\in DOMAIN e |-> Translate(e[position])])
+const LATER_RUNS: &str =
+    "            laters == IF HasNothingToCompare(earlier) THEN <<Ended>> ELSE B!Runtime!Runs(replay, [position \\in DOMAIN e |-> Translate(e[position])])
         IN \\E j \\in {j \\in DOMAIN laters : HasEqualData(earliers[i].choices, laters[j].choices)} :
            /\\ a' = [earlier EXCEPT !.cut = @ \\cup laters[j].cut]
            /\\ batch' = e \\o earliers[i].choices \\o laters[j].choices
@@ -171,8 +175,6 @@ fn product(chooses: bool, earlier: &Definitions, later: &Definitions) -> String 
     guesses.iter().fold(PRODUCT.into(), |product: String, (old, new)| product.replacen(old, new, 1))
 }
 
-type Definitions = IndexMap<String, Vec<Option<String>>>;
-
 struct Archive(PathBuf);
 
 impl Drop for Archive {
@@ -221,12 +223,22 @@ impl Project {
         if !earlier.exists(class)? {
             return Err(missing());
         }
-        compare(earlier_model(&earlier, class, world)?, &later, class, directory)
+        compare_projects((&earlier, class), (&later, class), world, directory)
     }
 }
 
 pub fn compatible(project: &Project, old: &str, new: &str, world: ModelOptions, directory: &Path) -> Result<Value> {
-    compare(earlier_model(project, old, world)?, project, new, directory)
+    compare_projects((project, old), (project, new), world, directory)
+}
+
+fn compare_projects(old: (&Project, &str), new: (&Project, &str), world: ModelOptions, directory: &Path) -> Result<Value> {
+    let mut earlier = earlier_model(old.0, old.1, world.clone())?;
+    let later = later_model(&earlier, new.0, new.1)?;
+    if later.questions != Questions::default() {
+        earlier = earlier_model(old.0, old.1, ModelOptions { questions: later.questions.clone(), ..world })?;
+    }
+
+    compare(earlier, later, directory)
 }
 
 const FORMAT: u64 = 1;
@@ -301,6 +313,7 @@ impl Project {
         };
         let mut world: ModelOptions = serde_json::from_value(options.clone()).map_err(|error| Error::Project(error.to_string()))?;
         world.seconds = None;
+        world.questions = Questions::each();
         let earlier = earlier_model(self, class, world)?;
         let arguments = match earlier.arguments {
             Arguments::List(values) => Value::Array(values),
@@ -332,7 +345,8 @@ impl Project {
         remove_checks(&mut earlier.options);
         earlier.options.seconds.get_or_insert(default_seconds);
         let later = Project::open(project)?;
-        compare(earlier, &later, &later.resolve(class)?, directory)
+        let later = later_model(&earlier, &later, &later.resolve(class)?)?;
+        compare(earlier, later, directory)
     }
 }
 
@@ -346,8 +360,7 @@ fn later_model(earlier: &Earlier, project: &Project, new: &str) -> Result<Model>
     Ok(later)
 }
 
-fn compare(earlier: Earlier, project: &Project, new: &str, directory: &Path) -> Result<Value> {
-    let mut later = later_model(&earlier, project, new)?;
+fn compare(earlier: Earlier, mut later: Model, directory: &Path) -> Result<Value> {
     later.late |= earlier.late;
     later.start_deadline();
     let positions = (&earlier.positions, &later.positions);
@@ -440,6 +453,9 @@ fn difference(report: &Value, open_finished: Option<bool>, (earlier_positions, l
             let version = &later["unsupportedVersion"][1];
             message = Some(format!("The new version does not support the version {version} of the change {id}."));
         }
+        if later["status"] == "stuck" && message.is_none() {
+            message = Some(stopped(&later["result"], tasks.len() + 1));
+        }
         if let (Some(old @ ("completed" | "continued")), Some(new @ ("completed" | "continued" | "failed" | "cancelled"))) =
             (earlier["status"].as_str(), later["status"].as_str())
             && old != new
@@ -460,6 +476,14 @@ fn difference(report: &Value, open_finished: Option<bool>, (earlier_positions, l
         message.push_str(&format!(" The difference is in the task that closes the old run. {open} The Go replayer rejects the closed history."));
     }
     Ok(json!({"compatible": false, "tasks": tasks, "message": message}))
+}
+
+fn stopped(error: &Value, task: usize) -> String {
+    match (error["class"].as_str(), error["message"].as_str()) {
+        (Some(class), Some(message)) => format!("The new version stops with the PHP error {class} in the workflow task {task}: {message}."),
+        (Some(class), None) => format!("The new version stops with the PHP error {class} in the workflow task {task}."),
+        _ => format!("The new version stops with the RoadRunner error undefined response in the workflow task {task}."),
+    }
 }
 
 fn commands(state: &Value, positions: &Positions, show_numbers: bool) -> Vec<Value> {
@@ -518,6 +542,7 @@ fn commands(state: &Value, positions: &Positions, show_numbers: bool) -> Vec<Val
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::given::Given;
     use crate::model::declared_messages;
 
     fn worlds(project: &Project, class: &str) -> Vec<ModelOptions> {
@@ -526,7 +551,7 @@ mod tests {
         for options in [world(json!({})), world(json!({"alternatives": "types"})), world(json!({"cancellable": true, "maxOperations": 4}))] {
             let options = declared_messages(project, class, &options).map_or(options, |(messages, ..)| messages);
             let Ok(model) = Model::convert(project, class, &options) else { continue };
-            let failures = model.operations().keys().map(|name| (name.clone(), vec!["failure".to_string()])).collect();
+            let failures = model.operations().keys().map(|name| (name.clone(), vec![Given::default()])).collect();
             worlds.push(ModelOptions { failures, ..options.clone() });
             worlds.push(ModelOptions { results: model.results, ..options.clone() });
             worlds.push(options);

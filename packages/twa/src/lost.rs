@@ -4,11 +4,10 @@ use crate::lint::Finding;
 use crate::project::Project;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 use std::rc::Rc;
 
 const LOST: &str = "This write erases the data of a signal or an update that arrived before the wait.";
-const WORKFLOW: &str = "Temporal\\Workflow";
+pub(crate) const WORKFLOW: &str = "Temporal\\Workflow";
 const WAITS: [&str; 2] = ["await", "awaitWithTimeout"];
 
 #[derive(Clone, Default)]
@@ -25,15 +24,17 @@ struct Loop {
 }
 
 #[derive(Default)]
-struct Access {
-    reads: HashSet<String>,
-    writes: HashSet<String>,
+pub(crate) struct Access {
+    pub reads: HashSet<String>,
+    pub writes: HashSet<String>,
+    values: HashMap<String, HashSet<Option<String>>>,
 }
 
 struct Search<'a> {
     project: &'a Project,
     class: &'a str,
     written: HashSet<String>,
+    values: HashMap<String, HashSet<Option<String>>>,
     guards: HashSet<String>,
     active: Vec<String>,
     loops: Vec<Loop>,
@@ -41,24 +42,24 @@ struct Search<'a> {
     found: Vec<Finding>,
 }
 
-pub fn lost_messages(project: &Project, directory: &Path, class: &str) -> Result<Vec<Finding>> {
+pub(crate) fn message_methods(project: &Project, class: &str) -> Result<Vec<Rc<Function>>> {
+    let workflow = project.workflow(class)?;
+    let handlers = workflow.signals.iter().chain(&workflow.updates);
+
+    handlers.filter_map(|(_, handler)| project.method(class, handler).transpose()).collect()
+}
+
+pub fn lost_messages(project: &Project, class: &str, messages: &[Rc<Function>]) -> Result<Vec<Finding>> {
     let workflow = project.workflow(class)?;
     let mut handlers = Access::default();
-    for (_, handler) in workflow.signals.iter().chain(&workflow.updates) {
-        if let Some(method) = project.method(class, handler)? {
-            accesses(project, class, &method, &mut HashSet::new(), &mut handlers)?;
-        }
+    for method in messages {
+        accesses(project, class, method, &mut HashSet::new(), &mut handlers)?;
     }
     let guards = handlers.reads.difference(&handlers.writes).cloned().collect();
-    let mut search = Search { project, class, written: handlers.writes, guards, active: vec![], loops: vec![], returns: vec![], found: vec![] };
+    let mut search =
+        Search { project, class, written: handlers.writes, values: handlers.values, guards, active: vec![], loops: vec![], returns: vec![], found: vec![] };
     if let Some(method) = project.method(class, &workflow.handler)?.filter(|_| !search.written.is_empty()) {
         search.call(&method, State::default())?;
-    }
-
-    for finding in &mut search.found {
-        let source = std::fs::read(directory.join(&finding.file))?;
-        let line = source[..finding.start as usize].rsplit(|&byte| byte == b'\n').next().unwrap_or_default();
-        finding.column = line.len() as u32 + 1;
     }
 
     Ok(search.found)
@@ -72,11 +73,11 @@ fn own_property(expression: &Expr) -> Option<&str> {
     }
 }
 
-fn is_this(expression: &Expr) -> bool {
+pub(crate) fn is_this(expression: &Expr) -> bool {
     matches!(&expression.node, Node::Variable(name) if name == "this")
 }
 
-fn own_method(node: &Node) -> Option<&str> {
+pub(crate) fn own_method(node: &Node) -> Option<&str> {
     match node {
         Node::Method { owner, name, .. } if is_this(owner) => Some(name),
         Node::StaticMethod { class, name, .. } if matches!(class.as_str(), "self" | "static") => Some(name),
@@ -84,7 +85,7 @@ fn own_method(node: &Node) -> Option<&str> {
     }
 }
 
-fn accesses(project: &Project, class: &str, function: &Function, seen: &mut HashSet<String>, found: &mut Access) -> Result<()> {
+pub(crate) fn accesses(project: &Project, class: &str, function: &Function, seen: &mut HashSet<String>, found: &mut Access) -> Result<()> {
     let mut nested: Vec<Rc<Function>> = vec![];
     let mut called = vec![];
     for statement in &function.body {
@@ -93,7 +94,10 @@ fn accesses(project: &Project, class: &str, function: &Function, seen: &mut Hash
                 expression.walk(&mut |expression| {
                     match &expression.node {
                         Node::Assign(target, _) | Node::Compound(_, target, _) | Node::Increment { target, .. } => {
-                            found.writes.extend(own_property(target).map(String::from));
+                            if let Some(name) = own_property(target) {
+                                found.writes.insert(name.into());
+                                found.values.entry(name.into()).or_default().insert(written_constant(&expression.node));
+                            }
                         }
                         Node::Property { owner, name, .. } if is_this(owner) => {
                             found.reads.insert(name.clone());
@@ -118,6 +122,13 @@ fn accesses(project: &Project, class: &str, function: &Function, seen: &mut Hash
     }
 
     Ok(())
+}
+
+fn written_constant(node: &Node) -> Option<String> {
+    match node {
+        Node::Assign(target, value) if matches!(target.node, Node::Property { .. }) && is_empty_value(value) => Some(format!("{:?}", value.node)),
+        _ => None,
+    }
 }
 
 fn is_empty_value(expression: &Expr) -> bool {
@@ -296,7 +307,8 @@ impl Search<'_> {
                     Some(name) if matches!(target.node, Node::Property { .. }) => {
                         state.assigned.insert(name.into());
                         let unseen = state.unseen.remove(name);
-                        if is_empty_value(value) && unseen {
+                        let is_same = self.values.get(name).is_some_and(|values| values.iter().eq([&written_constant(&expression.node)]));
+                        if is_empty_value(value) && unseen && !is_same {
                             state.erased.insert(name.into(), Rc::new(expression.clone()));
                         }
                     }

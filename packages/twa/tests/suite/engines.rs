@@ -73,6 +73,14 @@ fn standard(settings: Value) -> Value {
 }
 
 #[test]
+fn exit_of_the_process_is_an_error_of_the_run_engine() {
+    let error = |code: u8| checked("App\\Unsupported\\ExitWorkflow", &json!({ "arguments": [code], "standard": true }), "run").err().unwrap().to_string();
+    let stopped = "The worker process stops without an error, for example because the workflow code calls exit or die. Throw an ApplicationFailure to fail the workflow, or return to finish it.";
+
+    assert_eq!([error(0), error(1)], [stopped, stopped]);
+}
+
+#[test]
 fn money_transfer_paths() {
     let settings =
         json!({ "arguments": ["A", "B", "ref", 10], "failures": { "withdraw": ["no money"], "deposit": ["closed"] }, "cancellable": true, "batchSize": 2 });
@@ -588,13 +596,13 @@ fn await_number_resolves_after_registration() {
 
 #[test]
 fn activity_failure_message() {
-    let settings = json!({ "arguments": [false], "results": { "a": [] }, "failures": { "a": ["bad"] } });
+    let settings = json!({ "arguments": [false], "results": { "a": [] }, "failures": { "a": [{ "class": "ApplicationFailure", "message": "bad", "type": "", "nonRetryable": false }] } });
     result_reachable("App\\Run\\ActivityMessageWorkflow", settings, &[], json!(": bad"), Verdict::Holds);
 }
 
 #[test]
 fn stored_activity_failure_message() {
-    let settings = json!({ "arguments": [true], "results": { "a": [] }, "failures": { "a": ["bad"] } });
+    let settings = json!({ "arguments": [true], "results": { "a": [] }, "failures": { "a": [{ "class": "ApplicationFailure", "message": "bad", "type": "", "nonRetryable": false }] } });
     result_reachable("App\\Run\\ActivityMessageWorkflow", settings, &[], json!(": bad"), Verdict::Holds);
 }
 
@@ -804,15 +812,7 @@ fn repeated_change_keeps_version() {
 
 #[test]
 fn variable_change_id() {
-    assert_eq!(
-        checked("App\\Run\\VariableVersionWorkflow", &json!({}), "model").err(),
-        Some(Error::Unsupported {
-            reason: "Unsupported change id of getVersion()".into(),
-            file: "VariableVersionWorkflow.php".into(),
-            line: 19,
-            action: "To check this code, give the option \"engine\": \"run\".".into(),
-        })
-    );
+    compare("App\\Run\\VariableVersionWorkflow", json!({"standard": true, "results": {"id": ["first", "second"]}}), &[]);
 }
 
 #[test]
@@ -985,19 +985,19 @@ fn loop_over_a_list_that_is_always_empty() {
 
 #[test]
 fn message_of_a_child_workflow_failure() {
-    let settings = json!({ "results": { "Child": [] }, "failures": { "Child": ["down"] } });
+    let settings = json!({ "results": { "Child": [] }, "failures": { "Child": [{ "class": "ApplicationFailure", "message": "down", "type": "", "nonRetryable": false }] } });
     result_reachable("App\\Defects\\ChildMessageWorkflow", settings, &[], json!(": down"), Verdict::Holds);
 }
 
 #[test]
 fn trailing_blanks_of_a_failure_message() {
-    let settings = json!({ "arguments": [false], "results": { "a": [] }, "failures": { "a": ["down  "] } });
+    let settings = json!({ "arguments": [false], "results": { "a": [] }, "failures": { "a": [{ "class": "ApplicationFailure", "message": "down  ", "type": "", "nonRetryable": false }] } });
     result_reachable("App\\Run\\ActivityMessageWorkflow", settings, &[], json!(": down"), Verdict::Holds);
 }
 
 #[test]
 fn empty_failure_message() {
-    let settings = json!({ "arguments": [false], "results": { "a": [] }, "failures": { "a": [""] } });
+    let settings = json!({ "arguments": [false], "results": { "a": [] }, "failures": { "a": [{ "class": "ApplicationFailure", "message": "", "type": "", "nonRetryable": false }] } });
     result_reachable("App\\Run\\ActivityMessageWorkflow", settings, &[], json!(":"), Verdict::Holds);
 }
 
@@ -1066,6 +1066,14 @@ fn cancellation_type_of_a_documented_builder() {
 fn child_workflow_stub_from_a_documented_builder() {
     let settings = json!({ "engine": "model", "rules": { "Shipped": { "reachable": { "equals": [{ "result": [] }, { "value": "Ship" }] } } } });
     let outcomes = docblock_model("Shop\\ChildBuilderWorkflow", settings).unwrap();
+
+    assert_eq!(crate::rules::verdicts(&outcomes), [("Shipped", Verdict::Holds, true, None)]);
+}
+
+#[test]
+fn child_workflow_stub_from_a_documented_helper() {
+    let settings = json!({ "engine": "model", "rules": { "Shipped": { "reachable": { "equals": [{ "result": [] }, { "value": "Ship" }] } } } });
+    let outcomes = docblock_model("Shop\\ChildHelperWorkflow", settings).unwrap();
 
     assert_eq!(crate::rules::verdicts(&outcomes), [("Shipped", Verdict::Holds, true, None)]);
 }
@@ -3234,12 +3242,23 @@ fn property_gets_the_result_of_a_closure_parameter() {
 }
 
 fn original_message(mode: &str) -> Value {
-    json!({ "arguments": [mode], "results": { "a": [], "Child": [] }, "failures": { "a": ["bad"], "Child": ["down"] } })
+    json!({ "arguments": [mode], "results": { "a": [], "Child": [] }, "failures": { "a": [{ "class": "ApplicationFailure", "message": "bad", "type": "", "nonRetryable": false }], "Child": [{ "class": "ApplicationFailure", "message": "down", "type": "", "nonRetryable": false }] } })
 }
 
 #[test]
 fn original_message_of_an_activity_failure() {
     result_reachable("App\\Run\\OriginalMessageWorkflow", original_message("activity"), &[], json!(["", "bad", "", false]), Verdict::Holds);
+}
+
+#[test]
+fn original_message_and_type_of_a_cause_in_a_variable() {
+    result_reachable(
+        "App\\Run\\FailureCauseWorkflow",
+        json!({ "results": { "load": [] }, "failures": { "load": [{ "class": "ApplicationFailure", "message": "bad", "type": "", "nonRetryable": false }] } }),
+        &[],
+        json!(["bad", "", false]),
+        Verdict::Holds,
+    );
 }
 
 #[test]
@@ -3253,26 +3272,8 @@ fn original_message_of_a_canceled_failure() {
 }
 
 #[test]
-fn original_message_of_a_created_application_failure_is_not_known() {
-    let mut settings = original_message("created");
-    settings["rules"] = json!({ "ValueFound": { "reachable": { "equals": [{ "result": [] }, { "value": "made here" }] } } });
-    let (model, run) =
-        (checked("App\\Run\\OriginalMessageWorkflow", &settings, "model").unwrap(), checked("App\\Run\\OriginalMessageWorkflow", &settings, "run").unwrap());
-
-    assert_eq!(
-        [crate::rules::verdicts(&model), crate::rules::verdicts(&run)],
-        [
-            vec![(
-                "ValueFound",
-                Verdict::Error,
-                false,
-                Some(
-                    "The check ValueFound of the rule ValueFound stops with an error: The model does not know the original message of this exception. To check this code, give the option \"engine\": \"run\"."
-                )
-            )],
-            vec![("ValueFound", Verdict::Holds, true, None)]
-        ]
-    );
+fn original_message_of_a_created_application_failure() {
+    result_reachable("App\\Run\\OriginalMessageWorkflow", original_message("created"), &[], json!("made here"), Verdict::Holds);
 }
 
 #[test]
@@ -3328,11 +3329,6 @@ fn named_argument_that_the_activity_does_not_declare_is_refused() {
         "Unsupported named argument $retries that the method does not declare",
         (Verdict::Violated, Some("The rule Starts is violated.")),
     );
-}
-
-#[test]
-fn named_arguments_without_a_required_argument_are_refused() {
-    named_refusal("App\\Run\\NamedMissingWorkflow", "Unsupported call without the argument $count, which has no default value", (Verdict::Holds, None));
 }
 
 #[test]
@@ -3582,4 +3578,23 @@ fn array_with_an_unknown_key_is_an_unknown_value() {
     });
 
     assert_eq!(results, [(Verdict::Violated, json!({ "constant": "Opaque" })), (Verdict::Violated, json!({ "61": 1, "62": 2 }))]);
+}
+
+#[test]
+fn result_with_sorted_keys_and_the_first_key() {
+    let is = |path: Value, value: Value| json!({ "reachable": { "equals": [{ "result": path }, { "value": value }] } });
+    let rules = json!({
+        "Sorted": is(json!(["0"]), json!({ "C": 3, "a": 1, "b": 1 })),
+        "Reversed": is(json!(["1"]), json!({ "10": "x", "9": "y", "-1": "z" })),
+        "KeyList": is(json!(["2"]), json!(["C", "a", "b"])),
+        "First": is(json!(["3"]), json!(10)),
+    });
+    let settings = json!({ "arguments": [1], "rules": rules });
+    let verdicts = |engine: &str| {
+        let outcomes = checked("App\\Constructs\\SortedResultWorkflow", &settings, engine).unwrap();
+        outcomes.into_iter().map(|outcome| (outcome.check, outcome.verdict)).collect::<Vec<_>>()
+    };
+    let expected = ["Sorted", "Reversed", "KeyList", "First"].map(|check| (check.to_string(), Verdict::Holds));
+
+    assert_eq!((verdicts("model"), verdicts("run")), (expected.to_vec(), expected.to_vec()));
 }

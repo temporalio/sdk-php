@@ -1,0 +1,19 @@
+use super::{Compiler, unsupported};
+use crate::ast::{Argument, At};
+use crate::error::Result;
+use crate::routine::Frame;
+use crate::tla;
+use crate::types::{Kind, Type, argument};
+use std::rc::Rc;
+
+impl Compiler<'_> {
+    pub(super) fn change_id(&mut self, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
+        if let Ok(id) = self.name_argument(arguments, "changeId", frame, at) {
+            return Ok(tla::string(&id));
+        }
+        match argument(arguments, 0, "changeId") {
+            Some(id) if matches!(self.types.of(id, &frame.environment)?, Type { kind: Kind::String, nullable: false, .. }) => self.expression(id, frame),
+            _ => unsupported(at, "change id of getVersion()"),
+        }
+    }
+}

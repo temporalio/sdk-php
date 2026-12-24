@@ -46,14 +46,34 @@ impl Place<'_> {
     }
 }
 
-pub fn digest(types: &Types, expressions: &[&Expr], environment: &Rc<Environment>, callers: &BTreeSet<String>) -> Option<String> {
-    let mut definitions = Definitions { types, callers, is_shared: true, text: String::new(), seen: HashSet::new(), called: HashSet::new() };
+pub fn digest(types: &Types, expressions: &[Expr], environment: &Rc<Environment>, callers: &BTreeSet<String>) -> Option<String> {
+    let mut definitions = Definitions::new(types, callers);
     for expression in expressions {
         definitions.write(&expression.node);
         definitions.follow(expression, environment);
     }
 
     definitions.is_shared.then(|| Sha256::digest(definitions.text).iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+pub fn place(types: &Types, expression: &Expr, environment: &Rc<Environment>) -> usize {
+    let start = expression.at.span.start;
+    match &expression.node {
+        Node::Variable(name) => Definitions::new(types, &BTreeSet::new()).earlier(name, start, environment),
+        _ => start as usize,
+    }
+}
+
+impl<'t, 'a> Definitions<'t, 'a> {
+    fn new(types: &'t Types<'a>, callers: &'t BTreeSet<String>) -> Self {
+        Self { types, callers, is_shared: true, text: String::new(), seen: HashSet::new(), called: HashSet::new() }
+    }
+
+    fn earlier(&self, name: &str, start: u32, environment: &Rc<Environment>) -> usize {
+        let definitions = self.definitions(&environment.function.body, Place::Variable(name), environment);
+
+        definitions.iter().filter(|definition| definition.start < start).count()
+    }
 }
 
 impl Definitions<'_, '_> {
@@ -138,6 +158,9 @@ impl Definitions<'_, '_> {
 
     fn callers(&mut self, environment: &Rc<Environment>) {
         let function = &environment.function;
+        if !self.seen.insert(format!("callers of {:p} in {}", Rc::as_ptr(function), environment.class)) {
+            return;
+        }
         if let Some(parent) = &environment.parent {
             self.write(&parent.function.body);
             self.body(&parent.function, parent);

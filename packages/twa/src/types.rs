@@ -1,14 +1,26 @@
 use crate::api;
+use crate::api::getters::{self, Getter};
+use crate::api::limits::{self, Attempts, Limits};
+use crate::api::retries;
 use crate::ast::{Argument, At, Class, ClassKind, Expr, Function, Hint, Item, Kind as StatementKind, Node, Operator, Parameter, Shape, Statement};
+use crate::awaitable_test::{awaitable_test, names_awaitable};
+use crate::breadth::Breadth;
 use crate::compiler::{CONSTRUCTOR, base, falls_through, is_loosely_equal, is_write};
+use crate::cycles::Cycles;
+use crate::documented_list::{documented_class, documented_list};
 use crate::error::{Action, DECLARE_RETURN, Error, INSTALL, INSTALL_SDK, NO_RESULT, Result, UNTYPED_RESULT};
 use crate::format::{Piece, pieces};
+use crate::key_order;
 use crate::options::{Alternatives, ModelOptions};
 use crate::prelude::{NAMED, PRELUDE};
+use crate::process_exit;
 use crate::project::{
     NOT_CONSTANT, Project, attribute, built_in_result, has_reference_parameter, is_built_in, is_built_in_function, is_php_class, is_php_data,
     is_reference_parameter, short_name,
 };
+use crate::property_reads::PropertyReads;
+use crate::receiver::Member;
+use crate::type_tests::{TypeTest, type_test};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -18,7 +30,14 @@ use std::rc::Rc;
 pub const WORKFLOW: &str = "Temporal\\Workflow";
 pub const PROMISE: &str = "Temporal\\Promise";
 pub const MIXED_CANCELLATION: i64 = -1;
-const DOCUMENTED_LISTS: [&str; 4] = ["array", "list", "non-empty-array", "non-empty-list"];
+mod array_keys;
+mod hook;
+mod list_item;
+
+const ABANDON: i64 = 2;
+const UNTYPED_CHILD: &str = "newUntypedChildWorkflowStub";
+const UNKNOWN_CHILD_NAME: &str = "the model does not know the name of the child workflow";
+pub const DOCUMENTED_LISTS: [&str; 4] = ["array", "list", "non-empty-array", "non-empty-list"];
 const DEFERRED: &str = "React\\Promise\\Deferred";
 const MESSAGE_OF: &str = "message ";
 const PROMISE_METHODS: [&str; 7] = ["then", "catch", "finally", "otherwise", "always", "done", "cancel"];
@@ -38,6 +57,7 @@ const READ_BACK: &str = "read back ";
 const DETAILS: &str = "current details";
 pub const NUMBER: &str = "int|float";
 pub const VALUES: [&str; 11] = ["int", "string", "bool", "float", "null", "void", "array", "true", "false", "mixed", NUMBER];
+const SPLICED: [&[Kind]; 3] = [&[Kind::Int], &[Kind::Int, Kind::Null], &[Kind::Array]];
 const NUMBERS: [&str; 6] = ["int", "float", "bool", "true", "false", NUMBER];
 const INTEGER_SORTS: [&str; 4] = ["sort", "rsort", "asort", "arsort"];
 const COMMANDS: [&str; 11] = [
@@ -62,12 +82,6 @@ pub const NEXUS_HANDLE: &str = "Temporal\\Workflow\\NexusOperationHandle";
 pub const REJECTED_VALUE: &str = "Temporal\\Internal\\Promise\\RejectedValue";
 pub const NEXUS_FAILURE: &str = "Temporal\\Exception\\Failure\\NexusOperationFailure";
 pub const APPLICATION_FAILURE: &str = "Temporal\\Exception\\Failure\\ApplicationFailure";
-const SDK_MESSAGES: [&str; 4] = [
-    "Temporal\\Exception\\Failure\\ActivityFailure",
-    "Temporal\\Exception\\Failure\\ChildWorkflowFailure",
-    "Temporal\\Exception\\Failure\\CanceledFailure",
-    NEXUS_FAILURE,
-];
 pub const STANDARD_OBJECT: &str = "stdClass";
 const STUBS: [&str; 2] = ["Temporal\\Activity\\ActivityInterface", "Temporal\\Workflow\\WorkflowInterface"];
 
@@ -160,10 +174,13 @@ pub enum OperationId {
 #[derive(Clone, Debug, Default)]
 pub struct StubOptions {
     pub id: OperationId,
+    pub is_built: bool,
+    pub is_abandoned: bool,
     pub cancellation: Option<i64>,
     pub attempts: Option<i64>,
     pub unknown_attempts: bool,
     pub mixes_attempts: bool,
+    pub limits: Limits,
     pub local: bool,
     pub mixes_local: bool,
     pub workflow: Option<String>,
@@ -190,10 +207,11 @@ pub struct Type {
     pub options: StubOptions,
     pub closures: Vec<Rc<Environment>>,
     pub nullable: bool,
-    hides_null: bool,
+    pub hides_null: bool,
     pub classes: Vec<String>,
     pub keys: Option<Rc<Vec<(String, Type)>>>,
     pub decoded: bool,
+    pub mixes_data: bool,
     pub values: Option<Rc<Vec<Value>>>,
 }
 
@@ -211,6 +229,7 @@ impl From<Kind> for Type {
             classes: vec![],
             keys: None,
             decoded: false,
+            mixes_data: false,
             values: None,
         }
     }
@@ -250,6 +269,11 @@ impl Type {
             Some(item) => Objects::Each(Rc::new(item.clone())),
         };
         Self { objects, ..Self::containing(Kind::Array, element) }
+    }
+
+    pub fn shape(fields: Vec<(String, Self)>) -> Self {
+        let element = fields.iter().map(|(_, kind)| kind.clone()).reduce(Self::join);
+        Self { keys: Some(Rc::new(fields)), ..Self::list(element) }
     }
 
     pub fn or_null(self) -> Self {
@@ -314,7 +338,7 @@ impl Type {
                 (Some(keys), _) => keys.iter().all(|(_, value)| value.holds_data()),
                 (None, element) => element.as_ref().is_none_or(|element| element.holds_data()),
             },
-            (kind, _) => matches!(kind, Kind::Int | Kind::String | Kind::Bool | Kind::Null),
+            (kind, _) => matches!(kind, Kind::Int | Kind::String | Kind::Bool | Kind::Null) || self.mixes_data,
         }
     }
 
@@ -368,22 +392,30 @@ impl Type {
             || self.keys.iter().flat_map(|keys| keys.iter()).any(|(_, kind)| kind.kind == Kind::Ambiguous || kind.holds_handle())
     }
 
-    fn is_as_known_as(&self, other: &Self) -> bool {
+    pub fn is_as_known_as(&self, other: &Self) -> bool {
         let is_same_element = match (&self.element, &other.element) {
             (Some(left), Some(right)) => left.is_as_known_as(right),
             (left, right) => left.is_none() && right.is_none(),
         };
 
+        let has_same_keys = match (&self.keys, &other.keys) {
+            (Some(left), Some(right)) => {
+                left.len() == right.len() && left.iter().all(|(name, kind)| other.key(name).is_some_and(|known| kind.is_as_known_as(&known)))
+            }
+            (left, right) => left.is_none() && right.is_none(),
+        };
+
         is_same_element
-            && (self.kind, &self.class, self.nullable, self.hides_null, self.decoded)
-                == (other.kind, &other.class, other.nullable, other.hides_null, other.decoded)
+            && has_same_keys
+            && (self.kind, &self.class, self.nullable, self.hides_null, self.decoded, self.mixes_data)
+                == (other.kind, &other.class, other.nullable, other.hides_null, other.decoded, other.mixes_data)
     }
 
     pub fn without_keys(self) -> Self {
         Self { keys: None, ..self }
     }
 
-    fn key(&self, key: &str) -> Option<Self> {
+    pub fn key(&self, key: &str) -> Option<Self> {
         self.keys.as_ref()?.iter().rfind(|(name, _)| name == key).map(|(_, kind)| kind.clone())
     }
 
@@ -428,6 +460,7 @@ impl Type {
                 return Self {
                     objects,
                     values: self.values.filter(|values| Some(values) == other.values.as_ref()),
+                    element: self.element.filter(|element| other.element.is_some_and(|other| element.is_as_known_as(&other))),
                     nullable: self.nullable || other.nullable,
                     decoded: is_decoded,
                     hides_null: self.hides_null || other.hides_null,
@@ -459,7 +492,8 @@ impl Type {
                 let kind = if self.is(&HANDLES) || other.is(&HANDLES) { Kind::Ambiguous } else { Kind::Mixed };
                 let known = |kind: &Self| kind.kind == Kind::Promise || kind.kind == Kind::Object && kind.class.is_some() || !kind.classes.is_empty();
                 let classes = if known(&self) && known(&other) { object_classes(&[&self, &other]) } else { vec![] };
-                return Self { objects, classes, ..kind.into() };
+                let mixes_data = self.is_known_data() && other.is_known_data();
+                return Self { objects, classes, mixes_data, ..kind.into() };
             }
             _ => {}
         }
@@ -492,6 +526,7 @@ impl Type {
 
         Self {
             decoded: is_decoded,
+            mixes_data: self.mixes_data && other.mixes_data,
             objects,
             kind: self.kind,
             class: self.class.filter(|class| Some(class) == other.class.as_ref()),
@@ -501,9 +536,11 @@ impl Type {
                 endpoint: same(self.options.endpoint, other.options.endpoint),
                 service: same(self.options.service, other.options.service),
                 cancellation: if self.options.cancellation == other.options.cancellation { self.options.cancellation } else { Some(MIXED_CANCELLATION) },
+                is_abandoned: self.options.is_abandoned && other.options.is_abandoned,
                 mixes_attempts: self.options.mixes_attempts
                     || other.options.mixes_attempts
                     || (self.options.attempts, self.options.unknown_attempts) != (other.options.attempts, other.options.unknown_attempts),
+                limits: self.options.limits.joined(&other.options.limits),
                 workflow: self.options.workflow.clone().filter(|workflow| Some(workflow) == other.options.workflow.as_ref()),
                 mixes_local: self.options.mixes_local || other.options.mixes_local || self.options.local != other.options.local,
                 ..self.options
@@ -583,12 +620,15 @@ pub struct Types<'a> {
     pub in_condition: Cell<bool>,
     pub instance: RefCell<String>,
     pub unvalued: RefCell<HashSet<String>>,
+    pub documented_results: RefCell<HashMap<String, Hint>>,
     pub untyped: RefCell<HashSet<String>>,
     unknown: RefCell<HashMap<String, Type>>,
     found_unknown: Cell<bool>,
     has_unknown_input: Cell<bool>,
     pub options: &'a ModelOptions,
     active: RefCell<HashSet<String>>,
+    pub(crate) cycles: Cycles,
+    pub(crate) reads: PropertyReads,
     properties: RefCell<HashMap<String, Type>>,
 }
 
@@ -614,6 +654,10 @@ fn repeats(condition: &Expr, then: &Expr) -> bool {
 
 pub fn is_unknown_array(kind: &Type) -> bool {
     kind.kind == Kind::Opaque && kind.class.as_deref() == Some("array")
+}
+
+pub fn can_be_array(kind: &Type) -> bool {
+    kind.kind == Kind::Opaque && matches!(kind.class.as_deref(), None | Some("array" | UNTYPED))
 }
 
 fn literal_key(key: &Node) -> Option<String> {
@@ -654,7 +698,7 @@ pub fn argument<'a>(arguments: &'a [Argument], position: usize, name: &str) -> O
 
 pub enum Misbinding {
     Repeated(String),
-    Overwrites(String, At),
+    Overwrites(String),
     Unknown(String, At),
     Refused(At, &'static str),
 }
@@ -712,7 +756,7 @@ pub fn bind(parameters: &[Parameter], arguments: &[Argument]) -> std::result::Re
         }
         match parameters.iter().position(|parameter| parameter.name == *name) {
             None => return Err(Misbinding::Unknown(name.clone(), at)),
-            Some(index) if bound[index].is_some() => return Err(Misbinding::Overwrites(name.clone(), at)),
+            Some(index) if bound[index].is_some() => return Err(Misbinding::Overwrites(name.clone())),
             Some(index) => bound[index] = Some(positional + offset),
         }
     }
@@ -733,11 +777,14 @@ impl<'a> Types<'a> {
             in_condition: Cell::default(),
             instance: RefCell::default(),
             unvalued: RefCell::default(),
+            documented_results: RefCell::default(),
             untyped: RefCell::default(),
             unknown: RefCell::default(),
             found_unknown: Cell::new(false),
             has_unknown_input: Cell::new(false),
             active: RefCell::default(),
+            cycles: Cycles::default(),
+            reads: PropertyReads::default(),
             properties: RefCell::default(),
         }
     }
@@ -786,9 +833,9 @@ impl<'a> Types<'a> {
             Node::Array(items) if self.has_unknown_key(items.iter().flatten().filter_map(|item| item.key.as_ref()), environment)? => Type::opaque("array"),
             Node::Array(items) => {
                 let element = self.join_all(items.iter().flatten().map(|item| &item.value), environment)?;
-                let mut is_data = element.kind == Kind::Opaque && element.class.is_none();
+                let mut is_data = self.is_unknown(&element)?;
                 for item in items.iter().flatten() {
-                    is_data = is_data && self.is_value(&self.of(&item.value, environment)?)?;
+                    is_data = is_data && self.is_item(&self.of(&item.value, environment)?)?;
                 }
                 let mixed_objects = element.objects == Objects::Unknown;
                 let mut array = Type::list(Some(if is_data { Type::opaque(UNTYPED) } else { element }));
@@ -829,6 +876,7 @@ impl<'a> Types<'a> {
                 Type { nullable: kind.nullable || (!prefix || *step < 0) && of(target)?.nullable, ..kind }
             }
             Node::Property { owner, nullsafe: true, .. } if of(owner)?.kind == Kind::Null => Kind::Null.into(),
+            Node::Property { owner, name, nullsafe: false } if let Some(read) = self.hooked_read(at, owner, name, environment)? => of(&read)?,
             Node::Property { owner, name, nullsafe } => {
                 let kind = self.fetch(at, owner, name, environment)?;
                 if *nullsafe { kind.or_null() } else { kind }
@@ -837,6 +885,9 @@ impl<'a> Types<'a> {
                 let array = of(array)?;
                 if array.kind == Kind::Opaque && array.class.as_deref() == Some(UNTYPED) {
                     return Ok(Type { decoded: array.decoded, ..Type::opaque(UNTYPED) });
+                }
+                if array.kind == Kind::Never && self.active.borrow().is_empty() {
+                    return Ok(array);
                 }
                 match array.is_opaque() || self.has_unknown_key(key.as_deref().into_iter(), environment)? {
                     true if array.is_plain() && !array.is_opaque() => Type { decoded: array.is_held(), ..Type::opaque(UNTYPED) },
@@ -888,6 +939,7 @@ impl<'a> Types<'a> {
                 kind if kind.is_plain() || self.is_data(&kind)? || kind.kind == Kind::Array && kind.element.is_none() => Type::opaque(STANDARD_OBJECT),
                 kind => return Err(Error::at(at, format!("Unsupported conversion of the type {} to an object", kind.kind))),
             },
+            Node::Cast(crate::ast::Cast::Int, value) if of(value)?.kind == Kind::Mixed => Type::opaque("int"),
             Node::Cast(crate::ast::Cast::Int, value) => {
                 let is_known = of(value)?.kind != Kind::String || self.converts_to_integer(value, environment);
                 if is_known { operation(Kind::Int, &[value])? } else { Type::opaque("int") }
@@ -969,6 +1021,8 @@ impl<'a> Types<'a> {
                 }
                 if generators != 0 { Type::containing(Kind::Generator, Some(returned)) } else { returned }
             }
+            Node::Unknown(_) => Type::opaque("string"),
+            Node::Exit => return Err(process_exit::refusal(at)),
             Node::Unsupported(reason) => return Err(Error::at(at, format!("Unsupported {reason}"))),
             Node::Unpack(_) => return Err(Error::at(at, "Unsupported argument unpacking")),
             Node::Reference { variable, method, parameter } => {
@@ -1013,6 +1067,9 @@ impl<'a> Types<'a> {
                 let result = self.declared(Some(hint))?;
                 Ok(if result.kind == Kind::Null || result.kind == Kind::Mixed && result.class.is_none() { result } else { result.or_null() })
             }
+            Some(Hint::Shape(fields)) => {
+                Ok(Type::shape(fields.iter().map(|(key, hint)| Ok((key.clone(), self.declared(Some(hint))?))).collect::<Result<_>>()?))
+            }
             _ => Ok(Kind::Mixed.into()),
         }
     }
@@ -1030,7 +1087,11 @@ impl<'a> Types<'a> {
         if let Some(resolved) = environment.resolved.borrow().get(name) {
             return Ok(resolved.clone());
         }
-        let (result, is_final) = self.guarded(format!("{:p}${name}", Rc::as_ptr(environment)), || self.infer(name, environment))?;
+        let key = format!("{:p}${name}", Rc::as_ptr(environment));
+        if self.active.borrow().contains(&key) {
+            return Ok(self.cycles.assumed(&key));
+        }
+        let (result, is_final) = self.cycles.settle(&key, || self.guarded(key.clone(), || self.infer(name, environment)))?;
         if is_final {
             environment.resolved.borrow_mut().insert(name.into(), result.clone());
         }
@@ -1059,7 +1120,7 @@ impl<'a> Types<'a> {
     }
 
     fn gets_no_arguments(&self, class: &str, constructor: &Function) -> bool {
-        self.project.workflow(class).is_ok() && attribute([&constructor.attributes], "Temporal\\Workflow\\WorkflowInit").is_none()
+        self.project.workflow(class).is_ok() && !crate::start::initializes(constructor)
     }
 
     pub fn property(&self, class: &str, name: &str) -> Result<Type> {
@@ -1112,6 +1173,10 @@ impl<'a> Types<'a> {
                 _ if result.is_opaque() => documented.unwrap_or(result),
                 _ if declared.is(&[Kind::Int, Kind::String, Kind::Bool]) => declared.clone(),
                 Kind::Never => documented.unwrap_or_else(|| Kind::Mixed.into()),
+                Kind::Array if result.element.is_none() => {
+                    let list = property.doc.as_ref().map(|doc| documented_list(self, doc)).transpose()?.flatten();
+                    list.map_or(result.clone(), |list| Type { nullable: result.nullable, ..list })
+                }
                 _ => result,
             })
         })?;
@@ -1217,7 +1282,7 @@ impl<'a> Types<'a> {
 
     fn guarded(&self, key: String, resolve: impl FnOnce() -> Result<Type>) -> Result<(Type, bool)> {
         if !self.active.borrow_mut().insert(key.clone()) {
-            return Ok((Kind::Never.into(), false));
+            return Ok((self.cycles.assumed(&key), false));
         }
         let result = resolve();
         self.active.borrow_mut().remove(&key);
@@ -1264,7 +1329,7 @@ impl<'a> Types<'a> {
             let array = self.of(array, parent)?;
             return Ok(if array.kind == Kind::Opaque && self.is_data(&array)? { Type::opaque(UNTYPED) } else { array.element_or_mixed() });
         }
-        if function.reference.is_some() {
+        if function.reference.is_some() && parameter.variadic {
             return Ok(Type::list(None));
         }
         let declared = self.parameter(parameter)?;
@@ -1323,7 +1388,7 @@ impl<'a> Types<'a> {
         self.unvalued.borrow_mut().clear();
         self.hidden_object.set(false);
 
-        self.found_unknown.replace(false)
+        self.reads.is_stale(self.project) | self.found_unknown.replace(false)
     }
 
     pub fn learn_parameter(&self, function: &Function, parameter: &Parameter, passed: Type) -> Result<()> {
@@ -1346,6 +1411,10 @@ impl<'a> Types<'a> {
             self.unknown.borrow_mut().insert(place, kind);
             self.found_unknown.set(true);
         }
+    }
+
+    pub fn failure_getter(&self, getter: &Getter, class: Option<&str>) -> Type {
+        getter.result(class, &self.options.failures)
     }
 
     pub fn learn_message(&self, class: &str) {
@@ -1557,6 +1626,13 @@ impl<'a> Types<'a> {
     pub fn absent_test(&self, condition: &Expr, environment: &Rc<Environment>) -> Result<Option<bool>> {
         match &condition.node {
             Node::Not(inner) => Ok(self.absent_test(inner, environment)?.map(|truth| !truth)),
+            Node::InstanceOf(value, class)
+                if names_awaitable(class)
+                    && matches!(value.node, Node::Variable(_))
+                    && let Some(answer) = awaitable_test(&self.of(value, environment)?, class) =>
+            {
+                Ok(Some(answer))
+            }
             Node::InstanceOf(value, class) if matches!(value.node, Node::Variable(_) | Node::Property { .. }) && !self.project.exists(class)? => {
                 let kind = self.of(value, environment)?;
                 let is_known = kind.is(&[Kind::Throwable, Kind::Object, Kind::Enum, Kind::Int, Kind::String, Kind::Bool, Kind::Array, Kind::Null]);
@@ -1717,7 +1793,7 @@ impl<'a> Types<'a> {
     }
 
     fn fetch(&self, at: &At, owner: &Expr, name: &str, environment: &Rc<Environment>) -> Result<Type> {
-        let owner = self.of(owner, environment)?;
+        let owner = self.receiver(owner, &Member::Property(name), environment)?;
         if let Some(kind) = api::info::field(&owner, name) {
             return Ok(kind);
         }
@@ -1725,8 +1801,17 @@ impl<'a> Types<'a> {
             Some(class) if owner.kind == Kind::Opaque && class == STANDARD_OBJECT => Ok(Type::opaque(UNTYPED)),
             Some(class) if owner.kind == Kind::Opaque && self.is_data(&owner)? => {
                 let property = self.project.properties(class)?.into_iter().find(|property| property.name == name);
-                let kind = property.map_or_else(|| Kind::Opaque.into(), |property| declared_class(property.hint.as_ref(), class));
-                Ok(Type { decoded: owner.decoded, ..kind })
+                let kind = property.as_ref().map_or_else(|| Kind::Opaque.into(), |property| declared_class(property.hint.as_ref(), class));
+                let doc = property.and_then(|property| property.doc).filter(|_| is_unknown_array(&kind));
+                let element = doc.map(|doc| documented_class(self, &doc)).transpose()?.flatten();
+
+                Ok(match element {
+                    Some(element) => {
+                        let element = Type { decoded: owner.decoded, ..Type::opaque(&element) };
+                        Type { class: kind.class, nullable: kind.nullable, decoded: owner.decoded, ..Type::containing(Kind::Opaque, Some(element)) }
+                    }
+                    None => Type { decoded: owner.decoded, ..kind },
+                })
             }
             _ if owner.is_opaque() => Ok(Type { decoded: owner.decoded, ..Kind::Opaque.into() }),
             Some(_) if owner.kind == Kind::Enum && name == "name" => Ok(Kind::String.into()),
@@ -1740,6 +1825,10 @@ impl<'a> Types<'a> {
             }
             _ if owner.kind == Kind::Promise => Ok(Kind::Opaque.into()),
             Some(class) if owner.kind == Kind::Throwable && class == REJECTED_VALUE && name == "value" => Ok(Kind::Mixed.into()),
+            _ if owner.kind == Kind::Never => {
+                self.cycles.mark();
+                Ok(owner)
+            }
             _ => Err(Error::at(at, format!("Unsupported property of the type {}", owner.kind))),
         }
     }
@@ -1776,7 +1865,7 @@ impl<'a> Types<'a> {
     }
 
     fn method(&self, at: &At, builder: &Expr, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
-        let owner = self.of(builder, environment)?;
+        let owner = self.receiver(builder, &Member::Method(name), environment)?;
         let unsupported = || Err(Error::at(at, format!("Unsupported method {name}() of the type {}", owner.kind)));
         if api::info::is_attribute_getter(&owner, name) {
             return Ok(Type::opaque(UNTYPED).or_null());
@@ -1798,7 +1887,11 @@ impl<'a> Types<'a> {
             }
             _ if owner.is_opaque() => Kind::Opaque.into(),
             (Kind::Logger, _) => Kind::Null.into(),
-            (Kind::Never, _) => owner,
+            (Kind::Never, _) if name == "getPrevious" => Type::from(Kind::Throwable).or_null(),
+            (Kind::Never, _) => {
+                self.cycles.mark();
+                owner
+            }
             (Kind::Activity, None) if api::stubs::is_options_getter(name, arguments) && owner.classes.is_empty() => api::stubs::options_of(owner.kind),
             (Kind::Activity, None) if owner.classes.iter().any(String::is_empty) => {
                 return Err(Error::at(at, format!("Unsupported method {name}() of a typed or an untyped activity stub")));
@@ -1812,7 +1905,7 @@ impl<'a> Types<'a> {
             }
             (Kind::Activity, None) => self.declared_result(arguments, 2, environment)?,
             (Kind::Activity, Some(class)) => self.activity_result(at, class, name)?,
-            (Kind::ContinueAsNew, _) => Type::promise(Kind::Mixed),
+            (Kind::ContinueAsNew, _) => Type::promise(Kind::Never),
             (Kind::Child, None) => match (name, &owner.options.workflow) {
                 ("execute", Some(workflow)) => self.named_result(workflow, arguments, 1, environment)?,
                 ("getResult", Some(workflow)) => self.named_result(workflow, arguments, 0, environment)?,
@@ -1839,7 +1932,9 @@ impl<'a> Types<'a> {
             (Kind::Nexus, class) => {
                 let (operation_name, result) = match (class, name) {
                     (Some(class), _) => {
-                        let (name, result) = self.project.nexus_operation(at, class, name)?;
+                        let Some((name, result)) = self.project.nexus_operation(class, name)? else {
+                            return Ok(Type::promise(Kind::Null));
+                        };
                         let result = self.refined(&name, result.as_ref())?;
                         (name, result)
                     }
@@ -1897,13 +1992,8 @@ impl<'a> Types<'a> {
                     _ => Kind::String.into(),
                 },
                 "getCode" => Type::opaque("int"),
-                "getOriginalMessage" | "getType" | "isNonRetryable" if !keeps_details(builder, class.as_deref(), name, &environment.function) => {
-                    Type::opaque(if name == "isNonRetryable" { "bool" } else { "string" })
-                }
-                "getOriginalMessage" | "getType" => Kind::String.into(),
+                _ if let Some(getter) = getters::find(name) => self.failure_getter(getter, class.as_deref()),
                 "getEndpoint" | "getService" | "getOperation" | "getOperationToken" if class.as_deref() == Some(NEXUS_FAILURE) => Kind::String.into(),
-                "getScheduledEventId" if class.as_deref() == Some(NEXUS_FAILURE) => Type::opaque("int"),
-                "isNonRetryable" => Kind::Bool.into(),
                 "addSuppressed" => Kind::Null.into(),
                 _ => return unsupported(),
             },
@@ -1966,6 +2056,9 @@ impl<'a> Types<'a> {
             return Ok(Type::promise(Kind::Null));
         }
         let (name, method, _) = self.project.activity(at, class, name)?;
+        if let Some(doc) = &method.doc_result {
+            self.documented_results.borrow_mut().insert(name.clone(), doc.clone());
+        }
 
         Ok(operation(&name, self.refined(&name, method.result.as_ref())?))
     }
@@ -2099,7 +2192,9 @@ impl<'a> Types<'a> {
                     }
                     Node::Cast(..) => expression.children().into_iter().all(is_plain),
                     Node::Index { array, .. } => is_array(array),
-                    Node::Property { .. } => self.of(expression, environment).is_ok(),
+                    Node::Property { owner, name, .. } => {
+                        self.of(expression, environment).is_ok() && self.hooked_read(&expression.at, owner, name, environment)?.is_none()
+                    }
                     Node::Null
                     | Node::Bool(_)
                     | Node::Int(_)
@@ -2176,6 +2271,9 @@ impl<'a> Types<'a> {
             && !self.is_passive(class, "getIterator", &mut vec![])?
         {
             return Ok(None);
+        }
+        if let Some(element) = &list.element {
+            return Ok(Some((**element).clone()));
         }
 
         Ok(Some(Type { decoded: list.decoded, ..if self.is_data(list)? { Type::opaque(UNTYPED) } else { Kind::Opaque.into() } }))
@@ -2264,6 +2362,9 @@ impl<'a> Types<'a> {
     }
 
     pub fn class_text(&self, expression: &Expr, environment: &Rc<Environment>) -> Result<String> {
+        if let Some(class) = self.returned_class(expression, environment)? {
+            return Ok(class);
+        }
         let expression = constant(expression, &environment.function);
         let text = self.project.text(expression, &environment.scope);
         if text.is_err()
@@ -2296,6 +2397,7 @@ impl<'a> Types<'a> {
             Hint::Generic(name, arguments) if DOCUMENTED_LISTS.contains(&name.as_str()) => {
                 Ok(Type::list(arguments.last().map(|element| self.declared(Some(element))).transpose()?))
             }
+            Hint::Shape(_) => self.declared(Some(hint)),
             _ => Ok(Type::list(None)),
         }
     }
@@ -2331,7 +2433,11 @@ impl<'a> Types<'a> {
             return Ok(None);
         };
 
-        Ok(Some(Type { class: Some(class), options: StubOptions { id: OperationId::Foreign, ..StubOptions::default() }, ..kind.into() }))
+        Ok(Some(Type {
+            class: Some(class),
+            options: StubOptions { id: OperationId::Foreign, is_built: true, limits: Limits::unknown(), ..StubOptions::default() },
+            ..kind.into()
+        }))
     }
 
     fn refined(&self, name: &str, hint: Option<&Hint>) -> Result<Type> {
@@ -2365,8 +2471,12 @@ impl<'a> Types<'a> {
         Ok(operation(name, self.refined(name, declared.as_ref())?))
     }
 
-    pub fn wide_alternatives(&self) -> bool {
-        self.options.alternatives == Some(Alternatives::Types) && !self.options.small_world
+    pub fn takes_defaults(&self) -> bool {
+        self.options.alternatives != Some(Alternatives::Types)
+    }
+
+    pub fn breadth(&self) -> Breadth {
+        if self.options.alternatives == Some(Alternatives::Types) { self.options.breadth } else { Breadth::Small }
     }
 
     pub fn results(&self, name: &str) -> &[Value] {
@@ -2463,7 +2573,7 @@ impl<'a> Types<'a> {
         if array.kind == Kind::Never {
             return Ok(Some(match name {
                 "usort" => Type::list(Some(Type::opaque(UNTYPED))),
-                "ksort" | "krsort" | "uasort" | "uksort" | "shuffle" | "natsort" | "array_splice" => Type::opaque("array"),
+                "uasort" | "uksort" | "shuffle" | "natsort" => Type::opaque("array"),
                 _ if INTEGER_SORTS.contains(&name) && arguments.len() > 1 => Type::opaque("array"),
                 _ => array.clone(),
             }));
@@ -2475,7 +2585,11 @@ impl<'a> Types<'a> {
             is_passive &= gives_data && self.is_passive_body(closure, &mut vec![])?;
         }
         let has_closure = kinds.iter().any(|kind| !kind.closures.is_empty());
+        if key_order::is_exact(name, arguments, array) {
+            return Ok(Some(array.clone()));
+        }
         let is_unknown = match name {
+            "array_splice" if array.kind == Kind::Array && kinds[1..].iter().zip(SPLICED).all(|(given, kinds)| given.is(kinds)) => false,
             "ksort" | "krsort" | "shuffle" | "natsort" | "array_splice" if array.kind == Kind::Array && array.element.is_some() && !array.is_plain() => {
                 return Err(Error::at(&arguments[0].value.at, format!("Unsupported {name}() of an array with values that are not data")));
             }
@@ -2567,7 +2681,13 @@ impl<'a> Types<'a> {
             "newActivityStub" => Type { class: class()?, options: options(1)?, ..Kind::Activity.into() },
             "newUntypedActivityStub" => Type { options: options(0)?, ..Kind::Activity.into() },
             "newChildWorkflowStub" => Type { class: class()?, options: options(1)?, ..Kind::Child.into() },
-            "newUntypedChildWorkflowStub" => Type { options: StubOptions { workflow: class()?, ..options(1)? }, ..Kind::Child.into() },
+            UNTYPED_CHILD => Type {
+                options: StubOptions {
+                    workflow: class().map_err(|_| Error::at(at, format!("Unsupported call {name}(): {UNKNOWN_CHILD_NAME}")))?,
+                    ..options(1)?
+                },
+                ..Kind::Child.into()
+            },
             "newExternalWorkflowStub" => Type { class: class()?, ..Kind::External.into() },
             "newUntypedExternalWorkflowStub" => Type { options: api::stubs::external(self, first, environment)?, ..Kind::External.into() },
             "newContinueAsNewStub" => Type { class: class()?, ..Kind::ContinueAsNew.into() },
@@ -2577,7 +2697,7 @@ impl<'a> Types<'a> {
             "continueAsNew" => Type::promise(Kind::Mixed),
             "timer" => Type::promise(Type::opaque(ENCODED_VALUES)),
             "await" => {
-                let mut result = Type::from(Kind::Bool).or_null();
+                let mut result = await_result();
                 for argument in arguments {
                     let kind = self.of(&argument.value, environment)?;
                     if kind.is(&[Kind::Promise, Kind::Scope]) {
@@ -2727,7 +2847,13 @@ impl<'a> Types<'a> {
         })
     }
 
-    fn static_call(&self, class: &str, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Option<(Rc<Function>, Rc<Environment>)>> {
+    pub fn static_call(
+        &self,
+        class: &str,
+        name: &str,
+        arguments: &[Argument],
+        environment: &Rc<Environment>,
+    ) -> Result<Option<(Rc<Function>, Rc<Environment>)>> {
         let Some(method) = self.project.method(&self.static_class(class, environment)?, name)? else {
             return Ok(None);
         };
@@ -2752,13 +2878,32 @@ impl<'a> Types<'a> {
             let value = arguments.first().map(|argument| self.project.evaluate(&argument.value, &environment.scope)).transpose()?;
             options.cancellation = value.and_then(|value| value.get("value").cloned().unwrap_or(value).as_i64());
         }
+        if name == "withParentClosePolicy" {
+            options.is_abandoned = arguments.first().is_some_and(|argument| self.is_abandon(&argument.value, environment));
+        }
         if name == "withRetryOptions" {
             let attempts = arguments.first().and_then(|argument| self.maximum_attempts(&argument.value, environment));
             options.attempts = attempts.flatten();
             options.unknown_attempts = attempts.is_none();
+            options.limits.has_final_exceptions =
+                arguments.first().is_some_and(|argument| retries::has_final_exceptions(constant(&argument.value, &environment.function)));
+            options.limits.attempts = Attempts::of(attempts);
+        }
+        if let (Some(name), [argument, ..]) = (limits::timeout_name(name), arguments) {
+            options.limits.set(name, limits::duration(self.project, constant(&argument.value, &environment.function), &environment.scope));
         }
 
         Ok(options)
+    }
+
+    fn is_abandon(&self, policy: &Expr, environment: &Rc<Environment>) -> bool {
+        let policy = match constant(policy, &environment.function) {
+            Expr { node: Node::Property { owner, name, .. }, .. } if name == "value" => owner,
+            policy => policy,
+        };
+        let policy = self.project.evaluate(policy, &environment.scope).ok();
+
+        policy.map(|policy| policy.get("value").cloned().unwrap_or(policy)).is_some_and(|policy| policy == ABANDON)
     }
 
     fn maximum_attempts(&self, expression: &Expr, environment: &Rc<Environment>) -> Option<Option<i64>> {
@@ -2870,6 +3015,9 @@ impl<'a> Types<'a> {
         let Some(method) = self.project.method(class, name)? else {
             return Ok((format!("{call}: the model does not know the result of the method {class}::{name}()"), Action::Run));
         };
+        if name == UNTYPED_CHILD {
+            return Ok((format!("{call}: {UNKNOWN_CHILD_NAME}"), Action::Run));
+        }
         let label = format!("{call}: the method {class}::{name}()");
         if let Some(missing) = self.missing_class(method.result.as_ref())? {
             return Ok((format!("{label} returns {missing}, a class that has no source in the project"), INSTALL));
@@ -2935,6 +3083,9 @@ impl<'a> Types<'a> {
         if self.chunks(name, arguments, environment)? {
             return self.user_method(at, PRELUDE, name, arguments, environment);
         }
+        if let Some(read) = self.key_read(name, arguments, environment)? {
+            return Ok(read.kind);
+        }
         if let Some(argument) = arguments.iter().find(|argument| matches!(argument.value.node, Node::Unpack(_))) {
             return self.unpacked_function(&argument.value.at, name, arguments, environment);
         }
@@ -2950,6 +3101,11 @@ impl<'a> Types<'a> {
         }
         if name == "sprintf" && self.format(arguments, environment).is_none() {
             return Ok(Type::opaque("string"));
+        }
+        if matches!(name, "array_shift" | "array_pop")
+            && let Some(element) = types.first().map(|list| self.unknown_element(list)).transpose()?.flatten()
+        {
+            return Ok(element);
         }
         if let Some(described) = described_function(name, &types) {
             return Ok(described);
@@ -3088,7 +3244,11 @@ fn described_function(name: &str, types: &[Type]) -> Option<Type> {
         "in_array" | "array_key_exists" | "is_null" => computed(Kind::Bool),
         "sprintf" | "implode" | "trim" | "strtolower" | "strtoupper" => computed(Kind::String),
         "strlen" | "mb_strlen" => computed(Kind::Int),
-        "str_contains" | "str_starts_with" | "is_array" | "is_string" | "is_int" | "is_bool" => computed(Kind::Bool),
+        "is_array" | "is_string" | "is_int" | "is_bool" => match type_test(name, &first()) {
+            TypeTest::Unknown => Type::opaque("bool"),
+            _ => Kind::Bool.into(),
+        },
+        "str_contains" | "str_starts_with" => computed(Kind::Bool),
         "array_merge" | "array_values" | "array_slice" if types.iter().any(|kind| matches!(kind.objects, Objects::Keys(_) | Objects::Unknown)) => {
             Type { objects: Objects::Unknown, ..first() }.without_keys()
         }
@@ -3104,7 +3264,7 @@ fn described_function(name: &str, types: &[Type]) -> Option<Type> {
         "usleep" | "error_log" => Kind::Null.into(),
         "array_shift" | "array_pop" => first().without_keys().at_key(None, 0),
         "array_values" | "array_slice" => first().without_keys(),
-        "array_keys" => Type::list(Some(Kind::Mixed.into())),
+        "array_keys" => Type::list(Some(Type::data_mix())),
         "range" => Type::list(Some(Kind::Int.into())),
         "array_fill_keys" => Type::list(types.get(1).cloned()),
         _ => return None,
@@ -3116,26 +3276,6 @@ fn constant_type(value: Result<Value>) -> Result<Type> {
         Err(Error::Unsupported { reason, .. }) if reason == NOT_CONSTANT => Ok(Type::opaque(UNTYPED)),
         value => Ok(of_value(&value?)),
     }
-}
-
-fn keeps_details(error: &Expr, class: Option<&str>, name: &str, function: &Function) -> bool {
-    let is_previous = matches!(&error.node, Node::Method { name, .. } if name == "getPrevious");
-    let is_sdk_message = class.is_some_and(|class| SDK_MESSAGES.contains(&class));
-
-    is_previous || name == "getOriginalMessage" && (is_sdk_message || class != Some(APPLICATION_FAILURE) && is_caught(error, function))
-}
-
-fn is_caught(error: &Expr, function: &Function) -> bool {
-    let mut is_caught = false;
-    for statement in &function.body {
-        statement.walk(&mut |statement| {
-            if let (StatementKind::Try { catches, .. }, Node::Variable(name)) = (&statement.kind, &error.node) {
-                is_caught |= catches.iter().any(|catch| catch.variable.as_ref() == Some(name));
-            }
-        });
-    }
-
-    is_caught
 }
 
 fn is_small_number(text: &str) -> bool {
@@ -3317,7 +3457,7 @@ pub fn of_value(value: &Value) -> Type {
         Value::Number(_) => Kind::Int.into(),
         Value::String(_) => Kind::String.into(),
         Value::Array(items) => list(items.iter()),
-        Value::Object(fields) => list(fields.values()),
+        Value::Object(fields) => Type::shape(fields.iter().map(|(key, value)| (key.clone(), of_value(value))).collect()),
     }
 }
 
@@ -3342,9 +3482,13 @@ fn yielded(value: Type) -> Type {
     match value.kind {
         Kind::Promise | Kind::Scope | Kind::Generator | Kind::Deferred if value.nullable => value.element_or_mixed().or_null(),
         Kind::Promise | Kind::Scope | Kind::Generator | Kind::Deferred => value.element_or_mixed(),
-        Kind::Object if is_mutex(&value) => Type::from(Kind::Bool).or_null(),
+        Kind::Object if is_mutex(&value) => await_result(),
         _ => value,
     }
+}
+
+pub fn await_result() -> Type {
+    Type::from(Kind::Bool).or_null()
 }
 
 pub fn is_mutex(value: &Type) -> bool {

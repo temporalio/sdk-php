@@ -1,8 +1,15 @@
 pub mod details;
+pub mod exceptions;
+pub mod failures;
 pub mod get_input;
 pub mod get_update_context;
+pub mod getters;
+pub mod given;
 pub mod info;
+pub mod kinds;
+pub mod limits;
 pub mod mutex;
+pub mod observed;
 pub mod options;
 pub mod promises;
 pub mod register_dynamic_query;
@@ -11,6 +18,7 @@ pub mod register_dynamic_update;
 pub mod register_query;
 pub mod register_signal;
 pub mod register_update;
+pub mod retries;
 pub mod scopes;
 pub mod stubs;
 

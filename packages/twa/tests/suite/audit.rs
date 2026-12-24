@@ -75,7 +75,7 @@ fn forever(message: &str) -> Value {
                     stopped_at_the_limit("StandardStarts_pick")
                 ],
                 "maxOperations": 8, "batchSize": 1,
-                "world": {"arguments": [], "results": {"pick": [{"name": "Zero", "value": 0}, {"name": "Nine", "value": 9}]}, "failures": {"pick": ["failure"]}, "signals": {}, "updates": {}},
+                "world": {"arguments": [], "results": {"pick": [{"name": "Zero", "value": 0}, {"name": "Nine", "value": 9}]}, "failures": {"pick": [{}]}, "signals": {}, "updates": {}},
                 "uncovered": ["each case of Example\\Loop\\Digit between its first and its last case"]
             }
         ],
@@ -125,7 +125,7 @@ fn audit_reports_the_whole_project() {
                     holds("StandardHandlersFinishAtTheEnd"),
                     holds("StandardStarts_send")
                 ],
-                "maxOperations": 8, "batchSize": 2, "world": {"arguments": [], "results": {"send": [0, 1]}, "failures": {"send": ["failure"]}, "signals": {}, "updates": {}}, "uncovered": ["other int values"]
+                "maxOperations": 8, "batchSize": 2, "world": {"arguments": [], "results": {"send": [0, 1]}, "failures": {"send": [{}]}, "signals": {}, "updates": {}}, "uncovered": ["other int values"]
             },
             {
                 "class": "Example\\Refused", "file": "src/Refused.php", "findings": [], "outcomes": [],
@@ -306,7 +306,7 @@ fn audit_of_a_project_without_a_workflow_class() {
     std::fs::create_dir_all(project.join("src")).unwrap();
     std::fs::copy("tests/php/audit/composer.json", project.join("composer.json")).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_twa")).arg("audit").arg(project).arg(project.join("output")).output().unwrap();
-    let message = "The project has no concrete workflow class. Put a class with the attribute #[WorkflowInterface] into a PSR-4 directory of composer.json, or add its file to classmap or files.\n";
+    let message = "The project has no concrete workflow class. The tool searches the autoload paths of composer.json and the other folders of the project. It does not search vendor, test and stub folders and folders with a composer.json of their own. Give the project directory of a class with the attribute #[WorkflowInterface], or add its file to autoload in composer.json.\n";
     assert_eq!((output.status.code(), output.stdout, String::from_utf8(output.stderr).unwrap()), (Some(2), Vec::new(), message.to_string()));
 }
 
@@ -466,7 +466,7 @@ fn larger_bound_finds_a_violation_after_eight_operations() {
                     holds("StandardStarts_late"),
                     holds("StandardStarts_later")
                 ],
-                "maxOperations": 16, "batchSize": 2, "world": {"arguments": [], "results": {"step": [null], "late": [null], "later": [null]}, "failures": {"step": ["failure"], "late": ["failure"], "later": ["failure"]}, "signals": {}, "updates": {}}, "uncovered": []
+                "maxOperations": 16, "batchSize": 2, "world": {"arguments": [], "results": {"step": [null], "late": [null], "later": [null]}, "failures": {"step": [{}], "late": [{}], "later": [{}]}, "signals": {}, "updates": {}}, "uncovered": []
             }
         ],
         "summary": {"classes": 1, "checked": 1, "refused": 0, "findings": 2, "violated": 1, "undetermined": 0}
@@ -498,7 +498,7 @@ fn larger_bound_finds_a_php_error_after_eight_operations() {
                     holds("StandardStarts_flag"),
                     holds("StandardStarts_charge")
                 ],
-                "maxOperations": 16, "batchSize": 2, "world": {"arguments": [], "results": {"flag": [true, false], "charge": [null]}, "failures": {"flag": ["failure"], "charge": ["failure"]}, "signals": {}, "updates": {}}, "uncovered": []
+                "maxOperations": 16, "batchSize": 2, "world": {"arguments": [], "results": {"flag": [true, false], "charge": [null]}, "failures": {"flag": [{}], "charge": [{}]}, "signals": {}, "updates": {}}, "uncovered": []
             }
         ],
         "summary": {"classes": 1, "checked": 1, "refused": 0, "findings": 0, "violated": 2, "undetermined": 0}
@@ -1194,6 +1194,34 @@ fn array_property_of_a_start_argument_gets_a_list_with_one_element() {
 }
 
 #[test]
+fn array_property_of_a_start_argument_gets_the_keys_of_its_docblock() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-array-keys"], "Example\\Inputs\\Packing");
+
+    assert_eq!(outcomes, standard_holds(&["pack"]));
+}
+
+#[test]
+fn open_timer_at_the_end_does_no_harm() {
+    let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-open-timer"], "Example\\Inputs\\Hotel");
+
+    let mut expected = standard_holds(&["book"]);
+    expected.as_array_mut().unwrap().extend(["StandardAwaitsAreYielded", "StandardFinishesAfterCancel"].map(holds));
+
+    assert_eq!(outcomes, expected);
+}
+
+#[test]
+fn list_with_two_elements_finds_an_activity_that_the_run_leaves_open() {
+    let (_, report) = audit(&["tests/php/audit/inputs", "target/audit-inputs-two-elements"]);
+    let found = report["classes"].as_array().unwrap().iter().find(|report| report["class"] == "Example\\Inputs\\Hostel").unwrap();
+
+    assert_eq!(found["outcomes"][1]["verdict"], "holds");
+    assert_eq!(found["outcomes"][2]["check"], "StandardNoOpenOperationAtTheEnd");
+    assert_eq!(found["outcomes"][2]["verdict"], "violated");
+    assert_eq!(found["outcomes"][2]["message"], "A run finishes with an open operation. The run needs a list with two elements or the integer 2 in an input.");
+}
+
+#[test]
 fn enum_argument_gets_each_case() {
     let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-enum"], "Example\\Inputs\\Booking");
 
@@ -1253,7 +1281,7 @@ fn small_world_report(class: &str) -> Value {
 fn enum_result_has_the_same_cases_in_the_small_world() {
     let found = small_world_report("Rating");
     let world = json!({
-        "arguments": [[]], "results": {"rate": [{"name": "One"}, {"name": "Five"}]}, "failures": {"rate": ["failure"]}, "signals": {}, "updates": {}
+        "arguments": [[]], "results": {"rate": [{"name": "One"}, {"name": "Five"}]}, "failures": {"rate": [{}]}, "signals": {}, "updates": {}
     });
     let uncovered = json!([
         "other elements of an array input",
@@ -1285,16 +1313,10 @@ fn enum_field_of_an_object_argument_gets_each_case() {
 }
 
 #[test]
-fn start_check_on_an_object_start_argument_with_one_value_is_not_violated() {
+fn bool_property_of_an_object_start_argument_gets_both_values() {
     let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-object-argument"], "Example\\Inputs\\Shipping");
-    let mut expected = standard_holds(&["pack"]);
-    expected.as_array_mut().unwrap().push(json!({
-        "rule": "StandardStarts_expedite", "check": "StandardStarts_expedite", "passed": false, "verdict": "undetermined",
-        "message": "No run starts expedite in the world of the audit. The world does not hold other values of the properties of Example\\Inputs\\Order.",
-        "unreached": {"started": "expedite"}, "engine": "model"
-    }));
 
-    assert_eq!(outcomes, expected);
+    assert_eq!(outcomes, standard_holds(&["pack", "expedite"]));
 }
 
 #[test]
@@ -1324,16 +1346,10 @@ fn start_check_on_a_variadic_start_argument_is_not_violated() {
 }
 
 #[test]
-fn start_check_on_an_object_result_with_one_value_is_not_violated() {
+fn bool_property_of_an_object_result_gets_both_values() {
     let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-object-result"], "Example\\Inputs\\Polling");
-    let mut expected = standard_holds(&["poll"]);
-    expected.as_array_mut().unwrap().push(json!({
-        "rule": "StandardStarts_ship", "check": "StandardStarts_ship", "passed": false, "verdict": "undetermined",
-        "message": "No run starts ship in the world of the audit. The world does not hold other values of the properties of Example\\Inputs\\Status.",
-        "unreached": {"started": "ship"}, "engine": "model"
-    }));
 
-    assert_eq!(outcomes, expected);
+    assert_eq!(outcomes, standard_holds(&["poll", "ship"]));
 }
 
 #[test]
@@ -1375,9 +1391,11 @@ fn audit_finds_a_php_error_after_a_check_of_a_variadic_parameter() {
     assert_eq!((status, report), (Some(1), expected));
 }
 
-fn endless_loop(starts: &[&str]) -> Value {
+fn endless_loop(start: &str, starts: &[&str]) -> Value {
     let message = |name: &str| {
-        format!("The check {name} found no violation before the bound maxOperations = 512 stopped a run. Larger bounds up to 512 operations did not help.")
+        format!(
+            "The check {name} found no violation before the bound maxOperations = 512 stopped a run.{start} Larger bounds up to 512 operations did not help."
+        )
     };
     let mut expected = vec![holds("StandardCanFinish")];
     for name in ["StandardFinishes", "StandardNoOpenOperationAtTheEnd", "StandardNoPhpError", "StandardHandlersFinishAtTheEnd"] {
@@ -1392,21 +1410,21 @@ fn endless_loop(starts: &[&str]) -> Value {
 fn int_start_argument_gets_zero() {
     let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-int-argument"], "Example\\Inputs\\Stepping");
 
-    assert_eq!(outcomes, endless_loop(&["process"]));
+    assert_eq!(outcomes, endless_loop(" The run begins with start(0).", &["process"]));
 }
 
 #[test]
 fn int_property_of_an_object_start_argument_gets_zero() {
     let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-int-property"], "Example\\Inputs\\Importing");
 
-    assert_eq!(outcomes, endless_loop(&["process"]));
+    assert_eq!(outcomes, endless_loop(r#" The run begins with start({"total":1,"size":0})."#, &["process"]));
 }
 
 #[test]
 fn int_property_of_an_object_result_gets_zero() {
     let outcomes = inputs_outcomes(&["tests/php/audit/inputs", "target/audit-inputs-int-result"], "Example\\Inputs\\Paging");
 
-    assert_eq!(outcomes, endless_loop(&["page", "process"]));
+    assert_eq!(outcomes, endless_loop("", &["page", "process"]));
 }
 
 #[test]
@@ -1414,11 +1432,13 @@ fn class_entry_names_the_world_and_the_inputs_that_it_does_not_hold() {
     let (_, report) = audit(&["tests/php/audit/inputs", "target/audit-inputs-world"]);
     let found = report["classes"].as_array().unwrap().iter().find(|report| report["class"] == "Example\\Inputs\\Importing").unwrap();
     let world = json!({
-        "arguments": {"Start0": [{"total": 1, "size": 1}], "Start1": [{"total": 0, "size": 1}], "Start2": [{"total": 1, "size": 0}]},
-        "results": {"process": [null]}, "failures": {"process": ["failure"]}, "signals": {}, "updates": {}
+        "arguments": {"Start0": [{"total": 1, "size": 1}], "Start1": [{"total": 0, "size": 1}], "Start2": [{"total": 1, "size": 0}], "Start3": [{"total": 0, "size": 0}]},
+        "results": {"process": [null]}, "failures": {"process": [{}]}, "signals": {}, "updates": {}
     });
 
-    assert_eq!((&found["world"], &found["uncovered"]), (&world, &json!(["other int values"])));
+    let uncovered = json!(["other values of the properties of Example\\Inputs\\Chunk", "other int values"]);
+
+    assert_eq!((&found["world"], &found["uncovered"]), (&world, &uncovered));
 }
 
 #[test]
@@ -1431,8 +1451,8 @@ fn audit_text_shows_the_world_of_a_class_with_several_starts() {
     assert_eq!(
         block,
         [
-            r#"  World: start({"total":1,"size":1}) or start({"total":0,"size":1}) or start({"total":1,"size":0}); process returns null or fails"#,
-            "  Not covered: other int values"
+            r#"  World: start({"total":1,"size":1}) or start({"total":0,"size":1}) or start({"total":1,"size":0}) or start({"total":0,"size":0}); process returns null or fails"#,
+            "  Not covered: other values of the properties of Example\\Inputs\\Chunk, other int values"
         ]
     );
 }
@@ -1515,7 +1535,7 @@ fn php_error_stays_a_violation_when_the_world_does_not_hold_a_signal() {
 }
 
 #[test]
-fn signal_with_an_argument_without_a_value_is_not_covered() {
+fn signal_with_an_unknown_argument_that_the_model_cannot_run_is_not_covered() {
     assert_eq!(messages_report("Receiver")["uncovered"], json!(["the signal deliver"]));
 }
 

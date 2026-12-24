@@ -45,10 +45,10 @@ fn promises_and_scopes_in_an_argument() {
 
 #[test]
 fn original_message_of_a_previous_error_in_a_variable() {
-    let values = [("getOriginalMessage", 24), ("getType", 25), ("isNonRetryable", 26)]
+    let values = [("getOriginalMessage", 24), ("getType", 25)]
         .map(|(name, line)| unknown(&format!("the result of {name}()"), &format!("UnknownOriginalMessageWorkflow.php:{line}")));
 
-    check("UnknownOriginalMessage", json!({ "failures": { "a": ["broken"] } }), 4, 2, &values.each_ref().map(String::as_str));
+    check("UnknownOriginalMessage", json!({ "failures": { "a": ["broken"] } }), 7, 5, &values.each_ref().map(String::as_str));
 }
 
 #[test]

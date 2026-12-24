@@ -1,8 +1,8 @@
 ---- MODULE WorkflowRuntime ----
 EXTENDS PhpValues
 
-CONSTANTS Program(_, _), Condition(_, _), Handler(_, _), Validator(_), Results(_), Errors(_), Heap, PhpErrors,
-          Tuples, Signals, Updates, MaxMessages, BatchSize, Cancellable, DeferredHandlerStart, PropagateCancellation, LostAttempts, MinimumVersions, Cut(_)
+CONSTANTS Program(_, _), Condition(_, _), Handler(_, _), Validator(_), Results(_), Errors(_, _), LostErrors(_, _), Heap, PhpErrors,
+          Tuples, Signals, Updates, MaxMessages, BatchSize, Cancellable, DeferredHandlerStart, PropagateCancellation, LostAttempts, MinimumVersions, Details, Cut(_)
 
 Canceled(message) == Throwable("CanceledFailure", message, Null)
 
@@ -76,7 +76,7 @@ LastPromise(s) == Len(s.promises)
 RECURSIVE Failure(_)
 Failure(error) ==
     IF error \in {Null, Opaque} THEN error
-    ELSE Throwable(error.class, error.message, Failure(error.previous))
+    ELSE Throwable(IF "sent" \in DOMAIN error THEN error.sent ELSE error.class, error.message, Failure(error.previous))
 
 Send(s, command) ==
     LET sent == IF "failure" \in DOMAIN command THEN [command EXCEPT !.failure = Failure(@)] ELSE command IN
@@ -86,6 +86,9 @@ RECURSIVE Step(_, _), Settle(_, _, _, _), Fire(_, _, _, _), Notify(_, _, _, _), 
 RECURSIVE Start(_, _), Tick(_), Emit(_, _), Resume(_, _, _, _), CheckConditions(_, _), CancelScope(_, _, _)
 RECURSIVE CancelEach(_, _, _, _), Finish(_, _, _, _), Raise(_, _, _, _), Close(_, _, _, _, _), Perform(_, _, _)
 RECURSIVE SubscribeEach(_, _, _, _), RunCallback(_, _, _, _, _), CancelPromise(_, _)
+
+RECURSIVE NoticedEach(_, _)
+NoticedEach(s, choices) == IF choices = <<>> THEN s ELSE NoticedEach(Noticed(s, Head(choices)), Tail(choices))
 
 Written(s) == <<s.heap, [scope \in DOMAIN s.scopes |-> s.scopes[scope].vars]>>
 
@@ -106,7 +109,8 @@ Decide(s, closure, promise) ==
                            ELSE [guess.state EXCEPT !.answers = (key :> [answer |-> guess.answer, written |-> Written(s)]) @@ @], closure, promise)
 
 Evaluated(s, closure, promise) ==
-    LET decided == Decide(s, closure, promise) IN
+    LET noticed == IF "reads" \in DOMAIN closure THEN NoticedEach(s, Condition(s, [closure EXCEPT !.pc = closure.reads])) ELSE s
+        decided == Decide(noticed, closure, promise) IN
     IF "forgets" \in DOMAIN closure THEN [decided EXCEPT !.state = Forget(@, closure.forgets)] ELSE decided
 
 ResolveConditions(s) == CheckConditions(s, s.awaits)
@@ -197,6 +201,9 @@ Emit(s, layer) ==
 IsError(value) == value.class \in PhpErrors
 
 Panic(s, c, error) == Request([s EXCEPT !.phpError = IF @ = Null THEN error ELSE @], c, [command |-> "Panic", failure |-> error], FALSE).state
+
+Misused(s, message) ==
+    LET error == Throwable("BadMethodCallException", message, Null) IN Thrown([s EXCEPT !.phpError = IF @ = Null THEN error ELSE @], error)
 
 Complete(s, ok, value) ==
     IF ~ok /\ IsError(value) THEN Panic(s, 1, value)
@@ -529,14 +536,18 @@ AwaitWithTimeout(s, c, operation) ==
 
 ComparesHistories(s) == "childSequence" \in DOMAIN s
 
+Described(command, operation) == [field \in DOMAIN operation \cap {"limits", "place"} |-> operation[field]] @@ command
+
 StartChild(s, c, operation) ==
     LET explicit == "workflowId" \in DOMAIN operation
         generate == ~explicit /\ ComparesHistories(s)
         next == IF generate THEN [s EXCEPT !.childSequence = @ + 1] ELSE s
         identity == IF explicit THEN [workflowId |-> operation.workflowId]
                     ELSE IF generate THEN [childNumber |-> next.childSequence] ELSE <<>>
-        child == Request(next, c, [command |-> "ExecuteChildWorkflow", name |-> operation.name, args |-> operation.args, wait |-> operation.wait] @@ identity, TRUE) IN
-    IF operation.stub /= 0 /\ s.heap[operation.stub].id /= 0 THEN Thrown(s, Throwable("LogicException", "Child workflow already has been executed", Null))
+        abandoned == IF "abandoned" \in DOMAIN operation THEN [abandoned |-> TRUE] ELSE <<>>
+        child == Request(next, c, Described([command |-> "ExecuteChildWorkflow", name |-> operation.name, args |-> operation.args, wait |-> operation.wait] @@ identity @@ abandoned, operation), TRUE) IN
+    IF operation.stub /= 0 /\ s.heap[operation.stub].id /= 0 /\ "again" \in DOMAIN operation THEN Misused(s, operation.again)
+    ELSE IF operation.stub /= 0 /\ s.heap[operation.stub].id /= 0 THEN Thrown(s, Throwable("LogicException", "Child workflow already has been executed", Null))
     ELSE IF ~child.ok THEN child
     ELSE LET id == child.state.nextId
              started == Request(child.state, c, [command |-> "GetChildWorkflowExecution", child |-> id], TRUE)
@@ -551,7 +562,7 @@ StartChild(s, c, operation) ==
 StartNexus(s, c, operation) ==
     LET request == [command |-> "ExecuteNexusOperation", service |-> operation.service, name |-> operation.name, args |-> operation.args,
                     cancellation |-> operation.cancellation]
-        sent == Request(s, c, request, operation.cancellation /= "Abandon")
+        sent == Request(s, c, Described(request, operation), operation.cancellation /= "Abandon")
         started == Request(sent.state, c, [command |-> "GetNexusOperationStarted", start |-> sent.state.nextId], TRUE)
     IN IF ~sent.ok THEN sent
        ELSE IF ~started.ok THEN started
@@ -569,8 +580,8 @@ SignalChild(s, c, operation) ==
     LET created == NewPromise(s)
         p == LastPromise(created)
         stub == s.heap[operation.stub]
-        request == [command |-> "SignalExternalWorkflow", name |-> operation.name, args |-> operation.args]
-    IN IF stub.id = 0 /\ operation.missing /= Null THEN Thrown(s, Throwable("BadMethodCallException", operation.missing, Null))
+        request == Described([command |-> "SignalExternalWorkflow", name |-> operation.name, args |-> operation.args], operation)
+    IN IF stub.id = 0 /\ operation.missing /= Null THEN Misused(s, operation.missing)
        ELSE Done(Subscribe(created, stub.execution, [on |-> "signal", scope |-> c, stub |-> operation.stub, request |-> request, promise |-> p]), p)
 
 ReachExternal(s, c, command) ==
@@ -660,9 +671,9 @@ StartReduce(s, operation) ==
     IN Done(Subscribe(Cancelling(created, p, promised.value, 0), promised.value[total + 1], callback), p)
 
 Perform(s, c, operation) ==
-    CASE operation.call = "activity" -> Request(s, c, [command |-> "ExecuteActivity", name |-> operation.name, args |-> operation.args, wait |-> operation.wait,
-                                                       attempts |-> operation.attempts, limit |-> operation.limit] @@ (IF "activityId" \in DOMAIN operation THEN [activityId |-> operation.activityId] ELSE <<>>), TRUE)
-      [] operation.call = "localActivity" -> Request(s, c, [command |-> "ExecuteLocalActivity", name |-> operation.name, args |-> operation.args, wait |-> FALSE], TRUE)
+    CASE operation.call = "activity" -> Request(s, c, Described([command |-> "ExecuteActivity", name |-> operation.name, args |-> operation.args, wait |-> operation.wait,
+                                                       attempts |-> operation.attempts, limit |-> operation.limit] @@ (IF "activityId" \in DOMAIN operation THEN [activityId |-> operation.activityId] ELSE <<>>), operation), TRUE)
+      [] operation.call = "localActivity" -> Request(s, c, Described([command |-> "ExecuteLocalActivity", name |-> operation.name, args |-> operation.args, wait |-> FALSE], operation), TRUE)
       [] operation.call = "timer" -> Request(s, c, NewTimer(operation), TRUE)
       [] operation.call = "getVersion" ->
            LET id == operation.change
@@ -698,8 +709,8 @@ Perform(s, c, operation) ==
                                          IN Done([created EXCEPT !.heap = Append(@, fields)], Object(Len(s.heap) + 1))
       [] operation.call = "childResult" -> ChildResult(s, s.heap[operation.stub])
       [] operation.call = "signalExternal" ->
-           ReachExternal(s, c, [command |-> "SignalExternalWorkflow", workflow |-> operation.workflow, name |-> operation.name, args |-> operation.args])
-      [] operation.call = "cancelExternal" -> ReachExternal(s, c, [command |-> "CancelExternalWorkflow", workflow |-> operation.workflow])
+           ReachExternal(s, c, Described([command |-> "SignalExternalWorkflow", workflow |-> operation.workflow, name |-> operation.name, args |-> operation.args], operation))
+      [] operation.call = "cancelExternal" -> ReachExternal(s, c, Described([command |-> "CancelExternalWorkflow", workflow |-> operation.workflow], operation))
       [] operation.call = "signalChild" -> SignalChild(s, c, operation)
       [] operation.call = "continueAsNew" -> Request([s EXCEPT !.scopes[c].continued = TRUE], c, [command |-> "ContinueAsNew", name |-> operation.name, args |-> operation.args], FALSE)
       [] operation.call = "clone" -> Done([s EXCEPT !.heap = Append(@, s.heap[operation.object.object])], Object(Len(s.heap) + 1))
@@ -772,6 +783,14 @@ StartUpdate(s, event) ==
 
 Acknowledge(s) == Send(s, [command |-> "Ack"])
 
+Doubted(s, reply) ==
+    IF reply.ok \/ reply.id \notin DOMAIN s.operations THEN s
+    ELSE LET operation == s.operations[reply.id]
+             error == ReplyValue(reply)
+         IN IF "place" \in DOMAIN operation /\ IsUnknown(error, "unknownKind")
+            THEN Noticed(s, [event |-> "choice", answer |-> error.class, reason |-> error.unknownKind] @@ operation.place)
+            ELSE s
+
 Dispatch(s, event) ==
     CASE event.event = "start" -> LET opened == NewScope([s EXCEPT !.old = "old" \in DOMAIN event], 0, FALSE, "tick", "main", Handler("workflow", event))
                                       ready == Subscribe(opened, opened.scopes[1].promise, [on |-> "complete"])
@@ -780,24 +799,26 @@ Dispatch(s, event) ==
       [] event.event = "cancel" -> Acknowledge(CancelScope(s, 1, Null))
       [] event.event = "update" -> StartUpdate(s, event)
       [] event.event = "reply" -> IF event.id \in DOMAIN s.requests
-                                  THEN Settle([s EXCEPT !.requests = Omit(@, event.id)], s.requests[event.id], event.ok, ReplyValue(event))
+                                  THEN Settle([Doubted(s, event) EXCEPT !.requests = Omit(@, event.id)], s.requests[event.id], event.ok, ReplyValue(event))
                                   ELSE Send(s, [command |-> "UndefinedResponse"])
 
 RECURSIVE DispatchEach(_, _), Drain(_), CancelOperations(_, _)
 
 DispatchEach(s, events) == IF events = <<>> THEN Tick(s) ELSE DispatchEach(Restore(s, Dispatch(s, Head(events))), Tail(events))
 
-Sent(command) == [field \in DOMAIN command \ {"attempts", "limit"} |-> command[field]]
+Sent(command) == [field \in DOMAIN command \ {"attempts", "limit", "limits", "place"} |-> command[field]]
 
 Flush(s) ==
     LET flushed == DispatchEach([s EXCEPT !.replies = <<>>], s.replies) IN
     [flushed EXCEPT !.pipeline = @ \o flushed.out, !.commands = Append(@, [i \in DOMAIN flushed.out |-> Sent(flushed.out[i])]), !.out = <<>>]
 
-Operation(command, kind) == [kind |-> kind, name |-> IF "name" \in DOMAIN command THEN command.name ELSE "", args |-> IF "args" \in DOMAIN command THEN command.args ELSE <<>>,
+Operation(command, kind) == Described([kind |-> kind, name |-> IF "name" \in DOMAIN command THEN command.name ELSE "", args |-> IF "args" \in DOMAIN command THEN command.args ELSE <<>>,
                              wait |-> IF "wait" \in DOMAIN command THEN command.wait ELSE FALSE, status |-> "open", cancelled |-> FALSE, executed |-> 0,
                              attempts |-> IF "attempts" \in DOMAIN command THEN command.attempts ELSE 0, limit |-> IF "limit" \in DOMAIN command THEN command.limit ELSE <<>>]
-                            @@ (IF kind = "childSignal" THEN IF "child" \in DOMAIN command THEN [child |-> command.child] ELSE [workflow |-> command.workflow]
-                                ELSE IF kind = "nexus" THEN [cancellation |-> command.cancellation, due |-> 0] ELSE <<>>)
+                            @@ (IF "activityId" \in Details /\ "activityId" \in DOMAIN command THEN [activityId |-> command.activityId]
+                                ELSE IF kind = "childSignal" THEN IF "child" \in DOMAIN command THEN [child |-> command.child] ELSE [workflow |-> command.workflow]
+                                ELSE IF kind = "nexus" THEN [cancellation |-> command.cancellation, due |-> 0]
+                                ELSE IF "abandoned" \in DOMAIN command THEN [abandoned |-> TRUE] ELSE <<>>), command)
 
 Track(s, command, kind) == [s EXCEPT !.operations = (command.id :> Operation(command, kind)) @@ @, !.live = @ \cup {command.id}]
 
@@ -951,23 +972,32 @@ Lost(s, id, permits) == <<[event |-> "lost", id |-> id]>> \o [i \in DOMAIN s.ope
 
 HasAttempt(operation) == operation.attempts = 0 \/ operation.executed < operation.attempts
 
+Limits(operation) == IF "limits" \in DOMAIN operation THEN operation.limits ELSE 0
+
+ErrorsOf(operation) == Errors(operation.name, Limits(operation))
+
 ActivityReplies(id, operation) ==
-    IF ~HasAttempt(operation) THEN {Reply(id, FALSE, Wrapped("ActivityFailure", Throwable("TimeoutFailure", "activity StartToClose timeout", Null)))}
+    IF ~HasAttempt(operation) THEN {Reply(id, FALSE, Wrapped("ActivityFailure", error)) : error \in LostErrors(operation.name, Limits(operation))}
     ELSE {Reply(id, TRUE, value) : value \in Results(operation.name)}
-         \cup {Reply(id, FALSE, Wrapped("ActivityFailure", error)) : error \in Errors(operation.name) \cup (IF operation.cancelled THEN {Canceled("")} ELSE {})}
+         \cup {Reply(id, FALSE, Wrapped("ActivityFailure", error)) : error \in ErrorsOf(operation) \cup (IF operation.cancelled THEN {Canceled("")} ELSE {})}
 
-Answers(id, name) == {Reply(id, TRUE, Null)} \cup {Reply(id, FALSE, error) : error \in Errors(name)}
+Answers(id, name, operation) == {Reply(id, TRUE, Null)} \cup {Reply(id, FALSE, error) : error \in Errors(name, Limits(operation))}
 
-StartErrors(name) == {error \in Errors(name) : error.message = "child workflow execution already started"}
+StartErrors(operation) == {error \in ErrorsOf(operation) : error.class = "ApplicationFailure" /\ error.message = "child workflow execution already started"}
 
 ChildReplies(id, operation) ==
     {Reply(id, TRUE, value) : value \in Results(operation.name)}
     \cup {Reply(id, FALSE, Wrapped("ChildWorkflowFailure", error)) :
-          error \in (Errors(operation.name) \ StartErrors(operation.name)) \cup (IF operation.cancelled THEN {Canceled("")} ELSE {})}
+          error \in (ErrorsOf(operation) \ StartErrors(operation)) \cup (IF operation.cancelled THEN {Canceled("")} ELSE {})}
+
+ChildStarted(s, id) == \E start \in DOMAIN s.operations :
+    s.operations[start].kind = "childStart" /\ s.operations[start].args = <<id>> /\ s.operations[start].status = "completed"
+
+IsDetached(s, id) == "abandoned" \in DOMAIN s.operations[id] /\ ChildStarted(s, id)
 
 NexusReplies(id, operation) ==
     {Reply(id, TRUE, value) : value \in Results(operation.name)}
-    \cup {Reply(id, FALSE, Unsuccessful(error)) : error \in Errors(operation.name) \cup (IF operation.cancelled THEN {Canceled("")} ELSE {})}
+    \cup {Reply(id, FALSE, Unsuccessful(error)) : error \in ErrorsOf(operation) \cup (IF operation.cancelled THEN {Canceled("")} ELSE {})}
     \cup (IF operation.cancelled /\ operation.cancellation = "WaitRequested" THEN {Reply(id, FALSE, Canceled("canceled"))} ELSE {})
 
 OperationReplies(s, id) ==
@@ -975,16 +1005,26 @@ OperationReplies(s, id) ==
     IF operation.status /= "open" THEN {}
     ELSE CASE operation.kind = "activity" -> ActivityReplies(id, operation)
            [] operation.kind = "localActivity" -> {Reply(id, TRUE, value) : value \in Results(operation.name)}
-                                                  \cup {Reply(id, FALSE, error) : error \in Errors(operation.name)}
+                                                  \cup {Reply(id, FALSE, error) : error \in ErrorsOf(operation)}
            [] operation.kind = "child" -> ChildReplies(id, operation)
-           [] operation.kind = "childStart" -> {Reply(id, TRUE, Null)} \cup {Reply(id, FALSE, Wrapped("ChildWorkflowFailure", error)) : error \in StartErrors(s.operations[id - 1].name)}
-           [] operation.kind = "childSignal" -> Answers(id, operation.name)
-           [] operation.kind = "externalCancel" -> Answers(id, "CancelExternalWorkflow")
+           [] operation.kind = "childStart" -> {Reply(id, TRUE, Null)} \cup {Reply(id, FALSE, Wrapped("ChildWorkflowFailure", error)) : error \in StartErrors(s.operations[id - 1])}
+           [] operation.kind = "childSignal" -> Answers(id, operation.name, operation)
+           [] operation.kind = "externalCancel" -> Answers(id, "CancelExternalWorkflow", operation)
            [] operation.kind = "nexus" -> IF operation.due > 0 THEN {} ELSE NexusReplies(id, operation)
            [] operation.kind = "nexusStart" -> IF s.operations[id - 1].due > 0 THEN {} ELSE {Reply(id, TRUE, [async |-> TRUE, token |-> "token-" \o ToString(id - 1)])}
            [] OTHER -> {Reply(id, TRUE, <<>>)}
 
-Replies(s) == UNION {OperationReplies(s, id) : id \in s.live}
+Named(operation, error) ==
+    LET names == CASE error.class = "ActivityFailure" -> [activityType |-> operation.name, activityId |-> IF "activityId" \in DOMAIN operation THEN operation.activityId ELSE Opaque]
+                   [] error.class = "ChildWorkflowFailure" -> [workflowType |-> operation.name]
+                   [] OTHER -> <<>>
+        asked == DOMAIN names \cap Details
+    IN IF asked = {} THEN error ELSE [name \in asked |-> names[name]] @@ error
+
+NamedReplies(s, id) ==
+    {IF reply.ok THEN reply ELSE [reply EXCEPT !.error[id] = Named(s.operations[id], @)] : reply \in OperationReplies(s, id)}
+
+Replies(s) == UNION {IF Details = {} THEN OperationReplies(s, id) ELSE NamedReplies(s, id) : id \in s.live}
 
 Closed(s) == s.status \notin {"new", "running"}
 

@@ -25,6 +25,7 @@ final class Receiver
     #[SignalMethod]
     public function deliver(Box $box): void
     {
+        $box->open();
         $this->received = true;
     }
 }

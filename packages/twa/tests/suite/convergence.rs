@@ -305,6 +305,12 @@ fn object_argument_with_a_list_of_texts() {
 }
 
 #[test]
+fn object_argument_with_a_list_of_arrays_with_named_keys() {
+    let lines = json!([{ "name": "a", "units": 1 }, { "name": "b", "units": 2 }]);
+    check("App\\Dto\\BasketWorkflow", json!({ "arguments": { "none": [{ "lines": [] }], "two": [{ "lines": lines }] } }), 5, 2);
+}
+
+#[test]
 fn object_argument_with_a_mixed_property() {
     check("App\\Dto\\DtoMixedWorkflow", json!({ "arguments": { "text": [{ "value": "x" }], "list": [{ "value": [1, 2] }] } }), 5, 2);
 }

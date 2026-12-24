@@ -5,16 +5,19 @@ use std::panic::catch_unwind;
 use twa::{Model, Project};
 
 pub fn check(name: &str, settings: Value, distinct: usize, paths: usize, assumptions: &[&str]) {
-    let class = format!("App\\Constructs\\{name}Workflow");
+    check_class(&format!("App\\Constructs\\{name}Workflow"), settings, distinct, paths, assumptions);
+}
+
+pub fn check_class(class: &str, settings: Value, distinct: usize, paths: usize, assumptions: &[&str]) {
     let options = options(settings);
-    let model = Model::convert(&Project::open(&project()).unwrap(), &class, &options).unwrap();
+    let model = Model::convert(&Project::open(&project()).unwrap(), class, &options).unwrap();
     let specification = crate::support::everystate::Specification::new(&model);
     let report = specification.check();
     assert_eq!(report["status"], "ok", "{report}");
 
     let graph = specification.graph();
     let selected = Graph::paths(&graph);
-    replay(&selected, &class, &options.arguments);
+    replay(&selected, class, &options.arguments);
 
     assert_eq!(
         (&report["distinct"], selected.len(), &model.assumptions[..]),
@@ -134,6 +137,7 @@ fn increment_of_an_unknown_number() {
 fn context_of_the_workflow() {
     let values = [
         unknown("the header of the workflow", "ContextWorkflow.php:19"),
+        unknown("the object of the input", "ContextWorkflow.php:23"),
         unknown("the result of Workflow::getLastCompletionResult()", "ContextWorkflow.php:23"),
     ];
 
@@ -282,7 +286,7 @@ fn promises_and_scopes_in_one_combinator() {
 
 #[test]
 fn class_name_of_a_failure() {
-    check("ClassOfFailure", json!({ "results": { "Child": ["ok"] }, "failures": { "Child": ["down"] } }), 7, 4, &[]);
+    check("ClassOfFailure", json!({ "results": { "Child": ["ok"] }, "failures": { "Child": ["down"] } }), 11, 8, &[]);
 }
 
 #[test]
@@ -333,7 +337,7 @@ fn mutex_and_promise_as_conditions() {
 
 #[test]
 fn instanceof_with_a_class_name_in_a_parameter() {
-    check("NamedInstanceOf", json!({ "results": { "Hello.compose": ["Hi"] }, "failures": { "Hello.compose": ["down"] } }), 4, 2, &[]);
+    check("NamedInstanceOf", json!({ "results": { "Hello.compose": ["Hi"] }, "failures": { "Hello.compose": ["down"] } }), 11, 9, &[]);
 }
 
 #[test]
@@ -473,7 +477,6 @@ fn arrays_with_an_order_that_the_model_does_not_know() {
         1,
         &[
             &unknown_array("sort", "SortedTextsWorkflow.php:19"),
-            &unknown_array("ksort", "SortedTextsWorkflow.php:21"),
             &unknown_array("preg_match", "SortedTextsWorkflow.php:22"),
             "The tool does not know the function preg_match() in SortedTextsWorkflow.php:22. It assumes that the call raises no PHP error.",
             &unknown("the float M_PI", "SortedTextsWorkflow.php:24"),
@@ -836,4 +839,49 @@ fn static_property_that_a_class_outside_the_project_directory_changes() {
         )
     };
     assert_eq!(model.assumptions, [unknown(18), unknown(20)]);
+}
+
+#[test]
+fn splice_of_a_known_array() {
+    check("KnownBatch", json!({}), 5, 1, &[]);
+}
+
+#[test]
+fn sort_by_the_keys() {
+    check("SortedKeys", json!({}), 5, 1, &[&unknown("the float 0.5", "SortedKeysWorkflow.php:21")]);
+}
+
+#[test]
+fn sort_by_keys_with_an_order_that_the_model_does_not_know() {
+    check(
+        "SortedMixedKeys",
+        json!({}),
+        3,
+        1,
+        &[19, 21, 23].map(|line| unknown_array("ksort", &format!("SortedMixedKeysWorkflow.php:{line}"))).each_ref().map(String::as_str),
+    );
+}
+
+#[test]
+fn hooks_of_a_parent_class() {
+    check("InheritedPropertyHooks", json!({}), 3, 1, &[]);
+}
+
+#[test]
+fn property_with_a_get_hook() {
+    check("PropertyHooks", json!({ "signals": { "pay": [[3], [6]] } }), 4, 2, &[]);
+}
+
+#[test]
+fn first_and_last_key_of_an_array() {
+    check("ArrayKey", json!({ "arguments": [1] }), 3, 1, &[]);
+}
+
+#[test]
+fn unknown_value_beside_each_kind_of_list() {
+    let reversed = "The tool does not know the function strrev() in UnknownBesideWorkflow.php:28. It assumes that the call raises no PHP error.";
+
+    for form in ["keys", "nested", "order", "enum", "object", "appended"] {
+        check("UnknownBeside", json!({ "arguments": [form] }), 3, 1, &[reversed]);
+    }
 }

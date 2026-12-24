@@ -663,7 +663,7 @@
           "line": 54,
           "check": "testBoundHidesTheCompletion",
           "verdict": "undetermined",
-          "message": "The check testBoundHidesTheCompletion found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
+          "message": "The check testBoundHidesTheCompletion found no violation before the bound maxOperations = 1 stopped a run. The run begins with start(\"A\", \"B\", \"ref\", 10). Give a larger maxOperations.",
           "engine": "model",
           "trace": []
         },
@@ -677,7 +677,7 @@
           "trace": []
         }
       ],
-      "failure": "  violations/MoneyTransferViolationsTest.php:54\n  undetermined  testBoundHidesTheCompletion: The check testBoundHidesTheCompletion found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  testBoundHidesTheCompletionReaches: The rule testBoundHidesTheCompletion does not get to its goal before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: {\"status\":\"completed\"}\n  Repeat the check: twa check --text '.' 'App\\MoneyTransferWorkflow' '<output>/test-8' '<output>/test-8.json'"
+      "failure": "  violations/MoneyTransferViolationsTest.php:54\n  undetermined  testBoundHidesTheCompletion: The check testBoundHidesTheCompletion found no violation before the bound maxOperations = 1 stopped a run. The run begins with start(\"A\", \"B\", \"ref\", 10). Give a larger maxOperations.\n  undetermined  testBoundHidesTheCompletionReaches: The rule testBoundHidesTheCompletion does not get to its goal before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: {\"status\":\"completed\"}\n  Repeat the check: twa check --text '.' 'App\\MoneyTransferWorkflow' '<output>/test-8' '<output>/test-8.json'"
     },
     {
       "file": "violations/MoneyTransferViolationsTest.php",

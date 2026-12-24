@@ -84,6 +84,10 @@ impl Error {
         Self::Project(message)
     }
 
+    pub(crate) fn declared_twice(class: &str, files: &[String]) -> Self {
+        Self::Project(format!("The class {class} is declared in {}. Keep one declaration.", files.join(" and in ")))
+    }
+
     pub fn at(at: &At, reason: impl Into<String>) -> Self {
         Self::refused(at, reason, &Action::Run)
     }

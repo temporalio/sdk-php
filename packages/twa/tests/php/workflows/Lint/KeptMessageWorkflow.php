@@ -15,6 +15,7 @@ final class KeptMessageWorkflow
     private ?string $answer = null;
     private ?string $review = null;
     private bool $isOpen = false;
+    private bool $isPaid = false;
     private array $orders = [];
 
     #[WorkflowMethod]
@@ -38,6 +39,15 @@ final class KeptMessageWorkflow
         $this->orders = [];
         yield Workflow::await(fn(): bool => $this->orders !== []);
 
+        while (!$this->isPaid) {
+            if (yield Workflow::awaitWithTimeout(60, fn(): bool => $this->isPaid)) {
+                break;
+            }
+            yield Workflow::timer(1);
+            $this->isPaid = true;
+            yield Workflow::await(fn(): bool => $this->isPaid);
+        }
+
         return $this->answer;
     }
 
@@ -51,6 +61,12 @@ final class KeptMessageWorkflow
     public function order(string $order): void
     {
         $this->orders[] = $order;
+    }
+
+    #[SignalMethod]
+    public function pay(): void
+    {
+        $this->isPaid = true;
     }
 
     #[SignalMethod]

@@ -17,6 +17,10 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
+mod hook;
+
+pub use hook::getter_name;
+
 pub(crate) const NOT_UTF8: &str = "text that is not valid UTF-8";
 
 pub fn parse(path: &Path, project: &Path) -> Result<(Vec<Class>, Vec<String>)> {
@@ -417,7 +421,12 @@ impl Lowering<'_> {
         for member in members.iter() {
             match member {
                 cst::ClassLikeMember::Method(method) => class.methods.push(Rc::new(self.method(method, &mut class.properties))),
-                cst::ClassLikeMember::Property(property) => self.properties(property, &mut class.properties),
+                cst::ClassLikeMember::Property(property) => {
+                    self.properties(property, &mut class.properties);
+                    if let (cst::Property::Hooked(hooked), Some(declared)) = (property, class.properties.last()) {
+                        class.methods.extend(self.getter(&declared.name, declared.hint.as_ref(), &hooked.hook_list).map(Rc::new));
+                    }
+                }
                 cst::ClassLikeMember::Constant(constant) => {
                     let hint = constant.hint.as_ref().map(|hint| self.hint(hint));
                     for item in constant.items.iter() {
@@ -476,9 +485,9 @@ impl Lowering<'_> {
     }
 
     fn properties(&self, property: &cst::Property, result: &mut Vec<Property>) {
-        let (attributes, modifiers, hint, items, is_hooked) = match property {
-            cst::Property::Plain(plain) => (&plain.attribute_lists, &plain.modifiers, &plain.hint, plain.items.iter().collect::<Vec<_>>(), false),
-            cst::Property::Hooked(hooked) => (&hooked.attribute_lists, &hooked.modifiers, &hooked.hint, vec![&hooked.item], true),
+        let (attributes, modifiers, hint, items, hooks) = match property {
+            cst::Property::Plain(plain) => (&plain.attribute_lists, &plain.modifiers, &plain.hint, plain.items.iter().collect::<Vec<_>>(), None),
+            cst::Property::Hooked(hooked) => (&hooked.attribute_lists, &hooked.modifiers, &hooked.hint, vec![&hooked.item], Some(&hooked.hook_list)),
         };
         for item in items {
             let (name, default) = match item {
@@ -497,7 +506,8 @@ impl Lowering<'_> {
                 is_private: is_private(modifiers),
                 is_static: modifiers.iter().any(|modifier| matches!(modifier, Modifier::Static(_))),
                 is_readonly: is_readonly(modifiers),
-                is_hooked,
+                is_hooked: hooks.is_some(),
+                has_hook_body: hooks.is_some_and(hook::has_body),
             });
         }
     }
@@ -519,7 +529,8 @@ impl Lowering<'_> {
                     is_private: is_private(&source.modifiers),
                     is_static: false,
                     is_readonly: is_readonly(&source.modifiers),
-                    is_hooked: false,
+                    is_hooked: source.hooks.is_some(),
+                    has_hook_body: source.hooks.as_ref().is_some_and(hook::has_body),
                 });
             }
         }
@@ -649,6 +660,8 @@ impl Lowering<'_> {
             } else if let Some((name, arguments)) = member.strip_suffix('>').and_then(|member| member.split_once('<')) {
                 let arguments = split_top(arguments, ',').into_iter().map(|argument| self.doc_hint(argument.trim(), templates)).collect::<Option<Vec<_>>>()?;
                 Hint::Generic(self.doc_name(name, templates), arguments)
+            } else if let Some(fields) = member.strip_prefix("array{").and_then(|member| member.strip_suffix('}')) {
+                Hint::Shape(self.doc_fields(fields, templates)?)
             } else if member.is_empty() || member.contains(['(', '{', '$', '\'']) && !member.starts_with('\\') {
                 return None;
             } else {
@@ -666,6 +679,22 @@ impl Lowering<'_> {
         };
 
         Some(if is_nullable { Hint::Nullable(Box::new(joined)) } else { joined })
+    }
+
+    fn doc_fields(&self, source: &str, templates: &[String]) -> Option<Vec<(String, Hint)>> {
+        let fields = split_top(source, ',').into_iter().map(str::trim).filter(|field| !field.is_empty());
+
+        fields
+            .enumerate()
+            .map(|(position, field)| {
+                let (key, hint) = match split_top(field, ':')[..] {
+                    [hint] => (position.to_string(), hint),
+                    [key, ..] => (key.trim_end_matches('?').trim_matches(['\'', '"']).to_string(), &field[key.len() + 1..]),
+                    [] => return None,
+                };
+                Some((key, self.doc_hint(hint.trim(), templates)?))
+            })
+            .collect()
     }
 
     fn doc_name(&self, name: &str, templates: &[String]) -> String {
@@ -1150,6 +1179,7 @@ impl Lowering<'_> {
                     arms: vec![],
                     default: Some(Box::new(Expr { at: self.at(print.value), node: Node::Int(1) })),
                 },
+                cst::Construct::Exit(_) | cst::Construct::Die(_) => Node::Exit,
                 _ => Node::Unsupported("language construct"),
             },
             cst::Expression::Throw(throw) => Node::Throw(self.boxed(throw.exception)),
@@ -1775,7 +1805,7 @@ fn is_constant_part(node: &Node) -> bool {
     !matches!(node, Node::Function { .. } | Node::Method { .. } | Node::StaticMethod { .. } | Node::New { .. } | Node::Invoke { .. })
 }
 
-fn is_repeatable(value: &Expr) -> bool {
+pub fn is_repeatable(value: &Expr) -> bool {
     !value.any(&mut |node| {
         !matches!(
             node,
@@ -1789,6 +1819,8 @@ fn is_repeatable(value: &Expr) -> bool {
                 | Node::Index { key: Some(_), .. }
                 | Node::Binary(..)
                 | Node::Not(_)
+                | Node::Negate(_)
+                | Node::Array(_)
         )
     })
 }

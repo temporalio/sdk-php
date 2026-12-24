@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Run;
 
 use Temporal\Activity\ActivityOptions;
+use Temporal\Common\RetryOptions;
 use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Exception\Failure\CanceledFailure;
 use Temporal\Exception\Failure\TemporalFailure;
@@ -31,7 +32,7 @@ final class OriginalMessageWorkflow
                 $scope->cancel();
                 yield $scope;
             } else {
-                yield Workflow::executeActivity('a', [], ActivityOptions::new()->withStartToCloseTimeout(5), 'string');
+                yield Workflow::executeActivity('a', [], ActivityOptions::new()->withStartToCloseTimeout(5)->withRetryOptions(RetryOptions::new()->withMaximumAttempts(1)), 'string');
             }
         } catch (CanceledFailure $failure) {
             return $failure->getOriginalMessage();

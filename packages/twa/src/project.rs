@@ -3,11 +3,16 @@ use crate::ast::{
 };
 use crate::compiler::CONSTRUCTOR;
 use crate::error::{Error, INSTALL, MAX_NESTING, Nesting, Result, nested_json, read_file};
+use crate::loadable::accept_loadable;
+use crate::lookup::Lookup;
 use crate::parser;
 use crate::prelude::{self, PRELUDE};
+use crate::sdk::accept_sdk;
 use crate::types::argument;
+use crate::unlisted::Unlisted;
 use indexmap::IndexMap;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -18,6 +23,7 @@ pub const NOT_CONSTANT: &str = "The expression is not constant";
 const THROWABLE: &str = "Throwable";
 const WORKFLOW_METHOD: &str = "Temporal\\Workflow\\WorkflowMethod";
 const WORKFLOW_INTERFACE: &str = "Temporal\\Workflow\\WorkflowInterface";
+const WORKFLOW_NAMESPACE: &[u8] = b"Temporal\\Workflow";
 
 const BUILT_IN: &[(&str, &str)] = &[
     (THROWABLE, "Stringable"),
@@ -59,6 +65,7 @@ pub(crate) struct ProjectIndex {
     roots: Vec<(String, PathBuf)>,
     own: Vec<(String, PathBuf)>,
     listed: Vec<(PathBuf, bool)>,
+    unlisted: OnceLock<Unlisted>,
     listing: OnceLock<Listing>,
     workflows: OnceLock<Result<Workflows>>,
 }
@@ -86,6 +93,8 @@ pub struct Project {
     static_writes: Rc<RefCell<Option<StaticWrites>>>,
     property_tables: Rc<RefCell<HashMap<String, PropertyTable>>>,
     method_tables: Rc<RefCell<HashMap<String, MethodTable>>>,
+    pub(crate) start_methods: Rc<RefCell<HashMap<String, Rc<Function>>>>,
+    lookup: Lookup,
 }
 
 pub fn short_name(class: &str) -> &str {
@@ -125,6 +134,7 @@ impl Project {
             roots,
             own,
             listed,
+            unlisted: OnceLock::new(),
             listing: OnceLock::new(),
             workflows: OnceLock::new(),
         })))
@@ -140,6 +150,8 @@ impl Project {
             static_writes: Rc::default(),
             property_tables: Rc::default(),
             method_tables: Rc::default(),
+            start_methods: Rc::default(),
+            lookup: Lookup::default(),
         }
     }
 
@@ -172,12 +184,15 @@ impl Project {
         paths.extend(self.index.listed.iter().filter(|(path, is_own)| *is_own && !path.starts_with(&vendor)).map(|(path, _)| path.clone()));
         let mut files = Vec::new();
         for path in paths {
-            files.push((read_file(&path)?, Some(path)));
+            files.push((Cow::Owned(read_file(&path)?), Some(path)));
         }
+        let unlisted = self.unlisted();
+        files.extend(unlisted.texts().iter().map(|(path, text)| (Cow::Borrowed(text.as_slice()), Some(path.clone()))));
         let mut names = vec![short_name(WORKFLOW_INTERFACE).to_string()];
         let mut candidates = Vec::new();
         let mut declared: HashMap<String, BTreeSet<PathBuf>> = HashMap::new();
         let mut workflows = BTreeMap::new();
+        names.extend(self.workflows_of_packages(&files));
         let mut found = true;
         while found {
             found = false;
@@ -197,7 +212,8 @@ impl Project {
                         continue;
                     }
                 };
-                for class in classes {
+                let is_unlisted = unlisted.contains(&path);
+                for class in classes.into_iter().filter(|class| !is_unlisted || !self.is_autoloaded(&class.name)) {
                     let is_marked = attribute([&class.attributes], WORKFLOW_INTERFACE).is_some();
                     if is_marked || class.parents.iter().any(|parent| names.iter().any(|name| name == short_name(parent))) {
                         names.push(short_name(&class.name).to_string());
@@ -206,7 +222,9 @@ impl Project {
                         candidates.push((class.name.clone(), relative.clone()));
                     }
                     declared.entry(class.name.to_ascii_lowercase()).or_default().insert(relative.clone());
-                    self.classes.borrow_mut().insert(class.name.to_ascii_lowercase(), Some(Rc::new(class)));
+                    if !is_unlisted || self.outside(&class.name).is_ok() {
+                        self.classes.borrow_mut().insert(class.name.to_ascii_lowercase(), Some(Rc::new(class)));
+                    }
                 }
             }
         }
@@ -216,8 +234,8 @@ impl Project {
             }
             if let Some(files) = declared.get(&name.to_ascii_lowercase()).filter(|files| files.len() > 1) {
                 let files: Vec<_> = files.iter().map(|file| file.display().to_string()).collect();
-                let message = format!("The class {name} is declared in {}. Keep one declaration.", files.join(" and in "));
-                workflows.insert(name, (path, Some(Error::Project(message))));
+                let error = Error::declared_twice(&name, &files);
+                workflows.insert(name, (path, Some(error)));
             } else if !self.loads(&name, &self.directory.join(&path)) {
                 let file = path.display();
                 let expected =
@@ -237,11 +255,34 @@ impl Project {
         Ok(workflows)
     }
 
+    fn workflows_of_packages(&self, files: &[(Cow<[u8]>, Option<PathBuf>)]) -> Vec<String> {
+        let mut names = vec![];
+        for path in files
+            .iter()
+            .filter(|(text, _)| text.windows(WORKFLOW_NAMESPACE.len()).any(|token| token == WORKFLOW_NAMESPACE))
+            .filter_map(|(_, path)| path.as_ref())
+        {
+            let Ok((classes, _)) = parser::parse(path, &self.directory) else { continue };
+            for parent in classes.iter().flat_map(|class| &class.parents).filter(|parent| !self.is_own(parent)) {
+                if self.lineage(parent).is_ok_and(|lineage| lineage.iter().any(|class| attribute([&class.attributes], WORKFLOW_INTERFACE).is_some())) {
+                    names.push(short_name(parent).to_string());
+                }
+            }
+        }
+
+        names
+    }
+
+    fn locate(&self, name: &str) -> Option<(usize, PathBuf)> {
+        self.lookup.find(&self.index.roots, name)
+    }
+
     fn loads(&self, name: &str, file: &Path) -> bool {
         let same = |other: &Path| other.canonicalize().ok().is_some_and(|other| file.canonicalize().is_ok_and(|file| file == other));
 
-        locate(&self.index.roots, name).is_some_and(|(_, located)| same(&located))
+        self.locate(name).is_some_and(|(_, located)| same(&located))
             || self.listing().files.get(&name.to_ascii_lowercase()).is_some_and(|listed| same(listed))
+            || self.outside(name).is_ok_and(|found| found.is_some_and(|found| same(&found)))
     }
 
     pub fn class(&self, name: &str) -> Result<Rc<Class>> {
@@ -258,7 +299,7 @@ impl Project {
         }
         let source = match name {
             PRELUDE => Some(parser::parse_text(prelude::SOURCE.into(), Path::new(prelude::PRELUDE_FILE), &self.directory)?),
-            _ => locate(&self.index.roots, name).map(|(_, path)| parser::parse(&path, &self.directory)).transpose()?,
+            _ => self.locate(name).map(|(_, path)| parser::parse(&path, &self.directory)).transpose()?,
         };
         if let Some((classes, functions)) = source {
             self.functions.borrow_mut().extend(functions);
@@ -271,6 +312,15 @@ impl Project {
         {
             self.read_listed(path);
         }
+        if !self.classes.borrow().contains_key(&key)
+            && let Some(path) = self.outside(name)?
+        {
+            let (classes, functions) = parser::parse(&path, &self.directory)?;
+            self.functions.borrow_mut().extend(functions);
+            for class in classes.into_iter().filter(|class| !self.is_autoloaded(&class.name)) {
+                self.classes.borrow_mut().insert(class.name.to_ascii_lowercase(), Some(Rc::new(class)));
+            }
+        }
 
         readable(self.classes.borrow_mut().entry(key).or_insert(None).clone())
     }
@@ -282,9 +332,17 @@ impl Project {
         if name == PRELUDE {
             return true;
         }
-        match locate(&self.index.roots, name) {
-            Some((root, _)) => self.index.own.contains(root),
-            None => self.listing().own.contains(&name.to_ascii_lowercase()) || self.is_loaded_from_own_file(name),
+        match self.locate(name) {
+            Some((root, _)) => self.index.own.contains(&self.index.roots[root]),
+            None => self.listing().own.contains(&name.to_ascii_lowercase()) || self.is_loaded_from_own_file(name) || self.is_unlisted(name),
+        }
+    }
+
+    fn is_unlisted(&self, name: &str) -> bool {
+        match self.find(name) {
+            Ok(Some(class)) => self.unlisted().contains(&self.directory.join(&*class.file)),
+            Ok(None) => false,
+            Err(_) => !self.is_autoloaded(name),
         }
     }
 
@@ -300,6 +358,25 @@ impl Project {
 
     fn listing(&self) -> &Listing {
         self.index.listing.get_or_init(|| listing(&self.index.listed, &self.directory))
+    }
+
+    fn unlisted(&self) -> &Unlisted {
+        self.index.unlisted.get_or_init(|| {
+            let listed: HashSet<_> = self.index.listed.iter().filter(|(_, is_own)| *is_own).map(|(path, _)| path.as_path()).collect();
+            Unlisted::below(&self.directory, |path| listed.contains(path) || self.index.own.iter().any(|(_, root)| path.starts_with(root)))
+        })
+    }
+
+    fn has_own_prefix(&self, name: &str) -> bool {
+        self.index.own.iter().any(|(prefix, _)| name.get(..prefix.len()).is_some_and(|start| start.eq_ignore_ascii_case(prefix)))
+    }
+
+    fn is_autoloaded(&self, name: &str) -> bool {
+        self.has_own_prefix(name) || self.autoloaded(name).is_some()
+    }
+
+    fn outside(&self, name: &str) -> Result<Option<PathBuf>> {
+        if self.is_autoloaded(name) { Ok(None) } else { self.unlisted().declaring(name, &self.directory) }
     }
 
     fn read_listed(&self, path: &Path) {
@@ -362,8 +439,9 @@ impl Project {
                 continue;
             }
             let relative: Rc<str> = path.strip_prefix(&self.directory).unwrap_or(&path).to_string_lossy().into();
-            let is_own =
-                self.index.own.iter().any(|(_, root)| path.starts_with(root)) || self.index.listed.iter().any(|(listed, is_own)| *is_own && *listed == path);
+            let is_own = self.index.own.iter().any(|(_, root)| path.starts_with(root))
+                || self.index.listed.iter().any(|(listed, is_own)| *is_own && *listed == path)
+                || self.unlisted().contains(&path);
             for (number, line) in text.lines().enumerate() {
                 let at = At { file: relative.clone(), line: number as u32 + 1, span: 0..0 };
                 for (position, _) in line.match_indices("::$") {
@@ -470,12 +548,16 @@ impl Project {
         }
     }
 
-    pub fn path(&self, name: &str) -> Option<PathBuf> {
-        locate(&self.index.roots, name).map(|(_, path)| path).or_else(|| self.listing().files.get(&name.to_ascii_lowercase()).cloned())
+    fn autoloaded(&self, name: &str) -> Option<PathBuf> {
+        self.locate(name).map(|(_, path)| path).or_else(|| self.listing().files.get(&name.to_ascii_lowercase()).cloned())
     }
 
-    pub fn own_path(&self, name: &str) -> Option<PathBuf> {
-        self.path(name).filter(|_| self.is_own(name))
+    pub fn path(&self, name: &str) -> Result<Option<PathBuf>> {
+        self.autoloaded(name).map_or_else(|| self.outside(name), |path| Ok(Some(path)))
+    }
+
+    pub fn own_path(&self, name: &str) -> Result<Option<PathBuf>> {
+        Ok(self.path(name)?.filter(|_| self.is_own(name)))
     }
 
     pub fn lineage(&self, name: &str) -> Result<Vec<Rc<Class>>> {
@@ -523,7 +605,7 @@ impl Project {
         if let Some(found) = workflows.keys().find(|other| other.eq_ignore_ascii_case(name)) {
             return Ok(found.clone());
         }
-        if let Some(path) = self.path(name)
+        if let Some(path) = self.path(name)?
             && read_file(&path)?.trim_ascii().is_empty()
         {
             let file = path.strip_prefix(&self.directory).unwrap_or(&path).display();
@@ -609,8 +691,9 @@ impl Project {
 
     pub fn methods(&self, class: &str) -> Result<Vec<Rc<Function>>> {
         let mut result: Vec<Rc<Function>> = vec![];
+        let mut names = HashSet::new();
         for method in self.lineage(class)?.iter().map(|class| self.declared_methods(class)).collect::<Result<Vec<_>>>()?.into_iter().flatten() {
-            if !method.is_abstract && !result.iter().any(|other| other.name.eq_ignore_ascii_case(&method.name)) {
+            if !method.is_abstract && names.insert(method.name.to_ascii_lowercase()) {
                 result.push(method.clone());
             }
         }
@@ -651,6 +734,7 @@ impl Project {
                 Some(other) if other.scope != scope && (other.is_private || property.is_private) => {
                     return Err(Error::at(&property.at, "Unsupported private property with the name of a property of another class of the object"));
                 }
+                Some(other) if property.has_hook_body && !other.is_hooked => return Err(Error::at(&property.at, "Unsupported property hook")),
                 Some(_) => {}
                 None => {
                     result.insert(property.name.clone(), Property { scope: scope.into(), ..property.clone() });
@@ -690,6 +774,7 @@ impl Project {
                     is_static: false,
                     is_readonly: false,
                     is_hooked: false,
+                    has_hook_body: false,
                 }),
                 _ => None,
             },
@@ -853,7 +938,7 @@ impl Project {
         let attributes = ["Temporal\\Activity\\LocalActivityInterface", "Temporal\\Activity\\ActivityInterface"];
         let is_activity = attributes.iter().any(|name| attribute(lineage.iter().map(|class| &class.attributes), name).is_some());
 
-        Ok(!is_activity || self.method(class, method)?.is_none())
+        Ok(!is_activity || self.method(class, method)?.is_none_or(|found| found.name != method || found.is_static || !found.is_public))
     }
 
     pub fn activity(&self, at: &At, class: &str, method: &str) -> Result<(String, Rc<Function>, bool)> {
@@ -873,15 +958,18 @@ impl Project {
         Ok((format!("{prefix}{}", name.unwrap_or_else(|| method.into())), function, local.is_some()))
     }
 
-    pub fn nexus_operation(&self, at: &At, class: &str, method: &str) -> Result<(String, Option<Hint>)> {
+    pub fn nexus_operation(&self, class: &str, method: &str) -> Result<Option<(String, Option<Hint>)>> {
         let lineage = self.lineage(class)?;
-        let missing = || Error::at(at, format!("The Nexus operation {class}::{method}() does not exist"));
-        let function = self.method(class, method)?.ok_or_else(missing)?;
+        let Some(function) = self.method(class, method)?.filter(|function| function.name == method) else {
+            return Ok(None);
+        };
         let declared = lineage.iter().flat_map(|class| &class.methods).filter(|other| other.name.eq_ignore_ascii_case(method));
-        let operation = attribute(declared.map(|method| &method.attributes), "Temporal\\Nexus\\Attribute\\Operation").ok_or_else(missing)?;
+        let Some(operation) = attribute(declared.map(|method| &method.attributes), "Temporal\\Nexus\\Attribute\\Operation") else {
+            return Ok(None);
+        };
         let name = self.attribute_text(operation, "name", class)?.filter(|name| !name.is_empty());
 
-        Ok((name.unwrap_or_else(|| function.name.clone()), function.result.clone()))
+        Ok(Some((name.unwrap_or_else(|| function.name.clone()), function.result.clone())))
     }
 
     pub fn nexus_service(&self, at: &At, class: &str) -> Result<String> {
@@ -937,10 +1025,12 @@ impl Project {
     }
 
     pub fn workflow(&self, class: &str) -> Result<Workflow> {
+        accept_sdk(self)?;
         let lineage = self.lineage(class)?;
         if lineage.is_empty() {
             return Err(Error::Project(format!("The class {class} has no source in the project. {}", INSTALL.text())));
         }
+        accept_loadable(self, &lineage)?;
         let missing = |reason: &str| Error::Project(format!("The class {class} has no {reason}."));
         let interface = lineage
             .iter()
@@ -1017,6 +1107,20 @@ impl Project {
         Ok(workflow)
     }
 
+    fn owner_class(&self, class: &str, owner: &Expr) -> Result<Option<String>> {
+        Ok(match &owner.node {
+            Node::Variable(name) if name == "this" => Some(class.into()),
+            Node::Property { owner, name, .. } => match self.owner_class(class, owner)? {
+                Some(class) => match self.property(&class, name)?.and_then(|property| property.hint) {
+                    Some(Hint::Name(name)) if self.find(&name)?.is_some() => Some(name),
+                    _ => None,
+                },
+                None => None,
+            },
+            _ => None,
+        })
+    }
+
     pub fn registrations(&self, class: &str) -> Result<Vec<Registration>> {
         let mut found = vec![];
         let lineage = self.lineage(class)?;
@@ -1033,7 +1137,10 @@ impl Project {
         for (number, (kind, is_dynamic, name, handler)) in found.into_iter().enumerate() {
             let handler = match handler.as_ref().and_then(prelude::from_callable) {
                 Some(Node::Closure(function)) => Some(Rc::new(Function { name: format!("{kind}_{number}"), ..Function::clone(&function) })),
-                Some(Node::MethodReference { name, .. }) => self.method(class, &name)?,
+                Some(Node::MethodReference { owner, name }) => match self.owner_class(class, &owner)? {
+                    Some(owner) => self.method(&owner, &name)?,
+                    None => None,
+                },
                 _ => None,
             };
             registrations.push(Registration { kind, name, is_dynamic, handler });
@@ -1224,13 +1331,6 @@ fn listing(listed: &[(PathBuf, bool)], directory: &Path) -> Listing {
     listing
 }
 
-fn locate<'a>(roots: &'a [(String, PathBuf)], name: &str) -> Option<(&'a (String, PathBuf), PathBuf)> {
-    roots.iter().find_map(|root| {
-        let path = root.1.join(format!("{}.php", name.strip_prefix(root.0.as_str())?.replace('\\', "/")));
-        path.is_file().then_some((root, path))
-    })
-}
-
 fn list(autoload: &Value, directory: &Path, is_own: bool, files: &mut Vec<(PathBuf, bool)>) {
     for path in ["classmap", "files"].iter().flat_map(|key| autoload[key].as_array().into_iter().flatten()).filter_map(Value::as_str) {
         scan(&directory.join(path), is_own, files);
@@ -1287,7 +1387,7 @@ fn holds(hint: &Hint, value: &Value) -> bool {
         },
         Hint::Nullable(inner) => value.is_null() || holds(inner, value),
         Hint::Union(members) => members.iter().any(|member| holds(member, value)),
-        Hint::Object | Hint::Generic(..) | Hint::Other => false,
+        Hint::Object | Hint::Generic(..) | Hint::Shape(_) | Hint::Other => false,
     }
 }
 
@@ -1337,6 +1437,45 @@ mod tests {
         crate::children::remove(&directory);
 
         assert_eq!(found, (Some("Example\\Listed".to_string()), true));
+    }
+
+    fn lookup_after(change: impl Fn(&Path), first: &str) -> (bool, bool) {
+        let directory = crate::children::directory("lookup").unwrap();
+        std::fs::write(directory.join("composer.json"), r#"{"autoload": {"psr-4": {"App\\": ""}}}"#).unwrap();
+        std::fs::write(directory.join("Known.php"), "<?php\nnamespace App;\nfinal class Known {}\n").unwrap();
+        let project = Project::open(&directory).unwrap();
+        let before = project.path(first).unwrap().is_some();
+        change(&directory);
+        let after = project.path(first).unwrap().is_some();
+        crate::children::remove(&directory);
+
+        (before, after)
+    }
+
+    #[test]
+    fn lookup_of_a_class_asks_the_disk_once() {
+        assert_eq!(lookup_after(|directory| std::fs::remove_file(directory.join("Known.php")).unwrap(), "App\\Known"), (true, true));
+    }
+
+    #[test]
+    fn class_outside_the_autoload_is_known_after_the_first_lookup() {
+        let directory = crate::children::directory("lookup-outside").unwrap();
+        std::fs::create_dir(directory.join("steps")).unwrap();
+        std::fs::write(directory.join("composer.json"), r#"{"autoload": {"psr-4": {"App\\": "src"}}}"#).unwrap();
+        std::fs::write(directory.join("steps/all.php"), "<?php\nnamespace Steps;\nfinal class Known {}\n").unwrap();
+        let project = Project::open(&directory).unwrap();
+        let before = project.path("Steps\\Known").unwrap();
+        std::fs::remove_file(directory.join("steps/all.php")).unwrap();
+        let after = project.path("Steps\\Known").unwrap();
+        crate::children::remove(&directory);
+
+        assert_eq!(before, Some(directory.join("steps/all.php")));
+        assert_eq!(after, before);
+    }
+
+    #[test]
+    fn lookup_of_a_missing_class_asks_the_disk_once() {
+        assert_eq!(lookup_after(|directory| std::fs::write(directory.join("Late.php"), "<?php").unwrap(), "App\\Late"), (false, false));
     }
 
     #[test]

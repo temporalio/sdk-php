@@ -23,8 +23,8 @@ final class LastAttemptWorkflow
         );
         try {
             return yield $activity->work(3000, $effect);
-        } catch (ActivityFailure) {
-            return 'ActivityFailure';
+        } catch (ActivityFailure $failure) {
+            return $failure->getPrevious()->getTimeoutType() === 1 ? 'ActivityFailure' : 'other';
         }
     }
 }

@@ -21,8 +21,8 @@ final class MissingExternalWorkflow
             yield $external->signal('note');
 
             return 'signalled';
-        } catch (ApplicationFailure) {
-            return 'failed';
+        } catch (ApplicationFailure $failure) {
+            return $failure->isNonRetryable() ? 'final' : 'failed';
         }
     }
 }

@@ -1,16 +1,23 @@
 use crate::api;
+use crate::api::limits::{self, Limits};
+use crate::api::{failures, getters};
 use crate::ast::{At, ClassKind, Expr, Function, Hint, Kind as Statement, Node, Operator, Statement as Line};
 use crate::audit::{CAN_FINISH, FINISHES};
+use crate::breadth::Breadth;
 use crate::cache::{self, Stop};
 use crate::children::{self, charge, spent};
+use crate::class_names::subclasses_named;
 use crate::compiler::{Compiler, FORGOTTEN_BY_CONDITIONS, OPAQUE, PHP_ERROR, position_key};
 use crate::error::{Action, Error, Result};
 use crate::host::{Operation, State, Update, cpu_time};
 use crate::options::{Alternatives, Arguments, Engine, ModelOptions, Standard};
 use crate::project::{Project, is_dynamic_start, short_name};
+use crate::property_values::{few_object_values, has_element, list_value, missing_values, object_values};
 use crate::report::plain;
 use crate::rules::{self, Call, Expression, Names, Rule, Test, Verdict};
 use crate::run;
+use crate::sites::{Definitions, Sites};
+use crate::stopped_start::stopped_start;
 use crate::tla;
 use crate::types::{Environment, Kind, Objects, Type, Types, argument, variadic};
 use crate::value::parse_value;
@@ -19,7 +26,7 @@ use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -89,6 +96,8 @@ const DELIVER_EACH_GUESS: &str = "
 ";
 const GUESSED_RUN: &str = "[runs[index] EXCEPT !.choices = <<>>]";
 const STANDARD_CASE: &str = "standard-checks";
+const DESCRIBED: &str =
+    "Described(failure, fields) == LET asked == DOMAIN fields \\cap Details IN IF asked = {} THEN failure ELSE [name \\in asked |-> fields[name]] @@ failure";
 const NO_CLOSURE: &str = "[pc |-> \"\", up |-> 0, vars |-> <<>>]";
 pub(crate) const BEFORE_THE_BOUND: &str = "BeforeTheBound";
 const BEFORE_THE_LAST_MESSAGE: &str = "BeforeTheLastMessage";
@@ -131,15 +140,6 @@ pub(crate) const STOPPED: &str = "The check stopped at the ";
 const POLL: Duration = Duration::from_millis(5);
 
 pub(crate) const CANCELED_FAILURE: &str = "Temporal\\Exception\\Failure\\CanceledFailure";
-
-const FAILURES: [&str; 6] = [
-    "Temporal\\Exception\\Failure\\ActivityFailure",
-    "Temporal\\Exception\\Failure\\ApplicationFailure",
-    CANCELED_FAILURE,
-    "Temporal\\Exception\\Failure\\ChildWorkflowFailure",
-    "Temporal\\Exception\\Failure\\TimeoutFailure",
-    "Temporal\\Internal\\Promise\\Reasons",
-];
 
 type Messages = IndexMap<String, Vec<Vec<Value>>>;
 type Results = IndexMap<String, Vec<Value>>;
@@ -192,13 +192,16 @@ pub struct Model {
     pub(crate) handles_cancellation: bool,
     pub(crate) capped: Vec<String>,
     pub(crate) fixed_inputs: Vec<String>,
+    pub(crate) chosen: Vec<String>,
     pub(crate) versioned: bool,
     minimum_versions: bool,
     start_values: bool,
     endless: bool,
     pub(crate) chooses: bool,
+    pub(crate) questions: failures::Questions,
+    pub(crate) limits: IndexMap<String, Vec<Limits>>,
     pub(crate) bounded_loops: Vec<String>,
-    pub(crate) definitions: IndexMap<String, Vec<Option<String>>>,
+    pub(crate) definitions: Definitions,
     never_waits: bool,
     max_messages: usize,
     is_unproven: bool,
@@ -347,9 +350,44 @@ impl Cases {
         if self.without_failures {
             undetermined_without_failures(&mut outcomes);
         }
+        undetermined_with_chosen_results(&mut outcomes, &self.world.chosen);
 
         Ok(outcomes)
     }
+}
+
+fn undetermined_with_chosen_results(outcomes: &mut [Outcome], chosen: &[String]) {
+    if chosen.is_empty() {
+        return;
+    }
+    for outcome in outcomes.iter_mut().filter(|outcome| outcome.verdict == Verdict::Violated) {
+        let missing = match outcome.check.strip_prefix(STARTS) {
+            Some(name) => format!("No run starts {name}"),
+            None if outcome.check == CAN_FINISH => "No run of the workflow finishes".into(),
+            None => continue,
+        };
+        outcome.verdict = Verdict::Undetermined;
+        outcome.message = Some(format!(
+            "{missing} with the values that the tool chose for the result of {}. Give the option \"results\", or run `twa audit`, which gives more values.",
+            chosen.join(" and of ")
+        ));
+    }
+}
+
+fn chosen_results(types: &Types, compiler: &Compiler, options: &ModelOptions) -> Result<Vec<String>> {
+    let mut chosen = vec![];
+    if options.alternatives == Some(Alternatives::Types) {
+        return Ok(chosen);
+    }
+    for (name, kinds) in compiler.results.iter().filter(|(name, _)| options.operation(&options.results, name).is_none()) {
+        for class in kinds.iter().filter(|kind| kind.kind == Kind::Object).filter_map(|kind| kind.class.as_deref()) {
+            if !chosen.contains(name) && !missing_values(types, class, Breadth::Small)?.is_empty() {
+                chosen.push(name.clone());
+            }
+        }
+    }
+
+    Ok(chosen)
 }
 
 pub(crate) fn undetermined_without_failures(outcomes: &mut [Outcome]) {
@@ -406,6 +444,8 @@ pub(crate) fn sort(outcomes: &mut [Outcome], order: &[String]) {
     outcomes.sort_by_key(|outcome| order.iter().position(|name| *name == outcome.rule).unwrap_or(usize::MAX));
 }
 
+type Translated = (Model, Option<Sites>, BTreeSet<String>);
+
 impl Model {
     pub(crate) fn operations(&self) -> Results {
         self.results.clone().into_iter().chain(self.unknown.iter().map(|name| (name.clone(), vec![]))).collect()
@@ -419,19 +459,22 @@ impl Model {
         let types = Types::new(project, options);
         types.instance.replace(class.into());
         loop {
-            let model = Self::translate(&types, class, options, world, name, replay);
+            let translated = Self::translate(&types, class, options, world, name, replay);
             if !types.forget() {
-                return model;
+                let (mut model, sites, callers) = translated?;
+                model.definitions = sites.map(|sites| sites.definitions(&types, &callers)).unwrap_or_default();
+                return Ok(model);
             }
         }
     }
 
-    fn translate(types: &Types, class: &str, options: &ModelOptions, world: Option<&Results>, name: &str, replay: bool) -> Result<Self> {
+    pub(crate) fn translate(types: &Types, class: &str, options: &ModelOptions, world: Option<&Results>, name: &str, replay: bool) -> Result<Translated> {
         let project = types.project;
         project.concrete(class)?;
         let deadline = options.seconds.map(|seconds| spent() + Duration::from_secs(seconds));
         let workflow = project.workflow(class)?;
         let mut compiler = Compiler::new(project, types, replay);
+        compiler.questions = options.questions.clone();
 
         if let Some(name) = options.properties.keys().next().filter(|_| options.max_operations.is_some()) {
             return Err(Error::Project(format!("The property {name} does not work with maxOperations. Write it as a rule.")));
@@ -467,7 +510,7 @@ impl Model {
         let signals = workflow.messages(&registrations, "signal", options.signals.keys());
         let updates = workflow.messages(&registrations, "update", options.updates.keys());
         let mut handlers = vec![];
-        let arguments = workflow_arguments(project, class, options, Engine::Model)?;
+        let arguments = arguments_of(types, class, options, Engine::Model)?;
         for (tuple, arguments) in arguments.tuples() {
             let main = compiler.workflow(class, &workflow.handler, arguments)?;
             let condition = match tuple {
@@ -506,13 +549,13 @@ impl Model {
         let blocks = reachable(&mut compiler);
         compiler.check_arrays()?;
         let fields = compiler.fields(class)?;
-        let (results, unknown, assumed) = results(project, class, &compiler, &types.unvalued.borrow(), options, world)?;
+        let (results, unknown, assumed) = results(types, class, &compiler, options, world)?;
         let mut capped = vec![];
         if options.alternatives == Some(Alternatives::Types) {
             let generated = compiler.results.iter().filter(|(name, _)| options.operation(&options.results, name).is_none()).flat_map(|(_, kinds)| kinds);
             let mut kinds: Vec<Type> = generated.cloned().collect();
             if options.arguments_omitted
-                && let Some(method) = project.method(class, &workflow.handler)?
+                && let Some(method) = project.start_method(class)?
             {
                 for parameter in &method.parameters {
                     let kind = types.declared(parameter.hint.as_ref())?;
@@ -539,37 +582,29 @@ impl Model {
         let mut fixed_inputs = vec![];
         if options.alternatives == Some(Alternatives::Types) {
             let generated = compiler.results.iter().filter(|(name, _)| options.operation(&options.results, name).is_none()).flat_map(|(_, kinds)| kinds);
-            let mut inputs: Vec<(Type, bool)> = generated.map(|kind| (kind.clone(), false)).collect();
+            let mut inputs: Vec<Type> = generated.cloned().collect();
             if options.arguments_omitted
-                && let Some(method) = project.method(class, &workflow.handler)?
+                && let Some(method) = project.start_method(class)?
             {
                 for parameter in &method.parameters {
                     let declared = types.declared(parameter.hint.as_ref())?;
-                    inputs.push((if parameter.variadic { variadic(declared, vec![]) } else { declared }, true));
+                    inputs.push(if parameter.variadic { variadic(declared, vec![]) } else { declared });
                 }
             }
-            for (kind, start) in inputs {
-                if let (Kind::Object, Some(object)) = (kind.kind, kind.class.as_deref())
-                    && project.is_own(object)
-                    && !array_properties(project, object, !options.small_world)?.is_empty()
-                    && !fixed_inputs.iter().any(|input| input == ARRAY_INPUT)
-                {
-                    fixed_inputs.push(ARRAY_INPUT.to_string());
-                }
-                let input = match (kind.kind, kind.class.as_deref()) {
-                    (Kind::Object, Some(object))
-                        if project.is_own(object) && fixed_properties(project, types, object, start && !options.small_world, !options.small_world)? =>
-                    {
-                        format!("other values of the properties of {object}")
-                    }
-                    (Kind::Array, None) => ARRAY_INPUT.to_string(),
+            for kind in inputs {
+                let missing = match (kind.kind, kind.class.as_deref()) {
+                    (Kind::Object, Some(object)) if project.is_own(object) => missing_values(types, object, options.breadth)?,
+                    (Kind::Array, None) => vec![ARRAY_INPUT.to_string()],
                     _ => continue,
                 };
-                if !fixed_inputs.contains(&input) {
-                    fixed_inputs.push(input);
+                for input in missing {
+                    if !fixed_inputs.contains(&input) {
+                        fixed_inputs.push(input);
+                    }
                 }
             }
         }
+        let chosen = chosen_results(types, &compiler, options)?;
         let mut cancels = compiler.scopes;
         for caught in compiler.caught.values() {
             cancels |= project.is_a(caught, CANCELED_FAILURE)?;
@@ -661,6 +696,13 @@ impl Model {
         }
         let mut parts = vec![format!("---- MODULE {name} ----\nEXTENDS PhpValues"), "VARIABLES state, batch\nRECURSIVE Recorded(_)".into()];
         parts.extend(subclasses(project, &compiler)?);
+        parts.push(format!(
+            "Details == {}",
+            tla::set(
+                compiler.questions.getters.union(&compiler.questions.shown).filter_map(|name| getters::find(name)).map(|getter| tla::string(getter.field))
+            )
+        ));
+        parts.push(DESCRIBED.into());
         if compiler.chooses {
             parts.push(format!("{FORGOTTEN_BY_CONDITIONS} == {}", compiler.forgotten_by_conditions()));
         }
@@ -673,16 +715,15 @@ impl Model {
         parts.push(format!("Condition(s, closure) ==\n    {}", cases(conditions, Some("FALSE"))));
         parts.push(format!("Handler(kind, message) ==\n    {}", cases(handlers, (!registrations.is_empty()).then_some(NO_CLOSURE))));
         parts.push(format!("Validator(message) ==\n    {}", cases(validators, Some(NO_CLOSURE))));
+        let externals: Vec<_> = compiler.externals.iter().filter(|name| !compiler.results.contains_key(*name)).cloned().collect();
         let values = results.iter().map(|(name, values)| (format!("name = {}", tla::string(name)), tla::set(values.iter().map(tla::literal))));
         let values = values.chain(unknown.iter().map(|name| (format!("name = {}", tla::string(name)), format!("{{{OPAQUE}}}"))));
         parts.push(format!("Results(name) ==\n    {}", cases(values, Some("{}"))));
         parts.push(format!(
-            "Errors(name) ==\n    {}",
-            cases(
-                errors(options, results.keys().chain(&unknown).chain(compiler.externals.iter().filter(|name| !compiler.results.contains_key(*name)))),
-                Some("{}")
-            )
+            "Errors(name, limits) ==\n    {}",
+            cases(errors(project, options, &mut compiler, results.keys().chain(&unknown).chain(&externals))?, Some("{}"))
         ));
+        parts.push(format!("LostErrors(name, limits) ==\n    {}", cases(lost_errors(project, options, &compiler)?, Some("{}"))));
         parts.push(format!("Heap == {}", tla::sequence([tla::fields(&fields)])));
         parts.push(format!("Tuples == {}", tla::set(arguments.tuples().into_iter().filter_map(|(tuple, _)| tuple.map(tla::string)))));
         parts.push(format!("Signals == {}", events("signal", &options.signals)));
@@ -704,6 +745,9 @@ impl Model {
         parts.extend(queries);
         parts.push(specification);
         parts.push("Recorded(s) == Runtime!Recorded(s)".into());
+        if compiler.names_classes {
+            parts.insert(2, subclasses_named(project, &throwables(&compiler), &parts)?);
+        }
         let text = parts.join("\n");
         let mut defined = defined_names(&[&text, VALUES]);
         defined.insert(name.into());
@@ -773,7 +817,7 @@ impl Model {
         let shown =
             fields.into_iter().map(|(name, _)| name).filter(|name| types.property(class, name).is_ok_and(|kind| kind.objects == Objects::None)).collect();
         let start_values = has_start_values(options, &arguments);
-        Ok(Self {
+        let model = Self {
             name: name.into(),
             module: parts.join("\n\n"),
             config: config(options),
@@ -794,13 +838,16 @@ impl Model {
             handles_cancellation: compiler.scopes || compiler.handles_cancellation,
             capped,
             fixed_inputs,
+            chosen,
             versioned: compiler.versioned,
             minimum_versions: options.minimum_versions.is_some(),
             start_values,
             endless: endless(project, class)?,
             chooses: compiler.chooses,
+            questions: compiler.questions,
+            limits: compiler.limits,
             bounded_loops: compiler.bounded_loops,
-            definitions: compiler.definitions,
+            definitions: Definitions::default(),
             never_waits: options.signals.is_empty() && options.updates.is_empty(),
             max_messages: options.max_messages,
             is_unproven,
@@ -811,7 +858,9 @@ impl Model {
             cache: options.cache.clone(),
             deadline: Mutex::new(None),
             late: late(),
-        })
+        };
+
+        Ok((model, compiler.sites, compiler.callers))
     }
 
     pub fn check(&self, directory: &Path) -> Result<Vec<Outcome>> {
@@ -996,7 +1045,10 @@ impl Model {
                 let found = if passed { format!("The check {} found no violation.", check.name) } else { check.failure.message(&check.rule, None) };
                 Some(format!("{found} {}", rules::stopped(&cut_loops(bound, "state"))))
             }
-            Some(_) if verdict == Verdict::Undetermined && passed => self.max_operations.map(|bound| looped(rules::unviolated(&check.name, bound))),
+            Some(cut) if verdict == Verdict::Undetermined && passed => {
+                let start = stopped_start(cut, &self.arguments).unwrap_or_default();
+                self.max_operations.map(|bound| looped(rules::unviolated(&check.name, bound, &start)))
+            }
             _ if verdict == Verdict::Undetermined => Some(looped(check.failure.message(&check.rule, self.max_operations))),
             _ => (!passed).then(|| failure.message(&check.rule, None)),
         };
@@ -1431,7 +1483,7 @@ impl<'de> Visitor<'de> for WithTheLastState {
     fn visit_map<A: MapAccess<'de>>(mut self, mut fields: A) -> std::result::Result<Self, A::Error> {
         while let Some(name) = fields.next_key::<String>()? {
             let value = match name.as_str() {
-                "trace" => Value::Array(fields.next_value::<LastState>()?.0.into_iter().collect()),
+                "trace" => Value::Array(fields.next_value::<StartAndLastState>()?.0),
                 _ => fields.next_value()?,
             };
             self.0.insert(name, value);
@@ -1441,15 +1493,16 @@ impl<'de> Visitor<'de> for WithTheLastState {
     }
 }
 
-struct LastState(Option<Value>);
+#[derive(Default)]
+struct StartAndLastState(Vec<Value>);
 
-impl<'de> Deserialize<'de> for LastState {
+impl<'de> Deserialize<'de> for StartAndLastState {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        deserializer.deserialize_seq(LastState(None))
+        deserializer.deserialize_seq(StartAndLastState::default())
     }
 }
 
-impl<'de> Visitor<'de> for LastState {
+impl<'de> Visitor<'de> for StartAndLastState {
     type Value = Self;
 
     fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -1457,8 +1510,13 @@ impl<'de> Visitor<'de> for LastState {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(mut self, mut states: A) -> std::result::Result<Self, A::Error> {
+        let initial = states.next_element()?;
         while let Some(state) = states.next_element()? {
-            self.0 = Some(state);
+            self.0.truncate(1);
+            self.0.push(state);
+        }
+        if self.0.is_empty() {
+            self.0.extend(initial);
         }
 
         Ok(self)
@@ -1659,6 +1717,7 @@ fn host_state(state: &Value, shown: &[String], positions: &Positions) -> State {
                 name: text("name"),
                 args: plain_items(&operation["args"]),
                 wait: operation["wait"] == true,
+                abandoned: operation["abandoned"] == true,
                 cancellation: text("cancellation"),
                 status: text("status"),
                 cancelled: operation["cancelled"] == true,
@@ -1714,7 +1773,7 @@ fn php_error(error: &Value, positions: &Positions) -> Value {
     };
     let text = format!("{class}: {}", observed(error["message"].clone()).as_str().unwrap_or_default());
 
-    Value::String(match positions.get(&position_key(PHP_ERROR, class)) {
+    Value::String(match positions.get(&position_key(PHP_ERROR, &text)).or_else(|| positions.get(&position_key(PHP_ERROR, class))) {
         Some(sites) => format!("{text} at {}", sites.join(" or ")),
         None => text,
     })
@@ -1917,14 +1976,8 @@ fn cases(cases: impl IntoIterator<Item = (String, String)>, other: Option<&str>)
     format!("CASE {}", lines.join("\n      [] "))
 }
 
-fn results(
-    project: &Project,
-    class: &str,
-    compiler: &Compiler,
-    unvalued: &HashSet<String>,
-    options: &ModelOptions,
-    world: Option<&Results>,
-) -> Result<(Results, Vec<String>, Vec<String>)> {
+fn results(types: &Types, class: &str, compiler: &Compiler, options: &ModelOptions, world: Option<&Results>) -> Result<(Results, Vec<String>, Vec<String>)> {
+    let (project, unvalued) = (types.project, types.unvalued.borrow());
     let mut named = options.results.keys().chain(options.failures.keys());
     let known = |name: &str| world.map_or_else(|| options.operation(&compiler.results, name).is_some(), |world| options.operation(world, name).is_some());
     let is_external = |name: &String| compiler.externals.contains(name) && !options.results.contains_key(name);
@@ -1959,7 +2012,7 @@ fn results(
                 let constants = compared_constants(project, class, &compiler.result_sites)?;
                 let mut values = vec![];
                 for kind in kinds {
-                    for value in with_constants(alternatives(project, name, kind, !options.small_world)?, kind, constants.get(&Input::Result(name.clone()))) {
+                    for value in with_constants(result_alternatives(types, name, kind, options.breadth)?, kind, constants.get(&Input::Result(name.clone()))) {
                         if !values.contains(&value) {
                             values.push(value);
                         }
@@ -1975,7 +2028,7 @@ fn results(
                 let shape = format!("\"results\": {{\"{name}\": [<result>]}}");
                 let defaults: IndexSet<Vec<Value>> = kinds
                     .iter()
-                    .map(|kind| default_values(project, name, kind))
+                    .map(|kind| chosen_values(types, name, kind))
                     .collect::<Result<Option<_>>>()?
                     .ok_or_else(|| Error::Project(format!("Set the results of {name}. {}", Action::Give(&shape).text())))?;
                 match defaults.into_iter().collect::<Vec<_>>().as_slice() {
@@ -2006,7 +2059,7 @@ fn different_result_types(name: &str) -> Error {
 }
 
 pub(crate) fn has_value(project: &Project, name: &str, kind: &Type, options: &ModelOptions) -> Result<bool> {
-    let is_widened = options.alternatives == Some(Alternatives::Types) && (kind.nullable || kind.is(&[Kind::Array, Kind::Enum]));
+    let is_widened = options.alternatives == Some(Alternatives::Types) && kind.is(&[Kind::Array, Kind::Enum]);
 
     Ok(is_widened || default_values(project, name, kind)?.is_some())
 }
@@ -2016,42 +2069,50 @@ fn default_values(project: &Project, name: &str, kind: &Type) -> Result<Option<V
         (Kind::Bool, Some("true")) => Some(vec![true.into()]),
         (Kind::Bool, Some("false")) => Some(vec![false.into()]),
         (Kind::Bool, _) => Some(vec![true.into(), false.into()]),
-        (Kind::Object, Some(class)) => object_default(project, class)?.map(|value| vec![value]),
+        (Kind::Object, Some(class)) => object_default(project, class, false)?.map(|value| vec![value]),
         (kind, _) => default_value(name, kind).map(|value| vec![value]),
     })
 }
 
-pub(crate) fn object_default(project: &Project, class: &str) -> Result<Option<Value>> {
+fn chosen_values(types: &Types, name: &str, kind: &Type) -> Result<Option<Vec<Value>>> {
+    let values = match kind.class.as_deref().filter(|_| kind.kind == Kind::Object) {
+        Some(class) => Some(object_alternatives(types, class, Breadth::Small)?).filter(|values| !values.is_empty()),
+        None => default_values(types.project, name, kind)?,
+    };
+
+    Ok(values.map(|values| values.into_iter().chain(kind.nullable.then_some(Value::Null)).collect()))
+}
+
+pub(crate) fn object_default(project: &Project, class: &str, takes_null: bool) -> Result<Option<Value>> {
     let options = ModelOptions::default();
     let types = Types::new(project, &options);
     if types.named(class)?.kind != Kind::Object {
         return Ok(None);
     }
 
-    argument_value(project, &types, class, Some(&Hint::Name(class.into())), &mut HashSet::new())
+    argument_value(project, &types, class, Some(&Hint::Name(class.into())), takes_null, &mut HashSet::new())
 }
 
-pub(crate) fn object_alternatives(project: &Project, class: &str, wide: bool) -> Result<Vec<Value>> {
-    let Some(value) = object_default(project, class)? else { return Ok(vec![]) };
-    if !wide {
-        return Ok(vec![value]);
+pub(crate) fn object_alternatives(types: &Types, class: &str, breadth: Breadth) -> Result<Vec<Value>> {
+    let Some(value) = object_default(types.project, class, false)? else { return Ok(vec![]) };
+    let read = types.reads.vary(types.project, class)?;
+
+    match breadth.is_wide() {
+        true => object_values(types, class, value, &read, breadth),
+        false => few_object_values(types, class, value, &read),
     }
-    let options = ModelOptions::default();
-    let types = Types::new(project, &options);
-
-    Ok([vec![value.clone()], int_fields(project, &types, class, &value)?, array_fields(project, &types, class, &value)?].concat())
 }
 
-fn alternatives(project: &Project, name: &str, kind: &Type, wide: bool) -> Result<Vec<Value>> {
+fn alternatives(project: &Project, name: &str, kind: &Type, breadth: Breadth) -> Result<Vec<Value>> {
     let mut values = match (kind.kind, kind.class.as_deref()) {
         (Kind::Enum, Some(class)) => largest_cases(project.cases(class)?),
         (Kind::Bool, Some("true")) => vec![true.into()],
         (Kind::Bool, Some("false")) => vec![false.into()],
         (Kind::Bool, _) => vec![true.into(), false.into()],
-        (Kind::Int, _) => vec![0.into(), 1.into()],
-        (Kind::Array, _) if wide => vec![Value::Array(vec![]), Value::Array(vec![element(project, name, kind)])],
+        (Kind::Int, _) => breadth.integers(),
+        (Kind::Array, _) if breadth.is_wide() => vec![Value::Array(vec![]), elements(project, name, kind, breadth)?],
         (Kind::Array, _) => vec![Value::Array(vec![])],
-        (Kind::Object, Some(class)) => object_alternatives(project, class, wide)?,
+        (Kind::Object, Some(class)) => object_default(project, class, false)?.into_iter().collect(),
         _ => default_value(name, kind.kind).into_iter().collect(),
     };
     if kind.nullable && !values.contains(&Value::Null) {
@@ -2065,6 +2126,28 @@ fn alternatives(project: &Project, name: &str, kind: &Type, wide: bool) -> Resul
     Ok(values)
 }
 
+fn result_alternatives(types: &Types, name: &str, kind: &Type, breadth: Breadth) -> Result<Vec<Value>> {
+    if kind.kind == Kind::Array && breadth.is_wide() {
+        return array_result_alternatives(types, name, kind, breadth);
+    }
+    let Some(class) = kind.class.as_deref().filter(|_| kind.kind == Kind::Object) else {
+        return alternatives(types.project, name, kind, breadth);
+    };
+    let null = kind.nullable.then_some(Value::Null);
+
+    Ok(null.into_iter().chain(object_alternatives(types, class, breadth)?).collect())
+}
+
+fn array_result_alternatives(types: &Types, name: &str, kind: &Type, breadth: Breadth) -> Result<Vec<Value>> {
+    let mut values = alternatives(types.project, name, kind, breadth)?;
+    let doc = types.documented_results.borrow().get(name).cloned();
+    if let (Some(documented), Some(list)) = (doc.map(|doc| list_value(types, name, Some(&doc), breadth)).transpose()?.flatten(), values.last_mut()) {
+        *list = documented;
+    }
+
+    Ok(values)
+}
+
 fn many_cases(project: &Project, kind: &Type) -> Result<Option<String>> {
     match (kind.kind, kind.class.as_deref()) {
         (Kind::Enum, Some(enumeration)) if project.cases(enumeration)?.len() > ENUM_CASES => Ok(Some(enumeration.to_string())),
@@ -2072,7 +2155,7 @@ fn many_cases(project: &Project, kind: &Type) -> Result<Option<String>> {
     }
 }
 
-fn largest_cases(mut cases: Vec<Value>) -> Vec<Value> {
+pub(crate) fn largest_cases(mut cases: Vec<Value>) -> Vec<Value> {
     if cases.len() > ENUM_CASES {
         cases.drain(1..cases.len() - 1);
     }
@@ -2081,12 +2164,16 @@ fn largest_cases(mut cases: Vec<Value>) -> Vec<Value> {
 }
 
 fn element(project: &Project, name: &str, list: &Type) -> Value {
-    let declared = list.element.as_ref().and_then(|element| alternatives(project, name, element, false).ok());
+    let declared = list.element.as_ref().and_then(|element| alternatives(project, name, element, Breadth::Small).ok());
 
     declared.and_then(|values| values.into_iter().find(|value| !value.is_null())).unwrap_or_else(|| 1.into())
 }
 
-fn default_value(name: &str, kind: Kind) -> Option<Value> {
+fn elements(project: &Project, name: &str, list: &Type, breadth: Breadth) -> Result<Value> {
+    breadth.list(project, &list.element_or_mixed(), element(project, name, list))
+}
+
+pub(crate) fn default_value(name: &str, kind: Kind) -> Option<Value> {
     match kind {
         Kind::Null => Some(Value::Null),
         Kind::Bool => Some(true.into()),
@@ -2116,7 +2203,7 @@ pub(crate) fn declared_messages(project: &Project, class: &str, options: &ModelO
         }
         for (name, handler) in handlers {
             let alternatives = match &handler {
-                Some(method) => parameter_alternatives(project, &types, method, &constants, !options.small_world)?,
+                Some(method) => parameter_alternatives(&types, method, &constants, options)?,
                 None => None,
             };
             if let (Some(name), Some(alternatives), Some(method)) = (&name, alternatives, &handler) {
@@ -2134,8 +2221,7 @@ pub(crate) fn declared_messages(project: &Project, class: &str, options: &ModelO
             }
         }
         for registration in registrations.iter().filter(|registration| registration.kind == kind && registration.is_dynamic) {
-            let Some(values) = registration.handler.as_ref().map(|handler| read_values(project, &types, handler, !options.small_world)).transpose()?.flatten()
-            else {
+            let Some(values) = registration.handler.as_ref().map(|handler| read_values(&types, handler, options.breadth)).transpose()?.flatten() else {
                 left_out.push(format!("each {kind} of the dynamic handler"));
                 continue;
             };
@@ -2151,7 +2237,7 @@ pub(crate) fn declared_messages(project: &Project, class: &str, options: &ModelO
     Ok((world, combined, capped, left_out))
 }
 
-fn read_values(project: &Project, types: &Types, handler: &Rc<Function>, wide: bool) -> Result<Option<Vec<Vec<Value>>>> {
+fn read_values(types: &Types, handler: &Rc<Function>, breadth: Breadth) -> Result<Option<Vec<Vec<Value>>>> {
     let Some(values) = handler.parameters.get(1) else { return Ok(Some(vec![])) };
     let environment = Environment::new("", String::new(), handler.clone(), HashMap::new(), None);
     let mut reads = vec![];
@@ -2168,7 +2254,7 @@ fn read_values(project: &Project, types: &Types, handler: &Rc<Function>, wide: b
     }
     let mut kinds: Vec<Option<Type>> = vec![];
     for arguments in &reads {
-        let index = argument(arguments, 0, "index").and_then(|index| project.evaluate(index, "").ok()?.as_u64());
+        let index = argument(arguments, 0, "index").and_then(|index| types.project.evaluate(index, "").ok()?.as_u64());
         let Some(index) = index.filter(|index| *index < MAX_READ_VALUES).map(|index| index as usize) else { return Ok(None) };
         kinds.resize(kinds.len().max(index + 1), None);
         kinds[index] = Some(types.payload_type(arguments, &environment)?);
@@ -2176,7 +2262,7 @@ fn read_values(project: &Project, types: &Types, handler: &Rc<Function>, wide: b
     let mut found = vec![];
     for kind in kinds {
         found.push(match kind {
-            Some(kind) if kind.is(&[Kind::Int, Kind::String, Kind::Bool, Kind::Array]) => alternatives(project, "value", &kind, wide)?,
+            Some(kind) if kind.is(&[Kind::Int, Kind::String, Kind::Bool, Kind::Array]) => alternatives(types.project, "value", &kind, breadth)?,
             Some(kind) if !kind.is_opaque() || kind.class.is_some() => return Ok(None),
             _ => vec![Value::Null],
         });
@@ -2185,20 +2271,31 @@ fn read_values(project: &Project, types: &Types, handler: &Rc<Function>, wide: b
     Ok(Some(found))
 }
 
-fn parameter_alternatives(project: &Project, types: &Types, method: &Function, constants: &Constants, wide: bool) -> Result<Option<Vec<Vec<Value>>>> {
+fn parameter_alternatives(types: &Types, method: &Function, constants: &Constants, options: &ModelOptions) -> Result<Option<Vec<Vec<Value>>>> {
+    let (project, breadth) = (types.project, options.breadth);
     let mut parameters = vec![];
     for (index, parameter) in method.parameters.iter().take_while(|parameter| !parameter.variadic).enumerate() {
         let kind = types.declared(parameter.hint.as_ref())?;
         parameters.push(match kind.kind {
-            Kind::Object | Kind::Mixed => match argument_value(project, types, &parameter.name, parameter.hint.as_ref(), &mut HashSet::new())? {
-                Some(value) => vec![value],
-                None => return Ok(None),
+            Kind::Object | Kind::Mixed => match argument_value(project, types, &parameter.name, parameter.hint.as_ref(), false, &mut HashSet::new())? {
+                Some(value) => message_values(types, &kind, value, breadth)?,
+                None if options.known_messages => return Ok(None),
+                None => break,
             },
-            _ => with_constants(alternatives(project, &parameter.name, &kind, wide)?, &kind, constants.get(&Input::Argument(method.name.clone(), index))),
+            _ => with_constants(alternatives(project, &parameter.name, &kind, breadth)?, &kind, constants.get(&Input::Argument(method.name.clone(), index))),
         });
     }
 
     Ok(Some(parameters))
+}
+
+fn message_values(types: &Types, kind: &Type, value: Value, breadth: Breadth) -> Result<Vec<Value>> {
+    let Some(class) = kind.class.as_deref().filter(|_| kind.kind == Kind::Object) else { return Ok(vec![value]) };
+    let Some(base) = object_default(types.project, class, false)? else { return Ok(vec![value]) };
+    let public = types.project.properties(class)?.into_iter().filter(|property| property.is_public).map(|property| property.name);
+    let values = if breadth.is_wide() { object_values(types, class, base, &public.collect::<Vec<_>>(), breadth)? } else { vec![base] };
+
+    Ok(kind.nullable.then_some(Value::Null).into_iter().chain(values).collect())
 }
 
 #[derive(Debug, PartialEq, Eq, Hash)]
@@ -2451,8 +2548,13 @@ fn one_change_at_a_time(alternatives: &[Vec<Value>]) -> Vec<Vec<Value>> {
 }
 
 pub(crate) fn workflow_arguments(project: &Project, class: &str, options: &ModelOptions, engine: Engine) -> Result<Arguments> {
+    arguments_of(&Types::new(project, options), class, options, engine)
+}
+
+fn arguments_of(types: &Types, class: &str, options: &ModelOptions, engine: Engine) -> Result<Arguments> {
+    let project = types.project;
     let handler = project.workflow(class)?.handler;
-    let method = project.method(class, &handler)?.ok_or_else(|| Error::Project(format!("The method {class}::{handler}() does not exist.")))?;
+    let method = project.start_method(class)?.ok_or_else(|| Error::Project(format!("The method {class}::{handler}() does not exist.")))?;
     if is_dynamic_start(&method) {
         return Ok(options.arguments.clone());
     }
@@ -2471,9 +2573,13 @@ pub(crate) fn workflow_arguments(project: &Project, class: &str, options: &Model
         }
         return Ok(options.arguments.clone());
     }
-    let types = Types::new(project, options);
     let mut values = vec![];
+    let is_audit = engine == Engine::Model && options.alternatives == Some(Alternatives::Types);
     for parameter in method.parameters.iter().take_while(|parameter| !parameter.variadic) {
+        let given = argument_value(project, types, &parameter.name, parameter.hint.as_ref(), engine == Engine::Run, &mut HashSet::new())?;
+        if is_audit && given.is_none() {
+            break;
+        }
         let value = match &parameter.default {
             Some(default) => match &default.node {
                 Node::New { .. } => break,
@@ -2492,31 +2598,37 @@ pub(crate) fn workflow_arguments(project: &Project, class: &str, options: &Model
                     value => value,
                 },
             },
-            None => match argument_value(project, &types, &parameter.name, parameter.hint.as_ref(), &mut HashSet::new())? {
+            None => match given {
                 Some(value) => value,
                 None => break,
             },
         };
         values.push(value);
     }
-    if engine == Engine::Model && options.alternatives == Some(Alternatives::Types) {
-        return start_variants(project, class, &method, &types, values, !options.small_world);
+    if is_audit {
+        return start_variants(class, &method, types, values, options.breadth);
     }
     Ok(Arguments::List(values))
 }
 
-fn start_variants(project: &Project, class: &str, method: &Function, types: &Types, values: Vec<Value>, wide: bool) -> Result<Arguments> {
+fn start_variants(class: &str, method: &Function, types: &Types, values: Vec<Value>, breadth: Breadth) -> Result<Arguments> {
+    let project = types.project;
     let constants = compared_constants(project, class, &[])?;
     let mut tuples = IndexMap::new();
     for (index, parameter) in method.parameters.iter().enumerate().take(values.len()) {
         let kind = types.declared(parameter.hint.as_ref())?;
         let added = match (kind.kind, kind.class.as_deref()) {
-            (Kind::Enum, Some(enumeration)) if wide => largest_cases(project.cases(enumeration)?).iter().map(|case| json!({"name": case["name"]})).collect(),
-            (Kind::Array, _) if wide => vec![Value::Array(vec![element(project, &parameter.name, &kind)])],
-            (Kind::Int, _) if wide => alternatives(project, &parameter.name, &kind, wide)?,
-            (Kind::Object, Some(object)) if wide && project.is_own(object) && values[index].is_object() => {
-                let start = &values[index];
-                [enum_fields(project, types, object, start)?, int_fields(project, types, object, start)?, array_fields(project, types, object, start)?].concat()
+            (Kind::Enum, Some(enumeration)) if breadth.is_wide() => {
+                largest_cases(project.cases(enumeration)?).iter().map(|case| json!({"name": case["name"]})).collect()
+            }
+            (Kind::Array, _) if breadth.is_wide() => vec![elements(project, &parameter.name, &kind, breadth)?],
+            (Kind::Int, _) if breadth.is_wide() => alternatives(project, &parameter.name, &kind, breadth)?,
+            (Kind::Object, Some(object)) if breadth.is_wide() && project.is_own(object) => match object_default(project, object, false)? {
+                Some(base) => object_values(types, object, base, &types.reads.vary(project, object)?, breadth)?,
+                None => vec![],
+            },
+            (Kind::Bool | Kind::String, _) if breadth.is_wide() && (kind.nullable || kind.kind == Kind::Bool) => {
+                alternatives(project, &parameter.name, &kind, breadth)?
             }
             _ => vec![],
         };
@@ -2536,72 +2648,7 @@ fn start_variants(project: &Project, class: &str, method: &Function, types: &Typ
     Ok(Arguments::Named(tuples))
 }
 
-fn enum_fields(project: &Project, types: &Types, class: &str, value: &Value) -> Result<Vec<Value>> {
-    let mut variants = vec![];
-    for property in public_enums(project, types, class)? {
-        for case in largest_cases(project.cases(&property.1)?) {
-            let mut changed = value.clone();
-            changed[&property.0] = json!({"name": case["name"]});
-            variants.push(changed);
-        }
-    }
-
-    Ok(variants)
-}
-
-fn int_fields(project: &Project, types: &Types, class: &str, value: &Value) -> Result<Vec<Value>> {
-    let mut variants = vec![];
-    for property in project.properties(class)?.into_iter().filter(|property| property.is_public) {
-        let kind = types.declared(property.hint.as_ref())?;
-        if kind.kind != Kind::Int {
-            continue;
-        }
-        for alternative in alternatives(project, &property.name, &kind, true)? {
-            if value[&property.name] != alternative {
-                let mut changed = value.clone();
-                changed[&property.name] = alternative;
-                variants.push(changed);
-            }
-        }
-    }
-
-    Ok(variants)
-}
-
-fn array_properties(project: &Project, class: &str, wide: bool) -> Result<Vec<String>> {
-    let value = object_default(project, class)?.filter(|_| wide).unwrap_or_default();
-
-    Ok(project.properties(class)?.into_iter().map(|property| property.name).filter(|name| value[name] == json!([])).collect())
-}
-
-fn array_fields(project: &Project, types: &Types, class: &str, value: &Value) -> Result<Vec<Value>> {
-    let mut variants = vec![];
-    for property in project.properties(class)?.into_iter().filter(|property| property.is_public && value[&property.name] == json!([])) {
-        let list = property.doc.as_ref().map_or_else(|| Ok(Type::list(None)), |doc| types.documented_list(doc))?;
-        let mut changed = value.clone();
-        changed[&property.name] = json!([element(project, &property.name, &list)]);
-        variants.push(changed);
-    }
-
-    Ok(variants)
-}
-
 const ARRAY_INPUT: &str = "other elements of an array input";
-
-fn fixed_properties(project: &Project, types: &Types, class: &str, varied_enums: bool, wide: bool) -> Result<bool> {
-    let varied_arrays = array_properties(project, class, wide)?;
-    for property in project.properties(class)?.into_iter().filter(|property| property.is_public && !varied_arrays.contains(&property.name)) {
-        let kind = types.declared(property.hint.as_ref())?;
-        if (varied_enums && kind.kind == Kind::Enum) || (wide && kind.kind == Kind::Int) {
-            continue;
-        }
-        if alternatives(project, &property.name, &kind, true).is_ok_and(|values| values.len() > 1) {
-            return Ok(true);
-        }
-    }
-
-    Ok(false)
-}
 
 fn public_enums(project: &Project, types: &Types, class: &str) -> Result<Vec<(String, String)>> {
     let mut enums = vec![];
@@ -2622,9 +2669,17 @@ fn is_float(hint: Option<&Hint>) -> bool {
     }
 }
 
-fn argument_value(project: &Project, types: &Types, name: &str, hint: Option<&Hint>, active: &mut HashSet<String>) -> Result<Option<Value>> {
+pub(crate) fn argument_value(
+    project: &Project,
+    types: &Types,
+    name: &str,
+    hint: Option<&Hint>,
+    takes_null: bool,
+    active: &mut HashSet<String>,
+) -> Result<Option<Value>> {
     let class = match hint {
-        Some(Hint::Nullable(_)) => return Ok(Some(Value::Null)),
+        Some(Hint::Nullable(_)) if takes_null => return Ok(Some(Value::Null)),
+        Some(Hint::Nullable(inner)) => return Ok(argument_value(project, types, name, Some(inner), takes_null, active)?.map(|_| Value::Null)),
         Some(Hint::Name(kind)) if kind == "float" => return Ok(Some(1.0.into())),
         Some(Hint::Name(kind)) if kind == "false" => return Ok(Some(false.into())),
         Some(Hint::Name(class)) => class,
@@ -2647,10 +2702,13 @@ fn argument_value(project: &Project, types: &Types, name: &str, hint: Option<&Hi
     }
     let mut fields = serde_json::Map::new();
     for property in project.properties(class)?.into_iter().filter(|property| property.is_public) {
+        if !takes_null && !has_element(types, &property)? {
+            return Ok(None);
+        }
         let value = match property.default {
             Some(default) if types.is_unknown_constant(&default, class) => continue,
             Some(default) => project.evaluate(&default, class)?,
-            None => match argument_value(project, types, &property.name, property.hint.as_ref(), active)? {
+            None => match argument_value(project, types, &property.name, property.hint.as_ref(), takes_null, active)? {
                 Some(value) => value,
                 None => return Ok(None),
             },
@@ -2661,16 +2719,55 @@ fn argument_value(project: &Project, types: &Types, name: &str, hint: Option<&Hi
     Ok(Some(fields.into()))
 }
 
-fn errors<'a>(options: &ModelOptions, names: impl Iterator<Item = &'a String>) -> Vec<(String, String)> {
-    let failure = |message: &String| format!("Throwable(\"ApplicationFailure\", {}, Null)", tla::string(message));
-    let failures = names.filter_map(|name| options.operation(&options.failures, name).map(|messages| (name, messages)));
+fn errors<'a>(project: &Project, options: &ModelOptions, compiler: &mut Compiler, names: impl Iterator<Item = &'a String>) -> Result<Vec<(String, String)>> {
+    compiler.questions.ask_of_catches(compiler.caught.values());
+    let mut result = vec![];
+    for name in names {
+        let Some(failures) = options.operation(&options.failures, name) else { continue };
+        let calls = compiler.limits.get(name).cloned().unwrap_or_else(|| vec![Limits::default()]);
+        let mut worlds = vec![vec![]; calls.len()];
+        for given in failures {
+            for (index, limits) in calls.iter().enumerate() {
+                worlds[index].push(compiler.questions.worlds(given, limits, &|class, target| project.is_a(class, target))?);
+            }
+            if worlds.iter().all(|worlds| worlds.last().is_some_and(Vec::is_empty)) {
+                return Err(Error::Project(failures::impossible(name, given, &calls)));
+            }
+        }
+        for (index, worlds) in worlds.iter().enumerate() {
+            result.push((call_of(name, &calls, index), tla::set(worlds.concat())));
+        }
+    }
 
-    failures.map(|(name, messages)| (format!("name = {}", tla::string(name)), tla::set(messages.iter().map(failure)))).collect()
+    Ok(result)
+}
+
+fn lost_errors(project: &Project, options: &ModelOptions, compiler: &Compiler) -> Result<Vec<(String, String)>> {
+    let mut result = vec![];
+    for (name, calls) in compiler.limits.iter().filter(|_| options.lost_attempts > 0) {
+        for (index, limits) in calls.iter().enumerate().filter(|(_, limits)| limits.operation == limits::Operation::Activity) {
+            let worlds = compiler.questions.lost_worlds(limits, &|class, target| project.is_a(class, target))?;
+            result.push((call_of(name, calls, index), tla::set(worlds)));
+        }
+    }
+
+    Ok(result)
+}
+
+fn call_of(name: &str, calls: &[Limits], index: usize) -> String {
+    let limits = if calls.len() > 1 { format!(" /\\ limits = {index}") } else { String::new() };
+
+    format!("name = {}{limits}", tla::string(name))
+}
+
+fn throwables<'a>(compiler: &'a Compiler) -> IndexMap<&'a str, &'a str> {
+    let failures = failures::CLASSES.iter().map(|class| (short_name(class), *class));
+
+    compiler.throwables.iter().map(|(name, class)| (name.as_str(), class.as_str())).chain(failures).collect()
 }
 
 fn subclasses(project: &Project, compiler: &Compiler) -> Result<Vec<String>> {
-    let failures = FAILURES.iter().map(|class| (short_name(class), *class));
-    let classes: IndexMap<&str, &str> = compiler.throwables.iter().map(|(name, class)| (name.as_str(), class.as_str())).chain(failures).collect();
+    let classes = throwables(compiler);
     let mut result = vec![];
     let errors = ("PhpErrors".to_string(), "Error".to_string());
     for (name, caught) in compiler.caught.iter().chain([(&errors.0, &errors.1)]) {
@@ -2801,7 +2898,9 @@ mod tests {
         assert_eq!(
             positions("App\\ParentWorkflow", json!({ "arguments": ["Ann"], "results": { "Child": ["Ann: go"] } })),
             json!({
+                "PhpError BadMethodCallException: The given stub class \"App\\ChildWorkflow\" does not contain a workflow or signal method named \"run\"": ["workflows/ParentWorkflow.php:18"],
                 "ExecuteChildWorkflow Child": ["workflows/ParentWorkflow.php:18"],
+                "PhpError BadMethodCallException: The given stub class \"App\\ChildWorkflow\" does not contain a workflow method named \"unblock\"": ["workflows/ParentWorkflow.php:19"],
                 "SignalExternalWorkflow unblock": ["workflows/ParentWorkflow.php:19"],
                 "CompleteWorkflow ": ["workflows/ParentWorkflow.php:21"]
             })

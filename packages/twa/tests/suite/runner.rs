@@ -397,6 +397,15 @@ fn signal_needs_one_argument() {
 }
 
 #[test]
+fn registered_signal_needs_one_argument() {
+    check_error(
+        "registered-signal-required",
+        "\\Temporal\\Twa\\World::of(\\App\\Messages\\RegisteredSignalWorkflow::class)\n->withSignals('addName')",
+        "5 calls withSignals() with too few arguments for the handler of addName. The handler needs 1 argument",
+    );
+}
+
+#[test]
 fn update_needs_two_arguments() {
     check_error(
         "update-required",
@@ -437,8 +446,24 @@ fn failures_need_strings() {
     check_error(
         "failure-string",
         "\\Temporal\\Twa\\World::of(\\App\\SignalWorkflow::class)->withFailures('send', 1)",
-        "4 calls withFailures() with an invalid failure. Use a string for each failure",
+        "4 calls withFailures() with an invalid failure. Use a message or an array with the keys class, message, type or nonRetryable for each failure",
     );
+}
+
+#[test]
+fn failure_with_a_class() {
+    let directory = temporary("failure-class");
+    let path = directory.join("GivenKindTest.php");
+    let world =
+        "\\Temporal\\Twa\\World::of(\\App\\Failures\\GivenKindWorkflow::class)->withResults('pay', 'done')->withFailures('pay', ['class' => 'TimeoutFailure'])";
+    let rule = "assertReachable(\\Temporal\\Twa\\Run::result()->equals('timeout 1'))";
+    std::fs::write(&path, format!("<?php\nnamespace Review;\nclass GivenKindTest {{ function testTimeout() {{\n{world}->{rule};\n}} }}")).unwrap();
+    let (code, stdout) = runner(&[], &path, &directory.join("output"));
+    std::fs::remove_dir_all(&directory).unwrap();
+    let report: Value = serde_json::from_str(&stdout).unwrap();
+
+    assert_eq!(code, Some(0), "{report}");
+    assert_eq!(report["tests"][0]["passed"], json!(true));
 }
 
 #[test]

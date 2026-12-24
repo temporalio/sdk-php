@@ -95,6 +95,19 @@ fn run_ends_with_an_open_activity() {
 }
 
 #[test]
+fn forgotten_timer_is_a_finding_of_lint_and_not_an_open_operation() {
+    let class = "App\\Lint\\ForgottenTimerWorkflow";
+    let outcomes = standard(class, json!({}));
+    let findings = twa::lint(&project(), class).unwrap();
+
+    assert_eq!(verdicts(&outcomes)[2], ("StandardNoOpenOperationAtTheEnd", Verdict::Holds, true, None));
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].construct, "Workflow::timer()");
+    assert_eq!(findings[0].reason, "dropped promise");
+    assert_eq!(findings[0].line, 18);
+}
+
+#[test]
 fn run_stops_with_a_php_error() {
     let outcomes = standard("App\\Semantics\\PhpErrorWorkflow", json!({}));
 

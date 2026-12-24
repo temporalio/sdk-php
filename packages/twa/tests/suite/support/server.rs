@@ -13,8 +13,9 @@ const WORKFLOW_ID: &str = "model";
 const TIMEOUT: Duration = Duration::from_secs(300);
 const PORTS_BELOW_THE_EPHEMERAL_RANGE: std::ops::Range<u32> = 20000..30000;
 const PORTS_PER_PROCESS: u32 = 16;
-const TEMPORAL_STARTS: u32 = 2;
+const TEMPORAL_STARTS: u32 = 3;
 const ADDRESS_IN_USE: &str = "address already in use";
+const OWN_SERVER_LISTENS: &str = "Temporal Server:";
 const LOG_LINES: usize = 20;
 
 static NEXT_PORT: AtomicU32 = AtomicU32::new(0);
@@ -42,7 +43,7 @@ impl Server {
             let [port, http, metrics] = ports.each_ref().map(String::as_str);
             let arguments = ["server", "start-dev", "--headless", "--log-level", "error", "--port", port, "--http-port", http, "--metrics-port", metrics];
             server.spawn("temporal", Command::new(binary("temporal")).args(arguments));
-            match server.wait(|server| server.temporal(&["operator", "cluster", "health"]) == Ok("SERVING".into())) {
+            match server.wait(|server| server.printed(OWN_SERVER_LISTENS) && server.temporal(&["operator", "cluster", "health"]) == Ok("SERVING".into())) {
                 Ok(()) => break,
                 Err(ended) if start < TEMPORAL_STARTS && ended.contains(ADDRESS_IN_USE) => {
                     let _ = server.processes.pop().map(|mut process| process.child.wait());
@@ -61,7 +62,7 @@ impl Server {
     fn config(&self, class: &str) -> String {
         json!({
             "version": "3",
-            "rpc": { "listen": format!("tcp://127.0.0.1:{}", free_port()) },
+            "rpc": { "listen": format!("unix://{}", self.directory.join("rr.sock").display()) },
             "server": {
                 "command": "php recorder.php",
                 "env": { "MODEL_WORKFLOW": class, "MODEL_TRACE": self.trace_file() },
@@ -110,6 +111,10 @@ impl Server {
             let last = lines[lines.len().saturating_sub(LOG_LINES)..].join("\n");
             Some(format!("{} ended with the status {}:\n{last}", process.name, unsafe { info.si_status() }))
         })
+    }
+
+    fn printed(&self, text: &str) -> bool {
+        self.processes.iter().any(|process| std::fs::read_to_string(&process.log).unwrap_or_default().contains(text))
     }
 
     fn temporal(&self, arguments: &[&str]) -> Result<String, String> {

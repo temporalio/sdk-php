@@ -12,6 +12,7 @@ use Temporal\Exception\Failure\ApplicationFailure;
 use Temporal\Exception\Failure\ChildWorkflowFailure;
 use Temporal\Exception\Failure\FailureConverter;
 use Temporal\Exception\Failure\TemporalFailure;
+use Temporal\Workflow\ParentClosePolicy;
 
 final class FrameReader
 {
@@ -117,6 +118,7 @@ final class FrameReader
                 'args' => $values,
                 'wait' => $options['options']['WaitForCancellation'] ?? false,
                 ...self::identity('workflowId', \preg_replace(self::GENERATED_WORKFLOW_ID, '', $options['options']['WorkflowID'] ?? '')),
+                ...($options['options']['ParentClosePolicy'] ?? null) === ParentClosePolicy::POLICY_ABANDON ? ['abandoned' => true] : [],
             ],
             'ExecuteNexusOperation' => [
                 'name' => $options['operation'],

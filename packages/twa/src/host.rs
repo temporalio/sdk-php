@@ -2,6 +2,7 @@ use crate::children;
 use crate::error::{Error, INSTALL_PHP, Result};
 use crate::model::CommandName;
 use crate::options::{Arguments, Flags};
+use crate::process_exit;
 use crate::rules::{Call, label};
 use indexmap::IndexMap;
 use serde::Deserialize;
@@ -41,6 +42,7 @@ pub struct Operation {
     pub name: String,
     pub args: Value,
     pub wait: bool,
+    pub abandoned: bool,
     pub cancellation: String,
     pub status: String,
     pub cancelled: bool,
@@ -104,6 +106,16 @@ pub struct Host {
 }
 
 impl State {
+    pub(crate) fn has_started_child(&self, child: u64) -> bool {
+        self.operations.values().any(|start| start.kind == "childStart" && start.status == "completed" && start.args == json!([child]))
+    }
+
+    pub(crate) fn is_left_open(&self, id: u64) -> bool {
+        let operation = &self.operations[&id];
+
+        operation.status == OPEN && operation.kind != "timer" && !(operation.abandoned && self.has_started_child(id))
+    }
+
     fn new(workflow: Value) -> Self {
         Self {
             status: "new".into(),
@@ -311,7 +323,11 @@ impl Host {
 
     fn flush(&mut self, messages: Vec<Value>, frames: &mut Vec<Value>, pipeline: &mut VecDeque<Value>) -> Result<()> {
         self.write(&json!({ "messages": messages, "replay": self.replay.is_some(), "newTask": frames.is_empty() }))?;
-        let mut report: Report = serde_json::from_value(self.read()?).map_err(incorrect)?;
+        let line = self.read()?;
+        if line.is_array() {
+            return Err(process_exit::stopped());
+        }
+        let mut report: Report = serde_json::from_value(line).map_err(incorrect)?;
         if let Some(values) = &mut self.replay {
             for command in report.commands.iter_mut().filter(|c| c["command"] == "SideEffect") {
                 command["value"] = values.pop_front().ok_or_else(|| Error::Project("The replay has more side effects than the original task.".into()))?;
@@ -404,6 +420,7 @@ impl Host {
             name: command["name"].as_str().unwrap_or_default().into(),
             args: if args.is_null() { json!([]) } else { args.clone() },
             wait: command["wait"] == json!(true),
+            abandoned: command["abandoned"] == json!(true),
             cancellation: command["cancellation"].as_str().unwrap_or_default().into(),
             status: OPEN.into(),
             cancelled: false,
@@ -522,7 +539,10 @@ impl Host {
             }
             Err(RecvTimeoutError::Disconnected) => {
                 let errors = std::fs::read_to_string(self.directory.join(ERRORS)).unwrap_or_default();
-                Err(Error::Project(format!("The worker stops: {}", errors.trim())))
+                match errors.trim() {
+                    "" => Err(process_exit::stopped()),
+                    errors => Err(Error::Project(format!("The worker stops: {errors}"))),
+                }
             }
         }
     }

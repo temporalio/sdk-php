@@ -103,7 +103,11 @@ fn cancelled_activity_can_execute() {
 
 #[test]
 fn failure_of_a_local_activity_has_no_wrapper() {
-    ends("LocalFailureWorkflow", json!({ "failures": { "LabLocal.fail": ["down"] } }), json!(["ApplicationFailure", "LabLocal.fail"]));
+    ends(
+        "LocalFailureWorkflow",
+        json!({ "failures": { "LabLocal.fail": [{ "class": "ApplicationFailure", "message": "down" }] } }),
+        json!(["ApplicationFailure", "LabLocal.fail"]),
+    );
 }
 
 #[test]

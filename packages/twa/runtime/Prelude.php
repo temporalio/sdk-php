@@ -191,4 +191,16 @@ final class Prelude
     {
         return self::uasort($items, static fn(int $item, int $other): int => $other <=> $item);
     }
+
+    public static function array_splice(array $items, int $offset, ?int $length = null, array $replacement = []): array
+    {
+        $size = count($items);
+        $start = $offset < 0 ? max(0, $size + $offset) : min($size, $offset);
+        $end = $size;
+        if ($length !== null) {
+            $end = $length < 0 ? max($start, $size + $length) : min($size, $start + $length);
+        }
+
+        return array_merge(array_slice($items, 0, $start), array_values($replacement), array_slice($items, $end));
+    }
 }
