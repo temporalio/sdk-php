@@ -8,7 +8,7 @@ The tool is a Rust program. It reads the PHP code with the [mago](https://github
 converts the workflow to a TLA+ model and gives the model to the
 [everystate](https://github.com/mattzcarey/everystate) model checker.
 
-The tool does not need a Temporal server, a worker or a history. The default engine executes no code of the project.
+The tool does not need a Temporal server, a worker, a history or PHP. It executes no code of the project.
 
 ## What it finds
 
@@ -40,9 +40,7 @@ The tool does not need a Temporal server, a worker or a history. The default eng
 
 4. Run `composer install` in your project. The tool reads the sources of the packages in `vendor`.
 
-`replay` and the run engine also need PHP 8.2 or later and `temporal/sdk` 2.22 or later in the project. The other
-commands do not load the SDK of the project. The model has the semantics of `temporal/sdk` 2.22. For a workflow with
-Nexus operations, the two need a version of `temporal/sdk` with the Nexus API. Version 2.22 does not have it.
+The tool does not load the SDK of the project. The model has the semantics of `temporal/sdk` 2.22.
 
 ## Start with your project
 
@@ -60,7 +58,7 @@ Then work on the report from top to bottom, as the next section tells.
 A class in the report of `audit` looks like this:
 
 ```text
-Example\Pending   src/Pending.php   engine: model
+Example\Pending   src/Pending.php
   World: start(); send returns 0 or 1 or fails
   Not covered: other int values
   finding: Workflow code uses time() (wall clock) in src/Pending.php:18.
@@ -112,7 +110,6 @@ problem in the code, 2 for an error, 3 for an undetermined check. [docs/usage.md
 | You write a workflow | `lint`, then `check --text` | Correct each finding and each violation |
 | A check needs special results, failures or signals | `check --text` with `options.json` | Describe the world: [docs/usage.md](docs/usage.md) |
 | The workflow has a rule of the business, for example "a failed deposit returns the money" | `test --text` | Write the rule as a method of a PHP class: [docs/rule-files.md](docs/rule-files.md) |
-| You do not believe a violation | `replay --check <name>` | Run the trace in the real PHP SDK |
 | You open a pull request | `audit` and `test` in CI | Stop the merge for exit code 1 or 2 |
 | You release a version | `snapshot` | Keep the file with the release |
 | You change a workflow that has open runs | `compatible` | Use `Workflow::getVersion()` for each difference |
@@ -166,7 +163,7 @@ says that the world does not list a failure or a signal, add it to `options.json
 | Message | What to do |
 |---|---|
 | `Run composer install ...` | The source of a package is absent. Install the dependencies of the project |
-| `To check this code, give the option "engine": "run".` | Put `{"engine": "run"}` into `options.json` and use `check`. This engine executes the code of the project |
+| `Unsupported ... in <file>:<line>.` | The converter does not know the construct on this line. The message says what to write in its place when the tool knows a replacement |
 | `Give the option "results" ...` | The tool does not know what an activity returns. Declare its return type, or give the values in `results` |
 | `The check stopped at the time limit ...` | Give a larger `seconds`, or a smaller world |
 | `The class ... does not exist` | Put the class name in single quotes, so that the shell keeps the backslashes |
@@ -197,7 +194,7 @@ when a check is undetermined or possible. [docs/usage.md](docs/usage.md#exit-cod
    ```
 
    ```text
-   App\TripBookingWorkflow   engine: model
+   App\TripBookingWorkflow
      holds         StandardCanFinish
      holds         StandardFinishes
      holds         StandardNoOpenOperationAtTheEnd
@@ -240,7 +237,7 @@ when a check is undetermined or possible. [docs/usage.md](docs/usage.md#exit-cod
    ```
 
    ```text
-   App\TripBookingWorkflow   engine: model
+   App\TripBookingWorkflow
      holds         StandardCanFinish
      holds         StandardFinishes
      holds         StandardNoOpenOperationAtTheEnd
@@ -280,65 +277,26 @@ when a check is undetermined or possible. [docs/usage.md](docs/usage.md#exit-cod
    ```
 
    ```text
-   App\TripBookingWorkflow   engine: model
+   App\TripBookingWorkflow
      holds         CompensatesTheCar
 
    1 checks: 1 hold, 0 violated, 0 undetermined, 0 vacuous, 0 errors
    ```
 
-5. Replay a trace in the real PHP SDK worker. A rule that a run breaks has a trace. This rule says that the trip never
-   fails. `check` without `--text` writes the outcomes as JSON, and `replay --check` takes the outcome of one check.
-   `replay` executes the workflow code of the project.
-
-   ```json fails.json
-   {
-       "failures": { "bookFlight": ["full"] },
-       "rules": { "NeverFails": { "never": { "status": "failed" } } }
-   }
-   ```
-
-   ```bash
-   twa check tests/php 'App\TripBookingWorkflow' target/trip fails.json > out.json
-   twa replay --check NeverFails tests/php 'App\TripBookingWorkflow' out.json fails.json
-   ```
-
-   ```text
-   App\TripBookingWorkflow   replay
-         1. start("name")
-            -> ExecuteActivity reserveCar("name")
-            state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-         2. the result "reserveCar" of reserveCar
-            -> ExecuteActivity bookHotel("name")
-            state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-         3. the result "bookHotel" of bookHotel
-            -> ExecuteActivity bookFlight("name")
-            state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-         4. the failure "full" of bookFlight
-            -> ExecuteActivity cancelCar("reserveCar", "name")
-            -> ExecuteActivity cancelHotel("bookHotel", "name")
-            state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-         5. the result null of cancelCar
-            state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-         6. the result null of cancelHotel
-            -> the workflow fails: full
-            state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-   status: failed
-   ```
-
-6. Check each workflow class of a project with one command. The tool makes a world for each class. This project of
+5. Check each workflow class of a project with one command. The tool makes a world for each class. This project of
    three classes has one class without a problem, one class with a finding and a violation, and one class that the
-   model engine refuses. The command exits with 1.
+   converter refuses. The command exits with 1.
 
    ```bash
    twa audit --text tests/php/audit target/audit
    ```
 
    ```text
-   Example\Clean   src/Clean.php   engine: model
+   Example\Clean   src/Clean.php
      World: start()
      Not covered: nothing
      5 checks hold
-   Example\Pending   src/Pending.php   engine: model
+   Example\Pending   src/Pending.php
      World: start(); send returns 0 or 1 or fails
      Not covered: other int values
      finding: Workflow code uses time() (wall clock) in src/Pending.php:18.
@@ -349,13 +307,13 @@ when a check is undetermined or possible. [docs/usage.md](docs/usage.md#exit-cod
             -> ExecuteActivity send() at src/Pending.php:24
             -> the workflow returns 1 at src/Pending.php:26
      5 checks hold
-   Example\Refused   src/Refused.php   engine: model
-     refused: Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18. To check this code, give the option "engine": "run".
+   Example\Refused   src/Refused.php
+     refused: Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18.
 
    3 classes: 2 checked, 1 refused, 2 findings, 1 violated, 0 undetermined
    ```
 
-7. Keep the rules in the project. A rule file is a PHP class with one method for each rule. The tool reads it and does
+6. Keep the rules in the project. A rule file is a PHP class with one method for each rule. The tool reads it and does
    not execute it.
 
    ```bash
@@ -378,26 +336,18 @@ when a check is undetermined or possible. [docs/usage.md](docs/usage.md#exit-cod
 | `check` | Check one workflow class against the standard checks and your rules | [docs/usage.md](docs/usage.md), [docs/rules.md](docs/rules.md) |
 | `test` | Run the rule files of a project | [docs/rule-files.md](docs/rule-files.md) |
 | `audit` | Check each workflow class of a project | [docs/audit.md](docs/audit.md) |
-| `replay` | Show the trace of one outcome again, step by step | [docs/engines.md](docs/engines.md) |
 | `snapshot`, `compatible` | Compare the commands of two versions of a workflow | [docs/compatibility.md](docs/compatibility.md) |
 | `conform` | Compare a real history with the model | [docs/history.md](docs/history.md) |
 | `mago-worker` | Show the findings of `lint` in Mago | [docs/determinism.md](docs/determinism.md) |
-
-## Engines
-
-- The model engine is the default. It executes no code of the project. It converts the PHP code and refuses a
-  construct that it does not know. The refusal names the file, the line and what to do.
-- The run engine executes the workflow code with the real SDK in a PHP process. It runs only when you give the option
-  `"engine": "run"`, or the flag `--run` of `test`. Use it only for code that you trust.
-
-[docs/engines.md](docs/engines.md) describes both engines and the differences between them.
 
 ## Limits
 
 - The tool uses at most 1024 MB of memory, the tool process and its model checker processes together. The option
   `memory` changes the budget.
 - The model has only integers from -2147483647 to 2147483647 and no floats.
-- The model engine takes a float as an unknown value and refuses conditions on the wall clock.
+- The converter refuses a construct that it does not know. The refusal names the file and the line, see
+  [Refusals](docs/usage.md#refusals).
+- The model takes a float as an unknown value and refuses conditions on the wall clock.
 - A verdict is true for the world that the options describe. A failure, a signal or an argument that the world does
   not hold is not examined.
 

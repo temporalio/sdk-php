@@ -4,7 +4,7 @@ use crate::tla;
 use indexmap::{IndexMap, IndexSet};
 
 pub const SUBCLASSES_NAMED: &str = "SubclassesNamed";
-const NO_CLASS: &str = r#"Assert(FALSE, "The model does not know the class name in instanceof. To check this code, give the option \"engine\": \"run\".")"#;
+const NO_CLASS: &str = r#"Assert(FALSE, "The model does not know the class name in instanceof.")"#;
 
 pub fn subclasses_named(project: &Project, throwables: &IndexMap<&str, &str>, module: &[String]) -> Result<String> {
     let mut cases = vec![];

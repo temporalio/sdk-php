@@ -25,8 +25,7 @@ fn callback_of_a_cancel_that_throws() {
         report["message"],
         concat!(
             "The first argument of Assert evaluated to FALSE; the second argument was:\n",
-            "\"A callback of onCancel() throws an exception. The model does not know which code gets this exception. ",
-            r#"To check this code, give the option \"engine\": \"run\".""#,
+            "\"A callback of onCancel() throws an exception. The model does not know which code gets this exception.\"",
         )
     );
 }

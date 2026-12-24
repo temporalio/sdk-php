@@ -54,6 +54,7 @@ pub struct Constant {
     pub hint: Option<Hint>,
     pub value: Option<Expr>,
     pub is_case: bool,
+    pub is_private: bool,
 }
 
 #[derive(Clone, Debug)]

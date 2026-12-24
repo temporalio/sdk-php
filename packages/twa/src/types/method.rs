@@ -8,7 +8,9 @@ use crate::api::objects::{self, Receiver};
 use crate::api::{self};
 use crate::ast::{Argument, At, Expr, Node};
 use crate::error::{Error, INSTALL_SDK, Result};
-use crate::project::{is_built_in, is_php_class, is_php_data};
+use crate::operation_names::{self, Names, SOME_OPERATION};
+use crate::php::{is_php_class, is_php_data};
+use crate::project::is_built_in;
 use crate::receiver::Member;
 use std::rc::Rc;
 
@@ -102,6 +104,24 @@ impl<'a> Types<'a> {
         }
 
         Ok(operation(&name, self.refined(&name, method.result.as_ref())?))
+    }
+
+    pub(crate) fn child_result(&self, workflow: &str, stub: &Expr, arguments: &[Argument], position: usize, environment: &Rc<Environment>) -> Result<Type> {
+        if workflow == SOME_OPERATION {
+            return self.result_of_each(&operation_names::of_child(self, stub, environment), arguments, position, environment);
+        }
+
+        self.named_result(workflow, arguments, position, environment)
+    }
+
+    pub(super) fn result_of_each(&self, names: &Names, arguments: &[Argument], position: usize, environment: &Rc<Environment>) -> Result<Type> {
+        names.all().try_fold(Kind::Never.into(), |result: Type, name| Ok(result.join(self.named_result(name, arguments, position, environment)?)))
+    }
+
+    pub(crate) fn child_type(&self, name: &Expr, environment: &Rc<Environment>) -> Result<String> {
+        let names = operation_names::of(self, name, environment)?;
+
+        Ok(names.constant().unwrap_or(SOME_OPERATION).into())
     }
 
     pub(super) fn built(&self, builder: &Expr, result: Type, environment: &Rc<Environment>) -> Result<Type> {

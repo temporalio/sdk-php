@@ -1,9 +1,9 @@
 use super::files::walk;
-use super::php_functions::is_reference_parameter;
 use super::{Project, StaticWrite};
 use crate::ast::{Argument, At, Expr, Kind as StatementKind, Node, Statement};
 use crate::error::{Error, Result, read_file};
 use crate::parser;
+use crate::php::facts;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -99,7 +99,7 @@ impl Project {
                     Node::Assign(left, _) | Node::Compound(_, left, _) | Node::Increment { target: left, .. } => self.static_places(class, left, writes),
                     Node::Function { name, arguments, .. } => {
                         for (position, argument) in arguments.iter().enumerate() {
-                            if argument.name.is_some() || is_reference_parameter(name, position) {
+                            if argument.name.is_some() || facts(name).writes(position) {
                                 self.static_places(class, &argument.value, writes);
                             }
                         }

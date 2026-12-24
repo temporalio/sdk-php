@@ -44,9 +44,9 @@ fn await_result(types: &Types, call: &Call, environment: &Rc<Environment>) -> Re
 }
 
 fn await_with_timeout(compiler: &mut Compiler, call: &Call, _: &Type, frame: &Rc<Frame>) -> Result<String> {
-    let Some(interval) = call.first() else { return compiler.unknown_result(call.arguments, frame) };
-    let mut operation = compiler.interval(interval, frame)?;
-    operation.push(("closures", compiler.closures(&call.arguments[1..], frame)?));
+    let Some(interval) = call.first() else { return compiler.unknown_result(call, frame) };
+    let [seconds, milliseconds] = compiler.interval(interval, frame)?;
+    let closures = compiler.closures(&call.arguments[1..], frame)?;
 
-    compiler.call("awaitWithTimeout", operation, frame, call.at)
+    compiler.call("awaitWithTimeout", vec![("seconds", seconds), ("milliseconds", milliseconds), ("closures", closures)], frame, call.at)
 }

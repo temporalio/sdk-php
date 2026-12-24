@@ -361,6 +361,101 @@ fn static_call_on_self_in_a_trait() {
 }
 
 #[test]
+fn private_method_of_the_class_that_calls_it() {
+    check("App\\Semantics\\PrivateMethodWorkflow", json!({ "arguments": ["direct"] }), 2, 1);
+}
+
+#[test]
+fn private_static_method_with_self() {
+    check("App\\Semantics\\PrivateMethodWorkflow", json!({ "arguments": ["static"] }), 2, 1);
+}
+
+#[test]
+fn private_method_of_the_class_that_uses_a_trait() {
+    check("App\\Semantics\\PrivateMethodWorkflow", json!({ "arguments": ["trait"] }), 2, 1);
+}
+
+#[test]
+fn private_method_in_a_closure() {
+    check("App\\Semantics\\PrivateMethodWorkflow", json!({ "arguments": ["closure"] }), 2, 1);
+}
+
+#[test]
+fn private_method_as_a_callable() {
+    check("App\\Semantics\\PrivateMethodWorkflow", json!({ "arguments": ["callable"] }), 2, 1);
+}
+
+#[test]
+fn private_method_of_a_subclass() {
+    check("App\\Semantics\\PrivateMethodWorkflow", json!({ "arguments": ["own"] }), 2, 1);
+}
+
+#[test]
+fn private_constant_with_self() {
+    check("App\\Semantics\\PrivateConstantWorkflow", json!({}), 2, 1);
+}
+
+#[test]
+fn callable_of_a_parent_in_an_object() {
+    check("App\\Semantics\\NamedCallableWorkflow", json!({ "arguments": [true] }), 2, 1);
+}
+
+#[test]
+fn callable_of_a_parent_in_a_static_method() {
+    check("App\\Semantics\\NamedCallableWorkflow", json!({ "arguments": [false] }), 2, 1);
+}
+
+#[test]
+fn static_constant_as_the_name_of_an_activity() {
+    check("App\\Semantics\\StaticConstantWorkflow", json!({}), 3, 1);
+}
+
+#[test]
+fn static_constant_as_the_name_of_a_registered_signal() {
+    check("App\\Semantics\\StaticSignalWorkflow", json!({ "signals": { "child": [[7]] } }), 3, 1);
+}
+
+#[test]
+fn promoted_property_of_a_parent_constructor() {
+    check("App\\Semantics\\PromotedParentWorkflow", json!({}), 2, 1);
+}
+
+#[test]
+fn property_that_a_parent_method_gives_another_type() {
+    check("App\\Semantics\\RetypedParentWorkflow", json!({}), 2, 1);
+}
+
+#[test]
+fn array_that_another_class_writes_to_a_property() {
+    check("App\\Semantics\\OutsideArrayWorkflow", json!({}), 2, 1);
+}
+
+#[test]
+fn generator_in_the_first_branch() {
+    check("App\\Semantics\\GeneratorInBranchesWorkflow", json!({ "arguments": [true] }), 3, 1);
+}
+
+#[test]
+fn generator_in_the_second_branch() {
+    check("App\\Semantics\\GeneratorInBranchesWorkflow", json!({ "arguments": [false] }), 4, 1);
+}
+
+#[test]
+fn new_generator_in_a_used_variable() {
+    check("App\\Semantics\\RenewedGeneratorWorkflow", json!({}), 4, 1);
+}
+
+#[test]
+fn second_exception_in_nested_generators() {
+    check("App\\Semantics\\NestedFailureWorkflow", json!({ "failures": { "ship": ["Declined"] } }), 4, 2);
+}
+
+#[test]
+fn match_arms_that_are_not_bool() {
+    check("App\\Semantics\\MatchArmsWorkflow", json!({}), 2, 1);
+}
+
+#[test]
 fn method_name_in_another_case() {
     check("App\\Semantics\\MethodCaseWorkflow", json!({}), 2, 1);
 }

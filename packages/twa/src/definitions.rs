@@ -1,5 +1,5 @@
 use crate::ast::{Argument, Expr, Function, Kind as StatementKind, Node, Shape, Statement};
-use crate::project::is_reference_parameter;
+use crate::php::facts;
 use crate::types::{Environment, Kind, TIME_CLASSES, Types, VALUES, expressions, statements};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -263,9 +263,10 @@ impl Definitions<'_, '_> {
         };
         let project = self.types.project;
         let Some(class) = class.filter(|class| project.is_own(class)) else { return };
-        let Ok(Some(method)) = project.method(&class, name) else { return };
+        let hidden = project.private_method(&environment.scope, &class, name).unwrap_or_default();
+        let Some(method) = hidden.or_else(|| project.method(&class, name).unwrap_or_default()) else { return };
         self.called.insert(Rc::as_ptr(&method));
-        if self.seen.insert(format!("{class}::{name}")) {
+        if self.seen.insert(format!("{class} {}::{name}", method.scope)) {
             self.write(&method);
             let environment = self.types.call(&class, &method, arguments, environment).unwrap_or_else(|_| environment_of(&class, method.clone()));
             self.body(&method, &environment);
@@ -286,8 +287,7 @@ impl Definitions<'_, '_> {
         for class in classes.iter().copied().chain(self.callers.iter().map(String::as_str)) {
             for method in self.types.project.methods(class).unwrap_or_default() {
                 if self.types.project.is_own(class) && !result.iter().any(|known| Rc::ptr_eq(&known.function, &method)) {
-                    let scope = self.types.project.scope(class, &method).unwrap_or_else(|_| class.to_string());
-                    result.push(Environment::new(class, scope, method, HashMap::new(), None));
+                    result.push(Environment::new(class, method.scope.clone(), method, HashMap::new(), None));
                 }
             }
         }
@@ -354,7 +354,7 @@ impl Definitions<'_, '_> {
             }
             Node::Function { name, fallback, arguments } => {
                 let name = fallback.as_deref().unwrap_or(name);
-                arguments.iter().enumerate().any(|(position, argument)| is_reference_parameter(name, position) && place.is_base_of(&argument.value))
+                arguments.iter().enumerate().any(|(position, argument)| facts(name).writes(position) && place.is_base_of(&argument.value))
             }
             Node::Method { name, .. } | Node::StaticMethod { name, .. } | Node::MethodReference { name, .. }
                 if matches!(place, Place::Call(called) if called.eq_ignore_ascii_case(name)) =>

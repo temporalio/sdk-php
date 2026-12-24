@@ -44,7 +44,7 @@ fn trace_of_a_minimum_version_start_names_the_minimum_version() {
 
     assert_eq!(
         crate::report::report("Example\\Inputs\\Paced", &options, &outcomes),
-        "Example\\Inputs\\Paced   engine: model\n  holds         StandardStarts_tick\n      1. start() with the minimum version of each getVersion() call\n         -> ExecuteActivity tick() at src/Paced.php:22\n\n1 checks: 1 hold, 0 violated, 0 undetermined, 0 vacuous, 0 errors"
+        "Example\\Inputs\\Paced\n  holds         StandardStarts_tick\n      1. start() with the minimum version of each getVersion() call\n         -> ExecuteActivity tick() at src/Paced.php:22\n\n1 checks: 1 hold, 0 violated, 0 undetermined, 0 vacuous, 0 errors"
     );
 }
 

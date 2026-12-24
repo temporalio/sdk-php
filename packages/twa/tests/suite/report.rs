@@ -1,12 +1,22 @@
-use crate::support::project;
+use crate::support::{options, project};
 use serde_json::{Value, json};
 use std::process::Command;
+use twa::oracle::{Host, Source, replay};
 
 fn check(class: &str, settings: Value) -> String {
     let output = checked(class, settings);
 
     assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stderr));
     String::from_utf8(output.stdout).unwrap()
+}
+
+fn run_text(class: &str, settings: Value) -> String {
+    let project = twa::Project::open(&project()).unwrap();
+    let mut options = options(settings.clone());
+    let outcomes = crate::engines::checked(class, &settings, "run").unwrap();
+    options.arguments = outcomes[0].start_arguments(&project, class, &options).unwrap();
+
+    format!("{}\n", twa::report(class, &options, &outcomes))
 }
 
 fn checked(class: &str, settings: Value) -> std::process::Output {
@@ -28,7 +38,7 @@ fn failed_deposit() {
 
     assert_eq!(
         check("App\\MoneyTransferWorkflow", settings),
-        r#"App\MoneyTransferWorkflow   engine: model
+        r#"App\MoneyTransferWorkflow
   holds         Ends
   violated      NeverFails: The rule NeverFails is violated.
       In the last state of the trace: status = failed
@@ -53,7 +63,7 @@ fn loop_start() {
 
     assert_eq!(
         check("App\\ContinueAsNewWorkflow", settings),
-        r#"App\ContinueAsNewWorkflow   engine: model
+        r#"App\ContinueAsNewWorkflow
   violated      Fails: The rule Fails is violated.
       This part of the rule never becomes true: {"status":"failed"}
       In the last state of the trace: status = completed
@@ -71,13 +81,13 @@ fn loop_start() {
 #[test]
 fn run_engine_signal() {
     let settings = json!({
-        "engine": "run", "signals": { "exit": [[]] }, "maxMessages": 1,
+        "signals": { "exit": [[]] }, "maxMessages": 1,
         "rules": { "Waits": { "never": "finished" } }
     });
 
     assert_eq!(
-        check("App\\SignalWorkflow", settings),
-        r#"App\SignalWorkflow   engine: run
+        run_text("App\\SignalWorkflow", settings),
+        r#"App\SignalWorkflow
   violated      Waits: The rule Waits is violated.
       In the last state of the trace: finished = true
       1. start()
@@ -91,23 +101,17 @@ fn run_engine_signal() {
 
 #[test]
 fn generated_start_arguments() {
-    for engine in ["model", "run"] {
-        let settings = json!({ "engine": engine, "rules": { "Waits": { "never": "finished" } } });
-
-        assert_eq!(
-            check("App\\RequiredWorkflow", settings),
-            format!(
-                r#"App\RequiredWorkflow   engine: {engine}
+    let settings = json!({ "rules": { "Waits": { "never": "finished" } } });
+    let text = r#"App\RequiredWorkflow
   violated      Waits: The rule Waits is violated.
       In the last state of the trace: finished = true
       1. start("who", 1, true)
          -> the workflow returns ["who",1,true] at workflows/RequiredWorkflow.php:16
 
 1 checks: 0 hold, 1 violated, 0 undetermined, 0 vacuous, 0 errors
-"#
-            )
-        );
-    }
+"#;
+
+    assert_eq!([check("App\\RequiredWorkflow", settings.clone()), run_text("App\\RequiredWorkflow", settings)], [text, text]);
 }
 
 #[test]
@@ -116,7 +120,7 @@ fn failure_message_stays_on_one_line() {
 
     assert_eq!(
         check("App\\MessageWorkflow", settings),
-        r#"App\MessageWorkflow   engine: model
+        r#"App\MessageWorkflow
   violated      NeverFails: The rule NeverFails is violated.
       In the last state of the trace: status = failed
       1. start()
@@ -140,7 +144,7 @@ fn bound_names_max_operations() {
         (output.status.code(), String::from_utf8(output.stdout).unwrap()),
         (
             Some(3),
-            r#"App\RecordedEffectWorkflow   engine: model
+            r#"App\RecordedEffectWorkflow
   undetermined  Completes: The check Completes found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.
   undetermined  CompletesReaches: The rule Completes does not get to its goal before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.
       Within the bounds of this run, this part of the rule never becomes true: {"status":"completed"}
@@ -162,7 +166,7 @@ fn bound_qualifies_the_state_that_a_reachable_rule_does_not_reach() {
         (output.status.code(), String::from_utf8(output.stdout).unwrap()),
         (
             Some(3),
-            r#"App\MoneyTransferWorkflow   engine: model
+            r#"App\MoneyTransferWorkflow
   undetermined  Completes: The state of the rule Completes is not reachable before the bound maxOperations = 0 stopped a run. Give a larger maxOperations.
       Within the bounds of this run, this part of the rule never becomes true: {"status":"completed"}
 
@@ -182,7 +186,7 @@ fn waiting_run_names_the_events_that_the_options_do_not_allow() {
 
     assert_eq!(
         check("App\\MoneyBatchWorkflow", settings),
-        r#"App\MoneyBatchWorkflow   engine: model
+        r#"App\MoneyBatchWorkflow
   violated      Deposits: The rule Deposits is violated.
       This part of the rule never becomes true: {"started":"deposit"}
       In the last state of the trace: started(deposit) = false
@@ -203,7 +207,7 @@ fn cancel_names_the_cancelled_operation() {
 
     assert_eq!(
         check("App\\CancellationScopeWorkflow", settings),
-        r#"App\CancellationScopeWorkflow   engine: model
+        r#"App\CancellationScopeWorkflow
   violated      NeverDone: The rule NeverDone is violated.
       In the last state of the trace: finished = true
       1. start("Ann")
@@ -230,7 +234,7 @@ fn nexus_operation_starts_and_gets_a_cancel() {
 
     assert_eq!(
         check("App\\Nexus\\WaitCompletedWorkflow", settings),
-        r#"App\Nexus\WaitCompletedWorkflow   engine: model
+        r#"App\Nexus\WaitCompletedWorkflow
   violated      Ends: The rule Ends is violated.
       In the last state of the trace: status = completed, cancelled(greet) = true
       1. start()
@@ -253,17 +257,20 @@ fn failed_deposit_counterexample() -> (Value, Value) {
         "arguments": ["A", "B", "ref", 10],
         "failures": { "deposit": ["closed"] },
         "rules": { "NeverFails": { "never": { "status": "failed" } } },
-        "engine": "model"
     });
     let outcomes = crate::engines::checked("App\\MoneyTransferWorkflow", &settings, "model").unwrap();
 
     (serde_json::to_value(&outcomes[0]).unwrap(), settings)
 }
 
-fn replayed(file: &Value, settings: &Value) -> (String, bool) {
+fn trace(outcome: &Value) -> &[Value] {
+    outcome["trace"].as_array().unwrap()
+}
+
+fn replayed(outcome: &Value, settings: &Value) -> (String, bool) {
     let project = twa::Project::open(&project()).unwrap();
 
-    twa::replay(&project, "App\\MoneyTransferWorkflow", &crate::support::options(settings.clone()), file, None).unwrap()
+    replay(&project, "App\\MoneyTransferWorkflow", &options(settings.clone()), trace(outcome), Source::Model).unwrap()
 }
 
 const FAILED_DEPOSIT_REPLAY: &str = r#"App\MoneyTransferWorkflow   replay
@@ -314,13 +321,18 @@ fn replay_starts_the_workflow_with_the_arguments_of_a_run_trace() {
     let (_, settings) = failed_deposit_counterexample();
     let outcomes = crate::engines::checked("App\\MoneyTransferWorkflow", &settings, "run").unwrap();
 
-    assert_eq!(replayed(&serde_json::to_value(&outcomes[0]).unwrap(), &json!({})), (FAILED_DEPOSIT_REPLAY.to_string(), true));
+    let outcome = serde_json::to_value(&outcomes[0]).unwrap();
+    let project = twa::Project::open(&project()).unwrap();
+
+    assert_eq!(
+        replay(&project, "App\\MoneyTransferWorkflow", &options(json!({})), trace(&outcome), Source::Run).unwrap(),
+        (FAILED_DEPOSIT_REPLAY.to_string(), true)
+    );
 }
 
 #[test]
 fn replay_gives_the_side_effect_values_of_a_run_trace() {
     let outcome = json!({
-        "rule": "Done", "check": "Done", "passed": false, "verdict": "violated", "message": "The rule Done is violated.", "engine": "run",
         "trace": [
             { "status": "running", "events": [{ "event": "start" }], "commands": [{ "command": "Ack" }] },
             {
@@ -340,7 +352,7 @@ fn replay_gives_the_side_effect_values_of_a_run_trace() {
     let project = twa::Project::open(&project()).unwrap();
 
     assert_eq!(
-        twa::replay(&project, "App\\MoneyBatchWorkflow", &crate::support::options(json!({ "arguments": ["A", 1] })), &outcome, None).unwrap(),
+        replay(&project, "App\\MoneyBatchWorkflow", &options(json!({ "arguments": ["A", 1] })), trace(&outcome), Source::Run).unwrap(),
         (
             r#"App\MoneyBatchWorkflow   replay
       1. start("A", 1)
@@ -365,7 +377,6 @@ status: completed"#
 #[test]
 fn replay_uses_the_minimum_version_of_an_old_start() {
     let outcome = json!({
-        "rule": "Done", "check": "Done", "passed": false, "verdict": "violated", "message": "The rule Done is violated.", "engine": "model",
         "trace": [{
             "status": "completed", "events": [{ "event": "start", "old": true }],
             "commands": [{ "command": "Ack" }, { "command": "CompleteWorkflow", "id": 2, "result": -1 }]
@@ -374,236 +385,11 @@ fn replay_uses_the_minimum_version_of_an_old_start() {
     let project = twa::Project::open(&project()).unwrap();
 
     assert_eq!(
-        twa::replay(&project, "App\\Semantics\\VersionWorkflow", &crate::support::options(json!({})), &outcome, None).unwrap(),
+        replay(&project, "App\\Semantics\\VersionWorkflow", &options(json!({})), trace(&outcome), Source::Model).unwrap(),
         (
             "App\\Semantics\\VersionWorkflow   replay\n      1. start() with the minimum version of each getVersion() call\n         -> the workflow returns -1\n         state: []\nstatus: completed"
                 .to_string(),
             true
-        )
-    );
-}
-
-fn replay_error(file: Value) -> Option<String> {
-    let project = twa::Project::open(&project()).unwrap();
-
-    twa::replay(&project, "App\\MoneyTransferWorkflow", &crate::support::options(json!({})), &file, None).err().map(|error| error.to_string())
-}
-
-fn selection_error(file: Value, check: Option<&str>) -> Option<String> {
-    let project = twa::Project::open(&project()).unwrap();
-
-    twa::replay(&project, "App\\MoneyTransferWorkflow", &crate::support::options(json!({})), &file, check).err().map(|error| error.to_string())
-}
-
-fn two_traced_outcomes() -> (Value, Value) {
-    let (outcome, settings) = failed_deposit_counterexample();
-    let mut other = outcome.clone();
-    other["check"] = json!("Other");
-    let holds = json!({ "rule": "Ends", "check": "Ends", "verdict": "holds", "trace": [] });
-
-    (json!([holds, outcome, other]), settings)
-}
-
-#[test]
-fn replay_of_a_list_takes_its_only_outcome_with_a_trace() {
-    let (outcome, settings) = failed_deposit_counterexample();
-    let holds = json!({ "rule": "Ends", "check": "Ends", "verdict": "holds", "trace": [] });
-
-    assert_eq!(replayed(&json!([holds, outcome]), &settings), (FAILED_DEPOSIT_REPLAY.to_string(), true));
-}
-
-#[test]
-fn replay_takes_the_outcome_of_the_given_check() {
-    let (file, settings) = two_traced_outcomes();
-    let project = twa::Project::open(&project()).unwrap();
-    let replayed = twa::replay(&project, "App\\MoneyTransferWorkflow", &crate::support::options(settings), &file, Some("NeverFails")).unwrap();
-
-    assert_eq!(replayed, (FAILED_DEPOSIT_REPLAY.to_string(), true));
-}
-
-#[test]
-fn replay_of_a_list_with_two_traces_asks_for_a_check() {
-    let (file, _) = two_traced_outcomes();
-
-    assert_eq!(
-        selection_error(file, None),
-        Some("The file contains 2 outcomes with a trace. Give --check <name>. Outcomes with a trace: NeverFails, Other.".into())
-    );
-}
-
-#[test]
-fn replay_of_an_absent_check_lists_the_checks_with_a_trace() {
-    let (file, _) = two_traced_outcomes();
-
-    assert_eq!(
-        selection_error(file, Some("Missing")),
-        Some("The file has no outcome of the check Missing. Give --check <name>. Outcomes with a trace: NeverFails, Other.".into())
-    );
-}
-
-#[test]
-fn replay_of_a_list_without_a_trace_tells_why() {
-    let file = json!([{ "rule": "Ends", "check": "Ends", "verdict": "holds", "trace": [] }]);
-
-    assert_eq!(
-        selection_error(file, None),
-        Some("No outcome of the file has a trace, because a check that holds and a check that finds no run have no trace. Check a rule that a run breaks, and give its outcome.".into())
-    );
-}
-
-#[test]
-fn replay_of_an_absent_check_in_a_list_without_a_trace_tells_why() {
-    let file = json!([{ "rule": "Ends", "check": "Ends", "verdict": "holds", "trace": [] }]);
-
-    assert_eq!(
-        selection_error(file, Some("Missing")),
-        Some("The file has no outcome of the check Missing. No outcome of the file has a trace, because a check that holds and a check that finds no run have no trace. Check a rule that a run breaks, and give its outcome.".into())
-    );
-}
-
-#[test]
-fn replay_of_one_outcome_with_another_check_lists_its_check() {
-    let (outcome, _) = failed_deposit_counterexample();
-
-    assert_eq!(
-        selection_error(outcome, Some("Missing")),
-        Some("The file has no outcome of the check Missing. Give --check <name>. Outcomes with a trace: NeverFails.".into())
-    );
-}
-
-#[test]
-fn replay_reads_the_output_of_check_from_standard_input() {
-    let (file, settings) = two_traced_outcomes();
-    let directory = twa::temp_directory("replay-stdin").unwrap();
-    std::fs::write(directory.join("options.json"), settings.to_string()).unwrap();
-    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_twa"))
-        .args(["replay", "--check", "NeverFails"])
-        .arg(project())
-        .arg("App\\MoneyTransferWorkflow")
-        .arg("/dev/stdin")
-        .arg(directory.join("options.json"))
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    std::io::Write::write_all(&mut child.stdin.take().unwrap(), file.to_string().as_bytes()).unwrap();
-    let output = child.wait_with_output().unwrap();
-    std::fs::remove_dir_all(&directory).unwrap();
-
-    assert_eq!((output.status.code(), String::from_utf8(output.stdout).unwrap()), (Some(0), format!("{FAILED_DEPOSIT_REPLAY}\n")));
-}
-
-#[test]
-fn replay_refuses_an_outcome_without_a_trace() {
-    assert_eq!(
-        replay_error(json!({ "rule": "NeverFails", "verdict": "holds" })),
-        Some("The outcome has no trace. Give one outcome of `check` whose trace is not empty.".into())
-    );
-}
-
-#[test]
-fn replay_tells_why_a_violated_existence_check_has_no_trace() {
-    assert_eq!(
-        replay_error(json!({
-            "rule": "Greeting", "check": "Greeting", "passed": false, "verdict": "violated", "message": "The state of the rule Greeting is not reachable.",
-            "unreached": { "status": "completed" }, "trace": [], "engine": "model"
-        })),
-        Some("The outcome Greeting has no trace, because no run reaches the state that the check looks for. Give an outcome that has a trace.".into())
-    );
-}
-
-#[test]
-fn replay_tells_why_a_check_that_holds_has_no_trace() {
-    assert_eq!(
-        replay_error(
-            json!({ "rule": "NeverFails", "check": "NeverFails", "passed": true, "verdict": "holds", "message": null, "trace": [], "engine": "model" })
-        ),
-        Some("The outcome NeverFails has no trace, because no run breaks the check. Give an outcome that has a trace.".into())
-    );
-}
-
-#[test]
-fn replay_gives_no_reason_for_an_empty_trace_without_evidence() {
-    let (mut outcome, _) = failed_deposit_counterexample();
-    outcome["trace"] = json!([]);
-
-    assert_eq!(replay_error(outcome), Some("The outcome NeverFails has no trace. Give an outcome that has a trace.".into()));
-}
-
-#[test]
-fn replay_names_the_key_of_a_value_of_a_wrong_type() {
-    let (outcome, settings) = failed_deposit_counterexample();
-    let changed = |path: &str, value: Value| {
-        let mut changed = outcome.clone();
-        *changed.pointer_mut(path).unwrap() = value;
-        replay_error(changed)
-    };
-    let refused = |problem: &str| Some(format!("{problem} Give one outcome of `check` whose trace is not empty."));
-    let mut without_check = outcome.clone();
-    without_check.as_object_mut().unwrap().remove("check");
-    let mut extra = outcome.clone();
-    extra["comment"] = json!(1);
-
-    assert_eq!(
-        (
-            [
-                changed("/trace", json!([1])),
-                changed("/rule", json!(7)),
-                changed("/passed", json!("xx")),
-                changed("/verdict", json!("xx")),
-                changed("/message", json!(true)),
-                changed("/values", json!([1])),
-                changed("/engine", json!("xx")),
-                changed("/trace/1/events/0/event", json!("fire")),
-                changed("/trace/1/commands/0/command", json!(3)),
-                replay_error(without_check),
-            ],
-            replayed(&extra, &settings).1
-        ),
-        (
-            [
-                refused("The key trace[0] of the outcome is not valid: invalid type: integer `1`, expected struct Step."),
-                refused("The key rule of the outcome is not valid: invalid type: integer `7`, expected a string."),
-                refused("The key passed of the outcome is not valid: invalid type: string \"xx\", expected a boolean."),
-                refused(
-                    "The key verdict of the outcome is not valid: unknown variant `xx`, expected one of `holds`, `violated`, `vacuous`, `undetermined`, `possible`, `error`."
-                ),
-                refused("The key message of the outcome is not valid: invalid type: boolean `true`, expected a string."),
-                refused("The key values[0] of the outcome is not valid: invalid type: integer `1`, expected a string."),
-                refused("The key engine of the outcome is not valid: unknown variant `xx`, expected `model` or `run`."),
-                refused(
-                    "The key trace[1].events[0].event of the outcome is not valid: unknown variant `fire`, expected one of `start`, `signal`, `update`, `cancel`, `reply`, `lost`, `choice`."
-                ),
-                refused("The key trace[1].commands[0].command of the outcome is not valid: invalid type: integer `3`, expected string or map."),
-                refused("The outcome is not valid: missing field `check`."),
-            ],
-            true
-        )
-    );
-}
-
-#[test]
-fn replay_without_php_names_the_program() {
-    let (outcome, settings) = failed_deposit_counterexample();
-    let directory = std::env::temp_dir().join(format!("twa-report-{}-without-php", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    std::fs::write(directory.join("outcome.json"), outcome.to_string()).unwrap();
-    std::fs::write(directory.join("options.json"), settings.to_string()).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_twa"))
-        .args(["replay", project().to_str().unwrap(), "App\\MoneyTransferWorkflow", "outcome.json", "options.json"])
-        .current_dir(&directory)
-        .env("PATH", &directory)
-        .output()
-        .unwrap();
-    std::fs::remove_dir_all(&directory).unwrap();
-
-    assert_eq!(
-        (output.status.code(), String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap()),
-        (
-            Some(2),
-            String::new(),
-            "The tool needs PHP to run the workflow code, but the program php is not on PATH. Install PHP 8.2 or later and put the program php on PATH.\n"
-                .to_string()
         )
     );
 }
@@ -618,26 +404,12 @@ fn run_engine_refuses_an_older_sdk() {
     let older =
         "<?php namespace Temporal\\Internal\\Declaration\\WorkflowInstance; final class SignalQueueItem { public string $name; public object $values; }";
     std::fs::write(directory.join("vendor/autoload.php"), older).unwrap();
-    std::fs::write(directory.join("options.json"), r#"{ "engine": "run" }"#).unwrap();
-    let output =
-        Command::new(env!("CARGO_BIN_EXE_twa")).args(["check", ".", "App\\TimerWorkflow", "model", "options.json"]).current_dir(&directory).output().unwrap();
+    let error = Host::start(&directory, "App\\TimerWorkflow", twa::Arguments::List(vec![])).err();
     std::fs::remove_dir_all(&directory).unwrap();
 
     assert_eq!(
-        (output.status.code(), String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap()),
-        (
-            Some(2),
-            String::new(),
-            "The PHP worker of the tool needs temporal/sdk 2.22 or later, but the project has no temporal/sdk or an older one. Install the version of temporal/sdk that this package belongs to.\n".to_string()
-        )
-    );
-}
-
-#[test]
-fn replay_refuses_a_value_that_is_not_an_outcome() {
-    assert_eq!(
-        replay_error(json!("trace")),
-        Some("The file does not contain an outcome of `check`. Give one outcome of `check` whose trace is not empty.".into())
+        error.map(|error| error.to_string()),
+        Some("The PHP worker of the tool needs temporal/sdk 2.22 or later, but the project has no temporal/sdk or an older one. Install the version of temporal/sdk that this package belongs to.".into())
     );
 }
 
@@ -672,7 +444,7 @@ fn options_without_checks_give_the_standard_checks() {
         (output.status.code(), String::from_utf8(output.stdout).unwrap()),
         (
             Some(1),
-            r#"App\SignalWorkflow   engine: model
+            r#"App\SignalWorkflow
   violated      StandardCanFinish: No run of the workflow finishes.
       This part of the rule never becomes true: "finished"
   violated      StandardFinishes: A run of the workflow does not finish when each signal and update of the world arrives.
@@ -690,46 +462,27 @@ fn options_without_checks_give_the_standard_checks() {
     );
 }
 
-fn unreachable_without_deliveries(engine: &str) -> (Option<i32>, String) {
-    let settings = json!({ "signals": { "exit": [] }, "rules": { "Completes": { "reachable": { "status": "completed" } } }, "engine": engine });
+const WITHOUT_DELIVERIES: &str = r#"App\SignalWorkflow
+  violated      Completes: The state of the rule Completes is not reachable. The world permits no signal addName. Give the option "signals": {"addName": [[...]]} with one list of arguments for each delivery, for example [[]] for one delivery with no arguments. The world permits no signal exit. Give the option "signals": {"exit": [[...]]} with one list of arguments for each delivery, for example [[]] for one delivery with no arguments.
+      This part of the rule never becomes true: {"status":"completed"}
 
-    let output = checked("App\\SignalWorkflow", settings);
+1 checks: 0 hold, 1 violated, 0 undetermined, 0 vacuous, 0 errors
+"#;
 
-    (output.status.code(), String::from_utf8(output.stdout).unwrap())
+fn without_deliveries() -> Value {
+    json!({ "signals": { "exit": [] }, "rules": { "Completes": { "reachable": { "status": "completed" } } } })
 }
 
 #[test]
 fn unreachable_state_names_the_messages_that_the_world_does_not_deliver() {
-    assert_eq!(
-        unreachable_without_deliveries("model"),
-        (
-            Some(1),
-            r#"App\SignalWorkflow   engine: model
-  violated      Completes: The state of the rule Completes is not reachable. The world permits no signal addName. Give the option "signals": {"addName": [[...]]} with one list of arguments for each delivery, for example [[]] for one delivery with no arguments. The world permits no signal exit. Give the option "signals": {"exit": [[...]]} with one list of arguments for each delivery, for example [[]] for one delivery with no arguments.
-      This part of the rule never becomes true: {"status":"completed"}
+    let output = checked("App\\SignalWorkflow", without_deliveries());
 
-1 checks: 0 hold, 1 violated, 0 undetermined, 0 vacuous, 0 errors
-"#
-            .to_string()
-        )
-    );
+    assert_eq!((output.status.code(), String::from_utf8(output.stdout).unwrap()), (Some(1), WITHOUT_DELIVERIES.to_string()));
 }
 
 #[test]
 fn run_engine_names_the_messages_that_the_world_does_not_deliver() {
-    assert_eq!(
-        unreachable_without_deliveries("run"),
-        (
-            Some(1),
-            r#"App\SignalWorkflow   engine: run
-  violated      Completes: The state of the rule Completes is not reachable. The world permits no signal addName. Give the option "signals": {"addName": [[...]]} with one list of arguments for each delivery, for example [[]] for one delivery with no arguments. The world permits no signal exit. Give the option "signals": {"exit": [[...]]} with one list of arguments for each delivery, for example [[]] for one delivery with no arguments.
-      This part of the rule never becomes true: {"status":"completed"}
-
-1 checks: 0 hold, 1 violated, 0 undetermined, 0 vacuous, 0 errors
-"#
-            .to_string()
-        )
-    );
+    assert_eq!(run_text("App\\SignalWorkflow", without_deliveries()), WITHOUT_DELIVERIES);
 }
 
 #[test]
@@ -745,7 +498,7 @@ fn vacuous_rule_fails_the_check() {
         (output.status.code(), String::from_utf8(output.stdout).unwrap()),
         (
             Some(1),
-            r#"App\MoneyTransferWorkflow   engine: model
+            r#"App\MoneyTransferWorkflow
   holds         FailedRunWithdraws
   vacuous       FailedRunWithdrawsApplies: The condition of the rule FailedRunWithdraws never holds: {"status":"failed"}. Give the options that make it hold: "signals", "failures", "results" or "cancellable" for more events, or a larger "maxOperations".
       This part of the rule never becomes true: {"status":"failed"}
@@ -766,12 +519,11 @@ fn standard_false_without_rules_is_an_error() {
     );
 }
 
-fn missing(class: &str, mut settings: Value, message: &str) {
-    for engine in ["model", "run"] {
-        settings["engine"] = json!(engine);
-        let output = checked(class, settings.clone());
-        assert_eq!((output.status.code(), String::from_utf8(output.stderr).unwrap()), (Some(2), format!("{message}\n")), "{engine}");
-    }
+fn missing(class: &str, settings: Value, message: &str) {
+    let output = checked(class, settings.clone());
+
+    assert_eq!((output.status.code(), String::from_utf8(output.stderr).unwrap()), (Some(2), format!("{message}\n")));
+    assert_eq!(crate::engines::checked(class, &settings, "run").unwrap_err().to_string(), message);
 }
 
 #[test]
@@ -858,7 +610,7 @@ fn missing_rule_update() {
 #[test]
 fn assumptions_in_the_text_report() {
     let rules = json!({ "Done": { "reachable": { "equals": [{ "result": [] }, { "value": "done" }] } } });
-    let output = checked("App\\Run\\ConfigFunctionWorkflow", json!({ "arguments": ["name"], "engine": "model", "rules": rules }));
+    let output = checked("App\\Run\\ConfigFunctionWorkflow", json!({ "arguments": ["name"], "rules": rules }));
     let assumption = |line: u32| {
         format!(
             "  The function config() in ConfigFunctionWorkflow.php:{line} has no source in the project. The model takes its result as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error.\n"
@@ -870,7 +622,7 @@ fn assumptions_in_the_text_report() {
         (
             Some(0),
             format!(
-                "App\\Run\\ConfigFunctionWorkflow   engine: model\n  holds         Done\n\nAssumptions:\n{}{}\n1 checks: 1 hold, 0 violated, 0 undetermined, 0 vacuous, 0 errors\n",
+                "App\\Run\\ConfigFunctionWorkflow\n  holds         Done\n\nAssumptions:\n{}{}\n1 checks: 1 hold, 0 violated, 0 undetermined, 0 vacuous, 0 errors\n",
                 assumption(18),
                 assumption(19)
             )
@@ -927,7 +679,6 @@ fn check_outcome_names_its_class() {
                 "commands": [{ "command": "CompleteWorkflow", "failure": failure, "id": 3 }]
             }
         ],
-        "engine": "model"
     }]);
 
     assert_eq!(
@@ -936,83 +687,9 @@ fn check_outcome_names_its_class() {
     );
 }
 
-#[test]
-fn replay_refuses_an_outcome_of_another_class() {
-    let outcome = json!({ "class": "App\\SignalWorkflow", "check": "Ends", "verdict": "violated", "trace": [{ "status": "running", "events": [{ "event": "start" }], "commands": [] }] });
-
-    assert_eq!(
-        tool("other-class", &["replay", project().to_str().unwrap(), "App\\MoneyTransferWorkflow", "outcome.json"], &[("outcome.json", outcome.to_string())]),
-        (
-            Some(2),
-            String::new(),
-            "The outcome belongs to the class App\\SignalWorkflow, not to the class App\\MoneyTransferWorkflow. Give the class App\\SignalWorkflow.\n"
-                .to_string()
-        )
-    );
-}
-
-#[test]
-fn replay_refuses_a_class_key_without_a_class_name() {
-    let replayed = |index: usize, class: Value| {
-        let outcome = json!({ "class": class, "check": "Ends", "verdict": "violated", "trace": [{ "status": "running", "events": [{ "event": "start" }], "commands": [] }] });
-        tool(
-            &format!("class-key-{index}"),
-            &["replay", project().to_str().unwrap(), "App\\MoneyTransferWorkflow", "outcome.json"],
-            &[("outcome.json", outcome.to_string())],
-        )
-    };
-    let refused = (
-        Some(2),
-        String::new(),
-        "The key class of the outcome is not a text with a class name. Give the name of the workflow class, for example \"class\": \"App\\\\MoneyTransferWorkflow\".\n".to_string(),
-    );
-
-    assert_eq!(
-        [json!(1), json!(true), json!(1.5), json!({}), json!([]), Value::Null, json!("")]
-            .into_iter()
-            .enumerate()
-            .map(|(index, class)| replayed(index, class))
-            .collect::<Vec<_>>(),
-        vec![refused; 7]
-    );
-}
-
-#[test]
-fn replay_accepts_an_outcome_without_the_class() {
-    let (_, stdout, _) = failed_deposit_check("without-class", "App\\MoneyTransferWorkflow");
-    let mut outcome = serde_json::from_str::<Value>(&stdout).unwrap()[0].take();
-    outcome.as_object_mut().unwrap().remove("class").unwrap();
-    let (_, settings) = failed_deposit_counterexample();
-
-    assert_eq!(
-        tool(
-            "without-class",
-            &["replay", project().to_str().unwrap(), "App\\MoneyTransferWorkflow", "outcome.json", "options.json"],
-            &[("outcome.json", outcome.to_string()), ("options.json", settings.to_string())]
-        ),
-        (
-            Some(0),
-            r#"App\MoneyTransferWorkflow   replay
-      1. start("A", "B", "ref", 10)
-         -> ExecuteActivity withdraw("A", "ref", 10)
-         state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-      2. the result null of withdraw
-         -> ExecuteActivity deposit("B", "ref", 10)
-         state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-      3. the failure "closed" of deposit
-         -> the workflow fails: closed
-         state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-status: failed
-"#
-            .to_string(),
-            String::new()
-        )
-    );
-}
-
 fn trip_booking_starts(starts: &str, verdict: &str, part: &str, summary: &str) -> String {
     let mut expected = String::from(
-        "App\\TripBookingWorkflow   engine: model
+        "App\\TripBookingWorkflow
   holds         StandardCanFinish
   holds         StandardFinishes
   holds         StandardNoOpenOperationAtTheEnd

@@ -35,7 +35,7 @@ twa compatible tests/php 'App\Compatible\Sequential' 'App\Compatible\Reordered' 
 ```
 
 Use `twa compatible <project> <old class> <new class> <output> [<options.json>]`.
-The options describe the world of the old version. The command uses the model engine. It ignores rules,
+The options describe the world of the old version. The command ignores rules,
 invariants and properties. Each result applies only to the events and bounds of this world.
 
 Both versions use the start arguments of the old version. This includes default inputs.

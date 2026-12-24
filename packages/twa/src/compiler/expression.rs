@@ -1,3 +1,4 @@
+use super::comparison::is_constant;
 use super::operators::{outside_the_range, range_message};
 use super::order::is_write;
 use super::{Compiler, NULL, OPAQUE, PHP_ERROR, unsupported};
@@ -7,7 +8,8 @@ use crate::ast::{Cast, Expr, Function, Node, Operator};
 use crate::error::{Error, Nesting, Result};
 use crate::project::short_name;
 use crate::routine::Frame;
-use crate::types::{Kind, Type, holds_generator, is_read_once};
+use crate::types::{Kind, Type, holds_generator};
+use crate::uses::is_read_once;
 use crate::{process_exit, tla};
 use std::rc::Rc;
 
@@ -18,17 +20,21 @@ impl<'a> Compiler<'a> {
     pub(crate) fn expression(&mut self, expression: &Expr, frame: &Rc<Frame>) -> Result<String> {
         let at = &expression.at;
         let Some(_nesting) = Nesting::enter() else { return Err(Error::nested(at)) };
+        if let Some(options) = self.made_options(expression, frame)? {
+            return Ok(options);
+        }
         let kind = self.expression_type(expression, &frame.environment)?;
         if kind.kind == Kind::Child && kind.options.is_built && matches!(expression.node, Node::Method { .. } | Node::StaticMethod { .. }) {
             return self.foreign_child(expression, &kind, frame);
         }
         self.assume_whole_input(expression, &kind);
-        if kind.is_static() && !matches!(expression.node, Node::Assign(..)) {
+        if kind.is_static() && !matches!(expression.node, Node::Assign(..) | Node::Ternary { .. } | Node::Match { .. } | Node::Binary(Operator::Coalesce, ..)) {
             self.static_value(expression, frame)?;
             return Ok(kind.class.as_ref().filter(|_| kind.kind == Kind::Activity).map_or(NULL.into(), |class| tla::string(class)));
         }
 
         match &expression.node {
+            Node::Float(_) if self.sets_option => Ok(OPAQUE.into()),
             Node::Float(number) => {
                 self.assume_unknown(&format!("the float {number}"), at);
                 Ok(OPAQUE.into())
@@ -119,7 +125,10 @@ impl<'a> Compiler<'a> {
                     let values = self.operands(&[array, key], frame)?;
                     Ok(format!("Get({}, {})", values[0], self.key(key, &values[1], frame)?))
                 }
-                Some(key) => self.opaque(&[array, key], frame),
+                Some(key) => {
+                    let unknown = self.opaque(&[array, key], frame)?;
+                    Ok(self.known_element(array, key, frame).unwrap_or(unknown))
+                }
                 None => self.opaque(&[array], frame),
             },
             Node::Yield(value) => self.suspend(value.as_deref(), frame, at),
@@ -171,6 +180,12 @@ impl<'a> Compiler<'a> {
                 self.opaque(&[value], frame)
             }
             Node::InstanceOf(value, class) => self.instance_of(value, class, frame),
+            Node::Ternary { condition, then, otherwise }
+                if self.sets_option && is_constant(then) && is_constant(otherwise) && self.has_unknown([&**condition], frame)? =>
+            {
+                self.expression(condition, frame)?;
+                Ok(OPAQUE.into())
+            }
             Node::Ternary { condition, then, otherwise } => self.ternary(condition, then, otherwise, frame, at),
             Node::Match { .. } if self.pure && expression.any(&mut |node| is_write(node)) => unsupported(at, "effect in a condition"),
             Node::Match { subject, arms, default } => {

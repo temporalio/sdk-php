@@ -8,7 +8,9 @@ use super::{
 };
 use crate::ast::{Argument, At, ClassKind, Expr, Hint, Node};
 use crate::error::{Error, Result};
-use crate::project::{NOT_CONSTANT, is_php_data};
+use crate::operation_names::{self};
+use crate::php::is_php_data;
+use crate::project::NOT_CONSTANT;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -94,9 +96,6 @@ impl<'a> Types<'a> {
 
     pub(crate) fn refined(&self, name: &str, hint: Option<&Hint>) -> Result<Type> {
         let declared = self.declared(hint)?;
-        if hint.is_none_or(|hint| matches!(hint, Hint::Name(name) if name == "mixed" || name == "Generator")) {
-            self.untyped.borrow_mut().insert(name.into());
-        }
         Ok(match self.options.operation(&self.options.results, name) {
             Some(values) if values.iter().any(has_object) && decodes_objects(hint, &declared) => Type::of_class(Kind::Object, STANDARD_OBJECT),
             Some(values) if declared.is(&[Kind::Mixed, Kind::Array]) => values.iter().map(of_value).fold(Kind::Never.into(), Type::join),
@@ -113,12 +112,15 @@ impl<'a> Types<'a> {
     }
 
     pub(crate) fn declared_result(&self, arguments: &[Argument], position: usize, environment: &Rc<Environment>) -> Result<Type> {
-        let name = arguments.first().map(|argument| self.project.text(&argument.value, &environment.scope)).transpose()?;
-        self.named_result(&name.unwrap_or_default(), arguments, position, environment)
+        match arguments.first() {
+            Some(name) => self.result_of_each(&operation_names::of(self, &name.value, environment)?, arguments, position, environment),
+            None => self.named_result("", arguments, position, environment),
+        }
     }
 
-    pub(crate) fn named_result(&self, name: &str, arguments: &[Argument], position: usize, environment: &Rc<Environment>) -> Result<Type> {
-        let declared = argument(arguments, position, "returnType").map(|value| self.project.text(value, &environment.scope)).transpose()?.map(Hint::Name);
+    pub(super) fn named_result(&self, name: &str, arguments: &[Argument], position: usize, environment: &Rc<Environment>) -> Result<Type> {
+        let declared =
+            argument(arguments, position, "returnType").map(|value| self.project.text(value, environment.constant_scope(value))).transpose()?.map(Hint::Name);
 
         Ok(operation(name, self.refined(name, declared.as_ref())?))
     }

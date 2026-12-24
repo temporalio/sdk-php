@@ -34,8 +34,9 @@ fn translate(compiler: &mut Compiler, call: &Call, _: &Type, frame: &Rc<Frame>) 
 }
 
 fn bound(compiler: &Compiler, call: &Call, position: usize, name: &str, frame: &Frame) -> Result<Value> {
-    let value = call.argument(position, name).and_then(|value| compiler.project.evaluate(value, &frame.environment.scope).ok()).filter(Value::is_i64);
-    let value = value.ok_or_else(|| Error::at(call.at, format!("Unsupported {name} of getVersion()")))?;
+    let value =
+        call.argument(position, name).and_then(|value| compiler.project.evaluate(value, frame.environment.constant_scope(value)).ok()).filter(Value::is_i64);
+    let value = value.ok_or_else(|| Error::refused(call.at, format!("Unsupported {name} of getVersion()"), &Action::Change("a constant integer")))?;
 
     if tla::outside_the_model(&value).is_some() { Err(outside_the_range(call.at)) } else { Ok(value) }
 }

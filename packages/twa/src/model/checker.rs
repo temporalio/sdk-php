@@ -6,7 +6,6 @@ use super::{BEFORE_THE_BOUND, HEADER, MEMORY_LIMIT, Model, NO_CHECKER, NO_PROGRE
 use crate::cache::{self, Stop};
 use crate::children::{self, charge, spent};
 use crate::error::{Error, Result};
-use crate::host::cpu_time;
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -155,7 +154,7 @@ impl Model {
                 charge(used);
                 break status;
             }
-            if let Some(used) = cpu_time(child.id()) {
+            if let Some(used) = children::cpu_time(child.id()) {
                 let stop = match budget.is_some_and(|budget| used >= budget) {
                     true => Some(TIME_LIMIT),
                     false if children::memory(child.id()) / MEGABYTE > share => Some(MEMORY_LIMIT),

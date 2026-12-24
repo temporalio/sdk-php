@@ -2,10 +2,10 @@ use super::reads::writes;
 use super::{Compiler, NULL, OPAQUE, place, unsupported};
 use crate::api::{self};
 use crate::ast::{Argument, At, Expr, Node};
-use crate::error::Result;
+use crate::error::{Action, Error, Result};
 use crate::format::Piece;
+use crate::php::facts;
 use crate::prelude::PRELUDE;
-use crate::project::is_built_in_function;
 use crate::routine::Frame;
 use crate::types::{Kind, NUMBER, Type, can_be_array, is_described_function, sums_integers};
 use crate::{functions, tla};
@@ -20,11 +20,15 @@ impl<'a> Compiler<'a> {
         if let (Some(read), [array]) = (self.types.key_read(name, arguments, &frame.environment)?, arguments) {
             return Ok(format!("{}({})", read.operator, self.expression(&array.value, frame)?));
         }
-        if !is_built_in_function(name) {
+        if !facts(name).is_known() {
             let place = place(self.shown(at));
+            let source = match self.project.has_conditional_function(name) {
+                true => "has its source in an if statement, and the tool does not read it",
+                false => "has no source in the project",
+            };
             self.assume_no_error(
                 format!(
-                    "The function {name}() in {place} has no source in the project. The model takes its result as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error."
+                    "The function {name}() in {place} {source}. The model takes its result as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error."
                 ),
                 format!("the call of {name}() in {place} raises no PHP error"),
             );
@@ -52,7 +56,8 @@ impl<'a> Compiler<'a> {
             && self.types.has_unknown_count(&self.types.of(&counted.value, &frame.environment)?)?
         {
             self.assume_accepted(name, at);
-            return self.opaque(&[&counted.value], frame);
+            let unknown = self.opaque(&[&counted.value], frame)?;
+            return Ok(self.known_count(arguments, frame).unwrap_or(unknown));
         }
         self.check_argument_types(&call, kind, frame)?;
         match name {
@@ -60,7 +65,7 @@ impl<'a> Compiler<'a> {
                 self.values(arguments, frame)?;
                 return Ok(NULL.into());
             }
-            "random_int" => return unsupported(at, "random_int() outside a side effect"),
+            "random_int" => return Err(Error::refused(at, "Unsupported random_int() outside a side effect", &Action::Change("Workflow::sideEffect()"))),
             "is_null" if kind.is_opaque() => return Ok(format!("KnownIdentical({}, Null)", self.values(arguments, frame)?[0])),
             "array_shift" | "array_pop" => {
                 let Some(array) = arguments.first() else { return unsupported(at, format_args!("arguments of {name}()")) };
@@ -157,7 +162,8 @@ impl<'a> Compiler<'a> {
         let function = functions::find(name).unwrap_or(&functions::Function::PLAIN);
         if let ("intdiv", [dividend, divisor]) = (name, values) {
             if kind.is_opaque() {
-                let constant = self.project.evaluate(&arguments[1].value, &frame.environment.scope).ok().and_then(|value| value.as_i64());
+                let constant =
+                    self.project.evaluate(&arguments[1].value, frame.environment.constant_scope(&arguments[1].value)).ok().and_then(|value| value.as_i64());
                 return match constant {
                     Some(0) | None => unsupported(at, "divisor of intdiv() that the model does not know"),
                     Some(_) => Ok(OPAQUE.into()),

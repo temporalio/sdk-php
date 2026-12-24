@@ -1,6 +1,6 @@
-use super::{Compiler, unsupported};
+use super::Compiler;
 use crate::ast::{Argument, At};
-use crate::error::Result;
+use crate::error::{Action, Error, Result};
 use crate::routine::Frame;
 use crate::tla;
 use crate::types::{Kind, Type, argument};
@@ -13,7 +13,7 @@ impl Compiler<'_> {
         }
         match argument(arguments, 0, "changeId") {
             Some(id) if matches!(self.types.of(id, &frame.environment)?, Type { kind: Kind::String, nullable: false, .. }) => self.expression(id, frame),
-            _ => unsupported(at, "change id of getVersion()"),
+            _ => Err(Error::refused(at, "Unsupported change id of getVersion()", &Action::Change("a constant text"))),
         }
     }
 }

@@ -3,15 +3,13 @@ use super::environment::Environment;
 use super::kind::Kind;
 use super::shape::{Type, settled};
 use super::syntax::constant;
-use super::{TIME_CLASSES, Types, UNTYPED, WORKFLOW};
+use super::{PROMISE, TIME_CLASSES, Types, UNTYPED, WORKFLOW};
 use crate::api::{self, facade};
-use crate::ast::{Argument, At, Class, ClassKind, Expr, Function, Item, Node};
+use crate::ast::{Argument, At, Class, ClassKind, Expr, Function, Item, Node, Shape};
 use crate::error::{Error, Result};
-use crate::prelude::{NAMED, PRELUDE};
-use crate::project::is_php_data;
+use crate::php::is_php_data;
+use crate::prelude::{CALLABLE, PRELUDE};
 use std::rc::Rc;
-
-pub const PROMISE: &str = "Temporal\\Promise";
 
 impl<'a> Types<'a> {
     pub(super) fn static_method(&self, at: &At, class: &str, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
@@ -51,7 +49,7 @@ impl<'a> Types<'a> {
             WORKFLOW => self.workflow_method(at, name, arguments, environment),
             _ if is_relative(class) || self.project.is_a(&environment.class, class)? || self.project.is_own(class) => {
                 let source = self.static_class(class, environment)?;
-                let method = self.project.method_at(at, &source, name)?;
+                let method = self.project.static_method(at, &environment.scope, &source, name)?;
                 self.method_result(&source, &self.late_class(class, &method, environment)?, &method, arguments, environment)
             }
             _ if is_php_data(class) && !TIME_CLASSES.contains(&class) || self.project.has_no_source(class)? => Ok(Type::opaque(UNTYPED)),
@@ -88,7 +86,7 @@ impl<'a> Types<'a> {
     }
 
     pub fn static_class(&self, class: &str, environment: &Rc<Environment>) -> Result<String> {
-        Ok(match class.trim_end_matches(NAMED) {
+        Ok(match class {
             "self" => environment.scope.clone(),
             "static" => environment.class.clone(),
             "parent" => self.project.parent(&environment.scope)?,
@@ -101,7 +99,7 @@ impl<'a> Types<'a> {
             return Ok(class);
         }
         let expression = constant(expression, &environment.function);
-        let text = self.project.text(expression, &environment.scope);
+        let text = self.project.text(expression, environment.constant_scope(expression));
         if text.is_err()
             && let Node::Variable(_) = expression.node
             && let Type { kind: Kind::String, class: Some(class), .. } = self.of(expression, environment)?
@@ -114,17 +112,26 @@ impl<'a> Types<'a> {
 
     pub fn late_class(&self, class: &str, method: &Function, environment: &Rc<Environment>) -> Result<String> {
         let keeps_class = match class {
+            _ if environment.function.name == CALLABLE && environment.function.shape == Shape::Arrow => {
+                let is_related = self.project.is_a(&environment.scope, &self.static_class(class, environment)?)?;
+                is_related && !environment.lineage().any(|environment| environment.function.is_static)
+            }
             "self" | "parent" | "static" => true,
-            _ if is_relative(class) => !environment.lineage().any(|environment| environment.function.is_static),
             named => !method.is_static && self.project.is_a(&environment.class, named)?,
         };
 
         if keeps_class { Ok(environment.class.clone()) } else { self.static_class(class, environment) }
     }
+
+    pub(crate) fn resolved_method(&self, class: &str, name: &str, environment: &Rc<Environment>) -> Result<Option<Rc<Function>>> {
+        let source = self.static_class(class, environment)?;
+
+        Ok(self.project.private_method(&environment.scope, &source, name)?.or(self.project.method(&source, name)?))
+    }
 }
 
 pub fn is_relative(class: &str) -> bool {
-    ["self", "static", "parent"].contains(&class.trim_end_matches(NAMED))
+    ["self", "static", "parent"].contains(&class)
 }
 
 pub fn await_result() -> Type {

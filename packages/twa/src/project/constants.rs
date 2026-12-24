@@ -88,10 +88,12 @@ impl Project {
         }
     }
 
-    fn constant(&self, at: &At, class: &str, name: &str) -> Result<Value> {
-        let lineage = self.lineage(class)?;
-        let constant = lineage.iter().flat_map(|class| class.constants.iter().map(move |constant| (class, constant)));
-        match constant.into_iter().find(|(_, constant)| constant.name == name) {
+    pub(super) fn constant(&self, at: &At, class: &str, name: &str) -> Result<Value> {
+        let lineage = self.scopes(class)?;
+        let constants = lineage.iter().flat_map(|(scope, class)| class.constants.iter().map(move |constant| (scope, class, constant)));
+        let named: Vec<_> = constants.filter(|(_, _, constant)| constant.name == name).collect();
+        let is_inherited = |scope: &str, constant: &Constant| !constant.is_private || lineage.first().is_some_and(|(first, _)| first == scope);
+        match named.iter().find(|(scope, _, constant)| is_inherited(scope, constant)).map(|(_, class, constant)| (class, *constant)) {
             Some((owner, constant)) if constant.is_case => self.case(constant, &owner.name),
             Some((owner, Constant { value: Some(value), hint, .. })) => {
                 let key = format!("{}::{name}", owner.name);
@@ -102,9 +104,16 @@ impl Project {
                 }
             }
             Some((_, Constant { value: None, .. })) => Ok(name.into()),
+            None if let Some((scope, ..)) = named.first() => {
+                Err(Error::at(at, format!("Unsupported use of the private constant {scope}::{name} in the class {class}")))
+            }
             None => Err(Error::at(at, format!("The constant {class}::{name} does not exist"))),
         }
     }
+}
+
+pub fn has_late_constant(expression: &Expr) -> bool {
+    expression.any(&mut |node| matches!(node, Node::ClassConstant { class, .. } if class == "static"))
 }
 
 fn holds(hint: &Hint, value: &Value) -> bool {

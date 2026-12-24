@@ -9,6 +9,7 @@ pub struct Function {
     pub at: At,
     pub shape: Shape,
     pub name: String,
+    pub scope: String,
     pub attributes: Vec<Attribute>,
     pub parameters: Vec<Parameter>,
     pub uses: Vec<Use>,

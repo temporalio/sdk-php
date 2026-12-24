@@ -1,15 +1,14 @@
 use super::arguments::Arguments;
 use super::body::Found;
 use super::file::Scan;
-use super::{blocking_sleep, environment, input_output, network, object_identity, output, process, random_value, shared_state, wall_clock};
+use super::{environment, input_output, output, random_value, shared_state, wall_clock};
+use crate::php::{INPUT_OUTPUT, NETWORK, OUTPUT, PROCESS, SHARED_STATE, SLEEP, facts};
 
 type Test = fn(&Scan, &Found, name: &str, Option<Arguments>) -> bool;
 type MethodTest = fn(&Scan, &Found, class: &str, method: &str, Option<Arguments>) -> bool;
 
 pub(super) struct Rule {
     pub(super) reason: &'static str,
-    pub(super) families: &'static [&'static str],
-    pub(super) functions: &'static [&'static str],
     pub(super) variables: &'static [&'static str],
     pub(super) instances: &'static [&'static str],
     pub(super) function: Option<Test>,
@@ -17,27 +16,11 @@ pub(super) struct Rule {
     pub(super) instance: Option<Test>,
 }
 
-const RULES: [Rule; 10] = [
-    random_value::RULE,
-    wall_clock::RULE,
-    blocking_sleep::RULE,
-    process::RULE,
-    environment::RULE,
-    shared_state::RULE,
-    input_output::RULE,
-    network::RULE,
-    output::RULE,
-    object_identity::RULE,
-];
-const OUTSIDE_EFFECTS: [Rule; 6] = [blocking_sleep::RULE, input_output::RULE, network::RULE, process::RULE, output::RULE, shared_state::RULE];
+const RULES: [Rule; 6] = [random_value::RULE, wall_clock::RULE, environment::RULE, shared_state::RULE, input_output::RULE, output::RULE];
+const OUTSIDE_EFFECTS: [&str; 6] = [SLEEP, INPUT_OUTPUT, NETWORK, PROCESS, OUTPUT, SHARED_STATE];
 
 impl Rule {
-    pub(super) const NONE: Self =
-        Self { reason: "", families: &[], functions: &[], variables: &[], instances: &[], function: None, static_method: None, instance: None };
-
-    fn has(&self, function: &str) -> bool {
-        self.functions.contains(&function) || self.families.iter().any(|prefix| function.starts_with(prefix))
-    }
+    pub(super) const NONE: Self = Self { reason: "", variables: &[], instances: &[], function: None, static_method: None, instance: None };
 }
 
 fn reason(rules: &[Rule], is_broken: impl Fn(&Rule) -> bool) -> Option<&'static str> {
@@ -45,11 +28,11 @@ fn reason(rules: &[Rule], is_broken: impl Fn(&Rule) -> bool) -> Option<&'static 
 }
 
 pub fn outside_effect(name: &str) -> Option<&'static str> {
-    reason(&OUTSIDE_EFFECTS, |rule| rule.has(name))
+    facts(name).effect().filter(|reason| OUTSIDE_EFFECTS.contains(reason))
 }
 
 pub(super) fn function_reason(scan: &Scan, found: &Found, name: &str, list: Option<Arguments>) -> Option<&'static str> {
-    reason(&RULES, |rule| rule.has(name) || rule.function.is_some_and(|function| function(scan, found, name, list)))
+    reason(&RULES, |rule| rule.function.is_some_and(|function| function(scan, found, name, list))).or_else(|| facts(name).effect())
 }
 
 pub(super) fn static_reason(scan: &Scan, found: &Found, class: &str, method: &str, list: Option<Arguments>) -> Option<&'static str> {

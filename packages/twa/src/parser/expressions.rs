@@ -81,6 +81,7 @@ impl Lowering<'_> {
                 at: self.at(closure),
                 shape: Shape::Closure,
                 name: String::new(),
+                scope: String::new(),
                 attributes: vec![],
                 parameters: self.parameters(&closure.parameter_list),
                 uses: closure
@@ -113,6 +114,7 @@ impl Lowering<'_> {
                     at: self.at(function),
                     shape: Shape::Arrow,
                     name: String::new(),
+                    scope: String::new(),
                     attributes: vec![],
                     parameters: self.parameters(&function.parameter_list),
                     uses: vec![],

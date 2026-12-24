@@ -1,4 +1,4 @@
-use super::comparison::{comparison, equal, is_constant};
+use super::comparison::{comparison, equal};
 use super::guesses::Question;
 use super::{Compiler, Continuation, NULL, OPAQUE, unsupported};
 use crate::ast::{Arm, At, Expr, Node, Operator};
@@ -48,7 +48,7 @@ impl<'a> Compiler<'a> {
         self.close_choice(&result, &end, &value, at)
     }
 
-    fn open_choice(&mut self, condition: &str, then: Continuation<'_, 'a>, frame: &Rc<Frame>, at: &At) -> Result<(Place, String)> {
+    pub(super) fn open_choice(&mut self, condition: &str, then: Continuation<'_, 'a>, frame: &Rc<Frame>, at: &At) -> Result<(Place, String)> {
         self.writable(at)?;
         let result = self.slot(frame, "t");
         let (first, second, end) = (self.next(frame, at), self.next(frame, at), self.next(frame, at));
@@ -60,7 +60,7 @@ impl<'a> Compiler<'a> {
         Ok((result, end))
     }
 
-    fn close_choice(&mut self, result: &Place, end: &str, value: &str, at: &At) -> Result<String> {
+    pub(super) fn close_choice(&mut self, result: &Place, end: &str, value: &str, at: &At) -> Result<String> {
         self.store(result, value, at)?;
         self.jump(end, end, at)?;
 
@@ -181,7 +181,7 @@ impl<'a> Compiler<'a> {
                     conditions.push(if kind.is_opaque() || other_kind.is_opaque() {
                         let text = format!("{} === {}", self.operand_text(subject), self.operand_text(condition));
                         let known = value(&self.state());
-                        let normal = if is_constant(condition) { comparison(Operator::Identical, &known, &other) } else { None };
+                        let normal = self.known_operand(condition, frame).and_then(|other| comparison(Operator::Identical, &known, &other));
                         self.guess(&Question { text, parts: vec![subject, condition], normal, lasts: true }, frame, &condition.at)?
                     } else {
                         equal(&value(&self.state()), kind, &other, &other_kind, &condition.at)?

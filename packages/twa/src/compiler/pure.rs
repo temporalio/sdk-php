@@ -27,6 +27,9 @@ impl<'a> Compiler<'a> {
         }
         let environment = self.types.call(class, method, arguments, &frame.environment)?;
         let Some(values) = self.arguments(&environment.scope, method, arguments, frame, at)? else { return Ok(NULL.into()) };
+        if method.parameters.iter().any(|parameter| parameter.promoted) {
+            self.writable(at)?;
+        }
         let called = Frame::new(environment, frame.routine, Link::Call, Some(frame.clone()));
         called.bindings.borrow_mut().extend(values);
         called.bindings.borrow_mut().insert("this".into(), owner.into());

@@ -26,6 +26,7 @@ mod translate;
 use crate::api::failures;
 use crate::api::limits::Limits;
 use crate::error::{Error, Result};
+use crate::found_names::FoundOperations;
 use crate::options::{Arguments, ModelOptions};
 use crate::project::Project;
 use crate::sites::Definitions;
@@ -34,29 +35,46 @@ use check::Check;
 use constants::Input;
 use indexmap::IndexMap;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
 pub(crate) use alternatives::{default_value, largest_cases, object_alternatives, object_default};
 pub use cases::Cases;
+#[cfg(feature = "oracle")]
 pub(crate) use cases::{narrowed, sort};
 pub use check::Classed;
-pub(crate) use checker::{MEGABYTE, model_message};
+#[cfg(feature = "oracle")]
+pub(crate) use checker::MEGABYTE;
+pub(crate) use checker::model_message;
+#[cfg(feature = "oracle")]
 pub(crate) use files::{has_start_values, write_start_values};
-pub(crate) use limits::{STOPPED, cores, is_limit, limit_text, resident, units};
-pub(crate) use loops::{cut_loops, cut_of, endless, looped};
-pub(crate) use messages::{asked_queries, declared_messages};
-pub(crate) use names::{module_name, name_in_use, owner, rule_of, standard_in_use};
+#[cfg(feature = "oracle")]
+pub(crate) use limits::limit_text;
+pub(crate) use limits::{STOPPED, cores, is_limit, units};
+pub(crate) use loops::{cut_loops, cut_of};
+#[cfg(feature = "oracle")]
+pub(crate) use loops::{endless, looped};
+#[cfg(feature = "oracle")]
+pub(crate) use messages::asked_queries;
+pub(crate) use messages::declared_messages;
+pub(crate) use names::module_name;
+#[cfg(feature = "oracle")]
+pub(crate) use names::{name_in_use, owner, rule_of, standard_in_use};
 pub use outcome::Outcome;
+#[cfg(feature = "oracle")]
 pub(crate) use places::repeated;
-pub(crate) use results::{has_value, untyped_child};
+pub(crate) use results::has_value;
 pub(crate) use start::{argument_value, workflow_arguments};
 pub use steps::Step;
-pub(crate) use steps::{choices, located, senders};
+#[cfg(feature = "oracle")]
+pub(crate) use steps::located;
+pub(crate) use steps::senders;
 pub(crate) use tables::{message, variants};
-pub(crate) use trace::{CommandName, read_json, sorted};
+pub(crate) use trace::read_json;
+#[cfg(feature = "oracle")]
+pub(crate) use trace::sorted;
 pub(crate) use translate::{CANCELED_FAILURE, MEMORY};
 
 const VALUES: &str = include_str!("../../runtime/PhpValues.tla");
@@ -80,8 +98,8 @@ pub struct Model {
     checks: Vec<Check>,
     pub(crate) results: Results,
     pub(crate) unknown: Vec<String>,
-    pub(crate) untyped: HashSet<String>,
-    pub(crate) externals: HashSet<String>,
+    #[cfg(feature = "oracle")]
+    pub(crate) externals: std::collections::HashSet<String>,
     pub(crate) arguments: Arguments,
     pub(crate) positions: Positions,
     cleanups: IndexMap<String, String>,
@@ -95,6 +113,7 @@ pub struct Model {
     pub(crate) capped: Vec<String>,
     pub(crate) fixed_inputs: Vec<String>,
     pub(crate) chosen: Vec<String>,
+    found_operations: FoundOperations,
     pub(crate) versioned: bool,
     minimum_versions: bool,
     start_values: bool,
@@ -106,7 +125,8 @@ pub struct Model {
     pub(crate) definitions: Definitions,
     never_waits: bool,
     max_messages: usize,
-    is_unproven: bool,
+    pub(crate) unproven: Vec<String>,
+    each_message: Option<usize>,
     memory: u32,
     parallel_checks: u32,
     seconds: Option<u64>,

@@ -6,7 +6,7 @@ use super::index::Index;
 use super::reach::Visit;
 use crate::api::facade;
 use crate::error::Result;
-use crate::project::is_built_in_function;
+use crate::php::facts;
 use mago_syntax::cst;
 use mago_syntax::walker::Walker;
 use std::collections::HashSet;
@@ -190,5 +190,5 @@ pub(super) fn is_choice(value: &cst::Expression) -> bool {
 }
 
 pub(super) fn is_described_call(call: &cst::FunctionCall) -> bool {
-    matches!(call.function, cst::Expression::Identifier(identifier) if is_built_in_function(&text(identifier.last_segment()).to_ascii_lowercase()))
+    matches!(call.function, cst::Expression::Identifier(identifier) if facts(&text(identifier.last_segment())).is_known())
 }

@@ -81,7 +81,7 @@ impl<'a> Compiler<'a> {
     pub(super) fn entry_environment(&self, class: &str, method: &Rc<Function>, arguments: &[Value]) -> Result<Rc<Environment>> {
         let parameters = self.entry_parameters(method, arguments)?;
 
-        Ok(Environment::new(class, self.project.scope(class, method)?, method.clone(), parameters, None))
+        Ok(Environment::new(class, method.scope.clone(), method.clone(), parameters, None))
     }
 
     fn entry_arguments(&mut self, scope: &str, method: &Function, arguments: &[Value]) -> Result<String> {

@@ -16,7 +16,7 @@ A workflow class declares the attribute, or it extends or implements a class or 
 The command skips an abstract class. Its concrete child classes are the workflows.
 A file of `classmap` or `files`, or a file outside the autoload, that has such a name and that the tool cannot parse is
 in the report with its path as the class name.
-The model engine checks each workflow with the options `{"standard": true, "engine": "model", "alternatives": "types"}`.
+The tool checks each workflow with the options `{"standard": true, "alternatives": "types"}`.
 It never executes the PHP code.
 
 The world of each class holds each input that the code declares:
@@ -90,8 +90,10 @@ The world of each class holds each input that the code declares:
   with the double `maxMessages`, up to 8. A run that finishes gives `holds`, because more messages only add runs.
   If no run finishes, the check is `undetermined`, and the message gives the last complete `maxMessages`:
   `No run of the workflow finishes in the world of the audit with maxMessages = 8.`. It starts no new round after three times
-  `--seconds`. The other checks keep the first `maxMessages`: when a run is
-  still open after these messages, `StandardFinishes` is `undetermined`. A class without a signal and an update stays `violated`.
+  `--seconds`. The other checks keep the first `maxMessages`. When the world does not hold a declared signal or update,
+  the message of `StandardFinishes` names it in place of the advice about `maxMessages`. When a run is
+  still open after these messages, `StandardFinishes` gets a second search in which each message of the world arrives
+  (see [Standard checks](rules.md#standard-checks)). When a run is open also there, the check is `undetermined`. A class without a signal and an update stays `violated`.
 - Each activity and each child workflow has the failure `{}` in `failures` beside its type alternatives. The kind of this
   failure is not known. The model takes each kind that the class asks for, see
   [Failures of operations](model.md#failures-of-operations).
@@ -151,28 +153,31 @@ it is the smaller world. The key `unknown` of `world` names the inputs that the 
 `signals` and `updates`. The text report shows them as `start($parcel = a value that the model does not know)` and
 `parcel returns a value that the model does not know or fails`. `uncovered` lists the inputs that the world does not hold, in the words of the messages above,
 and also `other int values`, `other strings`, `other elements of an array input` (also for a
-signal argument or an object property), `a cancellation request` (with the exceptions of the second world) and the minimum versions of `getVersion()`. The
+signal argument or an object property), the unknown name of a signal,
+`a cancellation request` (with the exceptions of the second world) and the minimum versions of `getVersion()`. The
 verdicts hold only for the world.
 A class that the tool cannot check has an error message. The summary counts the concrete workflow classes, the checked
 classes, the refusals, the findings, the violated checks, the undetermined checks and, when there are some, the possible checks (`possible`). It also gives the total wall time `seconds`.
 
 Put `--text` after `audit` to print a text report instead of JSON. It shows the classes in the order of the JSON report.
-Each class has one block: the class name, the file and the engine, the lines `World:` and `Not covered:` of a checked
+Each class has one block: the class name and the file, the lines `World:` and `Not covered:` of a checked
 class, a line for each lint finding, the checks that do not hold or have a message as `check --text` prints them, and the line `<n> checks hold` for the other checks. A line `assumption: <text>` for each
 assumption of the model follows, also when each check holds. A refused class has the line
 `refused: <reason>`. The last line gives the numbers of the JSON summary without the wall time. The flag keeps the same
 exit code.
+When the same claims stay open in the check `StandardNoPhpError` of two or more classes, one line before the summary gives them, for example
+`9 checks StandardNoPhpError hold if the call of config() raises no PHP error.`
 
 ```bash
 twa audit --text tests/php/audit target/audit
 ```
 
 ```text
-Example\Clean   src/Clean.php   engine: model
+Example\Clean   src/Clean.php
   World: start()
   Not covered: nothing
   5 checks hold
-Example\Pending   src/Pending.php   engine: model
+Example\Pending   src/Pending.php
   World: start(); send returns 0 or 1 or fails
   Not covered: other int values
   finding: Workflow code uses time() (wall clock) in src/Pending.php:18.
@@ -182,8 +187,8 @@ Example\Pending   src/Pending.php   engine: model
          -> ExecuteActivity send() at src/Pending.php:24
          -> the workflow returns 1 at src/Pending.php:26
   5 checks hold
-Example\Refused   src/Refused.php   engine: model
-  refused: Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18. To check this code, give the option "engine": "run".
+Example\Refused   src/Refused.php
+  refused: Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18.
 
 3 classes: 2 checked, 1 refused, 1 findings, 1 violated, 0 undetermined
 ```

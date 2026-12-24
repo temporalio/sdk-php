@@ -12,7 +12,7 @@ use Temporal\Worker\WorkerOptions;
 use Temporal\WorkerFactory;
 
 require __DIR__ . '/vendor/autoload.php';
-require __DIR__ . '/../../php/worker/FrameReader.php';
+require __DIR__ . '/../oracle/FrameReader.php';
 require __DIR__ . '/FakeActivities.php';
 
 \error_reporting(\E_ALL & ~\E_DEPRECATED);

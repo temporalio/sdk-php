@@ -10,18 +10,18 @@ use crate::types::{Kind, Type, Types};
 use serde_json::Value;
 use std::collections::HashSet;
 
-pub(crate) fn object_default(project: &Project, class: &str, takes_null: bool) -> Result<Option<Value>> {
+pub(crate) fn object_default(project: &Project, class: &str) -> Result<Option<Value>> {
     let options = ModelOptions::default();
     let types = Types::new(project, &options);
     if types.named(class)?.kind != Kind::Object {
         return Ok(None);
     }
 
-    argument_value(project, &types, class, Some(&Hint::Name(class.into())), takes_null, &mut HashSet::new())
+    argument_value(project, &types, class, Some(&Hint::Name(class.into())), &mut HashSet::new())
 }
 
 pub(crate) fn object_alternatives(types: &Types, class: &str, breadth: Breadth) -> Result<Vec<Value>> {
-    let Some(value) = object_default(types.project, class, false)? else { return Ok(vec![]) };
+    let Some(value) = object_default(types.project, class)? else { return Ok(vec![]) };
     let read = types.reads.vary(types.project, class)?;
 
     match breadth.is_wide() {
@@ -39,7 +39,7 @@ pub(super) fn alternatives(project: &Project, name: &str, kind: &Type, breadth: 
         (Kind::Int, _) => breadth.integers(),
         (Kind::Array, _) if breadth.is_wide() => vec![Value::Array(vec![]), elements(project, name, kind, breadth)?],
         (Kind::Array, _) => vec![Value::Array(vec![])],
-        (Kind::Object, Some(class)) => object_default(project, class, false)?.into_iter().collect(),
+        (Kind::Object, Some(class)) => object_default(project, class)?.into_iter().collect(),
         _ => default_value(name, kind.kind).into_iter().collect(),
     };
     if kind.nullable && !values.contains(&Value::Null) {

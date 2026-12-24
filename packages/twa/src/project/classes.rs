@@ -25,7 +25,7 @@ impl Project {
             _ => self.locate(name).map(|(_, path)| parser::parse(&path, &self.directory)).transpose()?,
         };
         if let Some((classes, functions)) = source {
-            self.functions.borrow_mut().extend(functions);
+            self.functions.borrow_mut().extend(functions.listed);
             for class in classes {
                 self.classes.borrow_mut().insert(class.name.to_ascii_lowercase(), Some(Rc::new(class)));
             }
@@ -39,7 +39,7 @@ impl Project {
             && let Some(path) = self.outside(name)?
         {
             let (classes, functions) = parser::parse(&path, &self.directory)?;
-            self.functions.borrow_mut().extend(functions);
+            self.functions.borrow_mut().extend(functions.listed);
             for class in classes.into_iter().filter(|class| !self.is_autoloaded(&class.name)) {
                 self.classes.borrow_mut().insert(class.name.to_ascii_lowercase(), Some(Rc::new(class)));
             }

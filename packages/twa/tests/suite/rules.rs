@@ -204,7 +204,8 @@ fn check_with_a_relative_output_directory() {
         .unwrap();
     std::fs::remove_dir_all(&directory).unwrap();
 
-    let expected = json!([{ "class": "App\\MoneyTransferWorkflow", "rule": "Ends", "check": "Ends", "passed": true, "verdict": "holds", "message": null, "trace": [], "engine": "model" }]);
+    let expected =
+        json!([{ "class": "App\\MoneyTransferWorkflow", "rule": "Ends", "check": "Ends", "passed": true, "verdict": "holds", "message": null, "trace": [] }]);
     assert_eq!(serde_json::from_slice::<Value>(&output.stdout).ok(), Some(expected), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
@@ -873,7 +874,7 @@ fn memory_limit_that_starts_no_checker_gives_the_smallest_limit() {
         (output.status.code(), String::from_utf8(output.stdout).unwrap()),
         (
             Some(3),
-            "App\\SubscriptionWorkflow   engine: model
+            "App\\SubscriptionWorkflow
   undetermined  NoPanic: The check stopped at the memory limit of 10 MB before the model checker started. Give a memory limit of at least 256 MB.
 
 1 checks: 0 hold, 0 violated, 1 undetermined, 0 vacuous, 0 errors
@@ -1007,7 +1008,7 @@ fn exact_argument_on_a_side_effect_value_stops_the_model() {
             Verdict::Error,
             false,
             Some(
-                "The rule ExactReference compares a value that the model does not know: the arguments [\"bank\",0,{\"any\":true}] of deposit. The value comes from `$referenceId = yield Workflow::sideEffect(static fn() => \\random_int(1, 1000));` in MoneyBatchWorkflow.php:33. To check this rule, give the option \"engine\": \"run\"."
+                "The rule ExactReference compares a value that the model does not know: the arguments [\"bank\",0,{\"any\":true}] of deposit. The value comes from `$referenceId = yield Workflow::sideEffect(static fn() => \\random_int(1, 1000));` in MoneyBatchWorkflow.php:33."
             )
         )]
     );
@@ -1282,7 +1283,7 @@ fn raw_invariant_trace() {
         json!(checks),
         json!([{
             "rule":"NotDone","check":"NotDone","passed":false,"verdict":"violated","message":"The formula NotDone is violated.",
-            "trace":[{"status":"completed","events":[{"event":"start"}],"commands":[{"id":1,"command":"CompleteWorkflow","result":2,"at":["workflows/SumWorkflow.php:16"]},{"command":"Ack"}]}],"engine":"model"
+            "trace":[{"status":"completed","events":[{"event":"start"}],"commands":[{"id":1,"command":"CompleteWorkflow","result":2,"at":["workflows/SumWorkflow.php:16"]},{"command":"Ack"}]}]
         }])
     );
 }
@@ -1290,7 +1291,7 @@ fn raw_invariant_trace() {
 #[test]
 fn raw_invariant_holds() {
     let checks = outcomes("App\\SumWorkflow", json!({"invariants":{"Always":"TRUE"}}));
-    assert_eq!(json!(checks), json!([{"rule":"Always","check":"Always","passed":true,"verdict":"holds","message":null,"trace":[],"engine":"model"}]));
+    assert_eq!(json!(checks), json!([{"rule":"Always","check":"Always","passed":true,"verdict":"holds","message":null,"trace":[]}]));
 }
 
 #[test]
@@ -1298,7 +1299,7 @@ fn raw_property_violated() {
     let checks = outcomes("App\\SumWorkflow", json!({"properties":{"Never":"FALSE"}}));
     assert_eq!(
         json!(checks),
-        json!([{"rule":"Never","check":"Never","passed":false,"verdict":"violated","message":"The formula Never is violated.","trace":[],"engine":"model"}])
+        json!([{"rule":"Never","check":"Never","passed":false,"verdict":"violated","message":"The formula Never is violated.","trace":[]}])
     );
 }
 
@@ -1687,7 +1688,7 @@ fn unknown_time(settings: Value) -> (Option<i32>, Value) {
 fn compares_time() -> Value {
     json!({
         "class": "App\\Defects\\UnknownTimeWorkflow", "rule": "ComparesTime", "check": "ComparesTime", "passed": false, "verdict": "error",
-        "message": "The rule ComparesTime compares a value that the model does not know: {\"property\":[\"time\"]}. The value comes from `$this->time = Workflow::now()->getTimestamp();` in UnknownTimeWorkflow.php:19. To check this rule, give the option \"engine\": \"run\".", "trace": [], "engine": "model"
+        "message": "The rule ComparesTime compares a value that the model does not know: {\"property\":[\"time\"]}. The value comes from `$this->time = Workflow::now()->getTimestamp();` in UnknownTimeWorkflow.php:19.", "trace": []
     })
 }
 
@@ -1710,7 +1711,6 @@ fn error_of_one_rule_keeps_the_violation_of_another_rule() {
                 "commands": [{"at": ["workflows/Defects/UnknownTimeWorkflow.php:22"], "command": "CompleteWorkflow", "id": 2, "result": 1}]
             }
         ],
-        "engine": "model"
     });
 
     assert_eq!(unknown_time(json!({"rules": rules})), (Some(1), json!([violated, compares_time()])));
@@ -1729,7 +1729,7 @@ fn exit_code_for_an_error_with_an_undetermined_check() {
     let undetermined = json!({
         "class": "App\\Defects\\UnknownTimeWorkflow", "rule": "NeverFails", "check": "NeverFails", "passed": false, "verdict": "undetermined",
         "message": "The check NeverFails found no violation before the bound maxOperations = 0 stopped a run. Give a larger maxOperations.",
-        "trace": [], "engine": "model"
+        "trace": []
     });
 
     assert_eq!(unknown_time(json!({"maxOperations": 0, "rules": rules})), (Some(2), json!([undetermined, compares_time()])));

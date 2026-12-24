@@ -1,5 +1,5 @@
 use crate::options::Standard;
-use crate::{Arguments, Engine, Error, ModelOptions, Outcome, Project, Step, Verdict, model, rules};
+use crate::{Arguments, Error, ModelOptions, Outcome, Project, Step, Verdict, model, rules};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
@@ -8,21 +8,17 @@ const FINISHED: [&str; 5] = ["completed", "failed", "cancelled", "continued", "s
 
 impl Outcome {
     pub fn start_arguments(&self, project: &Project, class: &str, options: &ModelOptions) -> Result<Arguments, Error> {
-        model::workflow_arguments(project, class, options, self.engine)
+        model::workflow_arguments(project, class, options)
     }
 }
 
 pub fn report(class: &str, options: &ModelOptions, outcomes: &[Outcome]) -> String {
-    let engine = match outcomes.first().map_or(options.engine, |outcome| outcome.engine) {
-        Engine::Model => "model",
-        Engine::Run => "run",
-    };
     let mut output = String::new();
     let mut line = |text: String| {
         output.push_str(&escaped(&text));
         output.push('\n');
     };
-    line(format!("{class}   engine: {engine}"));
+    line(class.into());
     let mut counts = [0; 6];
     for outcome in outcomes {
         let (index, verdict) = match outcome.verdict {

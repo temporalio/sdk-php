@@ -15,7 +15,7 @@ pub const NEW_ACTIVITY_STUB: Unit = Unit {
             Ok(Type { class: call.class(types, environment)?, options: call.options(types, 1, environment)?, ..Kind::Activity.into() })
         },
     },
-    translate: |compiler, call, _, frame| compiler.unknown_result(call.arguments, frame),
+    translate: |compiler, call, _, frame| compiler.unknown_result(call, frame),
 };
 
 pub const NEW_UNTYPED_ACTIVITY_STUB: Unit = Unit {
@@ -26,7 +26,7 @@ pub const NEW_UNTYPED_ACTIVITY_STUB: Unit = Unit {
         needs_yield: false,
         result: |types, call, environment| Ok(Type { options: call.options(types, 0, environment)?, ..Kind::Activity.into() }),
     },
-    translate: |compiler, call, _, frame| compiler.unknown_result(call.arguments, frame),
+    translate: |compiler, call, _, frame| compiler.unknown_result(call, frame),
 };
 
 pub const EXECUTE_ACTIVITY: Unit = Unit {

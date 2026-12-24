@@ -1,9 +1,8 @@
 use super::expression_type::is_literal;
-use super::{Compiler, Continuation, unsupported};
+use super::{Compiler, Continuation};
 use crate::ast::{Argument, Expr, Node};
 use crate::error::Result;
 use crate::routine::Frame;
-use crate::types::{Kind, is_relative};
 use std::rc::Rc;
 
 impl<'a> Compiler<'a> {
@@ -58,33 +57,6 @@ impl<'a> Compiler<'a> {
             Node::Index { array, key } => self.changes_target(array, frame) || key.as_ref().is_some_and(|key| self.changes(key, frame)),
             _ => self.changes(target, frame),
         }
-    }
-
-    pub(super) fn check_dropped(&mut self, expression: &Expr, frame: &Rc<Frame>) -> Result<()> {
-        let is_call = match &expression.node {
-            Node::Method { owner, name, .. } => {
-                let holder = self.types.of(owner, &frame.environment)?;
-                let setter = match holder.class.as_deref() {
-                    Some(class) => self.types.is_setter(class, name)?,
-                    None => false,
-                };
-                holder.kind == Kind::Object && !setter
-            }
-            Node::StaticMethod { class, .. } => is_relative(class),
-            _ => false,
-        };
-        if is_call && self.changes(expression, frame) {
-            return self.expression(expression, frame).map(drop);
-        }
-        let is_change = match &expression.node {
-            Node::Invoke { .. } | Node::Yield(_) | Node::YieldFrom(_) => self.changes(expression, frame),
-            node => is_write(node),
-        };
-        if is_change {
-            return unsupported(&expression.at, "change in a value that the model does not contain");
-        }
-
-        expression.children().into_iter().try_for_each(|child| self.check_dropped(child, frame))
     }
 
     pub(super) fn attempt(&mut self, frame: &Rc<Frame>, compile: Continuation<'_, 'a>) -> Option<String> {

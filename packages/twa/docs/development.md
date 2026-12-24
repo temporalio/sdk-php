@@ -4,8 +4,8 @@ This document tells how to change `twa` itself. The [README](../README.md) tells
 
 ## Set up
 
-You need Rust 1.100 or later, PHP 8.2 or later, Composer and `everystate` 0.4.14 or later. Run each command from the
-directory of this package.
+You need Rust 1.100 or later and `everystate` 0.4.14 or later. The tests also need PHP 8.2 or later and Composer, see
+[The oracle](#the-oracle). Run each command from the directory of this package.
 
 1. Install the model checker:
 
@@ -55,23 +55,26 @@ One check goes through these steps:
 | `src/jump.rs` | The conversion of `goto` to loops |
 | `src/format.rs` | The format of `sprintf` |
 | `runtime/WorkflowRuntime.tla` | The behaviour of the SDK and of the server: promises, scopes, timers, signals, cancellation |
-| `src/run.rs`, `src/host.rs`, `php/worker` | The run engine: the real SDK in a PHP process |
+| `src/check.rs`, `src/state.rs` | The check of one class, and the state that a rule reads |
 | `src/api/objects/` | One unit for each kind of object: the result type and the translation of its methods |
 | `src/api/facade/` | One unit for each method of the `Workflow` facade |
 | `src/functions/` | One record for each PHP function that the model describes |
 | `src/audit.rs` | The world and the rounds of `audit` |
+| `build.rs`, `build` | The table of the PHP functions and classes. The build makes it from the stubs of the crate `mago-prelude` |
+| `src/php` | The facts about one PHP function or class: the table, and the lists for the facts that the table does not have |
 | `src/lint/`, `src/mago.rs` | The determinism check and its Mago worker |
-| `src/lost.rs` | The check for data of a message that the workflow erases before it reads it |
-| `src/stale.rs` | The check for data that the workflow reads before a lock and changes under the lock |
-| `src/runner/`, `php/src` | The rule files and the PHP classes of the rule language |
+| `src/lint/lost_message.rs` | The check for data of a message that the workflow erases before it reads it |
+| `src/lint/stale_lock.rs` | The check for data that the workflow reads before a lock and changes under the lock |
+| `src/runner/` | The rule files |
 | `src/compatible/`, `src/history/` | The comparison of two versions and of a real history |
 | `src/sites.rs`, `src/definitions.rs` | The digests of the data that a condition reads. Only `compatible` calculates them |
 | `src/lookup.rs` | The memory of the class lookup: one question to the disk for each class name |
 | `src/checks/` | One unit for each standard check |
 | `src/children.rs`, `src/cache.rs` | The child processes and the result cache |
 
-The determinism check has one file for each reason in `src/lint`, for example `src/lint/wall_clock.rs`. The file holds a
-`Rule`: the names that the rule reports and the functions that examine a call. `src/lint/rule.rs` lists the rules.
+The determinism check gets the reason for a PHP function from `src/php/effects.rs`. A reason that also needs the
+arguments, a class or a variable has a file in `src/lint`, for example `src/lint/wall_clock.rs`. The file holds a `Rule`:
+the names that the rule reports and the functions that examine a call. `src/lint/rule.rs` lists the rules.
 `src/lint/walk.rs` walks the syntax tree one time, resolves each call and asks the rules. `src/lint/reach.rs` follows the
 calls from the handlers.
 
@@ -83,6 +86,20 @@ A unit in `src/api/facade` holds the name of the method, the text for [model.md]
 translation. `UNITS` in `src/api/facade/mod.rs` lists the units. A test fails when the SDK has a method that is not in this list.
 
 [design.md](design.md) gives the reason for each decision. [model.md](model.md) lists what the model covers.
+
+## The oracle
+
+PHP is necessary only for the tests. The tool never starts it. `tests/oracle` runs a workflow in the real PHP SDK worker
+without a server. The tests compare its commands, states and verdicts with the model. This comparison is the proof that
+the model does what the SDK does.
+
+- `run.rs` gives each sequence of event batches to the worker and examines the state after each workflow task.
+- `host.rs` plays the server and the RoadRunner plugin. `worker.php` and `FrameReader.php` are the PHP side.
+- The Cargo feature `oracle` adds these files to the library. `cargo test` turns the feature on. `cargo build` and
+  `cargo install` do not, so the binary does not contain them.
+- The oracle needs `temporal/sdk` 2.22 or later in the `vendor` of the test project.
+- When the model and the oracle disagree, the model is wrong until you prove the opposite. Never change a class of the
+  SDK in the worker.
 
 ## Add a construct or repair a defect
 
@@ -111,8 +128,8 @@ cargo run -- check --text tests/php 'App\GreetingWorkflow' target/greeting
 everystate target/greeting/GreetingWorkflow.tla
 ```
 
-To see what the real SDK does with the same workflow, put `{"engine": "run"}` into the options file and run `check` again.
-When the two engines disagree, the model is wrong until you prove the opposite.
+To see what the real SDK does with the same workflow, write a test in `tests/suite/engines.rs` with `compare()`. It checks
+the workflow in the model and in the oracle.
 
 ## Before you finish
 
@@ -146,10 +163,11 @@ Write no comments in the code. Do not add PHPUnit. Write the documents in Simpli
   the options, the results and the whole output with the files in `tests/expected`.
 - `cases` checks the rules with `given` and the refusals of the cases.
 - `standard` checks the standard checks.
-- `engines` compares the number of runs and the verdicts of the two engines.
-- `refused` checks the run engine on workflows that the converter refuses, and the errors of the run engine.
+- `engines` compares the number of runs and the verdicts of the model and of the oracle.
+- `refused` checks the oracle on workflows that the converter refuses, and the errors of the oracle.
 - `lint` checks the determinism check.
 - `history` checks the histories in `tests/histories` with `twa conform`. They come from runs on a Temporal
   server with RoadRunner. Some tests change a history by hand.
 - `readme` runs each command of the section `First day` of the README and compares the output.
-- `generated` makes random programs and compares the model with the run engine.
+- `generated` makes random programs and compares the model with the real PHP.
+- `programs` checks that the source of the tool starts no PHP and that the oracle is not a default feature.

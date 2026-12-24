@@ -3,7 +3,7 @@ use super::constants::{Input, compared_constants, with_constants};
 use crate::ast::{ClassKind, Function, Hint, Node};
 use crate::breadth::Breadth;
 use crate::error::{Error, Result};
-use crate::options::{Alternatives, Arguments, Engine, ModelOptions};
+use crate::options::{Alternatives, Arguments, ModelOptions};
 use crate::project::{Project, is_dynamic_start};
 use crate::property_values::{has_element, object_values};
 use crate::types::{Kind, Types};
@@ -11,8 +11,8 @@ use indexmap::IndexMap;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
-pub(crate) fn workflow_arguments(project: &Project, class: &str, options: &ModelOptions, engine: Engine) -> Result<Arguments> {
-    arguments_of(&Types::new(project, options), class, options, engine)
+pub(crate) fn workflow_arguments(project: &Project, class: &str, options: &ModelOptions) -> Result<Arguments> {
+    arguments_of(&Types::new(project, options), class, options)
 }
 
 fn start_variants(class: &str, method: &Function, types: &Types, values: Vec<Value>, breadth: Breadth) -> Result<Arguments> {
@@ -27,7 +27,7 @@ fn start_variants(class: &str, method: &Function, types: &Types, values: Vec<Val
             }
             (Kind::Array, _) if breadth.is_wide() => vec![elements(project, &parameter.name, &kind, breadth)?],
             (Kind::Int, _) if breadth.is_wide() => alternatives(project, &parameter.name, &kind, breadth)?,
-            (Kind::Object, Some(object)) if breadth.is_wide() && project.is_own(object) => match object_default(project, object, false)? {
+            (Kind::Object, Some(object)) if breadth.is_wide() && project.is_own(object) => match object_default(project, object)? {
                 Some(base) => object_values(types, object, base, &types.reads.vary(project, object)?, breadth)?,
                 None => vec![],
             },
@@ -52,17 +52,9 @@ fn start_variants(class: &str, method: &Function, types: &Types, values: Vec<Val
     Ok(Arguments::Named(tuples))
 }
 
-pub(crate) fn argument_value(
-    project: &Project,
-    types: &Types,
-    name: &str,
-    hint: Option<&Hint>,
-    takes_null: bool,
-    active: &mut HashSet<String>,
-) -> Result<Option<Value>> {
+pub(crate) fn argument_value(project: &Project, types: &Types, name: &str, hint: Option<&Hint>, active: &mut HashSet<String>) -> Result<Option<Value>> {
     let class = match hint {
-        Some(Hint::Nullable(_)) if takes_null => return Ok(Some(Value::Null)),
-        Some(Hint::Nullable(inner)) => return Ok(argument_value(project, types, name, Some(inner), takes_null, active)?.map(|_| Value::Null)),
+        Some(Hint::Nullable(inner)) => return Ok(argument_value(project, types, name, Some(inner), active)?.map(|_| Value::Null)),
         Some(Hint::Name(kind)) if kind == "float" => return Ok(Some(1.0.into())),
         Some(Hint::Name(kind)) if kind == "false" => return Ok(Some(false.into())),
         Some(Hint::Name(class)) => class,
@@ -85,13 +77,13 @@ pub(crate) fn argument_value(
     }
     let mut fields = serde_json::Map::new();
     for property in project.properties(class)?.into_iter().filter(|property| property.is_public) {
-        if !takes_null && !has_element(types, &property)? {
+        if !has_element(types, &property)? {
             return Ok(None);
         }
         let value = match property.default {
             Some(default) if types.is_unknown_constant(&default, class) => continue,
             Some(default) => project.evaluate(&default, class)?,
-            None => match argument_value(project, types, &property.name, property.hint.as_ref(), takes_null, active)? {
+            None => match argument_value(project, types, &property.name, property.hint.as_ref(), active)? {
                 Some(value) => value,
                 None => return Ok(None),
             },
@@ -102,15 +94,7 @@ pub(crate) fn argument_value(
     Ok(Some(fields.into()))
 }
 
-fn is_float(hint: Option<&Hint>) -> bool {
-    match hint {
-        Some(Hint::Nullable(inner)) => is_float(Some(inner)),
-        Some(Hint::Name(kind)) => kind == "float",
-        _ => false,
-    }
-}
-
-pub(super) fn arguments_of(types: &Types, class: &str, options: &ModelOptions, engine: Engine) -> Result<Arguments> {
+pub(super) fn arguments_of(types: &Types, class: &str, options: &ModelOptions) -> Result<Arguments> {
     let project = types.project;
     let handler = project.workflow(class)?.handler;
     let method = project.start_method(class)?.ok_or_else(|| Error::Project(format!("The method {class}::{handler}() does not exist.")))?;
@@ -133,29 +117,16 @@ pub(super) fn arguments_of(types: &Types, class: &str, options: &ModelOptions, e
         return Ok(options.arguments.clone());
     }
     let mut values = vec![];
-    let is_audit = engine == Engine::Model && options.alternatives == Some(Alternatives::Types);
+    let is_audit = options.alternatives == Some(Alternatives::Types);
     for parameter in method.parameters.iter().take_while(|parameter| !parameter.variadic) {
-        let given = argument_value(project, types, &parameter.name, parameter.hint.as_ref(), engine == Engine::Run, &mut HashSet::new())?;
+        let given = argument_value(project, types, &parameter.name, parameter.hint.as_ref(), &mut HashSet::new())?;
         if is_audit && given.is_none() {
             break;
         }
         let value = match &parameter.default {
             Some(default) => match &default.node {
                 Node::New { .. } => break,
-                Node::ClassConstant { class: owner, name }
-                    if engine == Engine::Run
-                        && project
-                            .find(owner)?
-                            .is_some_and(|class| class.kind == ClassKind::Enum && class.constants.iter().any(|case| case.is_case && case.name == *name)) =>
-                {
-                    serde_json::json!({"name": name})
-                }
-                _ => match project.evaluate(default, class)? {
-                    Value::Number(number) if engine == Engine::Run && is_float(parameter.hint.as_ref()) => {
-                        number.as_f64().map_or(Value::Number(number), Value::from)
-                    }
-                    value => value,
-                },
+                _ => project.evaluate(default, class)?,
             },
             None => match given {
                 Some(value) => value,

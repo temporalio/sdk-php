@@ -1,6 +1,6 @@
 use super::Lowering;
 use super::named_values::named_values;
-use super::source::variable;
+use super::source::{text, variable};
 use super::unpacked_lists::unpacked_lists;
 use crate::ast::{Parameter, Statement};
 use mago_syntax::cst::{self};
@@ -48,5 +48,19 @@ impl Lowering<'_> {
         *self.statics.borrow_mut() = outer;
 
         body
+    }
+
+    pub(super) fn function_name(&self, function: &cst::Function) -> String {
+        text(self.names.get(&function.name)).trim_start_matches('\\').to_ascii_lowercase()
+    }
+
+    pub(super) fn conditional_functions(&self, statements: &[cst::Statement], names: &mut Vec<String>) {
+        for statement in statements {
+            match statement {
+                cst::Statement::Block(block) => self.conditional_functions(block.statements.as_slice(), names),
+                cst::Statement::Function(function) => names.push(self.function_name(function)),
+                _ => {}
+            }
+        }
     }
 }

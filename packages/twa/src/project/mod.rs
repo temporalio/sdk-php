@@ -1,3 +1,4 @@
+mod access;
 mod activity;
 mod attributes;
 mod classes;
@@ -11,7 +12,6 @@ mod nexus;
 mod own;
 mod parents;
 mod php_classes;
-mod php_functions;
 mod properties;
 mod registrations;
 mod scope;
@@ -30,6 +30,7 @@ use crate::unlisted::Unlisted;
 use composer::{collect, list, read};
 use indexmap::IndexMap;
 use listing::Listing;
+use methods::Methods;
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -38,11 +39,10 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 pub use attributes::attribute;
-pub use constants::NOT_CONSTANT;
+pub use constants::{NOT_CONSTANT, has_late_constant};
 pub(crate) use files::walk;
 pub(crate) use parents::extends_itself;
-pub use php_classes::{is_built_in, is_php_class, is_php_data};
-pub use php_functions::{built_in_result, has_reference_parameter, is_built_in_function, is_reference_parameter};
+pub use php_classes::is_built_in;
 pub use short_name::short_name;
 pub use workflow::{Workflow, is_dynamic_start};
 
@@ -82,7 +82,7 @@ type Workflows = BTreeMap<String, (PathBuf, Option<Error>)>;
 type StaticWrites = Rc<Vec<StaticWrite>>;
 type StaticWrite = (Option<String>, String, At);
 type PropertyTable = Rc<IndexMap<String, Property>>;
-type MethodTable = Rc<HashMap<String, Rc<Function>>>;
+type MethodTable = Rc<Methods>;
 
 #[derive(Clone)]
 pub struct Project {

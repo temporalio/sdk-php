@@ -54,7 +54,7 @@ impl<'a> Types<'a> {
             }
         }
 
-        let environment = Environment::new(class, self.project.scope(class, method)?, method.clone(), parameters, None);
+        let environment = Environment::new(class, method.scope.clone(), method.clone(), parameters, None);
         environment.input.replace(caller.input.borrow().clone());
 
         Ok(environment)
@@ -104,11 +104,11 @@ impl<'a> Types<'a> {
             return Ok(declared);
         }
         let class = &environment.class;
-        let key = format!("passed {class}::{}${}", function.name, parameter.name);
+        let key = format!("passed {class} {}::{}${}", function.scope, function.name, parameter.name);
         let (result, _) = self.guarded(key, || {
             let mut result = Type::from(Kind::Never);
             for method in self.project.methods(class)? {
-                let caller = Environment::new(class, self.project.scope(class, &method)?, method.clone(), HashMap::new(), None);
+                let caller = Environment::new(class, method.scope.clone(), method.clone(), HashMap::new(), None);
                 result = result.join(self.passed_in(&method.body, &caller, function, parameter, position)?);
             }
             Ok(if result.closures.is_empty() { declared.clone() } else { result })
@@ -151,7 +151,7 @@ impl<'a> Types<'a> {
     }
 
     pub(super) fn user_method(&self, at: &At, class: &str, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
-        self.method_result(class, class, &self.project.method_at(at, class, name)?, arguments, environment)
+        self.method_result(class, class, &self.project.called_method(at, &environment.scope, class, name)?, arguments, environment)
     }
 
     pub(super) fn method_result(
@@ -203,7 +203,7 @@ impl<'a> Types<'a> {
     }
 }
 
-fn call_key(class: &str, method: &Rc<Function>) -> String {
+pub(super) fn call_key(class: &str, method: &Rc<Function>) -> String {
     format!("call {:p} {class}", Rc::as_ptr(method))
 }
 

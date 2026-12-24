@@ -8,7 +8,8 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use twa::{Cases, Error, Exploration, Host, Model, ModelOptions, Outcome, Project, explore};
+use twa::oracle::{Exploration, Host, explore};
+use twa::{Cases, Error, Model, ModelOptions, Outcome, Project};
 
 const KNOWN_SEEDS: Range<u64> = 0..8;
 const UNKNOWN_SEEDS: Range<u64> = 4..17;

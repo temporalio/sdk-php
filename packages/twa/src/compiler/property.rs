@@ -97,7 +97,7 @@ impl<'a> Compiler<'a> {
             Node::Property { owner, .. } => self.operands(&[owner], frame).map(drop),
             Node::Method { owner, name, arguments } => self.method(owner, name, arguments, expression, &kind, frame).map(drop),
             Node::StaticMethod { class, name, arguments } => self.static_method(class, name, arguments, expression, &kind, frame).map(drop),
-            _ => self.check_dropped(expression, frame),
+            _ => self.operands(&expression.children(), frame).map(drop),
         }
     }
 

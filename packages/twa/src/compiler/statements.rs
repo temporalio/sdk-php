@@ -1,4 +1,4 @@
-use super::comparison::{comparison, equal, is_constant, is_loosely_equal};
+use super::comparison::{comparison, equal, is_loosely_equal};
 use super::flow::{endless, spins};
 use super::guesses::Question;
 use super::{Compiler, unsupported};
@@ -78,7 +78,7 @@ impl<'a> Compiler<'a> {
             let other = self.expression_type(condition, &frame.environment)?;
             let test = if kind.is_opaque() || other.is_opaque() {
                 let text = format!("{} == {}", self.operand_text(subject), self.operand_text(condition));
-                let normal = if is_constant(condition) { comparison(Operator::Equal, &self.load(&place), &value) } else { None };
+                let normal = self.known_operand(condition, frame).and_then(|value| comparison(Operator::Equal, &self.load(&place), &value));
                 self.guess(&Question { text, parts: vec![subject, condition], normal, lasts: true }, frame, &case.at)?
             } else {
                 if !is_loosely_equal(subject, &kind, condition, &other) {
@@ -155,7 +155,7 @@ fn is_effect(node: &Node) -> bool {
     }
 }
 
-pub(super) fn is_call(node: &Node) -> bool {
+fn is_call(node: &Node) -> bool {
     matches!(
         node,
         Node::New { .. }

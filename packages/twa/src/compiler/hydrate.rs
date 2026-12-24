@@ -126,7 +126,7 @@ impl<'a> Compiler<'a> {
         };
         if is_float {
             self.assume_unknown(&format!("the float in the property {class}::${name}"), at);
-            self.types.learn_property(property, Type::opaque("float"))?;
+            self.types.learn_property(class, property, Type::opaque("float"))?;
             return Ok(Field::Literal(OPAQUE.into()));
         }
         let fits = match (hint, value) {

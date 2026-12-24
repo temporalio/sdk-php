@@ -1,19 +1,17 @@
 use super::Positions;
 use super::files::write_start_values;
-use super::trace::{sorted, trace_commands, trace_events};
+use super::trace::sorted;
 use crate::compiler::position_key;
 use crate::options::Arguments;
 use crate::report::plain;
 use crate::value::parse_value;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Value, json};
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Step {
     pub status: Value,
-    #[serde(deserialize_with = "trace_events")]
     pub events: Value,
-    #[serde(deserialize_with = "trace_commands")]
     pub commands: Value,
 }
 

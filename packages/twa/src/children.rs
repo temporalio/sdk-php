@@ -85,14 +85,6 @@ pub(crate) fn kill(child: &mut Child) {
     let _ = child.wait();
 }
 
-pub(crate) fn end(child: &mut Child) {
-    let deadline = Instant::now() + STOP_TIME;
-    while running(child.id()) && Instant::now() < deadline {
-        thread::sleep(POLL);
-    }
-    kill(child);
-}
-
 #[cfg(target_os = "macos")]
 pub(crate) fn memory(pid: u32) -> u64 {
     let mut usage: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
@@ -104,6 +96,34 @@ pub(crate) fn memory(pid: u32) -> u64 {
 pub(crate) fn memory(pid: u32) -> u64 {
     let pages = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok().and_then(|text| text.split_whitespace().nth(1)?.parse::<u64>().ok());
     pages.unwrap_or_default() * u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or_default()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn cpu_time(pid: u32) -> Option<Duration> {
+    #[repr(C)]
+    struct Timebase {
+        numer: u32,
+        denom: u32,
+    }
+    unsafe extern "C" {
+        fn mach_timebase_info(info: *mut Timebase) -> i32;
+    }
+    let mut usage: libc::rusage_info_v0 = unsafe { std::mem::zeroed() };
+    let mut timebase = Timebase { numer: 0, denom: 0 };
+    let read = unsafe {
+        libc::proc_pid_rusage(i32::try_from(pid).ok()?, libc::RUSAGE_INFO_V0, (&raw mut usage).cast()) == 0 && mach_timebase_info(&raw mut timebase) == 0
+    };
+    let ticks = u128::from(usage.ri_user_time + usage.ri_system_time) * u128::from(timebase.numer) / u128::from(timebase.denom.max(1));
+    read.then(|| Duration::from_nanos(u64::try_from(ticks).unwrap_or(u64::MAX)))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn cpu_time(pid: u32) -> Option<Duration> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
+    let ticks = fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?;
+    let rate = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok().filter(|rate| *rate > 0)?;
+    Some(Duration::from_nanos(ticks.saturating_mul(1_000_000_000) / rate))
 }
 
 fn parent() -> io::Result<PathBuf> {
@@ -223,7 +243,7 @@ fn unreaped(pid: u32) -> bool {
     exited_pid(pid).is_some()
 }
 
-fn running(pid: u32) -> bool {
+pub(crate) fn running(pid: u32) -> bool {
     exited_pid(pid) == Some(0)
 }
 

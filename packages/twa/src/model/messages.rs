@@ -76,7 +76,7 @@ fn parameter_alternatives(types: &Types, method: &Function, constants: &Constant
     for (index, parameter) in method.parameters.iter().take_while(|parameter| !parameter.variadic).enumerate() {
         let kind = types.declared(parameter.hint.as_ref())?;
         parameters.push(match kind.kind {
-            Kind::Object | Kind::Mixed => match argument_value(project, types, &parameter.name, parameter.hint.as_ref(), false, &mut HashSet::new())? {
+            Kind::Object | Kind::Mixed => match argument_value(project, types, &parameter.name, parameter.hint.as_ref(), &mut HashSet::new())? {
                 Some(value) => message_values(types, &kind, value, breadth)?,
                 None if options.known_messages => return Ok(None),
                 None => break,
@@ -149,7 +149,7 @@ fn read_values(types: &Types, handler: &Rc<Function>, breadth: Breadth) -> Resul
 
 fn message_values(types: &Types, kind: &Type, value: Value, breadth: Breadth) -> Result<Vec<Value>> {
     let Some(class) = kind.class.as_deref().filter(|_| kind.kind == Kind::Object) else { return Ok(vec![value]) };
-    let Some(base) = object_default(types.project, class, false)? else { return Ok(vec![value]) };
+    let Some(base) = object_default(types.project, class)? else { return Ok(vec![value]) };
     let public = types.project.properties(class)?.into_iter().filter(|property| property.is_public).map(|property| property.name);
     let values = if breadth.is_wide() { object_values(types, class, base, &public.collect::<Vec<_>>(), breadth)? } else { vec![base] };
 

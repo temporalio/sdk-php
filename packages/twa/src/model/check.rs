@@ -1,6 +1,8 @@
 use super::limits::is_limit;
 use super::outcome::{Outcome, undetermined};
+use super::translate::max_messages;
 use super::{Model, NO_PROGRESS, TIME_LIMIT, VIEW};
+use crate::checks::finishes;
 use crate::children::spent;
 use crate::error::Result;
 use crate::rules::{self, Test, Verdict};
@@ -17,6 +19,9 @@ use std::time::Duration;
 
 const HOLDING: &str = "checks-that-hold";
 const COVER: &str = "Started_Cover";
+const INITIAL_STATE: &str = "\n    /\\ state = ";
+const END: &str = "\n\n====\n";
+const ARRIVED: &str = "Each_Message_Arrived";
 
 pub(super) struct Check {
     pub(super) rule: String,
@@ -53,6 +58,20 @@ pub struct Classed<'a, T> {
 impl Model {
     pub fn check(&self, directory: &Path) -> Result<Vec<Outcome>> {
         self.check_until(directory, self.deadline())
+    }
+
+    pub(super) fn finishes_after_each_message(&self, directory: &Path, messages: usize) -> Result<bool> {
+        let module = format!("{}_{ARRIVED}", self.name);
+        let text = self
+            .module
+            .replacen(&format!("---- MODULE {} ----", self.name), &format!("---- MODULE {module} ----"), 1)
+            .replacen(&max_messages(self.max_messages), &max_messages(messages), 1)
+            .replacen(INITIAL_STATE, &format!("{INITIAL_STATE}[arrived |-> {{}}] @@ "), 1)
+            .replacen(END, &format!("\n{ARRIVED} == {}{END}", finishes::after_each_message()), 1);
+        std::fs::write(directory.join(format!("{module}.tla")), text)?;
+        let output = self.everystate(directory, ARRIVED, &format!("PROPERTY {ARRIVED}\n"), &module, &[])?;
+
+        Ok(self.report(&output, true).is_some_and(|report| report["status"] == "ok"))
     }
 
     pub(super) fn deadline(&self) -> Option<Duration> {

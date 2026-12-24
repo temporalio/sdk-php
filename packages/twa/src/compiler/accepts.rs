@@ -139,13 +139,17 @@ impl<'a> Compiler<'a> {
         })
     }
 
-    pub(super) fn check_readonly(&self, owner: &Expr, name: &str, frame: &Rc<Frame>, at: &At) -> Result<()> {
+    pub(super) fn check_write(&self, owner: &Expr, name: &str, frame: &Rc<Frame>, at: &At) -> Result<()> {
         let Some(class) = self.types.of(owner, &frame.environment)?.class else {
             return Ok(());
         };
         let environment = &frame.environment;
         let in_constructor = environment.function.name == CONSTRUCTOR && environment.function.shape == Shape::Method;
-        match self.project.properties(&class)?.into_iter().find(|property| property.name == name) {
+        let property = self.project.property(&class, name)?;
+        if let Some(property) = &property {
+            self.project.check_private_property(at, &environment.scope, property)?;
+        }
+        match property {
             Some(property) if property.is_readonly && !(in_constructor && environment.scope == property.scope) => {
                 unsupported(at, "assignment to a readonly property outside the constructor of its class")
             }

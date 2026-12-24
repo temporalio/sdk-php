@@ -2,22 +2,13 @@ use super::WORKFLOW;
 use super::arguments::{Arguments, Supplied, argument, assigned};
 use super::body::{Call, Found, Hit, MethodName, Place, Receiver};
 use super::file::{Scan, text};
-use super::random_value::{self, RANDOM};
+use super::random_value;
 use super::rule::{function_reason, static_reason};
-use super::shared_state::written_parameter;
 use super::unbound_handler;
+use crate::php::RANDOM;
+use crate::php::facts;
 use mago_span::HasSpan;
 use mago_syntax::cst;
-
-fn callback<'a>(function: &str, list: Option<Arguments<'a>>) -> Option<&'a cst::Expression<'a>> {
-    match function {
-        "call_user_func" | "call_user_func_array" | "array_map" => argument(list, 0, b"callback"),
-        "array_filter" | "array_walk" | "array_walk_recursive" | "array_reduce" | "usort" | "uasort" | "uksort" | "iterator_apply" => {
-            argument(list, 1, b"callback")
-        }
-        _ => None,
-    }
-}
 
 fn forwarded<'a>(function: &str, list: Option<Arguments<'a>>) -> Option<Arguments<'a>> {
     match (function, list) {
@@ -83,9 +74,13 @@ impl<'a> Scan<'a> {
     fn named_call(&self, name: String, fallback: Option<String>, place: Place, list: Option<Arguments>, found: &mut Found) {
         let builtin = fallback.as_deref().unwrap_or(&name);
         let reason = function_reason(self, found, builtin, list);
+        let known = facts(builtin);
+        let count = list.map_or(0, |list| list.len());
         let start = found.hits.len();
-        if let Some(value) = written_parameter(builtin).and_then(|parameter| argument(list, 0, parameter)) {
-            self.write(value, found);
+        for place in known.written(count) {
+            if let Some(value) = argument(list, place.position, place.name.as_bytes()) {
+                self.write(value, found);
+            }
         }
         let before = found.calls.len();
         if builtin == "strval"
@@ -93,7 +88,16 @@ impl<'a> Scan<'a> {
         {
             self.as_string(value, found);
         }
-        if let Some(value) = callback(builtin, list) {
+        let callbacks = if known.runs_its_callback_now() { known.callbacks(count) } else { vec![] };
+        for value in callbacks.iter().filter_map(|place| argument(list, place.position, place.name.as_bytes())) {
+            if known.has_a_list_of_callbacks() {
+                for item in value.get_array_like_elements().into_iter().flatten() {
+                    if let cst::ArrayElement::KeyValue(item) = item {
+                        self.function_call(item.value.unparenthesized(), None, found);
+                    }
+                }
+                continue;
+            }
             self.function_call(value, forwarded(builtin, list), found)
         }
         let callbacks = found.calls.split_off(before);

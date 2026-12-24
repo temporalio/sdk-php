@@ -239,6 +239,10 @@ impl Type {
         self.kind == Kind::String && !self.nullable
     }
 
+    pub(super) fn depth(&self) -> usize {
+        self.element.as_ref().map_or(0, |element| 1 + element.depth())
+    }
+
     pub fn input(values: Option<Rc<Vec<Value>>>) -> Self {
         Self { values, ..Self::opaque(VALUES_INTERFACE) }
     }

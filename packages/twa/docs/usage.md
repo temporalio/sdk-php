@@ -73,10 +73,10 @@ This invariant fails. A failed compensation replaces the original failure of the
 | Option | Meaning | Default |
 |---|---|---|
 | `arguments` | The arguments of the workflow method: a list, or an object of named lists | the default of each parameter, or one value of its declared type, or a value that the model does not know |
-| `results` | Possible results of each activity or child workflow. An empty list prevents success and requires at least one failure | The model uses `null` for `void` or `null`, both values for `bool`, `1` for `int` and the operation name for `string`. An operation with no return type and no `#[ReturnType]` gives a value that the model does not know, and the run engine gives `null` to such an activity. The model does not know the value of a result of another type. Set `results` for other types, and in the run engine also for a child workflow with no declared type |
-| `failures` | The failures of each activity, child workflow or Nexus operation or signal to another workflow. A text is the message of an `ApplicationFailure`. The kind of the failure is then not known. An object can have the keys `class`, `message`, `type` and `nonRetryable`, for example `{"class": "ApplicationFailure", "type": "Declined", "nonRetryable": true}` or `{"class": "TimeoutFailure", "type": "StartToClose"}`. The model does not know a key that you omit, so `{}` is a failure with nothing known. A failure with the key `class` has no cause, except the wrapper classes such as `ActivityFailure`. The run engine uses an `ApplicationFailure` when `class` is absent. See [Failures of operations](model.md#failures-of-operations) for the possible classes | none |
+| `results` | Possible results of each activity or child workflow. An empty list prevents success and requires at least one failure | The model uses `null` for `void` or `null`, both values for `bool`, `1` for `int` and the operation name for `string`. An operation with no return type and no `#[ReturnType]` gives a value that the model does not know. The model does not know the value of a result of another type. Set `results` for other types |
+| `failures` | The failures of each activity, child workflow or Nexus operation or signal to another workflow. A text is the message of an `ApplicationFailure`. The kind of the failure is then not known. An object can have the keys `class`, `message`, `type` and `nonRetryable`, for example `{"class": "ApplicationFailure", "type": "Declined", "nonRetryable": true}` or `{"class": "TimeoutFailure", "type": "StartToClose"}`. The model does not know a key that you omit, so `{}` is a failure with nothing known. A failure with the key `class` has no cause, except the wrapper classes such as `ActivityFailure`. See [Failures of operations](model.md#failures-of-operations) for the possible classes | none |
 | `signals`, `updates` | The possible arguments of each signal or update: a list of deliveries, and each delivery is a list of arguments. For example `"signals": {"exit": [[]]}` permits one delivery of `exit` with no arguments, and `"signals": {"addName": [["Anna"]]}` one delivery with the argument `"Anna"`. An empty list `[]` permits no delivery | none |
-| `maxMessages` | The maximum number of signals and updates in one run | `1` |
+| `maxMessages` | The maximum number of signals and updates in one run | `1`. For `StandardFinishes`, each message of `signals` and `updates` can arrive |
 | `cancellable` | The workflow can get a cancellation request | `false` |
 | `flags` | An object with boolean values. Set `workflowDeferredHandlerStart` to start the main method after the first signal and update handlers start. Set `propagateCancellationToNewScopes` to pass cancellation to new nested scopes and awaits. | Both are `false` |
 | `batchSize` | The maximum number of events in one workflow task. It must be 1 or more. `check` keeps the default. `audit` starts with 2, see [Audit](audit.md) | `1` |
@@ -86,7 +86,6 @@ This invariant fails. A failed compensation replaces the original failure of the
 | `properties` | The model checks each named temporal TLA+ formula on every run. Each formula gets its own verdict. | none |
 | `rules` | The rules that `twa check` examines, see [Rules](rules.md#rules) | none |
 | `standard` | Add the standard checks: `true`, `false` or `{"given": {...}}`, see [Standard checks](rule-files.md#standard-checks) | `true` in `check` when the options have no `rules`, no `invariants` and no `properties`, else `false` |
-| `engine` | The engine of `twa check`: `"model"` or `"run"`, see [Engines](engines.md#engines) | `"model"` |
 | `seconds` | The maximum processor time of one check, in seconds, see [Limits of a run](#limits-of-a-run) | 60 in the commands `check`, `test`, `compatible` and `conform`, 20 in `audit` |
 | `memory` | The memory budget of the whole tool in megabytes: the tool process and its model checker processes together. Set at least 2 MB, see [Limits of a run](#limits-of-a-run) | 1024 |
 | `alternatives` | `"types"`: an activity or child workflow without `results` gets the results of its declared return type. `bool` gives `true` and `false`. `int` gives `0` and `1`. An enum gives each case. An object gives the alternatives of the properties that the code reads, see [Check a whole project](audit.md). `array` and `iterable` give an empty array. A nullable type also gives `null`. For other types the model uses the defaults in `results` above. If the type gives no value, the model stops with `Set the results of <name>. Give the option "results": {"<name>": [<result>]}.` | the defaults in `results` above |
@@ -101,13 +100,12 @@ An `arguments` list, or one tuple of it, with more values than the workflow meth
 with exit code 2. The message names the first extra value. A method with a variadic parameter takes any number of values.
 
 The model has only integers from -2147483647 to 2147483647. A larger integer in `arguments`, `results`, `signals`,
-`updates` or `rules` stops the model engine with exit code 2. A float in `results` or `rules` does the same. Give the
-option `"engine": "run"` for such a value. A float in `arguments`, `signals` or `updates` is a value that the model does
-not know.
+`updates` or `rules` stops the command with exit code 2. A float in `results` or `rules` does the same.
+A float in `arguments`, `signals` or `updates` is a value that the model does not know.
 A constant expression in the workflow code with a value outside this range stops the conversion. An addition, a
 subtraction, a multiplication, `++`, `--`, `+=`, `-=`, `*=` or `array_sum()` with a result outside this range stops the
 check with the verdict `error`. The message names the file and the line of the expression. PHP gives a larger integer or
-a float there, and the run engine gives the same value.
+a float there.
 
 An object of named lists puts all the lists into one model. Each run starts the workflow with one of the lists:
 
@@ -165,7 +163,7 @@ time gets `undetermined`, never `holds`. `compatible` and `conform` also give `u
 
 The limit `seconds` is processor time, not wall time. It counts the tool and the runs of the model checker of a check. Thus a
 slow or loaded computer gives the same verdicts. When the time ends or a run passes `memory`, the tool stops the run, and the checks without an answer give `undetermined`. The full search of the other checks
-of the model does not start, because it examines the same states. One exception applies to `memory`, see [Engines](engines.md#engines):
+of the model does not start, because it examines the same states. One exception applies to `memory`, see [Runs of the model checker](#runs-of-the-model-checker):
 each invariant of the group of invariants that must hold gets its own run. A run that passes `seconds` does not run again.
 
 A wall time limit stops a run that uses almost no processor time: 30 seconds plus 200 times its processor time. The check
@@ -181,8 +179,7 @@ less than 2 MB is left, no checker starts. The check gets the verdict `undetermi
 bound or world does not help here: give the larger memory limit first. While the checker runs, the tool reads
 the memory of the checker process: the physical footprint on macOS and the resident memory on Linux. When it passes the
 share, the tool stops the checker as at the memory limit. This also applies to `everystate conform`, which has no `-Xmx`,
-and to the trace that the checker writes after a violation, which `-Xmx` does not count. The run engine obeys the same
-budget: when the tool and the PHP worker together pass it, the check gets the memory message. The time limit `seconds`
+and to the trace that the checker writes after a violation, which `-Xmx` does not count. The time limit `seconds`
 also covers the conversion. When the conversion passes it, each check gets the time message and no checker starts.
 
 The checker also stops with the exit status 255 for an error that is not a memory error. Then the tool shows the
@@ -214,6 +211,20 @@ code starts at more than one line, or only in `vendor`, has its name only.
 One search of `BeforeTheBound` for each model tells whether the bound stops a run. It runs only with `maxOperations`, and
 only when a verdict needs it. A check that finds a state, for example `reachable` or `StandardCanFinish`, keeps `holds`.
 
+### Runs of the model checker
+
+Each run of `everystate` has one thread (`-workers 1`).
+One run examines all the invariants that must hold (configuration `checks-that-hold.cfg`). When this run finds a
+violation, the violated invariant gets its trace, and one more run examines the other invariants. When this run
+stops at the memory limit, each invariant gets its own run.
+The checks that look for a state where an operation started (`StandardStarts_<name>`, and `reachable`, `<rule>Applies`
+and `<rule>Reaches` on `started`) share runs: a run looks for a state where at least half of the remaining operations
+started (module `<workflow>_Cover.tla`). The operations that started in its last state are found. When no such state
+exists, the next run looks for half as many. A run looks for more than one operation only when an earlier run of the
+model examined all its states. Else each run looks for one operation. Each other check has its own run and its own
+configuration `<check>.cfg`. The runs of invariants identify a state only by the variable `state` (`VIEW StateKey`),
+because the next states do not depend on `batch`. The outcomes are the same as with one run for each check.
+
 ### Result cache
 
 `check`, `test` and `audit` keep each finished run of the model checker in the directory `cache` of the output directory.
@@ -228,8 +239,8 @@ The cache keeps a run that ends with an answer of the model: a verdict, or an ev
 failed `Assert` of the runtime (exit codes 75 and 76). For a run that `seconds` or `memory` stopped, it keeps the limit in
 `<key>.stop`. The same run starts again only with a different `memory`, or with more time than the stopped run had. Each entry has the processor time of its run, and
 the tool counts it again in `seconds`. Thus a warm cache does not change the verdicts at the same limits. The cache does not keep a run that
-a signal or the wall time limit stopped, another run with exit code 255 or a run with a setup error. The run engine has no
-cache. You can remove the directory `<output>/cache` at any time. The tool never removes an entry.
+a signal or the wall time limit stopped, another run with exit code 255 or a run with a setup error.
+You can remove the directory `<output>/cache` at any time. The tool never removes an entry.
 
 After the run, the tool keeps the answer only when the lock file of the output directory is still its own file and the
 model text on disk gives the same key again. An entry holds its key and the length of each part. A link, an entry under
@@ -264,6 +275,41 @@ child processes, removes its temporary directories and ends with exit code 141 w
 The tool makes its temporary directories in `twa-children` in the system temporary directory. At the start, it
 removes the directories of earlier runs that ended.
 
+## Refusals
+
+A refusal of the converter names the file and the line. One more sentence tells what to do when the tool knows a
+replacement:
+
+| Refusal | Action |
+|---|---|
+| A PHP construct that the converter does not know | No sentence. [Model](model.md) lists the constructs that the converter reads |
+| `random_int()` outside a side effect | `Write Workflow::sideEffect() in its place, because the tool reads that construct.` |
+| A change ID or a bound of `Workflow::getVersion()` that is not constant | `Write a constant text in its place, ...` or `Write a constant integer in its place, ...` |
+| A missing or wrong value in `arguments`, `signals`, `updates`, `results` or `failures` | `Give the option ...` with the option and its JSON shape, for example `"arguments" with a value for $x, for example "arguments": [<value>]` |
+| A value without a declared type, an array without a declared item type, an activity ID that a foreign builder makes | `Write ... in its place, because the tool reads that construct.` with the construct, for example `an activity stub from Workflow::newActivityStub()` |
+| A call on a class or `new` of a class that has no source in the project, with an argument that is not data | `Run composer install so that vendor/composer/installed.json lists its package, or add its source to autoload in composer.json.` |
+| `new` of a `Temporal\` class in a project without the Temporal PHP SDK in `vendor` | `Run composer install in the project directory, so that vendor contains the package temporal/sdk.` The reason is `The project has no Temporal PHP SDK, so the class <class> does not exist` |
+| A class that PHP cannot load: a method with `yield` and a return type such as `void`, or a parameter type that is different from the type in the interface | `Declare the return type \Generator.` or `Declare the same parameter type, or import the class with use.` |
+| A call on the result of a method that returns a class with no source in the project | The same `Run composer install ...` sentence. |
+| Another read of a value that the model does not know, for example a call of a method on it | The action of the source of the value: the sentences in this table for a class, a function or a method without source or return type, else no sentence |
+| A call on the result of a method that has no return type | `Declare a return type that names the class of the value.` |
+| A Nexus endpoint or a Nexus service that is not constant | `The tool cannot check this construct yet.` |
+| A loop that never ends | `The workflow task does not end, because the condition is always true and the body does nothing.` |
+| `Workflow::isReplaying()` that is not only for the logger, in `compatible` and `conform` | `The tool cannot check this construct yet.` |
+
+The converter refuses a name or a text that is not valid UTF-8 with `Unsupported text that is not valid UTF-8`. This
+includes a text that an escape such as `"\xFF"` makes. A statement gets the refusal when the model reaches it. A
+declaration outside the method bodies of a class, for example a property name, refuses the whole class. A docblock that
+is not valid UTF-8 counts as absent.
+
+The tool refuses an interface, an abstract class, an enum or a trait as the workflow class with exit code 2. The
+message names up to six concrete workflow classes of the project that implement, extend or use it. As in the SDK, a
+class with `#[WorkflowMethod]` on more than one method is refused. The SDK skips a static or non-public workflow method.
+When no other workflow method is left, the tool refuses the class, because the SDK cannot start it.
+
+The tool refuses a project whose `temporal/sdk` gives the result of an activity call and not a promise, for example a
+fork that waits in the call: `The temporal/sdk of the project gives the result of an activity call and not a promise. The tool has the rules of the official temporal/sdk, where the call gives a promise. Install the official temporal/sdk.`
+
 ## Text report
 
 Put `--text` directly after `check` to print a report in a terminal or a CI log.
@@ -272,11 +318,10 @@ Put `--text` directly after `check` to print a report in a terminal or a CI log.
 twa check --text tests/php 'App\MoneyTransferWorkflow' target/transfer options.json
 ```
 
-The report shows the engine, each verdict and the totals. Each numbered line shows one workflow task: one batch of events.
-The start event shows the arguments that the engine used, including generated values.
+The report shows each verdict and the totals. Each numbered line shows one workflow task: one batch of events.
+The start event shows the arguments of the run, including generated values.
 The arrows show the workflow commands for that batch. When the converter knows which PHP lines can send a command,
 `at` lists those lines. The tool omits `at` for cancellation requests, update replies and failures with no known throw site.
-It also omits `at` when the run engine checks a workflow that the converter refuses.
 The report escapes line breaks and control characters in values as in JSON. Each value stays on one line.
 The flag keeps the same exit code. Omit it to get JSON.
 
@@ -286,7 +331,7 @@ A violated rule has more lines after its message:
   that the run does not reach. For an `undetermined` check the line starts with
   `Within the bounds of this run, this part of the rule never becomes true`, because a larger bound can reach the part.
 - `In the last state of the trace` gives each value of the rule in the last state of the trace.
-  A value that the engine does not know is `unknown`.
+  A value that the model does not know is `unknown`.
 - A run that stays in its last state for ever ends with a sentence that tells why: the run ends, or the options
   do not allow the events that end the wait.
 - A rule that the bound stops names `maxOperations` and its value.
@@ -310,7 +355,7 @@ twa check --text samples-php/app 'Temporal\Samples\MoneyTransfer\AccountTransfer
 ```
 
 ```text
-Temporal\Samples\MoneyTransfer\AccountTransferWorkflow   engine: model
+Temporal\Samples\MoneyTransfer\AccountTransferWorkflow
   violated      DebitHasCredit: The rule DebitHasCredit is violated
       In the last state of the trace: finished = true, executed(MoneyTransfer.deposit) = 0
       1. start("A", "B", "ref", 100)

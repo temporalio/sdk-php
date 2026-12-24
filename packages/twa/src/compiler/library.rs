@@ -29,7 +29,7 @@ impl<'a> Compiler<'a> {
             return Ok(format!("[position \\in DOMAIN {} |-> {}]", values[0], tla::entry("position - 1", OPAQUE)));
         }
         if let ("array_filter_true", [array]) = (name, arguments)
-            && let Node::Closure(same) = prelude::arrow(at, 1, |arguments| arguments[0].value.node.clone())
+            && let Node::Closure(same) = prelude::arrow(at, "", 1, |arguments| arguments[0].value.node.clone())
             && let Some(value) = self.each("array_filter", &array.value, &same, frame, at)?
         {
             return Ok(value);

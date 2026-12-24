@@ -1,3 +1,4 @@
+use crate::engines::checked;
 use crate::support::{bounded, project};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -152,20 +153,15 @@ fn thirty_sequential_ifs_of_a_pure_method_give_the_value_of_php() {
 #[test]
 fn largest_batch_size_gives_the_outcomes_of_a_batch_of_all_events() {
     let check = |size: u32| {
-        let options = PathBuf::from("target/limits").join(format!("batch-{size}.json"));
-        std::fs::create_dir_all("target/limits").unwrap();
         let settings = serde_json::json!({
-            "engine": "run", "standard": true, "arguments": ["bank", 2],
+            "standard": true, "arguments": ["bank", 2],
             "signals": { "withdraw": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2, "batchSize": size
         });
-        std::fs::write(&options, settings.to_string()).unwrap();
-        let mut check = Command::new(env!("CARGO_BIN_EXE_twa"));
-        check.arg("check").arg(project()).arg("App\\MoneyBatchWorkflow").arg(format!("target/limits/batch-{size}")).arg(&options);
-        bounded(&mut check, Duration::from_secs(120)).map(|output| (output.status.code(), String::from_utf8(output.stdout).unwrap()))
+        serde_json::to_value(checked("App\\MoneyBatchWorkflow", &settings, "run").unwrap()).unwrap()
     };
     let all_events = check(8);
 
-    assert_eq!((check(2147483647), all_events.is_some()), (all_events, true));
+    assert_eq!(check(2147483647), all_events);
 }
 
 fn range_refusal(name: &str) -> Option<String> {
@@ -173,9 +169,7 @@ fn range_refusal(name: &str) -> Option<String> {
 }
 
 fn outside_the_range(file: &str, line: u32) -> Option<String> {
-    Some(format!(
-        "The value of the expression is outside the integer range of the model, from -2147483647 to 2147483647 in {file}:{line}. To check this code, give the option \"engine\": \"run\"."
-    ))
+    Some(format!("The value of the expression is outside the integer range of the model, from -2147483647 to 2147483647 in {file}:{line}."))
 }
 
 #[test]
@@ -229,7 +223,7 @@ fn inverted_version_bounds_are_refused_in_check_and_audit() {
 
 #[test]
 fn retry_limit_outside_the_range_of_the_model_is_refused() {
-    assert_eq!(range_refusal("AttemptsRangeWorkflow"), outside_the_range("AttemptsRangeWorkflow.php", 26));
+    assert_eq!(range_refusal("AttemptsRangeWorkflow"), outside_the_range("AttemptsRangeWorkflow.php", 24));
 }
 
 #[test]
@@ -242,10 +236,7 @@ fn option_key_outside_the_range_of_the_model_is_refused() {
     let options = serde_json::from_value(serde_json::json!({ "arguments": [{ "3000000000": 1 }] })).unwrap();
     let error = Model::convert(&Project::open(&project()).unwrap(), "App\\Limits\\ArrayArgumentWorkflow", &options).err().map(|error| error.to_string());
 
-    assert_eq!(
-        error,
-        Some("The option \"arguments\" contains the number 3000000000. The model has only integers from -2147483647 to 2147483647. Give the option \"engine\": \"run\".".into())
-    );
+    assert_eq!(error, Some("The option \"arguments\" contains the number 3000000000. The model has only integers from -2147483647 to 2147483647.".into()));
 }
 
 #[test]

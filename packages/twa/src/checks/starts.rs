@@ -1,7 +1,8 @@
 use super::{Audited, Facts, StandardCheck};
-use crate::audit::{deepen, listed};
+use crate::audit::deepen;
 use crate::error::Result;
-use crate::rules::{Call, Check, Expression, Failure, Test, exists};
+use crate::operation_names::SOME_OPERATION;
+use crate::rules::{Call, Check, Expression, Failure, Test, exists, listed};
 use crate::{ModelOptions, Outcome, Verdict, tla};
 use serde_json::Value;
 
@@ -20,7 +21,7 @@ fn checks(facts: &Facts) -> Vec<Check> {
         Check { definition: format!("{DEFINITION}{number}"), ..Check::standard(&format!("{PREFIX}{operation}"), formula, false, false, failure, test) }
     };
 
-    (1..).zip(&facts.operations).map(check).collect()
+    (1..).zip(facts.operations.iter().filter(|name| **name != SOME_OPERATION)).map(check).collect()
 }
 
 pub fn is_definition(name: &str) -> bool {

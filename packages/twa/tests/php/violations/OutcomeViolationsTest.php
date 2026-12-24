@@ -6,8 +6,8 @@ namespace App\Rules;
 
 use App\Defects\BoundedLoopWorkflow;
 use App\Defects\UnknownTimeWorkflow;
-use App\Refused\UnpackingWorkflow;
 use App\Semantics\EqualExceptionsWorkflow;
+use App\TimerWorkflow;
 use Temporal\Twa\Run;
 use Temporal\Twa\World;
 
@@ -38,14 +38,9 @@ final class OutcomeViolationsTest
         World::of(EqualExceptionsWorkflow::class)->assertNoPhpError();
     }
 
-    public function testBoundStopsTheRun(): void
-    {
-        World::of(UnpackingWorkflow::class)->withMaxOperations(1)->assertFinishes();
-    }
-
     public function testNoFailedRun(): void
     {
-        World::of(UnpackingWorkflow::class)->assertWhen(Run::status('failed'), Run::finished());
+        World::of(TimerWorkflow::class)->assertWhen(Run::status('failed'), Run::finished());
     }
 
     public function testBoundStopsSoundness(): void

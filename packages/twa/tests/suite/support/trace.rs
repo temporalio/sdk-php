@@ -1,6 +1,7 @@
 use super::{only, plain_events, project};
 use serde_json::{Value, json};
-use twa::{Arguments, Host};
+use twa::Arguments;
+use twa::oracle::Host;
 
 pub fn record(class: &str, arguments: &Arguments, batches: &[Value]) -> Vec<Value> {
     let mut host = Host::start(&project(), class, arguments.clone()).unwrap();

@@ -17,13 +17,21 @@ mago-span = "1.68"
 mago-syntax = "1.68"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
-serde_path_to_error = "0.1"
 sha2 = "0.11"
+
+[features]
+oracle = []
+
+[build-dependencies]
+mago-codex = "1.68"
+mago-database = "1.68"
+mago-prelude = { version = "1.68", features = ["build"] }
 
 [dev-dependencies]
 mago-linter = { version = "1.68", features = ["serde"] }
 mago-php-version = "1.68"
 mago-reporting = "1.68"
+twa = { path = ".", features = ["oracle"] }
 
 [lints.rust]
 warnings = "deny"

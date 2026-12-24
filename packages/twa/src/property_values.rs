@@ -25,7 +25,7 @@ pub fn few_object_values(types: &Types, class: &str, base: Value, read: &[String
 }
 
 pub fn missing_values(types: &Types, class: &str, breadth: Breadth) -> Result<Vec<String>> {
-    let Some(base) = object_default(types.project, class, false)? else { return Ok(vec![]) };
+    let Some(base) = object_default(types.project, class)? else { return Ok(vec![]) };
     let read = types.reads.vary(types.project, class)?;
     let choices = choices(types, class, &base, &read, breadth)?;
     let mut is_open = false;
@@ -70,7 +70,7 @@ fn property_values(types: &Types, property: &Property, breadth: Breadth) -> Resu
         (Kind::Enum, Some(class)) => largest_cases(types.project.cases(class)?).iter().map(case_name).collect(),
         (Kind::Array, _) => [vec![Value::Array(vec![])], list_value(types, &property.name, property.doc.as_ref(), breadth)?.into_iter().collect()].concat(),
         (Kind::Object, Some(class)) => {
-            argument_value(types.project, types, &property.name, Some(&Hint::Name(class.into())), false, &mut HashSet::new())?.into_iter().collect()
+            argument_value(types.project, types, &property.name, Some(&Hint::Name(class.into())), &mut HashSet::new())?.into_iter().collect()
         }
         (kind, _) => default_value(&property.name, kind).into_iter().collect(),
     };

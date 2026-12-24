@@ -152,7 +152,7 @@ impl<'a> Compiler<'a> {
             {
                 Ok(name)
             }
-            Some(value) => self.project.text(value, &frame.environment.scope),
+            Some(value) => self.project.text(value, frame.environment.constant_scope(value)),
             None => Err(Error::at(at, format!("The argument ${name} has no value"))),
         }
     }

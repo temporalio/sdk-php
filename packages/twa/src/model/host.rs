@@ -1,8 +1,8 @@
 use super::Positions;
 use super::sample::observed;
 use crate::compiler::{PHP_ERROR, position_key};
-use crate::host::{Operation, State, Update};
 use crate::report::plain;
+use crate::state::{Operation, State, Update};
 use crate::tla;
 use serde_json::{Value, json};
 
@@ -12,24 +12,19 @@ pub(super) fn host_state(state: &Value, shown: &[String], positions: &Positions)
     let operations = numbered_operations
         .iter()
         .map(|&(id, operation)| {
-            let number = |field: &str| operation[field].as_u64().unwrap_or_default();
             let text = |field: &str| operation[field].as_str().unwrap_or_default().to_string();
             let operation = Operation {
                 kind: text("kind"),
                 name: text("name"),
                 args: plain_items(&operation["args"]),
-                wait: operation["wait"] == true,
                 abandoned: operation["abandoned"] == true,
-                cancellation: text("cancellation"),
                 status: text("status"),
                 cancelled: operation["cancelled"] == true,
-                executed: number("executed") as usize,
-                attempts: number("attempts"),
+                executed: operation["executed"].as_u64().unwrap_or_default() as usize,
                 target: operation["child"]
                     .as_u64()
                     .and_then(|child| numbered_operations.iter().find(|(other, _)| *other == child))
                     .map_or(Value::Null, |(_, child)| json!({ "child": child["name"] })),
-                ..Operation::default()
             };
             (id, operation)
         })
@@ -59,13 +54,10 @@ pub(super) fn host_state(state: &Value, shown: &[String], positions: &Positions)
         workflow: Value::Object(workflow),
         handlers: !state["scopes"].as_array().into_iter().flatten().any(pending),
         php_error: php_error(&state["phpError"], positions),
-        messages: 0,
         cancel_requested: false,
-        lost: 0,
         received: vec![],
         updates,
         queries: state["queries"].as_object().into_iter().flatten().filter_map(|(label, found)| Some((label.clone(), plain(found.get(0)?)))).collect(),
-        due: vec![],
     }
 }
 

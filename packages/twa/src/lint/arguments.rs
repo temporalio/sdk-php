@@ -2,19 +2,18 @@ use super::body::Found;
 use super::file::{Scan, text};
 use mago_syntax::cst;
 
-impl Arguments<'_> {
-    pub(super) fn len(self) -> usize {
-        match self {
-            Self::List(items) => items.len(),
-            Self::Array(items) => items.len(),
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum Arguments<'a> {
     List(&'a [cst::Argument<'a>]),
     Array(&'a [cst::ArrayElement<'a>]),
+}
+impl Arguments<'_> {
+    pub(super) fn len(&self) -> usize {
+        match self {
+            Arguments::List(arguments) => arguments.len(),
+            Arguments::Array(items) => items.len(),
+        }
+    }
 }
 
 pub(super) fn argument<'a>(list: Option<Arguments<'a>>, index: usize, name: &[u8]) -> Option<&'a cst::Expression<'a>> {

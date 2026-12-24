@@ -24,7 +24,6 @@
 {"arguments":{"anna":["Anna"]},"failures":{"bookFlight":["full"],"cancelCar":["busy"]},"rules":{"testFailedTripCancelsTheHotel":{"when":{"condition":{"status":"failed"},"then":{"implies":[{"completed":"bookHotel"},{"started":"cancelHotel"}]}}}}}
 {"arguments":{"anna":["Anna"]},"failures":{"bookFlight":["full"],"cancelCar":["busy"]},"rules":{"testHotelIsCancelledOnlyAfterTheBooking":{"never":{"and":[{"started":"cancelHotel"},{"not":{"completed":"bookHotel"}}]}}}}
 {"arguments":{"anna":["Anna"]},"failures":{"bookFlight":["full"],"cancelCar":["busy"]},"rules":{"testFailedFlightLeadsToTheCancelOfTheCar":{"leadsTo":{"from":{"failed":"bookFlight"},"to":{"started":"cancelCar"}}}}}
-{"arguments":{"small":["A","B",10]},"failures":{"deposit":["closed"]},"rules":{"testCompletedTransferMovesTheAmount":{"when":{"condition":{"status":"completed"},"then":{"equals":[{"property":["moved"]},{"value":10}]}}}}}
 {"updates":{"add":[[2],[0]]},"results":{"price":[3,5]},"failures":{"price":["unknown"]},"rules":{"testPriceHasOneOutcome":{"never":{"and":[{"completed":{"name":"price","arguments":[0]}},{"failed":{"name":"price","arguments":[0]}}]}}}}
 {"updates":{"add":[[2],[0]]},"results":{"price":[3,5]},"failures":{"price":["unknown"]},"rules":{"testZeroIsNeverAccepted":{"always":{"equals":[{"acceptedUpdates":{"name":"add","arguments":[0]}},{"value":0}]}}}}
 {"updates":{"add":[[2],[0]]},"results":{"price":[3,5]},"failures":{"price":["unknown"]},"rules":{"testValidatorRejectsZero":{"reachable":{"equals":[{"rejectedUpdates":{"name":"add","arguments":[0]}},{"value":1}]}}}}
@@ -49,7 +48,6 @@
 {"maxOperations":1,"standard":true}
 {"maxOperations":1,"standard":true}
 {"standard":true}
-{"maxOperations":1,"standard":true}
 {"rules":{"testNoFailedRun":{"when":{"condition":{"status":"failed"},"then":"finished"}}}}
 {"maxOperations":1,"standard":true}
 {"standard":true}

@@ -319,7 +319,7 @@ RunHandler(s, c, handler, reason) ==
     LET created == NewPromise(s)
         p == LastPromise(created)
         ran == RunCallback(created, [promise |-> p, scope |-> c, keeps |-> FALSE], handler, TRUE, reason)
-    IN IF Assert(ran.promises[p].status /= "rejected", "A callback of onCancel() throws an exception. The model does not know which code gets this exception. To check this code, give the option \"engine\": \"run\".")
+    IN IF Assert(ran.promises[p].status /= "rejected", "A callback of onCancel() throws an exception. The model does not know which code gets this exception.")
        THEN ran ELSE ran
 
 Follows(s, p) == \E c \in 1..Len(s.scopes) : s.scopes[c].kind = "callback" /\ s.scopes[c].promise = p /\ s.scopes[c].closed
@@ -332,7 +332,7 @@ CancelPromise(s, p) ==
         counted == [taken EXCEPT !.cancellers[parent].cancelled = @ + 1]
     IN IF scopes /= {} THEN CancelScope(s, CHOOSE c \in scopes : TRUE, Null)
        ELSE IF s.promises[p].status /= "pending" THEN s
-       ELSE IF ~Assert(~Follows(s, p), "The model does not cancel a promise that waits for the promise of its callback. To check this code, give the option \"engine\": \"run\".") THEN s
+       ELSE IF ~Assert(~Follows(s, p), "The model does not cancel a promise that waits for the promise of its callback.") THEN s
        ELSE IF p \notin DOMAIN s.cancellers THEN s
        ELSE IF parent = 0 THEN CancelTargets(taken, canceller.targets)
        ELSE IF parent \notin DOMAIN taken.cancellers THEN taken
@@ -705,7 +705,7 @@ Perform(s, c, operation) ==
       [] operation.call = "child" -> StartChild(s, c, operation)
       [] operation.call = "nexus" -> StartNexus(s, c, operation)
       [] operation.call = "childStub" -> LET created == NewPromise(s)
-                                             fields == [id |-> 0, execution |-> LastPromise(created), result |-> 0]
+                                             fields == [id |-> 0, execution |-> LastPromise(created), result |-> 0] @@ (IF "name" \in DOMAIN operation THEN [name |-> operation.name] ELSE <<>>)
                                          IN Done([created EXCEPT !.heap = Append(@, fields)], Object(Len(s.heap) + 1))
       [] operation.call = "childResult" -> ChildResult(s, s.heap[operation.stub])
       [] operation.call = "signalExternal" ->
@@ -933,10 +933,13 @@ Logged(updates, events) ==
        ELSE [id \in {events[i].update : i \in positions} |->
                 [message |-> events[CHOOSE i \in positions : events[i].update = id].message, status |-> "received", result |-> Null]] @@ updates
 
+Arrived(events) == {events[i].message : i \in {i \in 1..Len(events) : IsMessage(events[i])}}
+
 Received(s, events) ==
     LET received == [AnswerEach(s, events) EXCEPT !.replies = events, !.commands = <<>>, !.status = "running",
                                                   !.messages = @ + Messages(events), !.cancelRequested = @ \/ Holds(events, {"cancel"})]
-        counted == IF "received" \in DOMAIN s THEN [received EXCEPT !.received = Count(@, events)] ELSE received
+        arrived == IF "arrived" \in DOMAIN s THEN [received EXCEPT !.arrived = @ \cup Arrived(events)] ELSE received
+        counted == IF "received" \in DOMAIN s THEN [arrived EXCEPT !.received = Count(@, events)] ELSE arrived
     IN IF "updates" \in DOMAIN s THEN [counted EXCEPT !.updates = Logged(@, events)] ELSE counted
 
 Run(s, events) ==
@@ -1047,15 +1050,19 @@ KeepsNamesTogether(events, update) ==
 
 Candidates(s, events) ==
     LET number == s.messages + Messages(events) + 1
+        Deliverable(messages) ==
+            IF number <= MaxMessages THEN messages
+            ELSE IF "arrived" \in DOMAIN s THEN {message \in messages : message.message \notin s.arrived \cup Arrived(events)}
+            ELSE {}
         early == ~Holds(events, {"reply", "update"})
         IsLocal(event) == event.event = "reply" /\ s.operations[event.id].kind = "localActivity"
     IN IF \E i \in DOMAIN events : IsLocal(events[i]) THEN {}
        ELSE
-       (IF early /\ number <= MaxMessages THEN Signals ELSE {})
+       (IF early THEN Deliverable(Signals) ELSE {})
        \cup (IF early /\ Cancellable /\ ~s.cancelRequested /\ ~Holds(events, {"cancel"}) THEN {[event |-> "cancel"]} ELSE {})
        \cup (IF Holds(events, {"update"}) THEN {}
              ELSE {reply \in Replies(s) : (IsLocal(reply) => events = <<>>) /\ ~IsAnswered(events, reply.id) /\ ~IsTooEarly(s, events, reply.id)})
-       \cup (IF number <= MaxMessages THEN {[update |-> UpdateId(number)] @@ update : update \in {other \in Updates : KeepsNamesTogether(events, other)}} ELSE {})
+       \cup {[update |-> UpdateId(number)] @@ update : update \in {other \in Deliverable(Updates) : KeepsNamesTogether(events, other)}}
 
 Occurred(s, events, event) == IF event.event = "reply" THEN Both(s, events, event) ELSE <<event>>
 

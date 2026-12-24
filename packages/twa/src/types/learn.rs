@@ -3,13 +3,14 @@ use super::call::parameter_key;
 use super::environment::Environment;
 use super::kind::Kind;
 use super::property::property_key;
-use super::shape::Type;
+use super::shape::{Objects, Type};
 use crate::ast::{Argument, Function, Parameter};
 use crate::compiler::CONSTRUCTOR;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use std::rc::Rc;
 
 const MESSAGE_OF: &str = "message ";
+const MAXIMUM_DEPTH: usize = 16;
 
 impl<'a> Types<'a> {
     pub fn learn_parameter(&self, function: &Function, parameter: &Parameter, passed: Type) -> Result<()> {
@@ -18,8 +19,25 @@ impl<'a> Types<'a> {
         Ok(())
     }
 
-    pub fn learn_property(&self, property: &crate::ast::Property, passed: Type) -> Result<()> {
-        self.learn(property_key(&property.scope, &property.name), self.declared(property.hint.as_ref())?, passed);
+    pub fn learn_property(&self, class: &str, property: &crate::ast::Property, passed: Type) -> Result<()> {
+        let declared = self.declared(property.hint.as_ref())?;
+        let place = property_key(&property.scope, &property.name);
+        let learned = self.unknown.borrow().get(&place).cloned();
+        let documented = property.doc.as_ref().map(|doc| self.documented_list(doc)).transpose()?;
+        let is_decoded = learned.is_some() && documented.is_some_and(|list| list.objects != Objects::None);
+        if passed.is_opaque() || is_decoded || !declared.is(&[Kind::Mixed, Kind::Array]) {
+            self.learn(place, declared, passed);
+            return Ok(());
+        }
+        let known = self.property(class, &property.name)?;
+        let joined = learned.iter().cloned().fold(known.clone().join(passed), Type::join).without_keys();
+        if ![Some(known), learned].iter().flatten().any(|known| known.is_as_known_as(&joined)) {
+            if joined.depth() > MAXIMUM_DEPTH {
+                return Err(Error::at(&property.at, format!("Unsupported property ${} that gets its own value in an array", property.name)));
+            }
+            self.unknown.borrow_mut().insert(place, joined);
+            self.found_unknown.set(true);
+        }
 
         Ok(())
     }
@@ -85,7 +103,7 @@ impl<'a> Types<'a> {
         let called = self.call(class, &constructor, arguments, environment)?;
         for parameter in constructor.parameters.iter().filter(|parameter| parameter.promoted) {
             if let (Some(passed), Some(property)) = (called.parameters.get(&parameter.name), self.project.property(class, &parameter.name)?) {
-                self.learn_property(&property, passed.clone())?;
+                self.learn_property(class, &property, passed.clone())?;
             }
         }
 

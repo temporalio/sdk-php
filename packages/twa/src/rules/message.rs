@@ -1,4 +1,3 @@
-use crate::error::Action;
 use crate::options::ModelOptions;
 use indexmap::IndexSet;
 use serde_json::Value;
@@ -78,8 +77,15 @@ pub fn unfinished(failure: &Failure, messages: usize) -> String {
     open + MESSAGES_ADVICE
 }
 
-pub fn unproven(assumption: &str) -> String {
-    format!("No run raises a PHP error, but the model assumes that {assumption}. {}", Action::Run.text())
+pub fn unproven(assumptions: &[String]) -> String {
+    format!("No run raises a PHP error that the model knows. The check holds if {}.", listed(assumptions))
+}
+
+pub fn listed(items: &[String]) -> String {
+    match items {
+        [.., last] if items.len() > 1 => format!("{} and {last}", items[..items.len() - 1].join(", ")),
+        _ => items.concat(),
+    }
 }
 
 pub fn undelivered(signals: &[&str], updates: &[&str], options: &ModelOptions) -> String {

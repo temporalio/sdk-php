@@ -2,23 +2,13 @@ use crate::engines::checked;
 use crate::rules::verdicts;
 use crate::support::{options, project};
 use serde_json::{Value, json};
-use twa::{Engine, Error, Outcome, Project, Verdict};
+use twa::oracle::{Host, run};
+use twa::{Arguments, Error, Outcome, Project, Verdict};
 
 const UNPACKING: &str = "App\\Refused\\UnpackingWorkflow";
 
-fn run_engine_outcomes(class: &str, mut settings: Value) -> Vec<Outcome> {
-    settings["engine"] = json!("run");
-    let temp = twa::temp_directory("refused").unwrap();
-    let directory = temp.join("output");
-    let outcomes = twa::check(&Project::open(&project()).unwrap(), class, &options(settings), &directory).unwrap();
-    assert!(!directory.exists());
-    std::fs::remove_dir_all(&temp).unwrap();
-
-    outcomes
-}
-
-fn engines(outcomes: &[Outcome]) -> Vec<Engine> {
-    outcomes.iter().map(|outcome| outcome.engine).collect()
+fn run_engine_outcomes(class: &str, settings: Value) -> Vec<Outcome> {
+    checked(class, &settings, "run").unwrap()
 }
 
 fn refusal(class: &str, settings: Value) -> Option<String> {
@@ -40,17 +30,14 @@ fn workflow_with_argument_unpacking_is_checked_by_the_run_engine() {
     let outcomes = run_engine_outcomes(UNPACKING, unpacking(rules));
 
     assert_eq!(
-        (verdicts(&outcomes), engines(&outcomes)),
-        (
-            vec![
-                ("Moves", Verdict::Holds, true, None),
-                ("MovesApplies", Verdict::Holds, true, None),
-                ("ReturnsTheAmount", Verdict::Holds, true, None),
-                ("WithdrawsTheAmount", Verdict::Holds, true, None),
-                ("WithdrawsTheAmountApplies", Verdict::Holds, true, None),
-            ],
-            vec![Engine::Run; 5]
-        )
+        verdicts(&outcomes),
+        [
+            ("Moves", Verdict::Holds, true, None),
+            ("MovesApplies", Verdict::Holds, true, None),
+            ("ReturnsTheAmount", Verdict::Holds, true, None),
+            ("WithdrawsTheAmount", Verdict::Holds, true, None),
+            ("WithdrawsTheAmountApplies", Verdict::Holds, true, None),
+        ]
     );
 }
 
@@ -92,8 +79,7 @@ fn violated_rule_of_the_run_engine_has_a_trace() {
                         "id": 3
                     }]
                 }
-            ],
-            "engine": "run"
+            ]
         }])
     );
 }
@@ -103,19 +89,16 @@ fn standard_checks_of_the_run_engine() {
     let outcomes = run_engine_outcomes(UNPACKING, json!({ "arguments": ["A", "B", 10], "standard": true }));
 
     assert_eq!(
-        (verdicts(&outcomes), engines(&outcomes)),
-        (
-            vec![
-                ("StandardCanFinish", Verdict::Holds, true, None),
-                ("StandardFinishes", Verdict::Holds, true, None),
-                ("StandardNoOpenOperationAtTheEnd", Verdict::Holds, true, None),
-                ("StandardNoPhpError", Verdict::Holds, true, None),
-                ("StandardHandlersFinishAtTheEnd", Verdict::Holds, true, None),
-                ("StandardStarts_withdraw", Verdict::Holds, true, None),
-                ("StandardStarts_deposit", Verdict::Holds, true, None),
-            ],
-            vec![Engine::Run; 7]
-        )
+        verdicts(&outcomes),
+        [
+            ("StandardCanFinish", Verdict::Holds, true, None),
+            ("StandardFinishes", Verdict::Holds, true, None),
+            ("StandardNoOpenOperationAtTheEnd", Verdict::Holds, true, None),
+            ("StandardNoPhpError", Verdict::Holds, true, None),
+            ("StandardHandlersFinishAtTheEnd", Verdict::Holds, true, None),
+            ("StandardStarts_withdraw", Verdict::Holds, true, None),
+            ("StandardStarts_deposit", Verdict::Holds, true, None),
+        ]
     );
 }
 
@@ -131,7 +114,7 @@ fn workflow_with_a_vendor_function_is_checked_by_the_run_engine() {
         run_engine_outcomes("App\\Refused\\VendorFunctionWorkflow", json!({ "arguments": ["ann"], "failures": { "bookHotel": ["full"] }, "rules": rules }));
 
     assert_eq!(
-        (verdicts(&outcomes), engines(&outcomes), outcomes[3].trace.len()),
+        (verdicts(&outcomes), outcomes[3].trace.len()),
         (
             vec![
                 ("UpperName", Verdict::Holds, true, None),
@@ -139,7 +122,6 @@ fn workflow_with_a_vendor_function_is_checked_by_the_run_engine() {
                 ("CompensatesApplies", Verdict::Holds, true, None),
                 ("NeverCompensates", Verdict::Violated, false, Some("The rule NeverCompensates is violated.")),
             ],
-            vec![Engine::Run; 4],
             3
         )
     );
@@ -151,12 +133,7 @@ fn model_engine_keeps_the_refusal() {
 
     assert_eq!(
         error,
-        Some(Error::Unsupported {
-            reason: "Unsupported argument unpacking".into(),
-            file: "UnpackingWorkflow.php".into(),
-            line: 29,
-            action: "To check this code, give the option \"engine\": \"run\".".into(),
-        })
+        Some(Error::Unsupported { reason: "Unsupported argument unpacking".into(), file: "UnpackingWorkflow.php".into(), line: 29, action: String::new() })
     );
 }
 
@@ -165,7 +142,7 @@ fn search_stops_at_the_path_limit() {
     let rules = json!({ "NeverStuck": { "never": { "status": "stuck" } }, "Runs": { "reachable": { "status": "running" } } });
     let settings = json!({ "arguments": ["A", "B", "ref", 10], "failures": { "withdraw": ["no funds"], "deposit": ["closed"] }, "rules": rules });
 
-    let outcomes = twa::run(&Project::open(&project()).unwrap(), "App\\MoneyTransferWorkflow", &options(settings), 2).unwrap();
+    let outcomes = run(&Project::open(&project()).unwrap(), "App\\MoneyTransferWorkflow", &options(settings), 2).unwrap();
 
     assert_eq!(
         verdicts(&outcomes),
@@ -349,7 +326,7 @@ fn result_rule(value: Value) -> Value {
 fn name_that_is_not_valid_utf8_is_refused_by_the_model() {
     assert_eq!(
         checked("App\\Refused\\InvalidNameWorkflow", &result_rule(json!(1)), "model").map_err(|error| error.to_string()).err(),
-        Some("Unsupported text that is not valid UTF-8 in InvalidNameWorkflow.php:18. To check this code, give the option \"engine\": \"run\".".into())
+        Some("Unsupported text that is not valid UTF-8 in InvalidNameWorkflow.php:18.".into())
     );
 }
 
@@ -364,7 +341,7 @@ fn name_that_is_not_valid_utf8_keeps_its_php_value_in_the_run_engine() {
 fn text_that_is_not_valid_utf8_is_refused_by_the_model() {
     assert_eq!(
         checked("App\\Refused\\InvalidTextWorkflow", &result_rule(json!(false)), "model").map_err(|error| error.to_string()).err(),
-        Some("Unsupported text that is not valid UTF-8 in InvalidTextWorkflow.php:19. To check this code, give the option \"engine\": \"run\".".into())
+        Some("Unsupported text that is not valid UTF-8 in InvalidTextWorkflow.php:19.".into())
     );
 }
 
@@ -379,7 +356,7 @@ fn text_that_is_not_valid_utf8_keeps_its_php_value_in_the_run_engine() {
 fn escaped_text_that_is_not_valid_utf8_is_refused_by_the_model() {
     assert_eq!(
         checked("App\\Refused\\EscapedTextWorkflow", &result_rule(json!(false)), "model").map_err(|error| error.to_string()).err(),
-        Some("Unsupported text that is not valid UTF-8 in EscapedTextWorkflow.php:19. To check this code, give the option \"engine\": \"run\".".into())
+        Some("Unsupported text that is not valid UTF-8 in EscapedTextWorkflow.php:19.".into())
     );
 }
 
@@ -394,25 +371,7 @@ fn escaped_text_that_is_not_valid_utf8_keeps_its_php_value_in_the_run_engine() {
 fn property_name_that_is_not_valid_utf8_is_refused_by_the_model() {
     assert_eq!(
         checked("App\\Refused\\InvalidPropertyWorkflow", &result_rule(json!(1)), "model").map_err(|error| error.to_string()).err(),
-        Some("Unsupported text that is not valid UTF-8 in InvalidPropertyWorkflow.php:14. To check this code, give the option \"engine\": \"run\".".into())
-    );
-}
-
-#[test]
-fn check_without_the_engine_option_keeps_the_refusal() {
-    let directory = twa::temp_directory("refused").unwrap();
-
-    let error = twa::check(&Project::open(&project()).unwrap(), UNPACKING, &options(unpacking(json!({}))), &directory).err();
-    std::fs::remove_dir_all(&directory).unwrap();
-
-    assert_eq!(
-        error,
-        Some(Error::Unsupported {
-            reason: "Unsupported argument unpacking".into(),
-            file: "UnpackingWorkflow.php".into(),
-            line: 29,
-            action: "To check this code, give the option \"engine\": \"run\".".into(),
-        })
+        Some("Unsupported text that is not valid UTF-8 in InvalidPropertyWorkflow.php:14.".into())
     );
 }
 
@@ -515,8 +474,7 @@ fn class_that_the_autoloader_does_not_find_is_named() {
     .unwrap();
     std::os::unix::fs::symlink(project().join("vendor"), directory.join("vendor")).unwrap();
 
-    let error =
-        twa::check(&Project::open(&directory).unwrap(), "Elsewhere\\LostWorkflow", &options(json!({ "engine": "run" })), &directory.join("output")).err();
+    let error = Host::start(&directory, "Elsewhere\\LostWorkflow", Arguments::List(vec![])).err();
     std::fs::remove_dir_all(&directory).unwrap();
 
     assert_eq!(

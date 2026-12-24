@@ -12,9 +12,8 @@ pub const COUNT: Function =
 pub const ARRAY_SUM: Function =
     Function { name: "array_sum", array: Some(0), unpacked: Some(Kind::Int), result: array_sum_result, translate: array_sum, ..Function::PLAIN };
 pub const ARRAY_SHIFT: Function =
-    Function { name: "array_shift", array: Some(0), has_effect: true, result: |types| first(types).without_keys().at_key(None, 0), ..Function::PLAIN };
-pub const ARRAY_POP: Function =
-    Function { name: "array_pop", array: Some(0), has_effect: true, result: |types| first(types).without_keys().at_key(None, 0), ..Function::PLAIN };
+    Function { name: "array_shift", array: Some(0), result: |types| first(types).without_keys().at_key(None, 0), ..Function::PLAIN };
+pub const ARRAY_POP: Function = Function { name: "array_pop", array: Some(0), result: |types| first(types).without_keys().at_key(None, 0), ..Function::PLAIN };
 pub const ARRAY_VALUES: Function = Function { name: "array_values", array: Some(0), result: array_values_result, translate: array_values, ..Function::PLAIN };
 pub const ARRAY_KEYS: Function = Function { name: "array_keys", array: Some(0), result: array_keys_result, translate: array_keys, ..Function::PLAIN };
 pub const ARRAY_SLICE: Function = Function { name: "array_slice", array: Some(0), result: array_slice_result, translate: array_slice, ..Function::PLAIN };

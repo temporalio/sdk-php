@@ -70,8 +70,8 @@ fn null_switch() {
 }
 
 #[test]
-fn invalid_engine() {
-    refused(r#"{"engine":"fast"}"#, r#"The option "engine" must be "model" or "run". Example: {"engine": "model"}."#);
+fn engine_is_not_an_option() {
+    refused(r#"{"engine":"run"}"#, r#"The option "engine" is not known. Remove it or use an option from docs/usage.md."#);
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn argument_tuple_longer_than_the_parameters_is_refused() {
 
 #[test]
 fn missing_json_value() {
-    refused(r#"{"signals": }"#, r#"Check the JSON at line 1, column 13. The options file must contain one JSON object. Example: {"engine": "model"}."#);
+    refused(r#"{"signals": }"#, r#"Check the JSON at line 1, column 13. The options file must contain one JSON object. Example: {"cancellable": true}."#);
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn options_nested_deeper_than_the_json_limit() {
 
 #[test]
 fn root_list() {
-    refused("[]", r#"The options file must contain one JSON object. Example: {"engine": "model"}."#);
+    refused("[]", r#"The options file must contain one JSON object. Example: {"cancellable": true}."#);
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn rule_name_with_a_fairness_prefix() {
 fn float_result() {
     refused(
         r#"{"results":{"a":[1e100]},"standard":true}"#,
-        r#"The option "results" contains the number 1e+100. The model has only integers from -2147483647 to 2147483647. Give the option "engine": "run"."#,
+        r#"The option "results" contains the number 1e+100. The model has only integers from -2147483647 to 2147483647."#,
     );
 }
 
@@ -205,13 +205,13 @@ fn float_result() {
 fn rule_value_larger_than_the_checker_integer() {
     refused(
         r#"{"rules":{"Large":{"never":{"equals":[{"property":["input"]},{"value":2147483648}]}}}}"#,
-        r#"The option "rules" contains the number 2147483648. The model has only integers from -2147483647 to 2147483647. Give the option "engine": "run"."#,
+        r#"The option "rules" contains the number 2147483648. The model has only integers from -2147483647 to 2147483647."#,
     );
 }
 
 #[test]
 fn key_twice_at_the_top_is_refused() {
-    refused(r#"{"engine":"run","engine":"model"}"#, "The options have the key engine twice at line 1. Give each key once.");
+    refused(r#"{"batchSize":1,"batchSize":2}"#, "The options have the key batchSize twice at line 1. Give each key once.");
 }
 
 #[test]

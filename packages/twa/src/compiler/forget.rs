@@ -86,7 +86,7 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    pub fn mark_unproven(&mut self) -> bool {
+    pub fn mark_unproven(&mut self) -> Vec<String> {
         let unproven = std::mem::take(&mut self.unproven);
         for (block, assumption) in &unproven {
             let names = block.as_ref().map_or_else(|| self.routines.iter().map(|routine| routine.entry.clone()).collect(), |name| vec![name.clone()]);
@@ -96,6 +96,6 @@ impl<'a> Compiler<'a> {
             }
         }
 
-        !unproven.is_empty()
+        unproven.into_iter().map(|(_, assumption)| assumption).collect()
     }
 }

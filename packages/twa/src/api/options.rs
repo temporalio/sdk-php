@@ -30,7 +30,7 @@ pub fn of_property(types: &Types, name: &str, environment: &Rc<Environment>) -> 
         _ => None,
     });
     let Some(value) = value.filter(|value| count == 1 && !value.any(&mut |node| is_named(node, name))) else { return Ok(None) };
-    let constructed = Environment::new(class, types.project.scope(class, &constructor)?, constructor.clone(), HashMap::new(), None);
+    let constructed = Environment::new(class, constructor.scope.clone(), constructor.clone(), HashMap::new(), None);
 
     types.stub_options(Some(value), &constructed).map(Some)
 }

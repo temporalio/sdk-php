@@ -2,6 +2,7 @@ mod arithmetic;
 mod array_keys;
 mod bind;
 mod call;
+mod computes;
 mod data;
 mod declared;
 mod documented;
@@ -30,11 +31,13 @@ mod variable;
 use crate::ast::{Hint, Node};
 use crate::breadth::Breadth;
 use crate::cycles::Cycles;
+use crate::operation_names::FoundNames;
 use crate::options::{Alternatives, ModelOptions};
 use crate::project::Project;
 use crate::property_reads::PropertyReads;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 pub use arithmetic::sums_integers;
 pub use bind::{Misbinding, argument, bind, is_unpacked, variadic};
@@ -49,13 +52,14 @@ pub use join::MIXED_CANCELLATION;
 pub use kind::Kind;
 pub use method::INPUT_METHODS;
 pub(crate) use method::operation;
-pub(crate) use origin::UNKNOWN_CHILD_NAME;
+pub use options::is_options_class;
 pub use property::REJECTED_VALUE;
 pub use shape::{Objects, OperationId, StubOptions, Type, holds_generator, settled};
-pub use static_method::{PROMISE, await_result, is_relative};
-pub use syntax::{constant, expressions, is_mutex, is_read_once, single_return, statements};
+pub use static_method::{await_result, is_relative};
+pub use syntax::{constant, expressions, is_mutex, single_return, statements};
 
 pub const WORKFLOW: &str = "Temporal\\Workflow";
+pub const PROMISE: &str = "Temporal\\Promise";
 const DEFERRED: &str = "React\\Promise\\Deferred";
 const SCOPE: &str = "Temporal\\Workflow\\CancellationScopeInterface";
 pub const VALUES_INTERFACE: &str = "Temporal\\DataConverter\\ValuesInterface";
@@ -82,7 +86,6 @@ pub struct Types<'a> {
     pub instance: RefCell<String>,
     pub unvalued: RefCell<HashSet<String>>,
     pub documented_results: RefCell<HashMap<String, Hint>>,
-    pub untyped: RefCell<HashSet<String>>,
     unknown: RefCell<HashMap<String, Type>>,
     found_unknown: Cell<bool>,
     has_unknown_input: Cell<bool>,
@@ -91,6 +94,8 @@ pub struct Types<'a> {
     pub(crate) cycles: Cycles,
     pub(crate) reads: PropertyReads,
     properties: RefCell<HashMap<String, Type>>,
+    pub(crate) operation_names: FoundNames,
+    pub(crate) reachable_methods: OnceCell<Rc<Vec<Rc<Environment>>>>,
 }
 
 impl<'a> Types<'a> {
@@ -103,7 +108,6 @@ impl<'a> Types<'a> {
             instance: RefCell::default(),
             unvalued: RefCell::default(),
             documented_results: RefCell::default(),
-            untyped: RefCell::default(),
             unknown: RefCell::default(),
             found_unknown: Cell::new(false),
             has_unknown_input: Cell::new(false),
@@ -111,6 +115,8 @@ impl<'a> Types<'a> {
             cycles: Cycles::default(),
             reads: PropertyReads::default(),
             properties: RefCell::default(),
+            operation_names: FoundNames::default(),
+            reachable_methods: OnceCell::new(),
         }
     }
 

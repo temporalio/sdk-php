@@ -12,6 +12,7 @@ pub(super) struct Listing {
     pub(super) files: HashMap<String, PathBuf>,
     pub(super) own: HashSet<String>,
     pub(super) functions: HashSet<String>,
+    conditional_functions: HashSet<String>,
 }
 
 impl Project {
@@ -50,6 +51,10 @@ impl Project {
 
         Ok(fallback.unwrap_or(name).to_ascii_lowercase())
     }
+
+    pub fn has_conditional_function(&self, name: &str) -> bool {
+        self.listing().conditional_functions.contains(name)
+    }
 }
 
 pub(super) fn listing(listed: &[(PathBuf, bool)], directory: &Path) -> Listing {
@@ -64,7 +69,8 @@ pub(super) fn listing(listed: &[(PathBuf, bool)], directory: &Path) -> Listing {
             listed.chunks(listed.len().div_ceil(threads).max(1)).map(|part| (part, scope.spawn(|| part.iter().map(declared).collect::<Vec<_>>()))).collect();
         for (part, thread) in parts {
             for ((path, is_own), (classes, functions)) in part.iter().zip(thread.join().unwrap()) {
-                listing.functions.extend(functions);
+                listing.functions.extend(functions.listed);
+                listing.conditional_functions.extend(functions.conditional);
                 for key in classes {
                     if *is_own {
                         listing.own.insert(key.clone());

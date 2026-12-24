@@ -1,7 +1,9 @@
+use crate::engines::checked;
 use crate::support::project;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::process::Command;
+use twa::Classed;
 
 fn output(name: &str) -> PathBuf {
     twa::temp_directory(name).unwrap()
@@ -17,7 +19,7 @@ fn check(class: &str, options: &Value, directory: &PathBuf) -> (Option<i32>, Val
 }
 
 fn holds(class: &str, name: &str) -> Value {
-    json!({"class": class, "rule": name, "check": name, "passed": true, "verdict": "holds", "message": null, "trace": [], "engine": "model"})
+    json!({"class": class, "rule": name, "check": name, "passed": true, "verdict": "holds", "message": null, "trace": []})
 }
 
 fn standard(class: &str) -> Value {
@@ -54,21 +56,19 @@ fn class_with_the_name_of_a_check_keeps_the_model_configuration() {
     assert_eq!((code, outcomes, configuration.as_str()), (Some(0), standard("App\\Names\\StandardCanFinish"), header));
 }
 
-fn non_ascii_names(engine: &str) {
-    let options = json!({
-        "engine": engine,
+fn greeting() -> Value {
+    json!({
         "signals": {"arrivé": [["Zoé"]]},
         "rules": {
             "Greets": {"reachable": {"equals": [{"result": []}, {"value": "Bonjour, Zoé"}]}},
             "NoGuest": {"never": {"equals": [{"property": ["invités"]}, {"value": ["Zoé"]}]}}
         }
-    });
-    let directory = output(engine);
-    let (code, outcomes) = check("App\\Names\\Café", &options, &directory);
-    std::fs::remove_dir_all(&directory).unwrap();
+    })
+}
 
-    let expected = json!([
-        {"class": "App\\Names\\Café", "rule": "Greets", "check": "Greets", "passed": true, "verdict": "holds", "message": null, "trace": [], "engine": engine},
+fn greeted() -> Value {
+    json!([
+        {"class": "App\\Names\\Café", "rule": "Greets", "check": "Greets", "passed": true, "verdict": "holds", "message": null, "trace": []},
         {
             "class": "App\\Names\\Café", "rule": "NoGuest", "check": "NoGuest", "passed": false, "verdict": "violated", "message": "The rule NoGuest is violated.",
             "values": ["invités = [\"Zoé\"]"],
@@ -83,18 +83,24 @@ fn non_ascii_names(engine: &str) {
                     ]
                 }
             ],
-            "engine": engine
         }
-    ]);
-    assert_eq!((code, outcomes), (Some(1), expected));
+    ])
 }
 
 #[test]
 fn non_ascii_names_in_the_model_engine() {
-    non_ascii_names("model");
+    let directory = output("cafe");
+    let (code, outcomes) = check("App\\Names\\Café", &greeting(), &directory);
+    std::fs::remove_dir_all(&directory).unwrap();
+
+    assert_eq!((code, outcomes), (Some(1), greeted()));
 }
 
 #[test]
 fn non_ascii_names_in_the_run_engine() {
-    non_ascii_names("run");
+    let class = "App\\Names\\Café";
+    let outcomes = checked(class, &greeting(), "run").unwrap();
+    let classed: Vec<_> = outcomes.iter().map(|outcome| Classed { class, outcome }).collect();
+
+    assert_eq!(json!(classed), greeted());
 }

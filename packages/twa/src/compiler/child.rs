@@ -51,7 +51,8 @@ impl<'a> Compiler<'a> {
             _ => OPAQUE.into(),
         };
         if value == OPAQUE || self.types.returns_unknown_stub(expression, &frame.environment)? {
-            return self.call("childStub", vec![], frame, &expression.at);
+            let name = if kind.options.workflow.is_some() { vec![("name", OPAQUE.into())] } else { vec![] };
+            return self.call("childStub", name, frame, &expression.at);
         }
 
         Ok(value)
@@ -79,7 +80,7 @@ impl<'a> Compiler<'a> {
             Node::New { class, arguments } if class == EXECUTION => argument(arguments, 0, "id"),
             _ => None,
         };
-        if id.is_none_or(|id| self.project.text(id, &frame.environment.scope).is_err()) {
+        if id.is_none_or(|id| self.project.text(id, frame.environment.constant_scope(id)).is_err()) {
             self.replay_errors.push(Error::refused(&execution.at, "The external workflow ID is not constant", &CANNOT_CHECK));
         }
         if let Some(id) = id

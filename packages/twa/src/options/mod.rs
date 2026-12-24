@@ -18,7 +18,7 @@ pub use case::Case;
 pub use form::command_line_integer;
 pub(crate) use form::distance;
 
-const OBJECT: &str = r#"The options file must contain one JSON object. Example: {"engine": "model"}."#;
+const OBJECT: &str = r#"The options file must contain one JSON object. Example: {"cancellable": true}."#;
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(remote = "Self", default, deny_unknown_fields, rename_all = "camelCase")]
@@ -31,6 +31,8 @@ pub struct ModelOptions {
     pub signals: IndexMap<String, Vec<Vec<Value>>>,
     pub updates: IndexMap<String, Vec<Vec<Value>>>,
     pub max_messages: usize,
+    #[serde(skip)]
+    pub(crate) max_messages_omitted: bool,
     pub cancellable: bool,
     pub flags: Flags,
     pub batch_size: usize,
@@ -44,7 +46,6 @@ pub struct ModelOptions {
     pub(crate) standard_omitted: bool,
     #[serde(skip)]
     pub(crate) failures_omitted: bool,
-    pub engine: Engine,
     pub seconds: Option<u64>,
     pub memory: Option<u32>,
     pub alternatives: Option<Alternatives>,
@@ -90,6 +91,7 @@ impl<'de> Deserialize<'de> for ModelOptions {
             return Err(serde::de::Error::custom(invalid(key)));
         }
         options.arguments_omitted = !fields.contains_key("arguments");
+        options.max_messages_omitted = !fields.contains_key("maxMessages");
         options.standard_omitted = !fields.contains_key("standard");
         options.failures_omitted = !fields.contains_key("failures");
         Ok(options)
@@ -106,6 +108,7 @@ impl Default for ModelOptions {
             signals: IndexMap::new(),
             updates: IndexMap::new(),
             max_messages: 1,
+            max_messages_omitted: true,
             cancellable: false,
             flags: Flags::default(),
             batch_size: 1,
@@ -117,7 +120,6 @@ impl Default for ModelOptions {
             standard: Standard::Switch(false),
             standard_omitted: true,
             failures_omitted: true,
-            engine: Engine::Model,
             seconds: None,
             memory: None,
             alternatives: None,
@@ -138,14 +140,6 @@ impl Default for ModelOptions {
 #[serde(rename_all = "lowercase")]
 pub enum Alternatives {
     Types,
-}
-
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Engine {
-    #[default]
-    Model,
-    Run,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]

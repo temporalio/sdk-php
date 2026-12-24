@@ -2,8 +2,9 @@ use super::{Compiler, NULL, OPAQUE, unsupported};
 use crate::api::{self};
 use crate::ast::{Argument, At, Class, Expr, Node};
 use crate::error::Result;
+use crate::php::is_php_data;
 use crate::prelude::{PRELUDE, PRELUDE_FILE};
-use crate::project::{is_php_data, short_name};
+use crate::project::short_name;
 use crate::routine::Frame;
 use crate::tla;
 use crate::types::{PROMISE, Type, WORKFLOW, is_relative, is_replaying};
@@ -56,14 +57,14 @@ impl<'a> Compiler<'a> {
                 self.assume_library_call(name, arguments, frame, at)?;
                 self.passed_to_unknown_code(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame)
             }
-            _ if kind.is_opaque() && self.is_foreign(class, frame)? => {
-                self.user_method(class, name, NULL.into(), arguments, frame, at)?;
-                Ok(OPAQUE.into())
+            _ if self.is_foreign(class, frame)? => {
+                let method = self.project.static_method(at, &frame.environment.scope, class, name)?;
+                let value = self.method_call(class, &method, NULL.into(), arguments, frame, at)?;
+                Ok(if kind.is_opaque() { OPAQUE.into() } else { value })
             }
-            _ if self.is_foreign(class, frame)? => self.user_method(class, name, NULL.into(), arguments, frame, at),
             _ => {
                 let owner = self.read("this", frame, at)?;
-                let method = self.project.method_at(at, &self.types.static_class(class, &frame.environment)?, name)?;
+                let method = self.project.static_method(at, &frame.environment.scope, &self.types.static_class(class, &frame.environment)?, name)?;
                 let class = self.types.late_class(class, &method, &frame.environment)?;
                 self.method_call(&class, &method, owner, arguments, frame, at)
             }

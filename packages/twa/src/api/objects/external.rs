@@ -58,7 +58,12 @@ fn untyped(compiler: &mut Compiler, call: &Call, receiver: &Receiver, _: &Type, 
         compiler.replay_errors.push(Error::refused(at, "Unsupported comparison of the cancel of an external workflow", &CANNOT_CHECK));
         return compiler.reach_external("cancelExternal", CANCEL_EXTERNAL, vec![("workflow", compiler.load(&place))], frame, at);
     }
-    let signal = compiler.name_argument(arguments, "name", frame, at)?;
+    let signal = compiler.operation_name(arguments, "name", frame, at)?;
     let payload = compiler.array_payload(argument(arguments, 1, "args"), frame)?;
-    compiler.reach_external("signalExternal", &signal, vec![("workflow", compiler.load(&place)), ("name", tla::string(&signal)), ("args", payload)], frame, at)
+    let payload = compiler.kept_payload(&signal, payload, frame, at)?;
+    compiler.for_each_name(&signal, frame, at, &mut |compiler, signal| {
+        compiler.leaves_out_the_name(signal, "signal", at);
+        let operation = vec![("workflow", compiler.load(&place)), ("name", tla::string(signal)), ("args", payload.clone())];
+        compiler.reach_external("signalExternal", signal, operation, frame, at)
+    })
 }

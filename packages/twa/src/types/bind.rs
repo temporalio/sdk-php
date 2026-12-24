@@ -1,12 +1,11 @@
 use super::environment::Environment;
-use super::function::callback_position;
 use super::kind::Kind;
 use super::shape::{Objects, Type};
 use super::{Types, UNTYPED};
 use crate::ast::{Argument, At, Expr, Node, Parameter};
 use crate::error::{Error, Result};
 use crate::functions;
-use crate::project::has_reference_parameter;
+use crate::php::facts;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -21,7 +20,7 @@ impl Types<'_> {
     pub(super) fn unpacked_function(&self, at: &At, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
         let kind = match name {
             _ if let Some(kind) = functions::find(name).and_then(|function| function.unpacked) => kind,
-            _ if callback_position(name, 0).is_some() || has_reference_parameter(name) => {
+            _ if facts(name).has_callback() || facts(name).can_write() => {
                 return Err(Error::at(
                     at,
                     format!("Unsupported argument unpacking for the function {name}(), which can call a function or change an argument"),

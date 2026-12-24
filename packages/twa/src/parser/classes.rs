@@ -1,8 +1,8 @@
-use super::Lowering;
 use super::calls::complete;
-use super::members::is_readonly;
+use super::members::{is_private, is_readonly};
 use super::references::reference_parameters;
 use super::source::text;
+use super::{Functions, Lowering};
 use crate::ast::{Alias, Class, ClassKind, Constant, Node, Visibility};
 use mago_span::{HasSpan, Span};
 use mago_syntax::cst::{self, Modifier};
@@ -12,7 +12,7 @@ use std::rc::Rc;
 pub const ANONYMOUS: &str = "@anonymous";
 
 impl Lowering<'_> {
-    pub(super) fn classes(&self, statements: &[cst::Statement], result: &mut Vec<Class>, functions: &mut Vec<String>) {
+    pub(super) fn classes(&self, statements: &[cst::Statement], result: &mut Vec<Class>, functions: &mut Functions) {
         for statement in statements {
             match statement {
                 cst::Statement::Namespace(namespace) => {
@@ -38,7 +38,8 @@ impl Lowering<'_> {
                         self.imports.borrow_mut().1.insert(alias.to_ascii_lowercase(), name);
                     }
                 }
-                cst::Statement::Function(function) => functions.push(text(self.names.get(&function.name)).trim_start_matches('\\').to_ascii_lowercase()),
+                cst::Statement::Function(function) => functions.listed.push(self.function_name(function)),
+                cst::Statement::If(condition) => self.conditional_functions(condition.body.statements(), &mut functions.conditional),
                 cst::Statement::Class(class) => {
                     let parents = class.extends.iter().flat_map(|extends| extends.types.iter());
                     let interfaces = class.implements.iter().flat_map(|implements| implements.types.iter());
@@ -151,11 +152,11 @@ impl Lowering<'_> {
         let outer = self.texts.replace(texts.collect());
         for member in members.iter() {
             match member {
-                cst::ClassLikeMember::Method(method) => class.methods.push(Rc::new(self.method(method, &mut class.properties))),
+                cst::ClassLikeMember::Method(method) => class.methods.push(Rc::new(self.method(method, &class.name, &mut class.properties))),
                 cst::ClassLikeMember::Property(property) => {
                     self.properties(property, &mut class.properties);
                     if let (cst::Property::Hooked(hooked), Some(declared)) = (property, class.properties.last()) {
-                        class.methods.extend(self.getter(&declared.name, declared.hint.as_ref(), &hooked.hook_list).map(Rc::new));
+                        class.methods.extend(self.getter(&class.name, &declared.name, declared.hint.as_ref(), &hooked.hook_list).map(Rc::new));
                     }
                 }
                 cst::ClassLikeMember::Constant(constant) => {
@@ -166,13 +167,14 @@ impl Lowering<'_> {
                             hint: hint.clone(),
                             value: Some(self.expression(item.value)),
                             is_case: false,
+                            is_private: is_private(&constant.modifiers),
                         });
                     }
                 }
                 cst::ClassLikeMember::EnumCase(case) => class.constants.push(match &case.item {
-                    cst::EnumCaseItem::Unit(item) => Constant { name: text(item.name.value), hint: None, value: None, is_case: true },
+                    cst::EnumCaseItem::Unit(item) => Constant { name: text(item.name.value), hint: None, value: None, is_case: true, is_private: false },
                     cst::EnumCaseItem::Backed(item) => {
-                        Constant { name: text(item.name.value), hint: None, value: Some(self.expression(item.value)), is_case: true }
+                        Constant { name: text(item.name.value), hint: None, value: Some(self.expression(item.value)), is_case: true, is_private: false }
                     }
                 }),
                 cst::ClassLikeMember::TraitUse(item) => {

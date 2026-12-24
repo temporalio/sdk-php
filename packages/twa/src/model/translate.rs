@@ -16,7 +16,7 @@ use crate::children::spent;
 use crate::class_names::subclasses_named;
 use crate::compiler::{Compiler, FORGOTTEN_BY_CONDITIONS, OPAQUE};
 use crate::error::{Error, Result};
-use crate::options::{Alternatives, Arguments, Engine, ModelOptions, Standard};
+use crate::options::{Alternatives, Arguments, ModelOptions, Standard};
 use crate::property_values::missing_values;
 use crate::rules::{self, Call, Expression, Names, Test, Verdict};
 use crate::sites::{Definitions, Sites};
@@ -25,7 +25,7 @@ use crate::{api, tla};
 use indexmap::IndexSet;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -79,7 +79,7 @@ impl Model {
         ];
         if let Some((option, number)) = values.iter().find_map(|(option, value)| Some((option, tla::outside_the_model(value)?))) {
             return Err(Error::Project(format!(
-                "The option \"{option}\" contains the number {number}. The model has only integers from -{0} to {0}. Give the option \"engine\": \"run\".",
+                "The option \"{option}\" contains the number {number}. The model has only integers from -{0} to {0}.",
                 tla::LARGEST_INTEGER
             )));
         }
@@ -96,7 +96,7 @@ impl Model {
         let signals = workflow.messages(&registrations, "signal", options.signals.keys());
         let updates = workflow.messages(&registrations, "update", options.updates.keys());
         let mut handlers = vec![];
-        let arguments = arguments_of(types, class, options, Engine::Model)?;
+        let arguments = arguments_of(types, class, options)?;
         for (tuple, arguments) in arguments.tuples() {
             let main = compiler.workflow(class, &workflow.handler, arguments)?;
             let condition = match tuple {
@@ -130,8 +130,9 @@ impl Model {
 
         compiler.check_unknown_writes()?;
         compiler.forget_answers();
+        compiler.forget_next_keys();
         let is_standard = options.standard == Standard::Switch(true);
-        let mut is_unproven = is_standard && compiler.mark_unproven();
+        let mut unproven = if is_standard { compiler.mark_unproven() } else { vec![] };
         let blocks = reachable(&mut compiler);
         compiler.check_arrays()?;
         let fields = compiler.fields(class)?;
@@ -190,6 +191,7 @@ impl Model {
                 }
             }
         }
+        fixed_inputs.extend(compiler.unnamed.iter().cloned());
         let chosen = chosen_results(types, &compiler, options)?;
         let mut cancels = compiler.scopes;
         for caught in compiler.caught.values() {
@@ -250,7 +252,11 @@ impl Model {
             queries.push(format!("Query{number}(s) == IF s.status \\in {{\"new\", \"stuck\"}} THEN {{}} ELSE {answer}"));
             observed.push(format!("({} :> Query{number}(s))", tla::string(&rules::label(call))));
         }
-        is_unproven |= is_standard && compiler.mark_unproven();
+        if is_standard {
+            unproven.extend(compiler.mark_unproven());
+        }
+        let mut claims = HashSet::new();
+        unproven.retain(|claim| claims.insert(claim.clone()));
         let mut initial = rules::initial(&rule_checks).unwrap_or_else(|| INITIAL.into());
         if standard.iter().any(|check| check.name == cleanup_runs_after_cancel::NAME) {
             compiler.add_field("rejected", "\"\"");
@@ -315,7 +321,7 @@ impl Model {
         parts.push(format!("Tuples == {}", tla::set(arguments.tuples().into_iter().filter_map(|(tuple, _)| tuple.map(tla::string)))));
         parts.push(format!("Signals == {}", events("signal", &options.signals)));
         parts.push(format!("Updates == {}", events("update", &options.updates)));
-        parts.push(format!("MaxMessages == {}", options.max_messages));
+        parts.push(max_messages(options.max_messages).trim_start().into());
         parts.push(format!("BatchSize == {}", options.batch_size));
         parts.push(format!("Cancellable == {}", tla::boolean(options.cancellable)));
         parts.push(format!("DeferredHandlerStart == {}", tla::boolean(options.flags.workflow_deferred_handler_start)));
@@ -411,7 +417,7 @@ impl Model {
             checks,
             results,
             unknown,
-            untyped: types.untyped.borrow().clone(),
+            #[cfg(feature = "oracle")]
             externals: compiler.externals.clone(),
             arguments,
             positions: compiler.positions,
@@ -426,6 +432,7 @@ impl Model {
             capped,
             fixed_inputs,
             chosen,
+            found_operations: compiler.found_operations,
             versioned: compiler.versioned,
             minimum_versions: options.minimum_versions.is_some(),
             start_values,
@@ -437,7 +444,10 @@ impl Model {
             definitions: Definitions::default(),
             never_waits: options.signals.is_empty() && options.updates.is_empty(),
             max_messages: options.max_messages,
-            is_unproven,
+            unproven,
+            each_message: options
+                .max_messages_omitted
+                .then(|| options.max_messages.max(variants(&options.signals).count() + variants(&options.updates).count())),
             memory: options.memory.unwrap_or(MEMORY),
             parallel_checks: options.parallel_checks,
             seconds: options.seconds,
@@ -449,4 +459,8 @@ impl Model {
 
         Ok((model, compiler.sites, compiler.callers))
     }
+}
+
+pub(super) fn max_messages(bound: usize) -> String {
+    format!("\nMaxMessages == {bound}")
 }

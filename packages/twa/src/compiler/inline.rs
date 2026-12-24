@@ -1,7 +1,7 @@
 use super::{CONSTRUCTOR, Compiler, NO_CATCH, NULL, REFERENCE_ARGUMENT, WORKFLOW_OBJECT, place, unsupported};
 use crate::ast::{Argument, At, Function};
 use crate::error::{Action, Error, INSTALL, Result};
-use crate::project::is_php_data;
+use crate::php::is_php_data;
 use crate::routine::{Frame, Link, Place};
 use crate::types::Environment;
 use std::collections::HashMap;
@@ -56,7 +56,7 @@ impl<'a> Compiler<'a> {
             self.promote(&function, &frame)?;
         }
         let catch = self.catch.clone();
-        let body = self.body(&frame, at);
+        let body = self.in_options(false, |compiler| compiler.body(&frame, at));
         self.catch = catch;
         body?;
         if start.is_some() {
@@ -83,7 +83,7 @@ impl<'a> Compiler<'a> {
     }
 
     pub(super) fn user_method(&mut self, class: &str, name: &str, owner: String, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
-        self.method_call(class, &self.project.method_at(at, class, name)?, owner, arguments, frame, at)
+        self.method_call(class, &self.project.called_method(at, &frame.environment.scope, class, name)?, owner, arguments, frame, at)
     }
 
     pub(super) fn method_call(
@@ -99,7 +99,7 @@ impl<'a> Compiler<'a> {
             let binds_this = owner != WORKFLOW_OBJECT;
             let is_split = binds_this && self.splits(arguments, frame);
             let owner = self.hold(owner, is_split, frame, at)?;
-            let Some(values) = self.arguments(&self.project.scope(class, method)?, method, arguments, frame, at)? else { return Ok(NULL.into()) };
+            let Some(values) = self.arguments(&method.scope, method, arguments, frame, at)? else { return Ok(NULL.into()) };
             self.writable(at)?;
             if method.parameters.iter().any(|parameter| parameter.by_reference) {
                 return unsupported(at, "parameter by reference of a generator that runs later");
@@ -129,7 +129,7 @@ impl<'a> Compiler<'a> {
 
     pub(super) fn foreign_call(&mut self, call: &str, class: &str, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
         let (source, action) = match is_php_data(class) {
-            true => ("is a class of PHP that the model does not contain", Action::Run),
+            true => ("is a class of PHP that the model does not contain", Action::None),
             false => ("has no source in the project", INSTALL),
         };
         for argument in arguments {
@@ -154,7 +154,7 @@ impl<'a> Compiler<'a> {
         for parameter in constructor.parameters.iter().filter(|parameter| parameter.promoted) {
             let kind = self.types.variable(&parameter.name, &frame.environment)?;
             if let Some(property) = self.project.property(&frame.environment.scope, &parameter.name)? {
-                self.types.learn_property(&property, kind.clone())?;
+                self.types.learn_property(&frame.environment.class, &property, kind.clone())?;
             }
             if !kind.is_static() {
                 let (id, value) = (self.read("this", frame, &parameter.at)?, self.read(&parameter.name, frame, &parameter.at)?);

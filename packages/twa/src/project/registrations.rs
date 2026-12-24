@@ -1,4 +1,5 @@
 use super::Project;
+use super::constants::has_late_constant;
 use crate::ast::{Argument, ClassKind, Expr, Function, Hint, Node, Statement};
 use crate::error::Result;
 use crate::prelude::{self};
@@ -22,7 +23,12 @@ impl Project {
                 let Some((kind, is_dynamic)) = registration(name) else { return };
                 let name = argument(arguments, 0, if kind == "query" { "queryType" } else { "name" }).filter(|_| !is_dynamic);
                 let handler = argument(arguments, usize::from(!is_dynamic), "handler");
-                found.push((kind, is_dynamic, name.and_then(|name| self.text(name, scope).ok()), handler.cloned()));
+                found.push((
+                    kind,
+                    is_dynamic,
+                    name.and_then(|name| self.text(name, if has_late_constant(name) { class } else { scope }).ok()),
+                    handler.cloned(),
+                ));
             });
         }
         let mut registrations = vec![];

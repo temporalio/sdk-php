@@ -28,6 +28,7 @@ impl<'a> Compiler<'a> {
                 values.swap(2 * index, 2 * index + 1);
             }
         }
+        self.hide_static_items(items, &mut values, keyed != 0, frame)?;
         let expressions: Vec<_> = items.iter().flatten().flat_map(|item| item.key.iter().chain([&item.value])).collect();
         if keyed != 0 {
             for index in (0..values.len()).step_by(2) {

@@ -33,6 +33,7 @@ impl<'a> Types<'a> {
             },
             Node::ClassConstant { class, name } => {
                 let owner = if ["self", "static"].contains(&class.as_str()) { environment.constant_scope(expression) } else { class };
+                self.project.check_constant(at, &environment.scope, owner, name)?;
                 if self.project.is_case(owner, name)? {
                     Type::of_class(Kind::Enum, owner)
                 } else {
@@ -112,6 +113,9 @@ impl<'a> Types<'a> {
                 }
                 if array.kind == Kind::Never && self.active.borrow().is_empty() {
                     return Ok(array);
+                }
+                if let Some(known) = key.as_ref().and_then(|key| array.key(&literal_key(&key.node)?)) {
+                    return Ok(known);
                 }
                 match array.is_opaque() || self.has_unknown_key(key.as_deref().into_iter(), environment)? {
                     true if array.is_plain() && !array.is_opaque() => Type { decoded: array.is_held(), ..Type::opaque(UNTYPED) },
@@ -217,8 +221,8 @@ impl<'a> Types<'a> {
                 let Some(class) = owner.class.as_ref().filter(|_| owner.kind == Kind::Object) else {
                     return Err(Error::at(at, format!("Unsupported callable of the type {}", owner.kind)));
                 };
-                let method = self.project.method_at(at, class, name)?;
-                Type { closures: vec![Environment::new(class, self.project.scope(class, &method)?, method, HashMap::new(), None)], ..Kind::Closure.into() }
+                let method = self.project.called_method(at, &environment.scope, class, name)?;
+                Type { closures: vec![Environment::new(class, method.scope.clone(), method, HashMap::new(), None)], ..Kind::Closure.into() }
             }
             node if is_replaying(node) => Kind::Bool.into(),
             Node::StaticMethod { class, name, arguments } => {

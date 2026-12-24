@@ -20,7 +20,7 @@ pub enum Error {
 }
 
 pub enum Action<'a> {
-    Run,
+    None,
     Give(&'a str),
     Change(&'a str),
     Do(&'a str),
@@ -29,7 +29,6 @@ pub enum Action<'a> {
 pub const ACTIVITY_STUB: Action = Action::Change("an activity stub from Workflow::newActivityStub()");
 pub const INSTALL: Action =
     Action::Do("Run composer install so that vendor/composer/installed.json lists its package, or add its source to autoload in composer.json");
-pub const INSTALL_PHP: Action = Action::Do("Install PHP 8.2 or later and put the program php on PATH");
 pub const INSTALL_SDK: Action = Action::Do("Run composer install in the project directory, so that vendor contains the package temporal/sdk");
 pub const DECLARE_RETURN: Action = Action::Do("Declare a return type that names the class of the value");
 pub const CANNOT_CHECK: Action = Action::Do("The tool cannot check this construct yet");
@@ -42,7 +41,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 impl Action<'_> {
     pub fn text(&self) -> String {
         match self {
-            Self::Run => "To check this code, give the option \"engine\": \"run\".".into(),
+            Self::None => String::new(),
             Self::Give(shape) => format!("Give the option {shape}."),
             Self::Change(construct) => format!("Write {construct} in its place, because the tool reads that construct."),
             Self::Do(text) => format!("{text}."),
@@ -53,7 +52,7 @@ impl Action<'_> {
 impl Error {
     pub fn outside(self, inner: &str, at: &At) -> Self {
         match self {
-            Self::Unsupported { reason, file, action, .. } if file == inner => Self::refused(at, reason, &Action::Do(action.trim_end_matches('.'))),
+            Self::Unsupported { reason, file, action, .. } if file == inner => Self::Unsupported { reason, file: file_name(at), line: at.line, action },
             other => other,
         }
     }
@@ -89,7 +88,7 @@ impl Error {
     }
 
     pub fn at(at: &At, reason: impl Into<String>) -> Self {
-        Self::refused(at, reason, &Action::Run)
+        Self::refused(at, reason, &Action::None)
     }
 
     pub fn nested(at: &At) -> Self {
@@ -97,14 +96,18 @@ impl Error {
     }
 
     pub fn refused(at: &At, reason: impl Into<String>, action: &Action) -> Self {
-        let file = at.file.rsplit('/').next().unwrap_or_default().to_string();
-        Self::Unsupported { reason: reason.into(), file, line: at.line, action: action.text() }
+        Self::Unsupported { reason: reason.into(), file: file_name(at), line: at.line, action: action.text() }
     }
+}
+
+fn file_name(at: &At) -> String {
+    at.file.rsplit('/').next().unwrap_or_default().to_string()
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Unsupported { reason, file, line, action } if action.is_empty() => write!(formatter, "{reason} in {file}:{line}."),
             Self::Unsupported { reason, file, line, action } => write!(formatter, "{reason} in {file}:{line}. {action}"),
             Self::Project(reason) | Self::Check(reason) => formatter.write_str(reason),
         }

@@ -23,7 +23,7 @@ CauseMessage(error, failures) ==
     ELSE error.previous.message
 
 KnownResult(value, getter) ==
-    IF Assert(value /= Opaque, "The model does not know the result of " \o getter \o "() of this exception. To check this code, give the option \"engine\": \"run\".")
+    IF Assert(value /= Opaque, "The model does not know the result of " \o getter \o "() of this exception.")
     THEN value ELSE Null
 
 NoMethod(error, method) ==
@@ -49,7 +49,7 @@ IsText(key) == SubSeq(ToString(key), 1, 1) = "\""
 IsKey(key) == ToString(key) \notin {ToString(Null), "TRUE", "FALSE"} /\ (IsText(key) => SubSeq(ToString(key), 2, 2) \notin Digits) /\ (IsText(key) \/ SubSeq(ToString(key), 1, 1) \in Digits)
 
 Key(key) ==
-    IF Assert(SubSeq(ToString(key), 1, 1) /= "[", "The model does not use an object as an array key. To check this code, give the option \"engine\": \"run\".")
+    IF Assert(SubSeq(ToString(key), 1, 1) /= "[", "The model does not use an object as an array key.")
        /\ Assert(IsKey(key), "PHP can change the type of the array key.")
     THEN key ELSE key
 
@@ -63,14 +63,14 @@ Text(value) ==
     ELSE IF Assert(SubSeq(shown, 1, 1) \in Digits, "The model does not convert this value to a string.") THEN shown ELSE shown
 
 Truth(value) ==
-    IF Assert(ToString(value) /= ToString(Opaque), "The model does not know the value of this condition. To check this code, give the option \"engine\": \"run\".")
+    IF Assert(ToString(value) /= ToString(Opaque), "The model does not know the value of this condition.")
     THEN ToString(value) \notin {ToString(Null), "FALSE", "0", "\"\"", "\"0\"", "<<>>"}
     ELSE FALSE
 
 HasType(value, test) ==
     LET shown == ToString(value)
         first == SubSeq(shown, 1, 1)
-    IN IF Assert(shown /= ToString(Opaque), "The model does not know the type of this value. To check this code, give the option \"engine\": \"run\".")
+    IN IF Assert(shown /= ToString(Opaque), "The model does not know the type of this value.")
        THEN CASE test = "is_string" -> first = "\""
               [] test = "is_array" -> first = "<"
               [] test = "is_int" -> first \in Digits
@@ -81,7 +81,7 @@ LooselySame(left, right) ==
     LET first == ToString(left)
         second == ToString(right)
         null == ToString(Null)
-        message == "The model does not compare these values with ==. To check this code, give the option \"engine\": \"run\"."
+        message == "The model does not compare these values with ==."
         isBool(shown) == shown \in {"TRUE", "FALSE"}
         isNumber(shown) == SubSeq(shown, 1, 1) \in Digits
         isText(shown) == SubSeq(shown, 1, 1) = "\""
@@ -105,7 +105,7 @@ HasObject(value) ==
     ELSE FALSE
 
 Plain(value) ==
-    IF Assert(~HasObject(value), "The model does not know the class of an object in this value. To check this code, give the option \"engine\": \"run\".") THEN value ELSE value
+    IF Assert(~HasObject(value), "The model does not know the class of an object in this value.") THEN value ELSE value
 
 RECURSIVE Listed(_)
 Listed(value) ==
@@ -114,13 +114,13 @@ Listed(value) ==
     ELSE TRUE
 
 Created(value) ==
-    IF Assert(HasObject(value), "The model does not give the object of a promise to a callback before the first yield of the promise. To check this code, give the option \"engine\": \"run\".") THEN value ELSE value
+    IF Assert(HasObject(value), "The model does not give the object of a promise to a callback before the first yield of the promise.") THEN value ELSE value
 
 RECURSIVE Origin(_, _)
 Origin(s, p) == IF s.promises[p].slots = <<>> THEN p ELSE Origin(s, s.promises[p].slots[1])
 
 Decoded(value) ==
-    IF Assert(Listed(Plain(value)), "The SDK gives an object in place of an array with keys from a side effect. To check this code, give the option \"engine\": \"run\".") THEN value ELSE value
+    IF Assert(Listed(Plain(value)), "The SDK gives an object in place of an array with keys from a side effect.") THEN value ELSE value
 
 List(values) == [i \in 1..Len(values) |-> Entry(i - 1, values[i])]
 
@@ -157,7 +157,7 @@ IsScalar(value) == ToString(value) = "TRUE" \/ SubSeq(ToString(value), 1, 1) \in
 
 Container(value) ==
     IF value = Null THEN <<>>
-    ELSE IF Assert(SubSeq(ToString(value), 1, 1) = "<", "The model does not write into an element of a value that is not an array. To check this code, give the option \"engine\": \"run\".") THEN value ELSE value
+    ELSE IF Assert(SubSeq(ToString(value), 1, 1) = "<", "The model does not write into an element of a value that is not an array.") THEN value ELSE value
 
 Put(array, key, value) ==
     IF HasKey(array, key)
@@ -168,13 +168,13 @@ NextKey(array) ==
     LET keys == {array[i].key : i \in {i \in 1..Len(array) : ~IsText(array[i].key)}}
         largest == CHOOSE key \in keys : \A other \in keys : other <= key
     IN IF keys = {} THEN 0
-       ELSE IF Assert(largest >= -1, "PHP 8.2 and PHP 8.3 give a different next key after a negative array key. To check this code, give the option \"engine\": \"run\".") THEN largest + 1 ELSE 0
+       ELSE IF Assert(largest >= -1, "PHP 8.2 and PHP 8.3 give a different next key after a negative array key.") THEN largest + 1 ELSE 0
 
 Popped(array) ==
     LET rest == SubSeq(array, 1, Len(array) - 1)
         key == array[Len(array)].key
         next == IF ~IsText(key) /\ key = NextKey(array) - 1 THEN key ELSE NextKey(array)
-    IN IF Assert(NextKey(rest) = next, "The model does not keep the next key of an array after array_pop() removes its largest key. To check this code, give the option \"engine\": \"run\".") THEN rest ELSE rest
+    IN IF Assert(NextKey(rest) = next, "The model does not keep the next key of an array after array_pop() removes its largest key.") THEN rest ELSE rest
 
 Push(array, value) == Append(array, Entry(NextKey(array), value))
 
@@ -190,7 +190,7 @@ Times(left, right, message) == IF Assert(left = 0 \/ Magnitude(right) <= Largest
 RECURSIVE Power(_, _, _)
 Power(base, exponent, message) ==
     IF exponent = 0 THEN 1
-    ELSE IF Assert(exponent > 0, "PHP gives a float for a negative exponent. To check this code, give the option \"engine\": \"run\".")
+    ELSE IF Assert(exponent > 0, "PHP gives a float for a negative exponent.")
     THEN Times(base, Power(base, exponent - 1, message), message)
     ELSE 0
 Remainder(left, right) == IF left < 0 THEN -(Magnitude(left) % Magnitude(right)) ELSE left % Magnitude(right)
@@ -282,7 +282,7 @@ Unhandled(value) ==
         known == IsText(value) \/ shown \in {"TRUE", "FALSE", ToString(Null)} \/ SubSeq(shown, 1, 1) \in Digits \cup {"<"}
     IN "Unhandled match case " \o
        (IF ~Assert(known /\ (IsText(value) => \A i \in 1..Len(value) : SubSeq(value, i, i) \in Printable),
-                   "The model does not know the message of UnhandledMatchError for this value. To check this code, give the option \"engine\": \"run\".") THEN ""
+                   "The model does not know the message of UnhandledMatchError for this value.") THEN ""
         ELSE IF shown = ToString(Null) THEN "NULL"
         ELSE IF shown = "TRUE" THEN "true"
         ELSE IF shown = "FALSE" THEN "false"
@@ -315,7 +315,7 @@ KeySorted(array) ==
         hasOneOrder == areTexts \/ \A i \in 1..size : ~IsText(array[i].key)
         precedes(key, other) == IF areTexts THEN TextPrecedes(key, other) ELSE key < other
         place == [i \in 1..size |-> 1 + Cardinality({j \in 1..size : precedes(array[j].key, array[i].key)})]
-    IN IF Assert(hasOneOrder, "The model does not know the order of keys that are integers and texts, or texts that can be numbers. To check this code, give the option \"engine\": \"run\".")
+    IN IF Assert(hasOneOrder, "The model does not know the order of keys that are integers and texts, or texts that can be numbers.")
        THEN [position \in 1..size |-> array[CHOOSE i \in 1..size : place[i] = position]]
        ELSE array
 
@@ -400,7 +400,47 @@ KnownTruth(value) ==
 
 KnownNegation(answer) == IF answer = Opaque THEN Opaque ELSE ~answer
 
-KnownIdentical(value, constant) == IF value = Opaque \/ constant = Opaque THEN Opaque ELSE Same(value, constant)
+KnownName(value, names) ==
+    IF Assert(value = Opaque \/ \E name \in names : Same(value, name), "The model does not know the name of this operation.")
+    THEN value ELSE value
+
+IsEntries(value) == SubSeq(ToString(value), 1, 1) = "<"
+
+IsHandle(value) == SubSeq(ToString(value), 1, 1) = "["
+
+RECURSIVE HoldsUnknown(_)
+HoldsUnknown(value) ==
+    IF IsEntries(value) THEN \E i \in 1..Len(value) : HoldsUnknown(value[i].value)
+    ELSE value = Opaque \/ IsHandle(value)
+
+KnownIdentical(value, other) ==
+    IF value = Opaque \/ other = Opaque THEN Opaque
+    ELSE IF IsEntries(value) /\ IsEntries(other) /\ (HoldsUnknown(value) \/ HoldsUnknown(other)) THEN Opaque
+    ELSE IF IsHandle(value) /\ IsHandle(other) THEN Opaque
+    ELSE Same(value, other)
+
+IsKnownArray(array) == array = Null \/ IsEntries(array)
+
+KnownElement(array, key) == IF IsKnownArray(array) /\ IsKey(key) THEN Get(array, key) ELSE Opaque
+
+KnownHasItem(array, index) == IF IsEntries(array) THEN index <= Len(array) ELSE Opaque
+
+KnownNext(array, index) == IF IsEntries(array) THEN index + 1 ELSE index
+
+KnownItem(array, index) == IF IsEntries(array) /\ index <= Len(array) THEN array[index] ELSE Entry(Opaque, Opaque)
+
+KnownCount(array) == IF IsEntries(array) THEN Len(array) ELSE Opaque
+
+KnownPut(array, key, value) == IF IsKnownArray(array) /\ IsKey(key) THEN Put(IF array = Null THEN <<>> ELSE array, key, value) ELSE Opaque
+
+HasNextKey(array) == \A i \in 1..Len(array) : IsText(array[i].key) \/ array[i].key >= 0
+
+KnownPush(array, value) ==
+    IF array = Null THEN Push(<<>>, value)
+    ELSE IF IsEntries(array) /\ HasNextKey(array) THEN Push(array, value)
+    ELSE Opaque
+
+UnknownPush(array, value) == Opaque
 
 IsCount(value) == value = Null \/ SubSeq(ToString(value), 1, 1) \in Digits
 

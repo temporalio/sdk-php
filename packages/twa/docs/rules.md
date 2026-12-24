@@ -39,7 +39,7 @@ An expression is one of these objects:
 | `{"calledWith": {"name": N, "arguments": [...]}}` | some operation with the name `N` has these arguments. It is `{"started": {"name": N, "arguments": [...]}}` |
 | `{"received": M}` | the number of signals or updates with the name `M` that the workflow received |
 | `{"sentSignals": M}` | the number of signals with the name `M` that the workflow sent to a child workflow or to an external workflow. `M` can also be `{"name": M, "arguments": [...], "child": T}` or `{"name": M, "workflow": W}`: `child` selects a child workflow of the type `T`, `workflow` selects an external workflow with the workflow ID `W`. `arguments` is optional here |
-| `{"acceptedUpdates": U}`, `{"rejectedUpdates": U}`, `{"completedUpdates": U}`, `{"failedUpdates": U}` | the number of updates with the name `U` that the workflow accepted, that the workflow rejected, that completed, that failed. An accepted update can complete or fail later. The workflow rejects an update when the validator throws, or when the SDK cannot convert an argument to the parameter type of the update method. The SDK converts the arguments before it calls the validator, also for an update without a validator. The model engine refuses such an argument, for example `The type int does not accept the type string`. The run engine gives the rejection |
+| `{"acceptedUpdates": U}`, `{"rejectedUpdates": U}`, `{"completedUpdates": U}`, `{"failedUpdates": U}` | the number of updates with the name `U` that the workflow accepted, that the workflow rejected, that completed, that failed. An accepted update can complete or fail later. The workflow rejects an update when the validator throws, or when the SDK cannot convert an argument to the parameter type of the update method. The SDK converts the arguments before it calls the validator, also for an update without a validator. The converter refuses such an argument, for example `The type int does not accept the type string` |
 | `{"updateResults": {"name": U, "result": V}}` | the number of completed updates with the name `U` and the result `V`. It can also have `"arguments": [...]` |
 | `{"result": [...]}`, `{"property": [...]}` | a part of the result, a property of the workflow object |
 | `{"continuation": [...]}` | an argument of continue-as-new. The first key is the index of the argument, for example `["0"]` |
@@ -55,7 +55,7 @@ An expression is one of these objects:
 - `{"any": true}` in an argument list or as the result of `updateResults` fits each value, also a value that the model
   does not know, for example the result of `Workflow::sideEffect()`. Only `{"any": true}` fits such a value. A comparison
   or an exact argument on a value that the model does not know stops the check with the error
-  `The rule <name> compares a value that the model does not know: <value>. The value comes from <source line> in <file>:<line>. To check this rule, give the option "engine": "run".` The `<value>` is the JSON of the part of the rule, for example
+  `The rule <name> compares a value that the model does not know: <value>. The value comes from <source line> in <file>:<line>.` The `<value>` is the JSON of the part of the rule, for example
   `{"property":["time"]}`, or the arguments of the operation. The second sentence names the PHP line that made the
   value: the assignment of the property, the return of the workflow method, or the value that goes into the arguments
   of the operation, also through a local variable. Without such a line, for example for a query or the result of an
@@ -71,25 +71,25 @@ An expression is one of these objects:
   and `signal()` on an external stub. When the workflow sent no such signal, the value is 0, not a missing value.
   The tool does not check the name, thus a name that no workflow sends also gives 0.
 - The operation expressions (`started`, `calls`, `executed` and the others) do not see a sent signal. A sent signal
-  name in such an expression stops both engines with `The workflow has no activity or child workflow <name>`.
-  This rule holds in both engines for `tests/php/workflows/ParentWorkflow.php` with `"arguments": ["Ann"]` and
+  name in such an expression stops the conversion with `The workflow has no activity or child workflow <name>`.
+  This rule holds for `tests/php/workflows/ParentWorkflow.php` with `"arguments": ["Ann"]` and
   `"results": {"Child": ["done"]}`:
   `{"when": {"condition": {"status": "completed"}, "then": {"equals": [{"sentSignals": {"name": "unblock", "arguments": ["go"]}}, {"value": 1}]}}}`.
 - A `continuation` value exists only when the run has the status `continued`. A comparison on it in another run is false.
   A path that does not start with the index of an argument stops the conversion with
   `The path of a continuation starts with the index of an argument.`.
-  This rule holds in both engines for `tests/php/workflows/ContinueAsNewWorkflow.php` with `"arguments": [1, 2]`:
+  This rule holds for `tests/php/workflows/ContinueAsNewWorkflow.php` with `"arguments": [1, 2]`:
   `{"when": {"condition": {"status": "continued"}, "then": {"equals": [{"continuation": ["0"]}, {"value": 2}]}}}`.
 - A query has a result after each workflow task while the run is open and after the run ends. It has no result before
   the first workflow task and in a run that is stuck. A comparison on a query without a result is false.
-  The model computes the query method from the state. The run engine asks the worker after each workflow task.
+  The model computes the query method from the state.
   The answer does not change the state of the run. A PHP `\Error` in the query gives no result and violates
   `StandardNoPhpError`.
 - An unknown query name stops the conversion with `The workflow has no query <name>.`. The converter refuses a query
   that sends a command, yields or writes a property with
   `The query <name> has an effect, for example a command, a yield or a write to a property`, and a query with an
-  object argument. Use `"engine": "run"` for such a query.
-  This rule holds in both engines:
+  object argument.
+  This rule holds:
   `{"when": {"condition": {"status": "completed"}, "then": {"equals": [{"query": "count"}, {"value": 2}]}}}`
   with `"signals": {"add": [[]]}` and `"maxMessages": 2` for `tests/php/workflows/Query/CounterWorkflow.php`.
 - The state keeps the number of received messages only when a rule of the model uses `received`, and only for the names
@@ -107,12 +107,11 @@ An expression is one of these objects:
 | `passed` | `true` when the verdict is `holds` |
 | `verdict` | `holds`, `violated`, `possible`, `vacuous`, `undetermined` or `error` |
 | `message` | the reason when the check does not pass |
-| `values` | for a check that does not pass: each value of the rule in the last state of the trace, for example `"status = failed"`. A value that the engine does not know is `unknown`. An initial violation has `values` and an empty `trace` |
+| `values` | for a check that does not pass: each value of the rule in the last state of the trace, for example `"status = failed"`. A value that the model does not know is `unknown`. An initial violation has `values` and an empty `trace` |
 | `unreached` | for a `reachable`, `eventually` or `leadsTo` rule that does not pass: the part of the rule that never becomes true |
-| `trace` | the steps that show a violation. A command gets `at` with the PHP lines that send it, as `path:line` relative to the project. A command without a known line, and each command of the run engine when the converter refuses the workflow, has no `at`. An initial violation or a failed search for a state gives `[]` |
+| `trace` | the steps that show a violation. A command gets `at` with the PHP lines that send it, as `path:line` relative to the project. A command without a known line has no `at`. An initial violation or a failed search for a state gives `[]` |
 | `loop` | if the trace has a loop, the index of its first step. If this is the last index, the last step repeats forever |
-| `engine` | `model` or `run`: the engine that gives the outcome, see [Engines](engines.md#engines) |
-| `assumptions` | for the model engine: each assumption that the model makes in place of code that it does not know, for example a function without source or a retry limit that is not constant. `--text` shows them once under `Assumptions:`, and `audit` gives them for each class. Without an assumption there is no field |
+| `assumptions` | each assumption that the model makes in place of code that it does not know, for example a function without source or a retry limit that is not constant. `--text` shows them once under `Assumptions:`, and `audit` gives them for each class. Without an assumption there is no field |
 
 | Verdict | Meaning |
 |---|---|
@@ -121,7 +120,7 @@ An expression is one of these objects:
 | `possible` | a run breaks the rule or satisfies the existence check, and each such run makes a [choice](model.md#unknown-conditions) on data that the model does not know. A run without a choice gives no answer. `passed` is `false`. The outcome has the trace, and the message names each choice and the option that gives the data |
 | `vacuous` | the condition of a `when`, `leadsTo` or `step` rule never holds, or the goal of a bounded rule holds in no state (`<rule>Reaches`). With `maxOperations`, the bound stops no run. The check fails: `passed` is `false` and the exit code is 1. The message names the condition and the options that can make it hold, for example `The condition of the rule FailedRunWithdraws never holds: {"status":"failed"}. Give the options that make it hold: "signals", "failures", "results" or "cancellable" for more events, or a larger "maxOperations".` |
 | `undetermined` | the bound hides the answer: the check `<rule>Applies`, `<rule>Reaches`, a `reachable` rule, `StandardCanFinish` or `StandardStarts_<name>` fails, and the bound stops a run. Or another check finds no violation, and the bound stops a run. The bound is `maxOperations` or the [bound of a loop on unknown data](model.md#unknown-conditions). Or the run of the model checker passed the limit of `seconds` or `memory`. The path limit can also prevent a decision. A run that is open after `maxMessages` messages and an assumption about a PHP error also give this verdict, see [What a verdict claims](#what-a-verdict-claims) |
-| `error` | the check stops with an error that belongs to it, for example `The rule <name> compares a value that the model does not know: <value>. The value comes from <source line> in <file>:<line>. To check this rule, give the option "engine": "run".` The message is the error |
+| `error` | the check stops with an error that belongs to it, for example `The rule <name> compares a value that the model does not know: <value>. The value comes from <source line> in <file>:<line>.` The message is the error |
 
 ### What a verdict claims
 
@@ -139,8 +138,8 @@ A verdict is a claim about the world of the options, not about each possible run
 |---|---|
 | `maxOperations` stops a run, or the time, memory or path limit stops the search | `undetermined` for each check |
 | the [bound of a loop on unknown data](model.md#unknown-conditions) stops a run at the third round | `undetermined` for each check. `assumptions` names the loop |
-| a run is open after `maxMessages` messages and can only wait for one more message | `undetermined` for `StandardFinishes` and `StandardCanFinish`. Each other check tells about runs with at most `maxMessages` messages |
-| a run gets to code that the model does not know, and the model assumes that this code raises no PHP error | `undetermined` for `StandardNoPhpError`, and the message names the code. Each other check keeps its verdict under this assumption. `assumptions` names it |
+| a run is open after `maxMessages` messages and can only wait for one more message | `undetermined` for `StandardCanFinish`, and for `StandardFinishes` when the second search does not give `holds` (see [Standard checks](#standard-checks)). Each other check tells about runs with at most `maxMessages` messages |
+| a run gets to code that the model does not know, and the model assumes that this code raises no PHP error | `undetermined` for `StandardNoPhpError`, and the message names each such code as a condition of the answer. Each other check keeps its verdict under this assumption. `assumptions` names it |
 
 A lost attempt of an activity with a retry limit that the tool does not know is a choice.
 A violation is a run of the model. The world decides which events occur, so make sure that the server can give this order of events.
@@ -168,9 +167,9 @@ Each check gives a normal outcome:
 | Check | It passes when | Message |
 |---|---|---|
 | `StandardCanFinish` | some run finishes | `No run of the workflow finishes.` When a run stays open after `maxMessages` messages, the verdict is `undetermined`: `No run of the workflow finishes before the bound maxMessages = 2 stopped a run. A larger maxMessages helps only when a fixed number of messages ends the run.` |
-| `StandardFinishes` | each run finishes when each signal and update that the world allows arrives. A cancellation and a lost attempt do not have to occur. When no run breaks this and a run stays open after it got `maxMessages` messages in a world with signals or updates, the verdict is `undetermined`: `A run is still open after the bound maxMessages = 2 stopped the messages. A larger maxMessages helps only when a fixed number of messages ends the run.` | `A run of the workflow does not finish when each signal and update of the world arrives.` |
+| `StandardFinishes` | each run finishes when each signal and update that the world allows arrives. A cancellation and a lost attempt do not have to occur. When no run breaks this and a run stays open after it got `maxMessages` messages in a world with signals or updates, and the options do not contain `maxMessages`, the tool makes a second search for this check. In it each message of the world arrives at least one time. When each run finishes, the verdict is `holds`. In the other cases the verdict is `undetermined`: `A run is still open after the bound maxMessages = 2 stopped the messages. A larger maxMessages helps only when a fixed number of messages ends the run.` | `A run of the workflow does not finish when each signal and update of the world arrives.` |
 | `StandardNoOpenOperationAtTheEnd` | no run finishes with an open operation: an activity, a child workflow, a Nexus operation or a signal to a different workflow. An open timer does not count, because it has no effect after the end of the run. [`lint`](determinism.md) reports a timer that no code waits for. A child workflow with `ParentClosePolicy::Abandon` that started is not an open operation, because it continues without its parent. A child workflow that did not start before the end is an open operation | `A run finishes with an open operation.` |
-| `StandardNoPhpError` | no run gets the status `stuck`, and PHP raises no `\Error` that leaves a workflow method, a handler or a query, and the workflow makes no wrong call of a typed stub: a call of a method that the stub does not have, or a call with too few, too many or conflicting arguments, see [Model](model.md#model). The model engine reports a wrong call also when the workflow catches its exception. The run engine reports it only when the exception leaves the workflow code, and it does not report too few arguments without names. The outcome shows the class, the message and the file and line of the first error, for example `PHP error = TypeError: Cannot assign string to property App\Order::$count of type int at src/Order.php:18` | `PHP raises an error in the workflow code.` When no run raises an error and a run gets to code that the model does not know, the verdict is `undetermined`: `No run raises a PHP error, but the model assumes that the call of array_chunk() in ChunkWorkflow.php:20 raises no PHP error. To check this code, give the option "engine": "run".` |
+| `StandardNoPhpError` | no run gets the status `stuck`, and PHP raises no `\Error` that leaves a workflow method, a handler or a query, and the workflow makes no wrong call of a typed stub: a call of a method that the stub does not have, or a call with too few, too many or conflicting arguments, see [Model](model.md#model). The check reports a wrong call also when the workflow catches its exception. The outcome shows the class, the message and the file and line of the first error, for example `PHP error = TypeError: Cannot assign string to property App\Order::$count of type int at src/Order.php:18` | `PHP raises an error in the workflow code.` When no run raises an error and a run gets to code that the model does not know, the verdict is `undetermined`: `No run raises a PHP error that the model knows. The check holds if the call of array_chunk() in ChunkWorkflow.php:20 raises no PHP error.` The message gives each assumption of the model about a PHP error |
 | `StandardHandlersFinishAtTheEnd` | no run finishes while a signal or update handler runs. A handler with `HandlerUnfinishedPolicy::Abandon` does not count | `A run finishes while a handler is still running.` |
 | `StandardStarts_<name>` | some run starts the activity or child workflow `<name>`. `<name>` is the name as the PHP code writes it | `No run starts <name>.` Without the option `failures` the verdict is `undetermined`: ``No run starts <name> in a world without failures. Give the option "failures", for example {"failures": {"<A>": ["failed"], "<B>": ["failed"]}}, or run `twa audit`, which gives a failure to each operation.`` `<A>`, `<B>` are the operations that a run starts in the world. A failure of each of them can start a compensation or a `catch` block |
 | `StandardAwaitsAreYielded` | no run completes or continues as new while no code waits for a pending promise of `Workflow::await()` or `Workflow::awaitWithTimeout()` | `A run finishes, but no code waits for the promise of Workflow::await() or Workflow::awaitWithTimeout().` |
@@ -193,8 +192,6 @@ The last four checks exist only when they can say something:
 - A loop that catches each `CanceledFailure` and waits again never leaves the workflow task, because a cancelled scope
   rejects each wait at once. `StandardFinishesAfterCancel` then has the verdict `error` with the text
   `exceeded the maximum recursion depth`.
-- The run engine has `StandardFinishesAfterCancel`. It does not have the other three. Use `replay` to see one of their
-  traces in the real SDK.
 
 With `maxOperations`, a check that finds no violation is `undetermined` when the bound stops a run, see
 [Limits of a run](usage.md#limits-of-a-run). `StandardCanFinish` and `StandardStarts_<name>` keep `holds` when a run before the bound
@@ -243,7 +240,7 @@ A rule without `given` runs on all the options.
 - A case can remove each use of an operation, for example with `"updates": {"add": []}`. The rules of the case
   can still name the operations of the world.
 - The converter refuses a case that adds an alternative.
-- Both engines group rules with identical cases. The model engine saves each case in a directory with the name
-  of its first rule. It saves the case for the standard checks separately in `standard-checks`.
+- The tool groups rules with identical cases. It saves each case in a directory with the name
+  of its first rule. The tool saves the case for the standard checks separately in `standard-checks`.
   `twa` without `check` makes only the model of the options, without the rules that have `given`
   and without the standard checks of a case.

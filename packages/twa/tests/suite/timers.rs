@@ -75,6 +75,13 @@ fn unknown_length() {
 }
 
 #[test]
+fn timer_with_a_null_length() {
+    for (seconds, distinct) in [(json!(null), 2), (json!(5), 4)] {
+        crate::promises::check("App\\Timers\\OptionalLengthWorkflow", json!({ "arguments": [seconds] }), distinct, 1, &[]);
+    }
+}
+
+#[test]
 fn timer_before_the_timeout() {
     check("Timeout", json!({ "arguments": [5, 10] }), &["ready", "late"], &["ready"], &["ready"]);
 }

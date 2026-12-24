@@ -19,7 +19,7 @@ impl Lowering<'_> {
                     }
                     callee => {
                         let callee = self.boxed(callee);
-                        self.dynamic(&callee, |name| crate::prelude::applied(name, arguments.clone())).unwrap_or(Node::Invoke { callee, arguments })
+                        self.dynamic(&callee, |name| crate::prelude::called(name, arguments.clone())).unwrap_or(Node::Invoke { callee, arguments })
                     }
                 }
             }

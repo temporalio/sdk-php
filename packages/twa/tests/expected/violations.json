@@ -13,7 +13,6 @@
           "check": "testOneWithdrawalForEachReference",
           "verdict": "violated",
           "message": "The rule testOneWithdrawalForEachReference is violated.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -115,7 +114,6 @@
           "check": "testTwoSignalsWithOneReferenceWithdrawOnce",
           "verdict": "violated",
           "message": "The rule testTwoSignalsWithOneReferenceWithdrawOnce is violated.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -217,7 +215,6 @@
           "check": "testFailedDepositLosesMoney",
           "verdict": "violated",
           "message": "The rule testFailedDepositLosesMoney is violated.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -316,7 +313,6 @@
           "check": "testFailedDepositLosesMoneyApplies",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         }
       ],
@@ -335,7 +331,6 @@
           "check": "testLostAttemptWithdrawsTwice",
           "verdict": "violated",
           "message": "The rule testLostAttemptWithdrawsTwice is violated.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -444,7 +439,6 @@
           "check": "testLostAttemptWithdrawsTwiceApplies",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         }
       ],
@@ -463,7 +457,6 @@
           "check": "testTransferFailsOnlyAfterTheDepositStarts",
           "verdict": "violated",
           "message": "The rule testTransferFailsOnlyAfterTheDepositStarts is violated.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -545,7 +538,6 @@
           "check": "testConditionThatNeverHolds",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         },
         {
@@ -554,7 +546,6 @@
           "check": "testConditionThatNeverHoldsApplies",
           "verdict": "vacuous",
           "message": "The condition of the rule testConditionThatNeverHolds never holds: {\"status\":\"failed\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\".",
-          "engine": "model",
           "trace": []
         }
       ],
@@ -573,7 +564,6 @@
           "check": "testRunningTransferCanFailInOneStep",
           "verdict": "violated",
           "message": "The rule testRunningTransferCanFailInOneStep is violated.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -645,7 +635,6 @@
           "check": "testRunningTransferCanFailInOneStepApplies",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         }
       ],
@@ -664,7 +653,6 @@
           "check": "testBoundHidesTheCompletion",
           "verdict": "undetermined",
           "message": "The check testBoundHidesTheCompletion found no violation before the bound maxOperations = 1 stopped a run. The run begins with start(\"A\", \"B\", \"ref\", 10). Give a larger maxOperations.",
-          "engine": "model",
           "trace": []
         },
         {
@@ -673,7 +661,6 @@
           "check": "testBoundHidesTheCompletionReaches",
           "verdict": "undetermined",
           "message": "The rule testBoundHidesTheCompletion does not get to its goal before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
-          "engine": "model",
           "trace": []
         }
       ],
@@ -692,7 +679,6 @@
           "check": "testFailedTransferDoesNotComplete",
           "verdict": "violated",
           "message": "The rule testFailedTransferDoesNotComplete is violated.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -801,7 +787,6 @@
           "check": "StandardStarts_withdraw",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         },
         {
@@ -810,7 +795,6 @@
           "check": "StandardStarts_deposit",
           "verdict": "violated",
           "message": "No run starts deposit.",
-          "engine": "model",
           "trace": []
         }
       ],
@@ -850,7 +834,7 @@
       "line": 16,
       "passed": false,
       "assertions": [],
-      "error": "The rule testUnknownTime compares a value that the model does not know: {\"property\":[\"time\"]}. The value comes from `$this->time = Workflow::now()->getTimestamp();` in UnknownTimeWorkflow.php:19. To check this rule, give the option \"engine\": \"run\"."
+      "error": "The rule testUnknownTime compares a value that the model does not know: {\"property\":[\"time\"]}. The value comes from `$this->time = Workflow::now()->getTimestamp();` in UnknownTimeWorkflow.php:19."
     },
     {
       "file": "violations/OutcomeViolationsTest.php",
@@ -865,7 +849,6 @@
           "check": "testBoundStopsTheRule",
           "verdict": "undetermined",
           "message": "The check testBoundStopsTheRule found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
-          "engine": "model",
           "trace": []
         }
       ],
@@ -884,7 +867,6 @@
           "check": "StandardFinishes",
           "verdict": "undetermined",
           "message": "The check StandardFinishes found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
-          "engine": "model",
           "trace": []
         }
       ],
@@ -903,7 +885,6 @@
           "check": "StandardStarts_withdraw",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         },
         {
@@ -912,7 +893,6 @@
           "check": "StandardStarts_deposit",
           "verdict": "undetermined",
           "message": "No run starts deposit before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
-          "engine": "model",
           "trace": []
         }
       ],
@@ -930,128 +910,100 @@
     {
       "file": "violations/OutcomeViolationsTest.php",
       "class": "App\\Rules\\OutcomeViolationsTest",
-      "method": "testBoundStopsTheRun",
+      "method": "testNoFailedRun",
       "line": 41,
       "passed": false,
       "assertions": [
         {
-          "class": "App\\Refused\\UnpackingWorkflow",
+          "class": "App\\TimerWorkflow",
           "line": 43,
-          "check": "StandardFinishes",
-          "verdict": "undetermined",
-          "message": "The check StandardFinishes found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
-          "engine": "run",
-          "trace": []
-        }
-      ],
-      "failure": "  violations/OutcomeViolationsTest.php:43\n  undetermined  StandardFinishes: The check StandardFinishes found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  Repeat the check: twa check --text '.' 'App\\Refused\\UnpackingWorkflow' '<output>/test-19' '<output>/test-19.json'"
-    },
-    {
-      "file": "violations/OutcomeViolationsTest.php",
-      "class": "App\\Rules\\OutcomeViolationsTest",
-      "method": "testNoFailedRun",
-      "line": 46,
-      "passed": false,
-      "assertions": [
-        {
-          "class": "App\\Refused\\UnpackingWorkflow",
-          "line": 48,
           "check": "testNoFailedRun",
           "verdict": "holds",
           "message": null,
-          "engine": "run",
           "trace": []
         },
         {
-          "class": "App\\Refused\\UnpackingWorkflow",
-          "line": 48,
+          "class": "App\\TimerWorkflow",
+          "line": 43,
           "check": "testNoFailedRunApplies",
           "verdict": "vacuous",
           "message": "The condition of the rule testNoFailedRun never holds: {\"status\":\"failed\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\".",
-          "engine": "run",
           "trace": []
         }
       ],
-      "failure": "  violations/OutcomeViolationsTest.php:48\n  vacuous       testNoFailedRunApplies: The condition of the rule testNoFailedRun never holds: {\"status\":\"failed\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\".\n      This part of the rule never becomes true: {\"status\":\"failed\"}\n  Repeat the check: twa check --text '.' 'App\\Refused\\UnpackingWorkflow' '<output>/test-20' '<output>/test-20.json'"
+      "failure": "  violations/OutcomeViolationsTest.php:43\n  vacuous       testNoFailedRunApplies: The condition of the rule testNoFailedRun never holds: {\"status\":\"failed\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\".\n      This part of the rule never becomes true: {\"status\":\"failed\"}\n  Repeat the check: twa check --text '.' 'App\\TimerWorkflow' '<output>/test-19' '<output>/test-19.json'"
     },
     {
       "file": "violations/OutcomeViolationsTest.php",
       "class": "App\\Rules\\OutcomeViolationsTest",
       "method": "testBoundStopsSoundness",
-      "line": 51,
+      "line": 46,
       "passed": false,
       "assertions": [
         {
           "class": "App\\Defects\\BoundedLoopWorkflow",
-          "line": 53,
+          "line": 48,
           "check": "StandardCanFinish",
           "verdict": "undetermined",
           "message": "No run of the workflow finishes before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
-          "engine": "model",
           "trace": []
         },
         {
           "class": "App\\Defects\\BoundedLoopWorkflow",
-          "line": 53,
+          "line": 48,
           "check": "StandardFinishes",
           "verdict": "undetermined",
           "message": "The check StandardFinishes found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
-          "engine": "model",
           "trace": []
         },
         {
           "class": "App\\Defects\\BoundedLoopWorkflow",
-          "line": 53,
+          "line": 48,
           "check": "StandardNoOpenOperationAtTheEnd",
           "verdict": "undetermined",
           "message": "The check StandardNoOpenOperationAtTheEnd found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
-          "engine": "model",
           "trace": []
         },
         {
           "class": "App\\Defects\\BoundedLoopWorkflow",
-          "line": 53,
+          "line": 48,
           "check": "StandardNoPhpError",
           "verdict": "undetermined",
           "message": "The check StandardNoPhpError found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
-          "engine": "model",
           "trace": []
         },
         {
           "class": "App\\Defects\\BoundedLoopWorkflow",
-          "line": 53,
+          "line": 48,
           "check": "StandardHandlersFinishAtTheEnd",
           "verdict": "undetermined",
           "message": "The check StandardHandlersFinishAtTheEnd found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
-          "engine": "model",
           "trace": []
         },
         {
           "class": "App\\Defects\\BoundedLoopWorkflow",
-          "line": 53,
+          "line": 48,
           "check": "StandardStarts_withdraw",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         },
         {
           "class": "App\\Defects\\BoundedLoopWorkflow",
-          "line": 53,
+          "line": 48,
           "check": "StandardStarts_deposit",
           "verdict": "undetermined",
           "message": "No run starts deposit before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
-          "engine": "model",
           "trace": []
         }
       ],
-      "failure": "  violations/OutcomeViolationsTest.php:53\n  undetermined  StandardCanFinish: No run of the workflow finishes before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: \"finished\"\n  undetermined  StandardFinishes: The check StandardFinishes found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardNoOpenOperationAtTheEnd: The check StandardNoOpenOperationAtTheEnd found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardNoPhpError: The check StandardNoPhpError found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardHandlersFinishAtTheEnd: The check StandardHandlersFinishAtTheEnd found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardStarts_deposit: No run starts deposit before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: {\"started\":\"deposit\"}\n  Repeat the check: twa check --text '.' 'App\\Defects\\BoundedLoopWorkflow' '<output>/test-21' '<output>/test-21.json'"
+      "failure": "  violations/OutcomeViolationsTest.php:48\n  undetermined  StandardCanFinish: No run of the workflow finishes before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: \"finished\"\n  undetermined  StandardFinishes: The check StandardFinishes found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardNoOpenOperationAtTheEnd: The check StandardNoOpenOperationAtTheEnd found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardNoPhpError: The check StandardNoPhpError found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardHandlersFinishAtTheEnd: The check StandardHandlersFinishAtTheEnd found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardStarts_deposit: No run starts deposit before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: {\"started\":\"deposit\"}\n  Repeat the check: twa check --text '.' 'App\\Defects\\BoundedLoopWorkflow' '<output>/test-20' '<output>/test-20.json'"
     },
     {
       "file": "violations/OutcomeViolationsTest.php",
       "class": "App\\Rules\\OutcomeViolationsTest",
       "method": "testSoundnessError",
-      "line": 56,
+      "line": 51,
       "passed": false,
       "assertions": [],
       "error": "The check StandardCanFinish of the rule StandardCanFinish stops with an error: The model does not tell two equal exceptions apart."
@@ -1069,11 +1021,10 @@
           "check": "StandardCanFinish",
           "verdict": "violated",
           "message": "No run of the workflow finishes.",
-          "engine": "model",
           "trace": []
         }
       ],
-      "failure": "  violations/StandardChecksViolationsTest.php:17\n  violated      StandardCanFinish: No run of the workflow finishes.\n      This part of the rule never becomes true: \"finished\"\n  Repeat the check: twa check --text '.' 'App\\Semantics\\PhpErrorWorkflow' '<output>/test-23' '<output>/test-23.json'"
+      "failure": "  violations/StandardChecksViolationsTest.php:17\n  violated      StandardCanFinish: No run of the workflow finishes.\n      This part of the rule never becomes true: \"finished\"\n  Repeat the check: twa check --text '.' 'App\\Semantics\\PhpErrorWorkflow' '<output>/test-22' '<output>/test-22.json'"
     },
     {
       "file": "violations/StandardChecksViolationsTest.php",
@@ -1088,7 +1039,6 @@
           "check": "StandardFinishes",
           "verdict": "violated",
           "message": "A run of the workflow does not finish when each signal and update of the world arrives.",
-          "engine": "model",
           "trace": [
             {
               "status": "stuck",
@@ -1115,7 +1065,7 @@
           ]
         }
       ],
-      "failure": "  violations/StandardChecksViolationsTest.php:22\n  violated      StandardFinishes: A run of the workflow does not finish when each signal and update of the world arrives.\n      1. start()\n         -> Panic: overflow\n      (the run ends in workflow task 1)\n  Repeat the check: twa check --text '.' 'App\\Semantics\\PhpErrorWorkflow' '<output>/test-24' '<output>/test-24.json'"
+      "failure": "  violations/StandardChecksViolationsTest.php:22\n  violated      StandardFinishes: A run of the workflow does not finish when each signal and update of the world arrives.\n      1. start()\n         -> Panic: overflow\n      (the run ends in workflow task 1)\n  Repeat the check: twa check --text '.' 'App\\Semantics\\PhpErrorWorkflow' '<output>/test-23' '<output>/test-23.json'"
     },
     {
       "file": "violations/StandardChecksViolationsTest.php",
@@ -1130,7 +1080,6 @@
           "check": "StandardNoOpenOperationAtTheEnd",
           "verdict": "violated",
           "message": "A run finishes with an open operation.",
-          "engine": "model",
           "trace": [
             {
               "status": "completed",
@@ -1170,7 +1119,7 @@
           ]
         }
       ],
-      "failure": "  violations/StandardChecksViolationsTest.php:27\n  violated      StandardNoOpenOperationAtTheEnd: A run finishes with an open operation.\n      In the last state of the trace: finished = true, open operation = true\n      1. start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/OpenActivityWorkflow.php:27\n         -> the workflow returns \"done\" at workflows/Semantics/OpenActivityWorkflow.php:29\n  Repeat the check: twa check --text '.' 'App\\Semantics\\OpenActivityWorkflow' '<output>/test-25' '<output>/test-25.json'"
+      "failure": "  violations/StandardChecksViolationsTest.php:27\n  violated      StandardNoOpenOperationAtTheEnd: A run finishes with an open operation.\n      In the last state of the trace: finished = true, open operation = true\n      1. start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/OpenActivityWorkflow.php:27\n         -> the workflow returns \"done\" at workflows/Semantics/OpenActivityWorkflow.php:29\n  Repeat the check: twa check --text '.' 'App\\Semantics\\OpenActivityWorkflow' '<output>/test-24' '<output>/test-24.json'"
     },
     {
       "file": "violations/StandardChecksViolationsTest.php",
@@ -1185,7 +1134,6 @@
           "check": "StandardNoPhpError",
           "verdict": "violated",
           "message": "PHP raises an error in the workflow code.",
-          "engine": "model",
           "trace": [
             {
               "status": "stuck",
@@ -1212,7 +1160,7 @@
           ]
         }
       ],
-      "failure": "  violations/StandardChecksViolationsTest.php:32\n  violated      StandardNoPhpError: PHP raises an error in the workflow code.\n      In the last state of the trace: status = stuck, PHP error = ArithmeticError: overflow at workflows/Semantics/PhpErrorWorkflow.php:16\n      1. start()\n         -> Panic: overflow\n  Repeat the check: twa check --text '.' 'App\\Semantics\\PhpErrorWorkflow' '<output>/test-26' '<output>/test-26.json'"
+      "failure": "  violations/StandardChecksViolationsTest.php:32\n  violated      StandardNoPhpError: PHP raises an error in the workflow code.\n      In the last state of the trace: status = stuck, PHP error = ArithmeticError: overflow at workflows/Semantics/PhpErrorWorkflow.php:16\n      1. start()\n         -> Panic: overflow\n  Repeat the check: twa check --text '.' 'App\\Semantics\\PhpErrorWorkflow' '<output>/test-25' '<output>/test-25.json'"
     },
     {
       "file": "violations/StandardChecksViolationsTest.php",
@@ -1227,7 +1175,6 @@
           "check": "StandardHandlersFinishAtTheEnd",
           "verdict": "violated",
           "message": "A run finishes while a handler is still running.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -1283,7 +1230,7 @@
           ]
         }
       ],
-      "failure": "  violations/StandardChecksViolationsTest.php:37\n  violated      StandardHandlersFinishAtTheEnd: A run finishes while a handler is still running.\n      In the last state of the trace: finished = true, running handler = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  Repeat the check: twa check --text '.' 'App\\Semantics\\RunningHandlerWorkflow' '<output>/test-27' '<output>/test-27.json'"
+      "failure": "  violations/StandardChecksViolationsTest.php:37\n  violated      StandardHandlersFinishAtTheEnd: A run finishes while a handler is still running.\n      In the last state of the trace: finished = true, running handler = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  Repeat the check: twa check --text '.' 'App\\Semantics\\RunningHandlerWorkflow' '<output>/test-26' '<output>/test-26.json'"
     },
     {
       "file": "violations/StandardChecksViolationsTest.php",
@@ -1298,7 +1245,6 @@
           "check": "StandardStarts_reserveCar",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         },
         {
@@ -1307,7 +1253,6 @@
           "check": "StandardStarts_cancelCar",
           "verdict": "undetermined",
           "message": "No run starts cancelCar in a world without failures. Give the option \"failures\", for example {\"failures\": {\"reserveCar\": [\"failed\"], \"bookHotel\": [\"failed\"], \"bookFlight\": [\"failed\"]}}, or run `twa audit`, which gives a failure to each operation.",
-          "engine": "model",
           "trace": []
         },
         {
@@ -1316,7 +1261,6 @@
           "check": "StandardStarts_bookHotel",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         },
         {
@@ -1325,7 +1269,6 @@
           "check": "StandardStarts_cancelHotel",
           "verdict": "undetermined",
           "message": "No run starts cancelHotel in a world without failures. Give the option \"failures\", for example {\"failures\": {\"reserveCar\": [\"failed\"], \"bookHotel\": [\"failed\"], \"bookFlight\": [\"failed\"]}}, or run `twa audit`, which gives a failure to each operation.",
-          "engine": "model",
           "trace": []
         },
         {
@@ -1334,7 +1277,6 @@
           "check": "StandardStarts_bookFlight",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         },
         {
@@ -1343,11 +1285,10 @@
           "check": "StandardStarts_cancelFlight",
           "verdict": "undetermined",
           "message": "No run starts cancelFlight in a world without failures. Give the option \"failures\", for example {\"failures\": {\"reserveCar\": [\"failed\"], \"bookHotel\": [\"failed\"], \"bookFlight\": [\"failed\"]}}, or run `twa audit`, which gives a failure to each operation.",
-          "engine": "model",
           "trace": []
         }
       ],
-      "failure": "  violations/StandardChecksViolationsTest.php:42\n  undetermined  StandardStarts_cancelCar: No run starts cancelCar in a world without failures. Give the option \"failures\", for example {\"failures\": {\"reserveCar\": [\"failed\"], \"bookHotel\": [\"failed\"], \"bookFlight\": [\"failed\"]}}, or run `twa audit`, which gives a failure to each operation.\n      Within the bounds of this run, this part of the rule never becomes true: {\"started\":\"cancelCar\"}\n  undetermined  StandardStarts_cancelHotel: No run starts cancelHotel in a world without failures. Give the option \"failures\", for example {\"failures\": {\"reserveCar\": [\"failed\"], \"bookHotel\": [\"failed\"], \"bookFlight\": [\"failed\"]}}, or run `twa audit`, which gives a failure to each operation.\n      Within the bounds of this run, this part of the rule never becomes true: {\"started\":\"cancelHotel\"}\n  undetermined  StandardStarts_cancelFlight: No run starts cancelFlight in a world without failures. Give the option \"failures\", for example {\"failures\": {\"reserveCar\": [\"failed\"], \"bookHotel\": [\"failed\"], \"bookFlight\": [\"failed\"]}}, or run `twa audit`, which gives a failure to each operation.\n      Within the bounds of this run, this part of the rule never becomes true: {\"started\":\"cancelFlight\"}\n  Repeat the check: twa check --text '.' 'App\\TripBookingWorkflow' '<output>/test-28' '<output>/test-28.json'"
+      "failure": "  violations/StandardChecksViolationsTest.php:42\n  undetermined  StandardStarts_cancelCar: No run starts cancelCar in a world without failures. Give the option \"failures\", for example {\"failures\": {\"reserveCar\": [\"failed\"], \"bookHotel\": [\"failed\"], \"bookFlight\": [\"failed\"]}}, or run `twa audit`, which gives a failure to each operation.\n      Within the bounds of this run, this part of the rule never becomes true: {\"started\":\"cancelCar\"}\n  undetermined  StandardStarts_cancelHotel: No run starts cancelHotel in a world without failures. Give the option \"failures\", for example {\"failures\": {\"reserveCar\": [\"failed\"], \"bookHotel\": [\"failed\"], \"bookFlight\": [\"failed\"]}}, or run `twa audit`, which gives a failure to each operation.\n      Within the bounds of this run, this part of the rule never becomes true: {\"started\":\"cancelHotel\"}\n  undetermined  StandardStarts_cancelFlight: No run starts cancelFlight in a world without failures. Give the option \"failures\", for example {\"failures\": {\"reserveCar\": [\"failed\"], \"bookHotel\": [\"failed\"], \"bookFlight\": [\"failed\"]}}, or run `twa audit`, which gives a failure to each operation.\n      Within the bounds of this run, this part of the rule never becomes true: {\"started\":\"cancelFlight\"}\n  Repeat the check: twa check --text '.' 'App\\TripBookingWorkflow' '<output>/test-27' '<output>/test-27.json'"
     },
     {
       "file": "violations/StandardChecksViolationsTest.php",
@@ -1362,7 +1303,6 @@
           "check": "StandardCanFinish",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         },
         {
@@ -1371,7 +1311,6 @@
           "check": "StandardFinishes",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         },
         {
@@ -1380,7 +1319,6 @@
           "check": "StandardNoOpenOperationAtTheEnd",
           "verdict": "violated",
           "message": "A run finishes with an open operation.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -1441,7 +1379,6 @@
           "check": "StandardNoPhpError",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         },
         {
@@ -1450,7 +1387,6 @@
           "check": "StandardHandlersFinishAtTheEnd",
           "verdict": "violated",
           "message": "A run finishes while a handler is still running.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -1511,7 +1447,6 @@
           "check": "StandardStarts_withdraw",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         },
         {
@@ -1520,11 +1455,10 @@
           "check": "StandardAwaitsAreYielded",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         }
       ],
-      "failure": "  violations/StandardChecksViolationsTest.php:47\n  violated      StandardNoOpenOperationAtTheEnd: A run finishes with an open operation.\n      In the last state of the trace: finished = true, open operation = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  violated      StandardHandlersFinishAtTheEnd: A run finishes while a handler is still running.\n      In the last state of the trace: finished = true, running handler = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  Repeat the check: twa check --text '.' 'App\\Semantics\\RunningHandlerWorkflow' '<output>/test-29' '<output>/test-29.json'"
+      "failure": "  violations/StandardChecksViolationsTest.php:47\n  violated      StandardNoOpenOperationAtTheEnd: A run finishes with an open operation.\n      In the last state of the trace: finished = true, open operation = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  violated      StandardHandlersFinishAtTheEnd: A run finishes while a handler is still running.\n      In the last state of the trace: finished = true, running handler = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  Repeat the check: twa check --text '.' 'App\\Semantics\\RunningHandlerWorkflow' '<output>/test-28' '<output>/test-28.json'"
     },
     {
       "file": "violations/TripBookingViolationsTest.php",
@@ -1539,7 +1473,6 @@
           "check": "testFailedTripCompensatesTheHotel",
           "verdict": "violated",
           "message": "The rule testFailedTripCompensatesTheHotel is violated.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -1706,11 +1639,10 @@
           "check": "testFailedTripCompensatesTheHotelApplies",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         }
       ],
-      "failure": "  violations/TripBookingViolationsTest.php:23\n  violated      testFailedTripCompensatesTheHotel: The rule testFailedTripCompensatesTheHotel is violated.\n      In the last state of the trace: finished = true, status = failed, completed(bookHotel) = true, completed(cancelHotel) = false\n      1. start(\"Anna\")\n         -> ExecuteActivity reserveCar(\"Anna\") at workflows/TripBookingWorkflow.php:33\n      2. the result \"reserveCar\" of reserveCar\n         -> ExecuteActivity bookHotel(\"Anna\") at workflows/TripBookingWorkflow.php:36\n      3. the result \"bookHotel\" of bookHotel\n         -> ExecuteActivity bookFlight(\"Anna\") at workflows/TripBookingWorkflow.php:39\n      4. the failure \"full\" of bookFlight\n         -> ExecuteActivity cancelCar(\"reserveCar\", \"Anna\") at workflows/TripBookingWorkflow.php:34\n         -> ExecuteActivity cancelHotel(\"bookHotel\", \"Anna\") at workflows/TripBookingWorkflow.php:37\n      5. the failure \"busy\" of cancelCar\n         -> the workflow fails: busy\n  Repeat the check: twa check --text '.' 'App\\TripBookingWorkflow' '<output>/test-30' '<output>/test-30.json'"
+      "failure": "  violations/TripBookingViolationsTest.php:23\n  violated      testFailedTripCompensatesTheHotel: The rule testFailedTripCompensatesTheHotel is violated.\n      In the last state of the trace: finished = true, status = failed, completed(bookHotel) = true, completed(cancelHotel) = false\n      1. start(\"Anna\")\n         -> ExecuteActivity reserveCar(\"Anna\") at workflows/TripBookingWorkflow.php:33\n      2. the result \"reserveCar\" of reserveCar\n         -> ExecuteActivity bookHotel(\"Anna\") at workflows/TripBookingWorkflow.php:36\n      3. the result \"bookHotel\" of bookHotel\n         -> ExecuteActivity bookFlight(\"Anna\") at workflows/TripBookingWorkflow.php:39\n      4. the failure \"full\" of bookFlight\n         -> ExecuteActivity cancelCar(\"reserveCar\", \"Anna\") at workflows/TripBookingWorkflow.php:34\n         -> ExecuteActivity cancelHotel(\"bookHotel\", \"Anna\") at workflows/TripBookingWorkflow.php:37\n      5. the failure \"busy\" of cancelCar\n         -> the workflow fails: busy\n  Repeat the check: twa check --text '.' 'App\\TripBookingWorkflow' '<output>/test-29' '<output>/test-29.json'"
     },
     {
       "file": "violations/TripBookingViolationsTest.php",
@@ -1725,7 +1657,6 @@
           "check": "testFailedCompensationHidesTheOriginalFailure",
           "verdict": "violated",
           "message": "The rule testFailedCompensationHidesTheOriginalFailure is violated.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -1892,11 +1823,10 @@
           "check": "testFailedCompensationHidesTheOriginalFailureApplies",
           "verdict": "holds",
           "message": null,
-          "engine": "model",
           "trace": []
         }
       ],
-      "failure": "  violations/TripBookingViolationsTest.php:28\n  violated      testFailedCompensationHidesTheOriginalFailure: The rule testFailedCompensationHidesTheOriginalFailure is violated.\n      In the last state of the trace: status = failed, result.previous.message = unknown\n      1. start(\"Anna\")\n         -> ExecuteActivity reserveCar(\"Anna\") at workflows/TripBookingWorkflow.php:33\n      2. the result \"reserveCar\" of reserveCar\n         -> ExecuteActivity bookHotel(\"Anna\") at workflows/TripBookingWorkflow.php:36\n      3. the result \"bookHotel\" of bookHotel\n         -> ExecuteActivity bookFlight(\"Anna\") at workflows/TripBookingWorkflow.php:39\n      4. the failure \"full\" of bookFlight\n         -> ExecuteActivity cancelCar(\"reserveCar\", \"Anna\") at workflows/TripBookingWorkflow.php:34\n         -> ExecuteActivity cancelHotel(\"bookHotel\", \"Anna\") at workflows/TripBookingWorkflow.php:37\n      5. the failure \"busy\" of cancelCar\n         -> the workflow fails: busy\n  Repeat the check: twa check --text '.' 'App\\TripBookingWorkflow' '<output>/test-31' '<output>/test-31.json'"
+      "failure": "  violations/TripBookingViolationsTest.php:28\n  violated      testFailedCompensationHidesTheOriginalFailure: The rule testFailedCompensationHidesTheOriginalFailure is violated.\n      In the last state of the trace: status = failed, result.previous.message = unknown\n      1. start(\"Anna\")\n         -> ExecuteActivity reserveCar(\"Anna\") at workflows/TripBookingWorkflow.php:33\n      2. the result \"reserveCar\" of reserveCar\n         -> ExecuteActivity bookHotel(\"Anna\") at workflows/TripBookingWorkflow.php:36\n      3. the result \"bookHotel\" of bookHotel\n         -> ExecuteActivity bookFlight(\"Anna\") at workflows/TripBookingWorkflow.php:39\n      4. the failure \"full\" of bookFlight\n         -> ExecuteActivity cancelCar(\"reserveCar\", \"Anna\") at workflows/TripBookingWorkflow.php:34\n         -> ExecuteActivity cancelHotel(\"bookHotel\", \"Anna\") at workflows/TripBookingWorkflow.php:37\n      5. the failure \"busy\" of cancelCar\n         -> the workflow fails: busy\n  Repeat the check: twa check --text '.' 'App\\TripBookingWorkflow' '<output>/test-30' '<output>/test-30.json'"
     },
     {
       "file": "violations/UnpackingViolationsTest.php",
@@ -1904,102 +1834,8 @@
       "method": "testFailedDepositFailsTheTransfer",
       "line": 20,
       "passed": false,
-      "assertions": [
-        {
-          "class": "App\\Refused\\UnpackingWorkflow",
-          "line": 22,
-          "check": "testFailedDepositFailsTheTransfer",
-          "verdict": "violated",
-          "message": "The rule testFailedDepositFailsTheTransfer is violated.",
-          "engine": "run",
-          "trace": [
-            {
-              "status": "running",
-              "events": [
-                {
-                  "arguments": "small",
-                  "event": "start"
-                }
-              ],
-              "commands": [
-                {
-                  "args": [
-                    "A",
-                    "ref",
-                    10
-                  ],
-                  "command": "ExecuteActivity",
-                  "id": 1,
-                  "name": "withdraw",
-                  "wait": false
-                },
-                {
-                  "command": "Ack"
-                }
-              ]
-            },
-            {
-              "status": "running",
-              "events": [
-                {
-                  "event": "reply",
-                  "id": 1,
-                  "ok": true,
-                  "value": null
-                }
-              ],
-              "commands": [
-                {
-                  "args": [
-                    "B",
-                    "ref",
-                    10
-                  ],
-                  "command": "ExecuteActivity",
-                  "id": 2,
-                  "name": "deposit",
-                  "wait": false
-                }
-              ]
-            },
-            {
-              "status": "failed",
-              "events": [
-                {
-                  "error": {
-                    "class": "ActivityFailure",
-                    "message": "",
-                    "previous": {
-                      "class": "ApplicationFailure",
-                      "message": "closed",
-                      "previous": null
-                    }
-                  },
-                  "event": "reply",
-                  "id": 2,
-                  "ok": false
-                }
-              ],
-              "commands": [
-                {
-                  "command": "CompleteWorkflow",
-                  "failure": {
-                    "class": "ActivityFailure",
-                    "message": "",
-                    "previous": {
-                      "class": "ApplicationFailure",
-                      "message": "closed",
-                      "previous": null
-                    }
-                  },
-                  "id": 3
-                }
-              ]
-            }
-          ]
-        }
-      ],
-      "failure": "  violations/UnpackingViolationsTest.php:22\n  violated      testFailedDepositFailsTheTransfer: The rule testFailedDepositFailsTheTransfer is violated.\n      In the last state of the trace: status = failed\n      1. start(\"A\", \"B\", 10)\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10)\n      2. the result null of withdraw\n         -> ExecuteActivity deposit(\"B\", \"ref\", 10)\n      3. the failure \"closed\" of deposit\n         -> the workflow fails: closed\n  Repeat the check: twa check --text '.' 'App\\Refused\\UnpackingWorkflow' '<output>/test-32' '<output>/test-32.json'"
+      "assertions": [],
+      "error": "Unsupported argument unpacking in UnpackingWorkflow.php:29."
     },
     {
       "file": "violations/UpdateViolationsTest.php",
@@ -2014,7 +1850,6 @@
           "check": "testUpdateNeverGivesTwenty",
           "verdict": "violated",
           "message": "The rule testUpdateNeverGivesTwenty is violated.",
-          "engine": "model",
           "trace": [
             {
               "status": "running",
@@ -2114,14 +1949,14 @@
           ]
         }
       ],
-      "failure": "  violations/UpdateViolationsTest.php:23\n  violated      testUpdateNeverGivesTwenty: The rule testUpdateNeverGivesTwenty is violated.\n      In the last state of the trace: updateResults(add, 20) = 1\n      1. start()\n      2. update add(2)\n         -> UpdateValidated \"update-1\"\n         -> ExecuteActivity price(0) at workflows/UpdateWorkflow.php:36\n         -> ExecuteActivity price(1) at workflows/UpdateWorkflow.php:36\n      3. the result 5 of price\n      4. the result 5 of price\n         -> UpdateCompleted \"update-1\": 20\n         -> the workflow returns 20 at workflows/UpdateWorkflow.php:28\n  Repeat the check: twa check --text '.' 'App\\UpdateWorkflow' '<output>/test-33' '<output>/test-33.json'"
+      "failure": "  violations/UpdateViolationsTest.php:23\n  violated      testUpdateNeverGivesTwenty: The rule testUpdateNeverGivesTwenty is violated.\n      In the last state of the trace: updateResults(add, 20) = 1\n      1. start()\n      2. update add(2)\n         -> UpdateValidated \"update-1\"\n         -> ExecuteActivity price(0) at workflows/UpdateWorkflow.php:36\n         -> ExecuteActivity price(1) at workflows/UpdateWorkflow.php:36\n      3. the result 5 of price\n      4. the result 5 of price\n         -> UpdateCompleted \"update-1\": 20\n         -> the workflow returns 20 at workflows/UpdateWorkflow.php:28\n  Repeat the check: twa check --text '.' 'App\\UpdateWorkflow' '<output>/test-32' '<output>/test-32.json'"
     }
   ],
   "summary": {
-    "tests": 33,
+    "tests": 32,
     "passed": 0,
-    "failed": 27,
-    "errors": 6,
+    "failed": 25,
+    "errors": 7,
     "seconds": 0
   }
 }

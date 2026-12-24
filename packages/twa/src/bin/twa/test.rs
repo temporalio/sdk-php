@@ -18,16 +18,7 @@ pub(super) fn test_command(arguments: &[String]) -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    match owned(project, output, || {
-        Ok(twa::test(
-            Path::new(project),
-            Path::new(rules),
-            Path::new(output),
-            flags.iter().any(|flag| *flag == "--run"),
-            Some(seconds.unwrap_or(CHECK_SECONDS)),
-            memory,
-        )?)
-    }) {
+    match owned(project, output, || Ok(twa::test(Path::new(project), Path::new(rules), Path::new(output), Some(seconds.unwrap_or(CHECK_SECONDS)), memory)?)) {
         Ok(report) => {
             if flags.iter().any(|flag| *flag == "--text") {
                 print(format_args!("{}", report.text()));

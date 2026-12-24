@@ -3,15 +3,19 @@ use serde_json::json;
 
 #[test]
 fn each_option_in_a_chain() {
-    for (class, distinct, paths) in [
-        ("ActivityOptionsWorkflow", 3, 1),
-        ("LocalActivityOptionsWorkflow", 3, 1),
-        ("ChildOptionsWorkflow", 5, 2),
-        ("ContinueAsNewOptionsWorkflow", 3, 1),
-        ("NexusOptionsWorkflow", 5, 2),
-    ] {
+    let interval =
+        "The tool does not know the value of new DateInterval() in ActivityOptionsWorkflow.php:30. It assumes that the constructor raises no PHP error.";
+    check("App\\Options\\ActivityOptionsWorkflow", json!({}), 3, 1, &[interval]);
+    for (class, distinct, paths) in
+        [("LocalActivityOptionsWorkflow", 3, 1), ("ChildOptionsWorkflow", 5, 2), ("ContinueAsNewOptionsWorkflow", 3, 1), ("NexusOptionsWorkflow", 5, 2)]
+    {
         check(&format!("App\\Options\\{class}"), json!({}), distinct, paths, &[]);
     }
+}
+
+#[test]
+fn arguments_of_the_options_run_in_their_order() {
+    check("App\\Options\\EvaluatedOptionsWorkflow", json!({}), 8, 2, &[]);
 }
 
 #[test]

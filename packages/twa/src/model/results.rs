@@ -89,12 +89,6 @@ pub(super) fn results(
     Ok((result, unknown, assumed))
 }
 
-pub(crate) fn untyped_child(name: &str) -> String {
-    format!(
-        "Set the results of {name}. The workflow method of {name} has no #[ReturnType], so the SDK gives the result of the child workflow with no type. Give the option \"results\": {{\"{name}\": [<result>]}}, or add #[ReturnType] to that method."
-    )
-}
-
 fn different_result_types(name: &str) -> Error {
     let shape = format!("\"results\": {{\"{name}\": [<result>]}}");
     Error::Project(format!("The calls of {name} ask different result types. Set the results of {name}. {}", Action::Give(&shape).text()))
@@ -111,7 +105,7 @@ fn default_values(project: &Project, name: &str, kind: &Type) -> Result<Option<V
         (Kind::Bool, Some("true")) => Some(vec![true.into()]),
         (Kind::Bool, Some("false")) => Some(vec![false.into()]),
         (Kind::Bool, _) => Some(vec![true.into(), false.into()]),
-        (Kind::Object, Some(class)) => object_default(project, class, false)?.map(|value| vec![value]),
+        (Kind::Object, Some(class)) => object_default(project, class)?.map(|value| vec![value]),
         (kind, _) => default_value(name, kind).map(|value| vec![value]),
     })
 }

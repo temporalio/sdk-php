@@ -2,6 +2,7 @@ use super::{Receiver, unsupported_method};
 use crate::api::Call;
 use crate::compiler::{Compiler, NULL, OPAQUE};
 use crate::error::Result;
+use crate::operation_names::SOME_OPERATION;
 use crate::routine::Frame;
 use crate::types::{ENCODED_VALUES, Environment, Kind, Type, Types, argument, operation};
 use crate::{api, misuse, tla};
@@ -9,11 +10,11 @@ use std::rc::Rc;
 
 pub fn result(types: &Types, call: &Call, receiver: &Receiver, environment: &Rc<Environment>) -> Result<Type> {
     let &Call { name, arguments, .. } = call;
-    let &Receiver { holder, .. } = receiver;
+    let &Receiver { owner, holder } = receiver;
     Ok(match &holder.class {
         None => match (name, &holder.options.workflow) {
-            ("execute", Some(workflow)) => types.named_result(workflow, arguments, 1, environment)?,
-            ("getResult", Some(workflow)) => types.named_result(workflow, arguments, 0, environment)?,
+            ("execute", Some(workflow)) => types.child_result(workflow, owner, arguments, 1, environment)?,
+            ("getResult", Some(workflow)) => types.child_result(workflow, owner, arguments, 0, environment)?,
             ("start", Some(_)) | ("getExecution", _) => Type::promise(api::stubs::child_execution(holder)),
             ("getChildWorkflowType", Some(_)) => Kind::String.into(),
             ("getOptions", _) => api::stubs::options_of(holder.kind),
@@ -46,27 +47,44 @@ fn untyped(compiler: &mut Compiler, call: &Call, receiver: &Receiver, kind: &Typ
     let workflow = holder.options.workflow.clone().unwrap_or_default();
     match name {
         "signal" => {
-            let signal = compiler.name_argument(arguments, "name", frame, at)?;
+            let signal = compiler.operation_name(arguments, "name", frame, at)?;
             let payload = compiler.array_payload(argument(arguments, 1, "args"), frame)?;
-            compiler.signal_child(stub, &signal, payload, NULL.into(), frame, at)
+            let payload = compiler.kept_payload(&signal, payload, frame, at)?;
+            compiler.for_each_name(&signal, frame, at, &mut |compiler, signal| {
+                compiler.leaves_out_the_name(signal, "signal", at);
+                compiler.signal_child(stub.clone(), signal, payload.clone(), NULL.into(), frame, at)
+            })
         }
         "getExecution" => Ok(format!("[promise |-> {}.heap[{stub}].execution]", compiler.state())),
+        "getChildWorkflowType" if workflow == SOME_OPERATION => Ok(compiler.child_type(&stub)),
         "getChildWorkflowType" => Ok(tla::string(&workflow)),
         "getOptions" => Ok(OPAQUE.into()),
         "getResult" => {
-            compiler.record_results(&workflow, kind, at)?;
+            for name in compiler.child_names(&workflow, owner, frame) {
+                compiler.record_results(&name, kind, at)?;
+            }
             compiler.throwable("TypeError")?;
             compiler.types.learn_message("TypeError");
             compiler.call("childResult", vec![("stub", stub)], frame, at)
         }
         "start" => {
             let payload = compiler.payload(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame)?;
-            compiler.start_child(&workflow, vec![("args", payload), ("stub", stub), ("result", "FALSE".into())], holder.options.clone(), frame, at)
+            let name = compiler.child_name(&stub, &workflow, owner, frame, at)?;
+            let payload = compiler.kept_payload(&name, payload, frame, at)?;
+            compiler.for_each_name(&name, frame, at, &mut |compiler, name| {
+                let operation = vec![("args", payload.clone()), ("stub", stub.clone()), ("result", "FALSE".into())];
+                compiler.start_child(name, operation, holder.options.clone(), frame, at)
+            })
         }
         _ => {
             let payload = compiler.array_payload(argument(arguments, 0, "args"), frame)?;
-            compiler.record_results(&workflow, kind, at)?;
-            compiler.start_child(&workflow, vec![("args", payload), ("stub", stub), ("result", "TRUE".into())], holder.options.clone(), frame, at)
+            let name = compiler.child_name(&stub, &workflow, owner, frame, at)?;
+            let payload = compiler.kept_payload(&name, payload, frame, at)?;
+            compiler.for_each_name(&name, frame, at, &mut |compiler, name| {
+                compiler.record_results(name, kind, at)?;
+                let operation = vec![("args", payload.clone()), ("stub", stub.clone()), ("result", "TRUE".into())];
+                compiler.start_child(name, operation, holder.options.clone(), frame, at)
+            })
         }
     }
 }

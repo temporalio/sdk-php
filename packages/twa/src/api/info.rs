@@ -87,7 +87,9 @@ fn entry(types: &Types, expression: &Expr, environment: &Rc<Environment>) -> Res
 }
 
 fn text(types: &Types, key: &Expr, environment: &Environment) -> Option<String> {
-    types.project.text(constant(key, &environment.function), &environment.scope).ok()
+    let key = constant(key, &environment.function);
+
+    types.project.text(key, environment.constant_scope(key)).ok()
 }
 
 fn attribute_key(types: &Types, key: &Expr, environment: &Environment) -> Option<(String, String)> {

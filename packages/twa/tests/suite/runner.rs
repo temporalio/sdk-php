@@ -59,7 +59,7 @@ fn expected(name: &str) -> String {
 
 #[test]
 fn rule_files_pass() {
-    let (code, stdout) = rule_directory("rules", &["--run"], "rules");
+    let (code, stdout) = rule_directory("rules", &[], "rules");
 
     let report: Value = serde_json::from_str(&stdout).unwrap();
     let actual: Vec<(String, bool)> = report["tests"]
@@ -95,7 +95,6 @@ fn rule_files_pass() {
         "TripBookingRulesTest::testFailedTripCancelsTheHotel",
         "TripBookingRulesTest::testHotelIsCancelledOnlyAfterTheBooking",
         "TripBookingRulesTest::testFailedFlightLeadsToTheCancelOfTheCar",
-        "UnpackingRulesTest::testCompletedTransferMovesTheAmount",
         "UpdateRulesTest::testPriceHasOneOutcome",
         "UpdateRulesTest::testZeroIsNeverAccepted",
         "UpdateRulesTest::testValidatorRejectsZero",
@@ -126,7 +125,7 @@ fn reader_gives_the_options_of_each_assertion() {
 
 #[test]
 fn violations_in_json() {
-    let (code, stdout) = rule_directory("violations-json", &["--run"], "violations");
+    let (code, stdout) = rule_directory("violations-json", &[], "violations");
 
     let mut report: Value = serde_json::from_str(&stdout).unwrap();
     report["summary"]["seconds"] = json!(0);
@@ -135,7 +134,7 @@ fn violations_in_json() {
 
 #[test]
 fn violations_in_text() {
-    assert_eq!(rule_directory("violations-text", &["--run", "--text"], "violations"), (Some(1), expected("violations.txt")));
+    assert_eq!(rule_directory("violations-text", &["--text"], "violations"), (Some(1), expected("violations.txt")));
 }
 
 #[test]
@@ -195,8 +194,8 @@ fn private_method_is_not_a_test() {
 }
 
 #[test]
-fn refused_world_needs_the_run_flag() {
-    let path = project().join("rules/UnpackingRulesTest.php");
+fn refused_world_is_an_error() {
+    let path = project().join("violations/UnpackingViolationsTest.php");
     let output = temporary("refused");
 
     let (code, stdout) = runner(&[], &path, &output);
@@ -205,8 +204,8 @@ fn refused_world_needs_the_run_flag() {
     let report: Value = serde_json::from_str(&stdout).unwrap();
     let errors: Vec<(&str, &str)> =
         report["tests"].as_array().unwrap().iter().map(|test| (test["method"].as_str().unwrap(), test["error"].as_str().unwrap())).collect();
-    let refusal = "Unsupported argument unpacking in UnpackingWorkflow.php:29. To check this code, give the option \"engine\": \"run\".";
-    assert_eq!((code, errors), (Some(2), vec![("testCompletedTransferMovesTheAmount", refusal)]));
+    let refusal = "Unsupported argument unpacking in UnpackingWorkflow.php:29.";
+    assert_eq!((code, errors), (Some(2), vec![("testFailedDepositFailsTheTransfer", refusal)]));
 }
 
 #[test]
@@ -277,13 +276,6 @@ fn repeat_options_are_the_options_of_the_assertion() {
     let options = repeat_options("repeat", &[], "$this->world()->assertNever(Run::status('continued'))");
 
     assert_eq!(options, r#"{"arguments":{"last":[2,2],"more":[1,2]},"rules":{"testRepeat":{"never":{"status":"continued"}}},"seconds":60}"#);
-}
-
-#[test]
-fn repeat_options_of_a_run_name_the_run_engine() {
-    let options = repeat_options("repeat-run", &["--run"], "World::of(\\App\\Refused\\UnpackingWorkflow::class)->withMaxOperations(1)->assertFinishes()");
-
-    assert_eq!(options, r#"{"maxOperations":1,"standard":true,"engine":"run","seconds":60}"#);
 }
 
 #[test]
@@ -586,7 +578,7 @@ fn array_keys_at_the_largest_integer() {
     let test = |method: &str, line: u32, error: String| json!({ "file": path.display().to_string(), "class": "App\\Rules\\SmallTest", "method": method, "line": line, "passed": false, "assertions": [], "error": error });
     let expected = json!({
         "tests": [
-            test("testLargestKey", 20, "The option \"arguments\" contains the number 9223372036854775807. The model has only integers from -2147483647 to 2147483647. Give the option \"engine\": \"run\".".into()),
+            test("testLargestKey", 20, "The option \"arguments\" contains the number 9223372036854775807. The model has only integers from -2147483647 to 2147483647.".into()),
             test("testItemAfterTheLargestKey", 25, format!("The rule file {}:27 uses an array item after the key 9223372036854775807, which the runner does not read.", path.display()))
         ],
         "summary": { "tests": 2, "passed": 0, "failed": 0, "errors": 2, "seconds": 0 }
@@ -734,7 +726,7 @@ fn variadic_tests(name: &str, call: &str) -> Value {
 
 #[test]
 fn test_with_a_variadic_value_of_a_wrong_type() {
-    let error = "The type int does not accept the type string at position 3 of the arguments in VariadicTailWorkflow.php:14. To check this code, give the option \"engine\": \"run\".";
+    let error = "The type int does not accept the type string at position 3 of the arguments in VariadicTailWorkflow.php:14.";
     assert_eq!(
         variadic_tests("variadic-wrong", "World::of(\\App\\Unsupported\\VariadicTailWorkflow::class)->withArguments('bad', 'Ann', 1, 'x')->assertCanFinish()"),
         json!([2, error, []])

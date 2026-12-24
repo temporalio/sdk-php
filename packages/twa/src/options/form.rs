@@ -23,7 +23,6 @@ const OPTIONS: &[(&str, Form, &str)] = &[
     ("properties", Form::Text("map each name to a temporal TLA+ formula in a string"), r#"{"Ends": "<> (Status = \"completed\")"}"#),
     ("rules", Form::Text("map each rule name to a rule with one check and an optional given case"), r#"{"Ends": {"eventually": "finished"}}"#),
     ("standard", Form::Text("be true, false or an object with a given case"), r#"{"given": {"cancellable": false}}"#),
-    ("engine", Form::Text(r#"be "model" or "run""#), r#""model""#),
     ("seconds", Form::Integer(0, LARGEST_SECONDS, ""), "30"),
     ("memory", Form::Integer(2, LARGEST_MEMORY, " MB"), "1024"),
     ("alternatives", Form::Text(r#"be "types""#), r#""types""#),

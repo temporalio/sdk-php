@@ -5,7 +5,7 @@ use super::kind::Kind;
 use super::shape::Type;
 use super::syntax::{expressions, statements};
 use super::{INTEGER_SORTS, Types, UNTYPED};
-use crate::ast::{ClassKind, Expr, Kind as StatementKind, Node, Shape, Statement};
+use crate::ast::{ClassKind, Expr, Function, Kind as StatementKind, Node, Shape, Statement};
 use crate::compiler::{base, is_write};
 use crate::error::Result;
 use crate::prelude::PRELUDE;
@@ -25,6 +25,13 @@ impl Target<'_> {
                 name == other && matches!(&owner.node, Node::Variable(owner) if owner == "this")
             }
             _ => false,
+        }
+    }
+
+    fn is_shared_with(self, function: &Function) -> bool {
+        match self {
+            Self::Variable(name) => function.uses.iter().any(|item| item.name == name && item.by_reference),
+            Self::Property(_) => true,
         }
     }
 }
@@ -150,13 +157,7 @@ impl<'a> Types<'a> {
 
     fn assigned_in(&self, expression: &Expr, environment: &Rc<Environment>, target: Target) -> Result<Type> {
         match &expression.node {
-            Node::Closure(function) => {
-                let shares = |name: &str| function.uses.iter().any(|item| item.name == name && item.by_reference);
-                match target {
-                    Target::Variable(name) if !shares(name) => Ok(Kind::Never.into()),
-                    _ => self.assigned(&function.body, &environment.child(function), target),
-                }
-            }
+            Node::Closure(function) if target.is_shared_with(function) => self.assigned(&function.body, &environment.child(function), target),
             Node::Assign(left, right) => self.stored(left, target, environment, &|| self.of(right, environment)),
             Node::Compound(_, left, _) | Node::Increment { target: left, .. } => self.stored(left, target, environment, &|| self.of(expression, environment)),
             node if is_write(node) => match node {

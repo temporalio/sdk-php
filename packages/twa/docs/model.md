@@ -25,8 +25,9 @@
 - A model step runs one workflow task, records a lost attempt or leaves the state unchanged (`Idle`).
   A workflow task takes a batch of events and produces SDK commands in order.
 - The converter reads only the code that the workflow can run. The type of a property comes from its default value
-  and from the assignments in the methods of the class. A private method without attributes, which no code of the
-  class names in a call, in a callable or in a text, gives no type: PHP never runs it.
+  and from the assignments in the methods of the class and in the other code that the workflow runs. A private method
+  without attributes, which no code of the class names in a call, in a callable or in a text, gives no type: PHP never
+  runs it.
 - `runtime/WorkflowRuntime.tla` describes the coroutines, promises, scopes and cancellation of the SDK.
 - `runtime/PhpValues.tla` describes the PHP arrays and functions.
 - A batch has the order of the RoadRunner plugin: signals and cancellation, then results, then updates.
@@ -133,15 +134,14 @@
   The converter refuses a name that the method does not declare, because the SDK drops this argument without an error, and
   a method with a variadic parameter.
 - A wrong call of a typed stub raises the exception of the SDK, and the check `StandardNoPhpError` reports it with the line of
-  the call, also when the workflow catches the exception. The run engine reports it only when the exception leaves the workflow
-  code. These calls are wrong:
+  the call, also when the workflow catches the exception. These calls are wrong:
   - A method that the interface of the stub does not declare. The SDK compares the letter case, thus `Pay()` is not `pay()`.
     A child workflow stub accepts the workflow method one time, and after it the signal methods. An external stub accepts the
     signal methods. A Nexus stub accepts the methods with `#[Operation]`, and a continue-as-new stub accepts the workflow method.
   - A named argument for a parameter that has a positional argument, more arguments than parameters when one of them has a
     name, and named arguments without a parameter that has no default value.
   - Too few arguments without names. The SDK sends such a call, and the PHP code of the called method raises the
-    `ArgumentCountError`. The report says that the activity or the called workflow raises it. The model compares the call with the declaration that the stub names. The run engine does not report it.
+    `ArgumentCountError`. The report says that the activity or the called workflow raises it. The model compares the call with the declaration that the stub names.
 - The refusal of a call on a value that the model does not know names where the value comes from: a class that has no
   source in the project, a function that the project and its installed packages do not define, or a method that returns
   a type that the model does not know. The converter reads the sources from the `autoload` and `autoload-dev` entries of
@@ -197,10 +197,15 @@
 - A handler with `HandlerUnfinishedPolicy::Abandon` can run at the end of the workflow without a violation of
   `StandardHandlersFinishAtTheEnd`. `Workflow::allHandlersFinished()` counts it, as the SDK does.
 - A call with `self::` or `parent::` keeps the late static class, so `static::` in the called method is the class of the
-  first call. `[self::class, 'name']` in a static method calls the named class.
-- A generator is one object, and its body runs one time. The converter refuses a generator in a variable that the
-  workflow can use more than one time: two reads of the variable, a read in a loop that does not make the generator, a
-  read in a closure that gets the variable, and a generator in a property.
+  first call. `[X::class, 'name']` calls the class `X`. When the code has an object of `X` or of a subclass, the call
+  keeps the class of that object.
+- A private member belongs to the class that contains the calling code. `$this->name()` in a parent calls the private
+  method of the parent, also when the class of the object has a method with this name. A method of a trait belongs to the
+  class that uses the trait. The converter refuses a private method, constant or property of a different class.
+- A generator is one object, and its body runs one time. The converter refuses a generator in a variable that one path
+  of the workflow can use more than one time. One use in each branch, and a new generator in the variable after a use,
+  are correct. A read in a loop that does not make the generator, a read in a closure that gets the variable, and a
+  generator in a property are refusals.
 - `Workflow::getCurrentContext()` gives the context of the workflow. Its methods are the methods of `Workflow` with
   the same name.
 - `...` unpacks an array literal, and a local variable that gets one array literal without keys in a statement of the
@@ -227,13 +232,21 @@
   With the name of the signal in `failures`, a signal to an external or a child workflow can also fail with an
   `ApplicationFailure`, for example `{"note": ["unknown external workflow execution"]}`. The name `CancelExternalWorkflow`
   does the same for the cancellation of an external workflow. The failure applies to each operation with this name.
-- The converter refuses an untyped child workflow stub whose workflow name it does not know, for example a name that the
-  code reads with `ReflectionClass`.
+- The name of an operation can come from a finite set of constants in the code: a loop over a list, a list of steps, a
+  property, a parameter, an enum case or a callback of `array_map`. This applies to `execute()` of an activity stub, to
+  child workflows, to the signals of a child or an external workflow, to `continueAsNew()` and to Nexus operations. The
+  model starts the operation with the name of the run, and each name of the set has its check `StandardStarts_<name>`.
+  When no run starts such a name, this check is `undetermined` and not `violated`, because the set can hold more names
+  than the runs take. When the model does not know the index or the element, each name of the set is possible.
+- Each other name is unknown, for example a parameter of the workflow, the result of an activity or a name that grows in
+  a loop. The model starts one operation with the name `some operation`. Its result is unknown and it can fail.
+  `StandardStarts_<name>` has no check for it. `check` names the place in `assumptions`, and `compatible` and `conform`
+  refuse such a workflow. `audit` shows `some operation` in the world, or the unknown name of a signal in `uncovered`.
 - An activity ID or a child workflow ID that is not constant is unknown. `assumptions` names the place, and
   `compatible` does not compare the ID.
 - `Workflow::newNexusServiceStub()` supports the operations of an interface with `#[Service]`.
   `Workflow::newUntypedNexusServiceStub()` supports `execute()` and `start()`. The endpoint, the service and the
-  cancellation type must be constant. See [Nexus operations](engines.md#nexus-operations).
+  cancellation type must be constant. See [Nexus operations](#nexus-operations).
 - The converter reads the docblock of a foreign class: `@method` gives the type of a call to a method that the class
   does not declare, and `@return ActivityProxy<T>` or `ChildWorkflowProxy<T>` with a `@template T` bound by a
   `class-string<T>` argument makes a stub. A `@var` or `@return` with `ActivityProxy<X>` or `X|ActivityProxy`
@@ -333,7 +346,7 @@
   refuses a hook that writes a value or reads its own property, a write to a property with a hook, and a property with
   only a `set` hook.
 - The converter refuses `exit` and `die`. They stop the PHP process of the worker. Temporal then runs the workflow task
-  again, and the process stops again. The run engine gives an error for them.
+  again, and the process stops again.
 - `goto` works for a label in the same statement list or in a statement list around it. Another `goto` is a refusal.
 - `from()` and `tryFrom()` of an enum are exact for a known value. `from()` with no case raises the `ValueError` of PHP
   with an unknown message. A method of an enum runs as a method of a class.
@@ -352,20 +365,20 @@
 - A call of a function that the project, its installed packages and PHP do not define, for example `config()` of a
   framework that is not installed, gives a value that the model does not know. The model assumes that the function
   sends no command, changes no workflow state and raises no PHP error, and each outcome names the call in
-  `assumptions`. The list of PHP
-  functions comes from the stubs of `mago-prelude` (`scripts/functions.py` makes `src/functions.txt`).
+  `assumptions`. A function that a file defines in an `if` statement, for example `if (! function_exists('config'))`,
+  follows the same rule, because the tool does not read its source. The list of PHP
+  functions comes from the stubs of the crate `mago-prelude`. `build.rs` reads them during the build.
 - `new` and a static call of a class with no source in the project give a value that the model does not know, for example
   `Yii::error('text')` when the package of `Yii` is not installed. The model assumes that the call sends no command,
   changes no workflow state and raises no PHP error, and each outcome names the call in `assumptions`. The converter
   refuses the call when an argument is an object of the project, a closure, a promise, a scope, a stub or a `mixed`
   value. An activity or a child workflow with no source is a refusal.
 - `new`, a method and a static method of a class of PHP that the model does not describe, for example `ReflectionClass` or
-  `ArrayObject`, follow the same rule. The list of these classes comes from the same stubs (`scripts/classes.py` makes
-  `src/classes.txt`). `new` of an exception class of PHP that the model does not describe is a refusal.
+  `ArrayObject`, follow the same rule. The list of these classes comes from the same stubs. `new` of an exception class of PHP that the model does not describe is a refusal.
 - A PHP function that the model does not know gives a value that the model does not know. For example, the model takes
   the value of `time()` as an unknown `int`. The type comes from the return type in the stubs, so a method with the
   return type `int` can return `time()`. `lint` reports such a call as a `wall clock` value. Such a function can raise
-  a PHP `\Error`, for example a `TypeError` for an argument of an incorrect type. Each outcome of the model engine
+  a PHP `\Error`, for example a `TypeError` for an argument of an incorrect type. Each outcome
   names each call place in `assumptions`: `The tool does not know the function <name>() in <File>.php:<line>. It
   assumes that the call raises no PHP error.` When a run gets to a call with an argument and no run raises an error, `StandardNoPhpError`
   is `undetermined`. The converter refuses such a
@@ -373,7 +386,7 @@
   goes to a parameter by reference. The positions of the parameters by reference come from the same stubs. A function of the project or of an installed package
   stays a refusal, also when the call has no namespace.
   A function with an effect outside the workflow, for example `file_put_contents()`, follows the same rule. The model does
-  not make the effect, and the run engine executes the call for real. `lint` reports the call.
+  not make the effect. `lint` reports the call.
 - A start argument or a result for which the options and the declared type give no value is a value that the model does
   not know. Examples are an argument without a type and a result of the type `float`. `assumptions` names it: `The tool
   has no value for the argument $<name> of <Class>::<method>() in <File>.php:<line>. It takes the argument as a value that
@@ -392,6 +405,9 @@
   unknown value. The code can build such an array, return it and give it to an activity. `unset()`
   with an unknown key is a refusal. `unset()` of an element of an unknown array gives an unknown array, and
   `[$first, $second] = $rows` with an unknown array gives unknown values.
+- An unknown element does not change the other elements of its array. In `$list = [1, $unknown]`, the value of `$list[0]` and
+  `count($list)` stay known. This also applies to a write with a known key, `$list[] = 1`, `foreach` and `[$first] = $list`. When the
+  workflow also uses `unset()` for an element of a known array, `$list[] = 1` makes a list with an unknown element an unknown array.
 - `+`, `-`, `*`, `/`, `%`, `**`, `&`, `|`, `^`, `<<` and `>>` with an unknown operand give an unknown value. PHP raises a `TypeError` for some values, for example
   for a text that is not a number. `assumptions` names the place: `The tool does not know the operands of the operator
   <operator> in <File>.php:<line>. It assumes that the operation raises no PHP error.` When the type of each operand is
@@ -412,8 +428,14 @@
   model does not know the callback.
 - A read of an array element gives a value that can be `null`, unless the code gives the literal key to a literal array.
   The converter refuses such a value where PHP can raise a type error, for example as an argument of the type `int`.
-- The converter does not read the argument of an option setter that the model does not use, for example
-  `withBackoffCoefficient()`. The model uses `withActivityId()`, `withWorkflowId()`, `withCancellationType()` and
+- The argument of an option setter is a usual argument: its code runs in its place, its PHP error stops the run, and
+  its value must fit the type of the parameter. The model does not keep the value of an option that it does not use, for example
+  `withBackoffCoefficient()`. One form does not run: the argument calls a method of the project, the method takes a branch on
+  data that the model does not know, and its code only calculates a value. It has no command, no write to a property, no
+  `throw` and no loop other than `foreach`. The model assumes that such code ends and raises no PHP error, `assumptions`
+  names it, and `StandardNoPhpError` is `undetermined`. The branches have no other result, and to try each of them would
+  make each check of the workflow `possible` or `undetermined`. A choice between two constants in the argument, for example
+  `$isUrgent ? 'fast' : 'slow'`, is also no branch. The model uses `withActivityId()`, `withWorkflowId()`, `withCancellationType()` and
   `withMaximumAttempts()` in `withRetryOptions()`. It reads them also through a method of the workflow or a static
   method with one `return` statement that returns the options or the retry options. The options can also be in a
   property that only one statement of the constructor sets, when the property is not public or is `readonly`. A fluent builder of a package
@@ -604,6 +626,32 @@ A failure that the workflow code throws has these effects in the model and in th
 A class with its own constructor can change the message. The model knows the message only when the class is not an
 `ApplicationFailure` and the constructor gives `$message` to `parent::__construct()`.
 
+## Nexus operations
+
+The model gives a Nexus operation these replies:
+
+- An asynchronous start gives a handle with the token `token-<id>`. The result or the failure comes later.
+- A synchronous start gives a handle with the token `null`. The result comes in the same workflow task.
+- A failed start gives the start and the operation the same `NexusOperationFailure`. Its previous error is the
+  failure from `failures`.
+
+The option `cancellationType` sets the replies after a cancel:
+
+| Cancellation type | Replies after a cancel |
+|---|---|
+| `Abandon` | No reply. The SDK rejects the operation at once. |
+| `TryCancel` | A `CanceledFailure` at the start of the next workflow task. No result comes later. |
+| `WaitRequested` | The result, the failure or a `CanceledFailure`, in a later workflow task. |
+| `WaitCompleted`, `Unspecified` | The result, the failure or a failure with a `CanceledFailure` as its previous error, in a later workflow task. |
+
+- A cancel in the workflow task that starts the operation gives a `CanceledFailure` at once, except for `Abandon`.
+- With `Abandon`, a cancel before the start reply leaves `start()`, `execute()` and a call on a typed stub without a
+  reply. The workflow waits until its timeout. A run on a Temporal server confirmed this. The timeouts of the operation
+  do not end the wait.
+- A call with `Abandon` in a cancelled scope throws a `CanceledFailure`, and the operation starts.
+- The model does not show the RoadRunner error `undefined response`. It occurs when a cancel of the workflow and the
+  completion of a Nexus operation come in one workflow task.
+
 ## API
 
 The table comes from the units in `src/api/facade`. A test compares it with the units.
@@ -667,11 +715,11 @@ The table comes from the units in `src/api/facade`. A test compares it with the 
   Invariants still apply at the stopping state. When the bound stops a run, each check without a violation is
   `undetermined`, see [Limits of a run](usage.md#limits-of-a-run). For `<rule>Reaches`, some run must reach the goal. The stopping state counts.
   For `leadsTo`, `<rule>Applies` needs a state where the condition holds before the bound stops the run.
-  See [Engines](engines.md#engines) for the child workflow count.
+  The bound counts a child workflow one time.
   The converter refuses `properties` together with `maxOperations`. Write a rule instead.
 - A lost attempt is an attempt that ran and gave no reply. When the last attempt is lost, the activity fails with an
   `ActivityFailure` whose previous failure is a `TimeoutFailure` that the options permit, usually
-  `activity StartToClose timeout`. The run engine always uses this one. A cancelled activity can
+  `activity StartToClose timeout`. A cancelled activity can
   also run: the option `lostAttempts` permits this attempt, also with a retry limit of 1. When the activity options contain
   `withRetryOptions(RetryOptions::new()->withMaximumAttempts(N))` with a constant `N > 0`, an activity loses at most
   `N` attempts. Each call uses the limit of its own stub: when two stubs call one activity type, each call has
@@ -702,7 +750,6 @@ The table comes from the units in `src/api/facade`. A test compares it with the 
   The model compares task times by order. Arithmetic, `format`, `getTimestamp` and `diff` give unknown values.
   `setTimezone`, `modify`, `add`, `sub`, `setTime` and `setDate` give an unknown time value. The model does not
   compare such a value.
-  The run engine advances the clock by one second per task.
 - The model does not measure elapsed time. The order of open timers with known durations is the order of the server.
   - A timer that starts first fires first when its duration is not longer than the duration of the other timer.
   - Two timers of one workflow task: a timer that is shorter by one second or more fires first.
@@ -713,9 +760,8 @@ The table comes from the units in `src/api/facade`. A test compares it with the 
   - `compatible` and `conform` use no order, because they ignore durations. A run of an earlier version can have open
     timers with other durations.
 
-  The run engine has the same order. It knows each duration, for example `Workflow::getInfo()->attempt`.
-- A timer of zero duration ends in the same workflow task, and a timer of a negative duration fails at once, as in
-  the run engine. When the model does not know the duration (`Opaque`), the timer is an operation that a later
+- A timer of zero duration ends in the same workflow task, and a timer of a negative duration fails at once.
+  When the model does not know the duration (`Opaque`), the timer is an operation that a later
   workflow task answers.
 - An interval can be a static property of a string type that no code changes. The model reads its default value as
   a text interval, for example `'4 hour'`.
@@ -723,7 +769,7 @@ The table comes from the units in `src/api/facade`. A test compares it with the 
   the timer in <File>.php:<line>. It assumes that the duration is not negative and that the operation raises no PHP error.`
 - The SDK reads a negative integer interval in its own way: `Workflow::timer(-1)` sends `-90061` seconds. The model
   sends the same value for a constant. For a variable, the model takes the value as seconds. Thus the failure message
-  of the model is different from the run engine.
+  of the model is different from the message of the SDK.
 
 ## Unknown conditions
 
@@ -735,7 +781,7 @@ When the model does not know the answer of a condition, it makes a choice: one r
   model reads the current value of the property, thus a write in a handler changes the answer after a `yield`. A nullable
   result, and a type that only a docblock gives, make a choice.
 - A condition makes no choice when the value in the state is known. This applies to `true` and `false` tests, `is_null()`,
-  `isset()`, `empty()`, `??`, `switch`, `match` and a comparison with a constant. For example, a property has the known
+  `isset()`, `empty()`, `??`, `switch`, `match`, `foreach` and a comparison of two values. For example, a property has the known
   value `null` until a handler writes an unknown value.
 - Each read of a condition makes a new choice. The model keeps the answer only when it can prove that the data are the same.
   Then the condition reads only local variables, properties of `$this` or of objects of the project, and elements with a

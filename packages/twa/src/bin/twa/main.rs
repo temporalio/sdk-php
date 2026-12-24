@@ -9,7 +9,6 @@ mod mago_worker;
 mod options;
 mod output;
 mod print;
-mod replay;
 mod snapshot;
 mod test;
 #[cfg(test)]
@@ -21,7 +20,6 @@ use compatible::compatible_command;
 use conform::conform_command;
 use lint::check_determinism;
 use mago_worker::mago_worker_command;
-use replay::replay_command;
 use snapshot::snapshot_command;
 use std::process::ExitCode;
 use test::test_command;
@@ -31,21 +29,19 @@ const USAGE: &str = "Usage: twa [check [--text]] <project> <workflow class> <out
        twa audit [--text] [--seconds <n>] [--memory <total MB>] <project> <output>
        twa snapshot <project> <workflow class> <file> [<options.json>]
        twa compatible --snapshot <file> <project> <class> <output>
-       twa test [--text] [--run] [--seconds <n>] [--memory <total MB>] <project> <rule file or directory> <output>
+       twa test [--text] [--seconds <n>] [--memory <total MB>] <project> <rule file or directory> <output>
        twa compatible <project> <old class> <new class> <output> [<options.json>]
        twa compatible --against <git ref> <project> <class> <output> [<options.json>]
        twa conform <project> <workflow class> <output> <options.json> <history.json>
-       twa replay [--check <name>] <project> <workflow class> <outcome file> [<options.json>]
        twa mago-worker <project>
        twa lint <project> [<workflow class>]";
-const OPTIONS: [(&str, &[&str]); 9] = [
+const OPTIONS: [(&str, &[&str]); 8] = [
     ("check", &["--text"]),
-    ("test", &["--text", "--run", "--seconds", "--memory"]),
+    ("test", &["--text", "--seconds", "--memory"]),
     ("audit", &["--text", "--seconds", "--memory"]),
     ("compatible", &["--snapshot", "--against"]),
     ("snapshot", &[]),
     ("conform", &[]),
-    ("replay", &["--check"]),
     ("lint", &[]),
     ("mago-worker", &[]),
 ];
@@ -78,9 +74,6 @@ fn command() -> ExitCode {
     }
     if arguments.first().is_some_and(|first| first == "test") {
         return test_command(&arguments);
-    }
-    if arguments.first().is_some_and(|first| first == "replay") {
-        return replay_command(&arguments);
     }
     if arguments.first().is_some_and(|first| first == "lint") {
         return check_determinism(&arguments[1..]);

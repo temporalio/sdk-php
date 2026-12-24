@@ -7,7 +7,8 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use twa::{Arguments, Host, Model, ModelOptions, Project};
+use twa::oracle::Host;
+use twa::{Arguments, Model, ModelOptions, Project};
 
 const WORKERS: usize = 8;
 const BACKSTOP: Duration = Duration::from_secs(300);

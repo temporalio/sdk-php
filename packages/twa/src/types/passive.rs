@@ -1,3 +1,4 @@
+use super::call::call_key;
 use super::environment::Environment;
 use super::expression::is_unknown_array;
 use super::function::is_described_function;
@@ -5,9 +6,9 @@ use super::kind::Kind;
 use super::shape::Type;
 use super::syntax::{expressions, statements};
 use super::{CONTEXT, Types, UNTYPED};
-use crate::ast::{Expr, Kind as StatementKind, Node, Operator, Shape};
+use crate::ast::{Expr, Function, Kind as StatementKind, Node, Operator, Shape};
 use crate::error::Result;
-use crate::project::is_reference_parameter;
+use crate::php::facts;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -38,15 +39,22 @@ impl<'a> Types<'a> {
     }
 
     pub(super) fn is_passive(&self, class: &str, name: &str, seen: &mut Vec<String>) -> Result<bool> {
-        let key = format!("{class}::{}", name.to_ascii_lowercase());
+        match self.project.method(class, name)? {
+            Some(method) => self.is_passive_method(class, &method, seen),
+            None => Ok(false),
+        }
+    }
+
+    fn is_passive_method(&self, class: &str, method: &Rc<Function>, seen: &mut Vec<String>) -> Result<bool> {
+        let key = call_key(class, method);
         if seen.contains(&key) {
             return Ok(true);
         }
         seen.push(key);
-        let Some(method) = self.project.method(class, name)?.filter(|method| !method.is_abstract) else {
+        if method.is_abstract {
             return Ok(false);
-        };
-        let environment = Environment::new(class, self.project.scope(class, &method)?, method.clone(), HashMap::new(), None);
+        }
+        let environment = Environment::new(class, method.scope.clone(), method.clone(), HashMap::new(), None);
 
         self.is_passive_body(&environment, seen)
     }
@@ -82,7 +90,7 @@ impl<'a> Types<'a> {
                             && name != "intdiv"
                             && arguments.iter().enumerate().all(|(position, argument)| {
                                 let is_read = is_plain(&argument.value) || name == "count" && is_array(&argument.value);
-                                is_read && (!is_reference_parameter(name, position) || is_local(&argument.value))
+                                is_read && (!facts(name).writes(position) || is_local(&argument.value))
                             })
                     }
                     Node::Assign(target, _) | Node::Increment { target, .. } => is_local(target),
@@ -126,7 +134,8 @@ impl<'a> Types<'a> {
             }
         }
         for name in called {
-            if !self.is_passive(class, &name, seen)? {
+            let called = self.project.called_method(&method.at, &environment.scope, class, &name);
+            if !called.is_ok_and(|called| self.is_passive_method(class, &called, seen).unwrap_or(false)) {
                 return Ok(false);
             }
         }

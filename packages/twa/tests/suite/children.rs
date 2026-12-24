@@ -26,25 +26,9 @@ fn gone(group: u32) -> Option<()> {
     (unsafe { libc::kill(-i32::try_from(group).unwrap(), 0) } != 0).then_some(())
 }
 
-fn host_directory(tool: &Child) -> PathBuf {
-    std::env::temp_dir().join(CHILDREN).join(format!("host-{}-0", tool.id()))
-}
-
 fn signal(tool: &mut Child, signal: i32) -> ExitStatus {
     unsafe { libc::kill(i32::try_from(tool.id()).unwrap(), signal) };
     tool.wait().unwrap()
-}
-
-#[test]
-fn interrupt_during_a_run_stops_the_worker_and_removes_its_directory() {
-    let mut tool = start("interrupt", "App\\Run\\EndlessLoopWorkflow", json!({ "engine": "run", "standard": true }), None);
-    let worker = wait_until(|| children_of(tool.id(), "php").filter(|worker| children_of(*worker, "php").is_some()));
-    let directory = host_directory(&tool);
-
-    let status = signal(&mut tool, libc::SIGINT);
-    wait_until(|| gone(worker));
-
-    assert_eq!((status.code(), directory.exists()), (Some(130), false));
 }
 
 #[test]
@@ -62,38 +46,6 @@ fn termination_during_a_model_check_stops_the_checker() {
     wait_until(|| gone(checker));
 
     assert_eq!(status.code(), Some(143));
-}
-
-#[test]
-fn worker_that_does_not_exit_is_stopped_at_the_end_of_the_check() {
-    let mut tool = start("linger", "App\\Run\\LingeringWorkflow", json!({ "engine": "run", "standard": true }), None);
-    let directory = host_directory(&tool).display().to_string();
-
-    let status = wait_until(|| tool.try_wait().unwrap());
-    let mut output = String::new();
-    std::io::Read::read_to_string(tool.stdout.as_mut().unwrap(), &mut output).unwrap();
-    wait_until(|| Command::new("pgrep").args(["-f", &directory]).output().unwrap().stdout.is_empty().then_some(()));
-
-    let expected = "App\\Run\\LingeringWorkflow   engine: run
-  holds         StandardCanFinish
-  holds         StandardFinishes
-  holds         StandardNoOpenOperationAtTheEnd
-  holds         StandardNoPhpError
-  holds         StandardHandlersFinishAtTheEnd
-
-5 checks: 5 hold, 0 violated, 0 undetermined, 0 vacuous, 0 errors
-";
-    assert_eq!((status.code(), output.as_str()), (Some(0), expected));
-}
-
-#[test]
-fn run_that_ends_leaves_no_temp_directory() {
-    let mut tool = start("normal", "App\\TimerWorkflow", json!({ "engine": "run", "standard": true }), None);
-    let directory = host_directory(&tool);
-
-    let status = tool.wait().unwrap();
-
-    assert_eq!((status.code(), directory.exists()), (Some(0), false));
 }
 
 #[test]
@@ -184,12 +136,12 @@ fn closed_output_ends_lint_quietly() {
 }
 
 #[test]
-fn closed_output_ends_check_quietly_and_removes_its_directory() {
+fn closed_output_ends_check_quietly() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/children/closed");
     std::fs::create_dir_all(&directory).unwrap();
-    std::fs::write(directory.join("options.json"), json!({ "engine": "run", "standard": true }).to_string()).unwrap();
+    std::fs::write(directory.join("options.json"), json!({ "standard": true }).to_string()).unwrap();
 
-    let (tool, status, stderr) = closed_output(
+    let (_, status, stderr) = closed_output(
         Command::new(env!("CARGO_BIN_EXE_twa"))
             .args(["check", "--text"])
             .arg(project())
@@ -198,7 +150,7 @@ fn closed_output_ends_check_quietly_and_removes_its_directory() {
             .arg(directory.join("options.json")),
     );
 
-    assert_eq!((status.code(), stderr.as_str(), host_directory(&tool).exists()), (Some(141), "", false));
+    assert_eq!((status.code(), stderr.as_str()), (Some(141), ""));
 }
 
 #[test]

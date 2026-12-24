@@ -2,6 +2,7 @@ use crate::engines::checked;
 use crate::rules::verdicts;
 use crate::support::{options, project};
 use serde_json::{Value, json};
+use twa::oracle::{Source, replay};
 use twa::{Outcome, Project, Verdict};
 
 const DROPPED: &str = "A run finishes, but no code waits for the promise of Workflow::await() or Workflow::awaitWithTimeout().";
@@ -14,7 +15,7 @@ fn found(class: &str, settings: Value, check: &str) -> Outcome {
 }
 
 fn replayed(class: &str, settings: Value, outcome: &Outcome) -> (String, bool) {
-    twa::replay(&Project::open(&project()).unwrap(), class, &options(settings), &json!(outcome), None).unwrap()
+    replay(&Project::open(&project()).unwrap(), class, &options(settings), json!(outcome.trace).as_array().unwrap(), Source::Model).unwrap()
 }
 
 fn waits(workflow: &str) -> Outcome {

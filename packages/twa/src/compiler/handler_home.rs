@@ -37,8 +37,8 @@ impl Compiler<'_> {
             return unsupported(at, "handler that is a method of an object that the model does not know");
         };
         let is_workflow = class == self.workflow;
-        let function = self.project.method_at(at, &class, name)?;
-        let scope = self.project.scope(&class, &function)?;
+        let function = self.project.called_method(at, &frame.environment.scope, &class, name)?;
+        let scope = function.scope.clone();
         let owner = self.object(owner, frame)?;
         if !is_dynamic && scope != self.workflow {
             return Ok(Method { function: unbound(&function, at), home: self.workflow_home(), owner: None });

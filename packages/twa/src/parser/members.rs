@@ -33,7 +33,7 @@ impl Lowering<'_> {
         }
     }
 
-    pub(super) fn method(&self, method: &cst::Method, properties: &mut Vec<Property>) -> Function {
+    pub(super) fn method(&self, method: &cst::Method, scope: &str, properties: &mut Vec<Property>) -> Function {
         let parameters = self.parameters(&method.parameter_list);
         let doc = self.doc(method);
         for (parameter, source) in parameters.iter().zip(method.parameter_list.parameters.iter()) {
@@ -78,6 +78,7 @@ impl Lowering<'_> {
             at: self.at(&method.name),
             shape: Shape::Method,
             name: text(method.name.value),
+            scope: scope.into(),
             attributes: self.attributes(&method.attribute_lists),
             parameters,
             uses: vec![],

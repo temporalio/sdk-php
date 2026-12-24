@@ -36,7 +36,7 @@ fn never_sent() -> Value {
     parent(json!({ "NeverSent": { "never": { "greater": [{ "sentSignals": "unblock" }, { "value": 0 }] } } }))
 }
 
-fn witness(engine: &str, field: &str, target: Value, result: Option<Value>) -> Value {
+fn witness(field: &str, target: Value, result: Option<Value>) -> Value {
     let mut signal = json!({ "args": ["go"], "at": ["workflows/ParentWorkflow.php:19"], "command": "SignalExternalWorkflow", "id": 3, "name": "unblock" });
     signal[field] = target;
     let events: Vec<Value> = [json!({ "event": "reply", "id": 2, "ok": true, "value": null })].into_iter().chain(result).collect();
@@ -59,7 +59,6 @@ fn witness(engine: &str, field: &str, target: Value, result: Option<Value>) -> V
             },
             { "status": "running", "events": events, "commands": [signal] }
         ],
-        "engine": engine
     }])
 }
 
@@ -92,14 +91,14 @@ fn signal_that_is_not_sent_counts_zero() {
 
 #[test]
 fn violated_sent_signal_rule_of_the_model_has_a_witness() {
-    assert_eq!(serde_json::to_value(checked(PARENT, &never_sent(), "model").unwrap()).unwrap(), witness("model", "child", json!(1), None));
+    assert_eq!(serde_json::to_value(checked(PARENT, &never_sent(), "model").unwrap()).unwrap(), witness("child", json!(1), None));
 }
 
 #[test]
 fn violated_sent_signal_rule_of_the_run_engine_has_a_witness() {
     assert_eq!(
         serde_json::to_value(checked(PARENT, &never_sent(), "run").unwrap()).unwrap(),
-        witness("run", "workflow", json!("child-1"), Some(json!({ "event": "reply", "id": 1, "ok": true, "value": "done" })))
+        witness("workflow", json!("child-1"), Some(json!({ "event": "reply", "id": 1, "ok": true, "value": "done" })))
     );
 }
 

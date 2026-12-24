@@ -9,7 +9,7 @@ pub const GET_CURRENT_CONTEXT: Unit = Unit {
         needs_yield: false,
         result: |_, _, _| Ok(Type::opaque(CONTEXT)),
     },
-    translate: |compiler, call, _, frame| compiler.unknown_result(call.arguments, frame),
+    translate: |compiler, call, _, frame| compiler.unknown_result(call, frame),
 };
 
 pub const GET_INFO: Unit = Unit {
@@ -20,7 +20,7 @@ pub const GET_INFO: Unit = Unit {
         needs_yield: false,
         result: |_, _, _| Ok(Type::opaque("Temporal\\Workflow\\WorkflowInfo")),
     },
-    translate: |compiler, call, _, frame| compiler.unknown_result(call.arguments, frame),
+    translate: |compiler, call, _, frame| compiler.unknown_result(call, frame),
 };
 
 pub const GET_LOGGER: Unit = Unit {
@@ -31,5 +31,5 @@ pub const GET_LOGGER: Unit = Unit {
         needs_yield: false,
         result: |_, _, _| Ok(Kind::Logger.into()),
     },
-    translate: |compiler, call, _, frame| compiler.unknown_result(call.arguments, frame),
+    translate: |compiler, call, _, frame| compiler.unknown_result(call, frame),
 };

@@ -135,7 +135,6 @@ fn run_that_waits_for_ever_does_not_finish() {
             "message": "A run of the workflow does not finish when each signal and update of the world arrives.",
             "trace": [{ "status": "running", "events": [{ "event": "start" }], "commands": [{ "command": "Ack" }] }],
             "loop": 0,
-            "engine": "model"
         })
     );
 }

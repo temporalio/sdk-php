@@ -40,7 +40,7 @@ fn read(audited: &Audited, outcome: &mut Outcome) -> Result<()> {
     Ok(())
 }
 
-fn needs_messages(outcome: &Outcome) -> bool {
+pub fn needs_messages(outcome: &Outcome) -> bool {
     outcome.message.as_ref().is_some_and(|message| message.ends_with(MESSAGES_ADVICE))
 }
 

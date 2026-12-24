@@ -2,12 +2,12 @@ use crate::branches::{answers_at, check_both_answers, check_both_answers_in};
 use crate::support::project;
 use twa::{Error, Model, ModelOptions, Project};
 
-const RUN: &str = "To check this code, give the option \"engine\": \"run\".";
+const NO_ACTION: &str = "";
 const INSTALL: &str = "Run composer install so that vendor/composer/installed.json lists its package, or add its source to autoload in composer.json.";
 const RETURN_TYPE: &str = "Write a declared return type in its place, because the tool reads that construct.";
 
 fn check(name: &str, reason: &str, line: u32) {
-    check_with(name, &ModelOptions::default(), reason, line, RUN);
+    check_with(name, &ModelOptions::default(), reason, line, NO_ACTION);
 }
 
 fn check_with(name: &str, options: &ModelOptions, reason: &str, line: u32, action: &str) {
@@ -27,7 +27,24 @@ fn check_assumptions(name: &str, assumptions: &[&str]) {
 
 #[test]
 fn random_number() {
-    check("RandomWorkflow", "Unsupported random_int() outside a side effect", 16);
+    check_with(
+        "RandomWorkflow",
+        &ModelOptions::default(),
+        "Unsupported random_int() outside a side effect",
+        16,
+        "Write Workflow::sideEffect() in its place, because the tool reads that construct.",
+    );
+}
+
+#[test]
+fn change_id_with_no_type() {
+    check_with(
+        "ChangeIdWorkflow",
+        &ModelOptions::default(),
+        "Unsupported change id of getVersion()",
+        19,
+        "Write a constant text in its place, because the tool reads that construct.",
+    );
 }
 
 #[test]
@@ -144,8 +161,18 @@ fn comparison_of_exceptions() {
 }
 
 #[test]
-fn change_in_the_options() {
-    check("OptionsChangeWorkflow", "Unsupported change in a value that the model does not contain", 23);
+fn effect_in_the_options_before_the_arguments_of_the_operation() {
+    check("OptionOrderWorkflow", "Unsupported effect in the options before the arguments of the operation", 20);
+}
+
+#[test]
+fn user_function_in_the_code_of_an_option() {
+    check("OptionFunctionWorkflow", "Unsupported call of the user function App\\Unsupported\\sendsCommand()", 24);
+}
+
+#[test]
+fn argument_of_an_option_with_a_wrong_type() {
+    check("OptionTypeWorkflow", "Unsupported argument that can fail the type of the parameter $summary", 18);
 }
 
 #[test]
@@ -343,14 +370,14 @@ fn object_argument_with_an_unknown_enum_value() {
 fn object_argument_with_a_union_property() {
     let error = convert_transfer(r#"{"arguments": [{"account": "A", "amount": 10, "note": null}], "signals": {"label": [[{"label": 1}]]}}"#);
 
-    assert_eq!(error, at_transfer("Unsupported property App\\Dto\\Labelled::$label of a union type in an argument", 48, RUN));
+    assert_eq!(error, at_transfer("Unsupported property App\\Dto\\Labelled::$label of a union type in an argument", 48, NO_ACTION));
 }
 
 #[test]
 fn object_argument_with_a_marshalling_attribute() {
     let error = convert_transfer(r#"{"arguments": [{"account": "A", "amount": 10, "note": null}], "signals": {"mark": [[{"mark": "M"}]]}}"#);
 
-    assert_eq!(error, at_transfer("Unsupported marshalling attribute of the class App\\Dto\\Marked", 51, RUN));
+    assert_eq!(error, at_transfer("Unsupported marshalling attribute of the class App\\Dto\\Marked", 51, NO_ACTION));
 }
 
 #[test]
@@ -359,7 +386,7 @@ fn object_argument_of_an_update_validator() {
         r#"{"arguments": [{"account": "A", "amount": 10, "note": null}], "updates": {"set": [[{"account": "A", "amount": 5, "note": null}]]}}"#,
     );
 
-    assert_eq!(error, at_transfer("Unsupported object argument of an update validator", 62, RUN));
+    assert_eq!(error, at_transfer("Unsupported object argument of an update validator", 62, NO_ACTION));
 }
 
 #[test]
@@ -424,7 +451,7 @@ fn private_property_with_the_name_of_a_property_of_a_child() {
             reason: "Unsupported private property with the name of a property of another class of the object".into(),
             file: "PrivateShadowBase.php".into(),
             line: 9,
-            action: RUN.into(),
+            action: String::new(),
         })
     );
 }
@@ -470,7 +497,7 @@ fn named_argument_of_a_built_in_function() {
 fn object_in_the_result_of_promise_all() {
     let options = serde_json::from_str(r#"{"results": {"quote": [{"account": "A", "amount": 10, "note": null}]}}"#).unwrap();
 
-    check_with("ObjectInAllWorkflow", &options, "Unsupported object in an array that a promise gives", 28, RUN);
+    check_with("ObjectInAllWorkflow", &options, "Unsupported object in an array that a promise gives", 28, NO_ACTION);
 }
 
 #[test]
@@ -711,7 +738,7 @@ fn sum_of_texts() {
 
 fn tail_check(arguments: serde_json::Value, reason: &str) {
     let options: ModelOptions = serde_json::from_value(serde_json::json!({ "arguments": arguments })).unwrap();
-    check_with("VariadicTailWorkflow", &options, reason, 14, RUN);
+    check_with("VariadicTailWorkflow", &options, reason, 14, NO_ACTION);
 }
 
 #[test]
@@ -792,6 +819,7 @@ fn await_of_an_unknown_argument() {
 #[test]
 fn workflow_id_from_an_unknown_argument() {
     let assumptions = [
+        "The tool does not know the value of the argument $workflowId of Temporal\\Workflow\\ChildWorkflowOptions::withWorkflowId() in UnknownWorkflowIdWorkflow.php:18. It assumes that the value fits the type string.",
         "The tool does not know the child workflow ID in UnknownWorkflowIdWorkflow.php:18. It takes the result as a value that the model does not know.",
         "The tool has no value for the argument $x of App\\Unsupported\\UnknownWorkflowIdWorkflow::run() in UnknownWorkflowIdWorkflow.php:16. It takes the argument as a value that the model does not know.",
     ];
@@ -802,6 +830,7 @@ fn workflow_id_from_an_unknown_argument() {
 #[test]
 fn activity_id_from_an_unknown_argument() {
     let assumptions = [
+        "The tool does not know the value of the argument $activityId of Temporal\\Activity\\ActivityOptions::withActivityId() in UnknownActivityIdWorkflow.php:18. It assumes that the value fits the type string.",
         "The tool does not know the activity ID in UnknownActivityIdWorkflow.php:18. It takes the result as a value that the model does not know.",
         "The tool has no value for the argument $x of App\\Unsupported\\UnknownActivityIdWorkflow::run() in UnknownActivityIdWorkflow.php:16. It takes the argument as a value that the model does not know.",
     ];
@@ -942,13 +971,13 @@ fn write_in_a_match_in_a_condition() {
 fn write_into_an_element_of_a_mixed_value_in_a_condition() {
     let options = serde_json::from_str(r#"{"arguments": [3]}"#).unwrap();
 
-    check_with("ScalarElementConditionWorkflow", &options, "Unsupported write into an element of a value that can be a scalar in a condition", 18, RUN);
+    check_with("ScalarElementConditionWorkflow", &options, "Unsupported write into an element of a value that can be a scalar in a condition", 18, NO_ACTION);
 }
 
 fn check_registration(name: &str, reason: &str, line: u32) {
     let options = serde_json::from_value(serde_json::json!({ "signals": { "go": [[]] } })).unwrap();
 
-    check_with(name, &options, reason, line, RUN);
+    check_with(name, &options, reason, line, NO_ACTION);
 }
 
 #[test]
@@ -1007,6 +1036,16 @@ fn query_handler_of_another_object() {
 #[test]
 fn handler_with_an_unknown_name() {
     check_registration("UnknownHandlerNameWorkflow", "Unsupported registration of a handler with a name that the model does not know", 18);
+}
+
+#[test]
+fn first_callback_of_a_function_with_two_callbacks() {
+    check("FirstOfTwoCallbacksWorkflow", "Unsupported callback of array_udiff_uassoc() that the model does not know", 16);
+}
+
+#[test]
+fn callback_in_a_list_of_patterns() {
+    check("PatternCallbackWorkflow", "Unsupported callback of preg_replace_callback_array() that the model does not know", 16);
 }
 
 #[test]

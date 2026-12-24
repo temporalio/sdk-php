@@ -190,10 +190,7 @@ fn write_to_an_unknown_object_is_an_assumption() {
 
 #[test]
 fn write_to_an_unknown_object_that_can_be_an_object_of_the_workflow_is_refused() {
-    assert_eq!(
-        refusal("RegisteredOrderWorkflow"),
-        "Unsupported write to an object that can be an object of the workflow in RegisteredOrderWorkflow.php:20. To check this code, give the option \"engine\": \"run\"."
-    );
+    assert_eq!(refusal("RegisteredOrderWorkflow"), "Unsupported write to an object that can be an object of the workflow in RegisteredOrderWorkflow.php:20.");
 }
 
 #[test]
@@ -654,10 +651,7 @@ fn query_that_the_unknown_data_decides_is_unknown() {
     let outcome = query("state", "approved");
 
     assert_eq!(outcome.verdict, Verdict::Error);
-    assert_eq!(
-        outcome.message.as_deref(),
-        Some("The rule Rule compares a value that the model does not know: {\"query\":\"state\"}. To check this rule, give the option \"engine\": \"run\".")
-    );
+    assert_eq!(outcome.message.as_deref(), Some("The rule Rule compares a value that the model does not know: {\"query\":\"state\"}."));
 }
 
 #[test]
@@ -667,12 +661,7 @@ fn rule_on_an_unknown_value_stops_with_an_error() {
     let outcome = checked("App\\Branches\\TimedApprovalWorkflow", &settings, "model").unwrap().remove(0);
 
     assert_eq!(outcome.verdict, Verdict::Error);
-    assert_eq!(
-        outcome.message.as_deref(),
-        Some(
-            "The rule Rule compares a value that the model does not know: {\"property\":[\"approved\"]}. To check this rule, give the option \"engine\": \"run\"."
-        )
-    );
+    assert_eq!(outcome.message.as_deref(), Some("The rule Rule compares a value that the model does not know: {\"property\":[\"approved\"]}."));
 }
 
 fn payload(value: &Value) -> Value {
@@ -841,18 +830,6 @@ fn versions_that_differ_before_a_choice_are_not_compatible() {
     assert_eq!(report["message"], "The new version sends other commands in the workflow task 1.");
 }
 
-#[test]
-fn trace_with_a_choice_is_not_replayed() {
-    let project = Project::open(&project()).unwrap();
-    let outcome = checked("App\\Branches\\PriceWorkflow", &never(refunded()), "model").unwrap().remove(0);
-    let refusal = twa::replay(&project, "App\\Branches\\PriceWorkflow", &options(json!({})), &json!(outcome), None).unwrap_err();
-
-    assert_eq!(
-        refusal.to_string(),
-        "The run takes a branch on data that the model does not know: $price > 99.5 is true in workflows/Branches/PriceWorkflow.php:18. Give the option \"results\": {\"price\": [<result>]}."
-    );
-}
-
 fn twa(arguments: &[&str]) -> (Option<i32>, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_twa")).args(arguments).output().unwrap();
 
@@ -879,7 +856,7 @@ fn audit_text_names_a_possible_verdict_and_the_bound_of_a_loop() {
     assert_eq!(code, Some(3));
     assert_eq!(
         text,
-        r#"Example\Branches\Selling   src/Selling.php   engine: model
+        r#"Example\Branches\Selling   src/Selling.php
   World: start(); sell returns null or fails; price returns a value that the model does not know or fails
   Not covered: more than 2 rounds of the loop in Selling.php:20
   undetermined  StandardFinishes: The check StandardFinishes found no violation. The model does not run more than 2 rounds of the loop in Selling.php:20.
@@ -993,7 +970,7 @@ fn check_text_names_a_possible_verdict() {
     assert_eq!(code, Some(3));
     assert_eq!(
         text,
-        r#"App\Branches\PriceWorkflow   engine: model
+        r#"App\Branches\PriceWorkflow
   possible      Rule: The rule Rule is violated. The run takes a branch on data that the model does not know: $price > 99.5 is true in workflows/Branches/PriceWorkflow.php:18. Give the option "results": {"price": [<result>]}.
       In the last state of the trace: started(refund) = true
       1. start()
@@ -1192,4 +1169,50 @@ fn loop_that_ends_at_a_break_on_unknown_data_runs_zero_one_or_two_times() {
 #[test]
 fn queue_that_starts_with_a_round_runs_one_or_two_times() {
     assert_eq!(activities("FilledQueueWorkflow", json!({})), ["rows ship", "rows ship ship"]);
+}
+
+fn known_element(form: &str, other: u8) -> Vec<String> {
+    activities("KnownElementWorkflow", json!({ "arguments": [form, other] }))
+}
+
+const ELEMENT_FORMS: [&str; 14] =
+    ["index", "nested", "null", "appended", "less", "truth", "place", "property", "list", "count", "isset", "nested write", "foreach", "match"];
+
+#[test]
+fn true_comparison_of_a_known_element_beside_an_unknown_value_makes_no_choice() {
+    assert_eq!(ELEMENT_FORMS.map(|form| (form, known_element(form, 1))), ELEMENT_FORMS.map(|form| (form, vec!["rows ship".to_string()])));
+}
+
+#[test]
+fn false_comparison_of_a_known_element_beside_an_unknown_value_makes_no_choice() {
+    assert_eq!(ELEMENT_FORMS.map(|form| (form, known_element(form, 2))), ELEMENT_FORMS.map(|form| (form, vec!["rows".to_string()])));
+}
+
+#[test]
+fn comparison_of_an_unknown_element_makes_a_choice() {
+    assert_eq!(["unknown", "unknown appended"].map(|form| known_element(form, 1)), [["rows", "rows ship"], ["rows", "rows ship"]]);
+}
+
+fn mixed_list(form: &str) -> Vec<String> {
+    activities("MixedListWorkflow", json!({ "arguments": [form] }))
+}
+
+#[test]
+fn handle_beside_an_unknown_value_is_not_null_for_sure() {
+    assert_eq!(mixed_list("logger"), ["rows", "rows ship"]);
+}
+
+#[test]
+fn next_key_after_unset_is_unknown_in_a_mixed_array() {
+    assert_eq!(mixed_list("next key"), ["rows", "rows ship"]);
+}
+
+#[test]
+fn write_with_an_unknown_key_makes_each_element_unknown() {
+    assert_eq!(mixed_list("unknown key"), ["rows", "rows ship"]);
+}
+
+#[test]
+fn comparison_of_a_whole_mixed_array_makes_a_choice() {
+    assert_eq!(mixed_list("whole array"), ["rows", "rows ship"]);
 }

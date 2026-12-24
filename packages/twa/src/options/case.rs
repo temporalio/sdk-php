@@ -30,6 +30,7 @@ impl Case {
             properties: IndexMap::new(),
             rules: IndexMap::new(),
             standard: Standard::Switch(false),
+            max_messages_omitted: world.max_messages_omitted && self.max_messages.is_none(),
             ..world.clone()
         };
         if let Some(names) = &self.arguments {

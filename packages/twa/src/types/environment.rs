@@ -1,5 +1,6 @@
 use super::shape::Type;
-use crate::ast::{Expr, Function, Node};
+use crate::ast::{Expr, Function};
+use crate::project::has_late_constant;
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -29,10 +30,7 @@ impl Environment {
     }
 
     pub fn constant_scope(&self, expression: &Expr) -> &str {
-        match &expression.node {
-            Node::ClassConstant { class, .. } if class == "static" => &self.class,
-            _ => &self.scope,
-        }
+        if has_late_constant(expression) { &self.class } else { &self.scope }
     }
 
     pub fn child(self: &Rc<Self>, function: &Rc<Function>) -> Rc<Self> {

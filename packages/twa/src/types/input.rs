@@ -19,7 +19,7 @@ impl<'a> Types<'a> {
             ("getValues", None) => Type::opaque("array"),
             (_, values) => {
                 let declared = self.payload_type(arguments, environment)?;
-                let index = argument(arguments, 0, "index").map(|index| self.project.evaluate(index, &environment.scope));
+                let index = argument(arguments, 0, "index").map(|index| self.project.evaluate(index, environment.constant_scope(index)));
                 match (values, index) {
                     (None, Some(Ok(index))) if declared.kind == Kind::Mixed && !self.has_unknown_input.get() => {
                         let position = index.as_u64().map_or(usize::MAX, |index| index as usize);

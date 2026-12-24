@@ -249,12 +249,12 @@ fn activity_id_that_is_not_constant() {
 
 #[test]
 fn trace_with_an_explicit_child_workflow_id_replays() {
-    let settings =
-        json!({ "arguments": ["Ann"], "results": { "Child": ["ok"] }, "rules": { "NeverEnds": { "never": { "status": "completed" } } }, "engine": "model" });
+    let settings = json!({ "arguments": ["Ann"], "results": { "Child": ["ok"] }, "rules": { "NeverEnds": { "never": { "status": "completed" } } } });
     let class = "App\\Constructs\\ChildIdWorkflow";
     let outcomes = crate::engines::checked(class, &settings, "model").unwrap();
-    let trace = serde_json::to_value(&outcomes[0]).unwrap();
-    let (text, is_equal) = twa::replay(&Project::open(&project()).unwrap(), class, &options(settings), &trace, None).unwrap();
+    let trace = json!(outcomes[0].trace);
+    let (text, is_equal) =
+        twa::oracle::replay(&Project::open(&project()).unwrap(), class, &options(settings), trace.as_array().unwrap(), twa::oracle::Source::Model).unwrap();
 
     assert!(is_equal, "{text}");
 }
@@ -388,9 +388,7 @@ fn goto_a_label_inside_another_statement() {
 
     assert_eq!(
         error.map(|error| error.to_string()).as_deref(),
-        Some(
-            "Unsupported goto to a label that is not in a statement list around it in UnstructuredGotoWorkflow.php:17. To check this code, give the option \"engine\": \"run\"."
-        )
+        Some("Unsupported goto to a label that is not in a statement list around it in UnstructuredGotoWorkflow.php:17.")
     );
 }
 

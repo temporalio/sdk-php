@@ -46,6 +46,7 @@ impl Cases {
         if self.without_failures {
             starts::undetermined_without_failures(&mut outcomes);
         }
+        self.world.found_operations.soften(&mut outcomes);
         undetermined_with_chosen_results(&mut outcomes, &self.world.chosen);
 
         Ok(outcomes)

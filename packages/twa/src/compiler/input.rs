@@ -39,7 +39,7 @@ impl<'a> Compiler<'a> {
             return Ok(tla::literal(&Value::Array(values.to_vec())));
         }
         let Some(index) = argument(arguments, 0, "index") else { return unsupported(at, "getValue() without an index") };
-        if let Ok(position) = self.project.evaluate(index, &frame.environment.scope) {
+        if let Ok(position) = self.project.evaluate(index, frame.environment.constant_scope(index)) {
             let Some(position) = position.as_u64() else { return unsupported(at, "getValue() with this index") };
             return match values.get(position as usize) {
                 Some(_) if declared.kind == Kind::Null => Ok(NULL.into()),

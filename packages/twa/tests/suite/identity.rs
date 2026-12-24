@@ -55,7 +55,7 @@ fn callback_before_a_yield() {
     assert_eq!(message("run"), None);
     assert_eq!(
         message("model"),
-        Some("The check Ends of the rule Ends stops with an error: The model does not give the object of a promise to a callback before the first yield of the promise. To check this code, give the option \"engine\": \"run\".".into())
+        Some("The check Ends of the rule Ends stops with an error: The model does not give the object of a promise to a callback before the first yield of the promise.".into())
     );
 }
 

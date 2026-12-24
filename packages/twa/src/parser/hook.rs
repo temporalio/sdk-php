@@ -12,7 +12,7 @@ pub fn has_body(hooks: &cst::PropertyHookList) -> bool {
 }
 
 impl Lowering<'_> {
-    pub(super) fn getter(&self, property: &str, hint: Option<&Hint>, hooks: &cst::PropertyHookList) -> Option<Function> {
+    pub(super) fn getter(&self, scope: &str, property: &str, hint: Option<&Hint>, hooks: &cst::PropertyHookList) -> Option<Function> {
         let hook = hooks.hooks.iter().find(|hook| text(hook.name.value).eq_ignore_ascii_case("get"))?;
         let PropertyHookBody::Concrete(source) = &hook.body else { return None };
         let at = self.at(hook);
@@ -27,6 +27,7 @@ impl Lowering<'_> {
             at,
             shape: Shape::Method,
             name: getter_name(property),
+            scope: scope.into(),
             attributes: vec![],
             parameters: vec![],
             uses: vec![],

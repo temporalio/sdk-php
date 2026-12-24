@@ -36,6 +36,10 @@ impl<'a> Call<'a> {
         argument(self.arguments, position, name)
     }
 
+    pub fn values(&self, position: usize) -> Vec<&'a Expr> {
+        self.arguments.iter().skip(position).map(|argument| &argument.value).collect()
+    }
+
     pub fn class(&self, types: &Types, environment: &Rc<Environment>) -> Result<Option<String>> {
         self.first().map(|class| types.class_text(class, environment)).transpose()
     }

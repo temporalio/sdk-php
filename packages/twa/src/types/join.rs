@@ -4,6 +4,7 @@ use super::shape::{Objects, OperationId, StubOptions, Type};
 use super::{ENCODED_VALUES, NUMBER, Types, UNTYPED, VALUES};
 use crate::ast::Expr;
 use crate::error::Result;
+use crate::operation_names::SOME_OPERATION;
 use std::rc::Rc;
 
 pub const MIXED_CANCELLATION: i64 = -1;
@@ -126,7 +127,7 @@ impl Type {
                     || other.options.mixes_attempts
                     || (self.options.attempts, self.options.unknown_attempts) != (other.options.attempts, other.options.unknown_attempts),
                 limits: self.options.limits.joined(&other.options.limits),
-                workflow: self.options.workflow.clone().filter(|workflow| Some(workflow) == other.options.workflow.as_ref()),
+                workflow: self.options.workflow.zip(other.options.workflow).map(|(left, right)| if left == right { left } else { SOME_OPERATION.into() }),
                 mixes_local: self.options.mixes_local || other.options.mixes_local || self.options.local != other.options.local,
                 ..self.options
             },

@@ -35,9 +35,9 @@ impl<'a> Compiler<'a> {
                 if let Type { kind: Kind::Object, class: Some(class), .. } = self.types.of(owner, &frame.environment)?
                     && let Some(property) = self.project.property(&class, name)?
                 {
-                    self.types.learn_property(&property, kind.clone())?;
+                    self.types.learn_property(&class, &property, kind.clone())?;
                 }
-                self.check_readonly(owner, name, frame, at)?;
+                self.check_write(owner, name, frame, at)?;
                 let owner = self.object(owner, frame)?;
                 self.store_property(&owner, name, &value, at)
             }
@@ -56,6 +56,7 @@ impl<'a> Compiler<'a> {
                         self.expression(key, frame)?;
                         self.assign(value, OPAQUE.into(), &Kind::Opaque.into(), frame)?;
                     } else if let Some(Item { key, value }) = item {
+                        let known = self.listed_element(&source, key.as_ref(), position, frame);
                         let kind = kind.at_key(key.as_ref(), position);
                         let key = match key {
                             Some(key) => {
@@ -64,7 +65,7 @@ impl<'a> Compiler<'a> {
                             }
                             None => position.to_string(),
                         };
-                        let element = if is_unknown { OPAQUE.into() } else { format!("Get({}, {key})", self.load(&source)) };
+                        let element = if is_unknown { known } else { format!("Get({}, {key})", self.load(&source)) };
                         self.assign(value, element, &kind, frame)?;
                     }
                 }
@@ -192,12 +193,13 @@ impl<'a> Compiler<'a> {
                 }
                 if holder.kind == Kind::Opaque || self.has_unknown_key(key, frame)? {
                     self.key_of(key, frame)?;
+                    let changed = self.changed_array(container, key, &value, kind, frame);
                     if holder.kind == Kind::Opaque && !is_unknown_array(&holder) {
                         self.write_to_unknown_object(kind, &array.at);
-                        return self.write_target(container, OPAQUE.into(), &holder, frame);
+                        return self.write_target(container, changed, &holder, frame);
                     }
                     self.leaks |= kind.may_hold_known_object();
-                    return self.write_target(container, OPAQUE.into(), &Type::opaque("array"), frame);
+                    return self.write_target(container, changed, &Type::opaque("array"), frame);
                 }
                 let is_unknown = holder.is(&[Kind::Mixed, Kind::Ambiguous]);
                 if !is_unknown && !holder.is(&[Kind::Array, Kind::Null, Kind::Never]) {

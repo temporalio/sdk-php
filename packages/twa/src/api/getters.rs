@@ -161,7 +161,7 @@ fn checked(compiler: &mut Compiler, getter: &Getter, owner: &Expr, failure: Stri
 }
 
 fn no_method(getter: &Getter) -> String {
-    format!("The exception has no method {}(). To check this code, give the option \"engine\": \"run\".", getter.name)
+    format!("The exception has no method {}().", getter.name)
 }
 
 pub fn created(values: &HashMap<&str, String>) -> Option<String> {

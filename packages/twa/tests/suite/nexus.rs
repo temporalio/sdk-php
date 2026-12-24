@@ -1,7 +1,8 @@
 use crate::engines::checked;
 use crate::support::{options, plain, project, replay, specification};
 use serde_json::{Value, json};
-use twa::{PATHS, Project, Verdict, explore};
+use twa::oracle::{PATHS, explore};
+use twa::{Project, Verdict};
 
 fn check(class: &str, settings: Value, ends: Value) {
     check_ends(&format!("App\\Nexus\\{class}"), settings, ends);

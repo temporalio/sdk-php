@@ -2,18 +2,10 @@ use super::arguments::{Arguments, argument, missing};
 use super::body::{Found, Receiver};
 use super::file::Scan;
 use super::rule::Rule;
+use crate::php::WALL_CLOCK;
 use mago_syntax::cst;
 
-const WALL_CLOCK: &str = "wall clock";
-
-pub(super) const RULE: Rule = Rule {
-    reason: WALL_CLOCK,
-    functions: &["time", "microtime", "hrtime", "gettimeofday", "intlcal_get_now", "intlcal_create_instance"],
-    function: Some(function),
-    static_method: Some(static_method),
-    instance: Some(instance),
-    ..Rule::NONE
-};
+pub(super) const RULE: Rule = Rule { reason: WALL_CLOCK, function: Some(function), static_method: Some(static_method), instance: Some(instance), ..Rule::NONE };
 
 fn function(scan: &Scan, found: &Found, name: &str, list: Option<Arguments>) -> bool {
     match name {
@@ -21,7 +13,7 @@ fn function(scan: &Scan, found: &Found, name: &str, list: Option<Arguments>) -> 
         "getdate" | "localtime" => scan.missing_timestamp(list, 0),
         "strtotime" => missing(scan, list, 1, b"baseTimestamp") && !fixed_date(scan, found, list, b"datetime"),
         "date_create" | "date_create_immutable" | "intlcal_from_date_time" => !fixed_date(scan, found, list, b"datetime"),
-        "mktime" | "gmmktime" => list.map_or(0, Arguments::len) < 6,
+        "mktime" | "gmmktime" => list.map_or(0, |list| list.len()) < 6,
         "date_create_from_format" | "date_create_immutable_from_format" => list.is_none_or(|list| scan.uses_clock(list)),
         _ => false,
     }

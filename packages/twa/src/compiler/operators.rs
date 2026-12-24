@@ -61,7 +61,9 @@ impl<'a> Compiler<'a> {
         }
         let value = self.expression(expression, frame)?;
         if cast == Cast::Float {
-            self.assume_unknown("the float of the conversion", &expression.at);
+            if !self.sets_option {
+                self.assume_unknown("the float of the conversion", &expression.at);
+            }
             return Ok(OPAQUE.into());
         }
 

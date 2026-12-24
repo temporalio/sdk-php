@@ -1,6 +1,7 @@
 use crate::api::given::Given;
 use crate::breadth::Breadth;
 use crate::cache;
+use crate::checks::no_php_error;
 use crate::checks::{self, Audited, starts};
 use crate::children::spent;
 use crate::error::{Error, Result, caught};
@@ -8,12 +9,12 @@ use crate::lint::lint_class;
 use crate::model::{Classed, STOPPED, cores, declared_messages, units};
 use crate::options::{Alternatives, Standard};
 use crate::report::{escaped, not_holding, possible_count};
-use crate::rules::{BOUND_ADVICE, OPERATIONS_BOUND};
+use crate::rules::{BOUND_ADVICE, OPERATIONS_BOUND, listed, unproven};
 use crate::unknown_inputs::{UnknownInputs, shown_arguments, shown_result};
 use crate::{Cases, Model, ModelOptions, Outcome, Project, Verdict};
 use serde_json::{Value, json};
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -60,6 +61,7 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
     let project = Project::open(directory)?;
     let mut classes = Vec::new();
     let mut jobs = Vec::new();
+    let mut claimed: BTreeMap<Vec<String>, usize> = BTreeMap::new();
     let mut findings = 0;
     let workflows = project.workflows()?;
     if workflows.is_empty() {
@@ -120,7 +122,10 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
             report["seconds"] = json!(rounded(elapsed));
             measured.insert(jobs[index].0.clone(), json!(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)));
             match result {
-                Ok((bound, outcomes, combined, world, held, uncovered)) => {
+                Ok((bound, outcomes, combined, world, held, uncovered, claims)) => {
+                    if !claims.is_empty() {
+                        *claimed.entry(claims).or_insert(0) += 1;
+                    }
                     shown[index] = not_holding(&outcomes, &world);
                     if combined {
                         report["hint"] = json!(COMBINATIONS_HINT);
@@ -166,7 +171,7 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
     }
     let mut lines = vec![];
     for (report, shown) in classes.iter().zip(shown) {
-        lines.push(format!("{}   {}   engine: model", text(&report["class"]), text(&report["file"])));
+        lines.push(format!("{}   {}", text(&report["class"]), text(&report["file"])));
         if let Some(uncovered) = report["uncovered"].as_array() {
             lines.push(format!("  World: {}", world_line(&report["world"])));
             let uncovered: Vec<&str> = uncovered.iter().map(text).collect();
@@ -184,9 +189,14 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
         lines.extend(shown);
         lines.extend(report["assumptions"].as_array().into_iter().flatten().map(|assumption| format!("  assumption: {}", text(assumption))));
     }
+    let equal_claims: String = claimed
+        .iter()
+        .filter(|(_, count)| **count > 1)
+        .map(|(claims, count)| format!("{count} checks {} hold if {}.\n", no_php_error::NAME, listed(claims)))
+        .collect();
     let shown: Vec<String> = lines.iter().map(|line| escaped(line)).collect();
     let text = format!(
-        "{}\n\n{} classes: {} checked, {refused} refused, {findings} findings, {violated} violated, {undetermined} undetermined{}",
+        "{}\n\n{equal_claims}{} classes: {} checked, {refused} refused, {findings} findings, {violated} violated, {undetermined} undetermined{}",
         shown.join("\n"),
         classes.len(),
         classes.len() - refused,
@@ -235,7 +245,7 @@ fn world_line(world: &Value) -> String {
     parts.join("; ")
 }
 
-type Checked = (usize, Vec<Outcome>, bool, ModelOptions, Value, Vec<String>);
+type Checked = (usize, Vec<Outcome>, bool, ModelOptions, Value, Vec<String>, Vec<String>);
 
 fn checked(project: &Project, class: &str, path: &Path, options: &ModelOptions, seconds: u64) -> Result<Checked> {
     let found = checked_in_world(project, class, path, options, seconds);
@@ -288,6 +298,8 @@ fn checked_in_world(project: &Project, class: &str, path: &Path, options: &Model
     for outcome in &mut outcomes {
         checks::read(&audited, outcome)?;
     }
+    let is_unproven = |outcome: &Outcome| outcome.check == no_php_error::NAME && outcome.message == Some(unproven(&model.unproven));
+    let claims = if outcomes.iter().any(is_unproven) { claims_without_places(&model.unproven) } else { vec![] };
     let gets_cancellation = model.handles_cancellation && !outcomes.iter().any(limited);
     if model.cancels && !gets_cancellation {
         for outcome in &mut outcomes {
@@ -320,7 +332,19 @@ fn checked_in_world(project: &Project, class: &str, path: &Path, options: &Model
         }
     }
 
-    Ok((bound, outcomes, combined, checked_world, held, uncovered))
+    Ok((bound, outcomes, combined, checked_world, held, uncovered, claims))
+}
+
+fn claims_without_places(claims: &[String]) -> Vec<String> {
+    let claims = claims.iter().map(|claim| {
+        let words: Vec<&str> = claim.split(' ').collect();
+        let is_place = |index: usize| words.get(index).is_some_and(|word| word.contains(".php:"));
+        let is_shared = |index: usize| !is_place(index) && !(words[index] == "in" && is_place(index + 1));
+
+        (0..words.len()).filter(|index| is_shared(*index)).map(|index| words[index]).collect::<Vec<_>>().join(" ")
+    });
+
+    claims.collect::<BTreeSet<_>>().into_iter().collect()
 }
 
 fn violations(outcomes: Vec<Outcome>, model: &Model) -> Vec<Outcome> {
@@ -409,13 +433,6 @@ fn limited(outcome: &Outcome) -> bool {
 
 fn needs_operations(outcome: &Outcome) -> bool {
     outcome.verdict == Verdict::Undetermined && outcome.message.as_ref().is_some_and(|message| message.contains(OPERATIONS_BOUND))
-}
-
-pub(crate) fn listed(items: &[String]) -> String {
-    match items {
-        [.., last] if items.len() > 1 => format!("{} and {last}", items[..items.len() - 1].join(", ")),
-        _ => items.concat(),
-    }
 }
 
 pub(crate) fn deepen(project: &Project, class: &str, path: &Path, options: &ModelOptions, seconds: u64) -> Result<(usize, Vec<Outcome>)> {

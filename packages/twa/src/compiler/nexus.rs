@@ -11,18 +11,18 @@ const NEXUS_CANCELLATIONS: [&str; 5] = ["WaitCompleted", "Abandon", "TryCancel",
 
 impl<'a> Compiler<'a> {
     pub(crate) fn execute_nexus(&mut self, arguments: &[Argument], options: StubOptions, kind: &Type, frame: &Rc<Frame>, at: &At) -> Result<String> {
-        let name = self.name_argument(arguments, "operation", frame, at)?;
+        let name = self.operation_name(arguments, "operation", frame, at)?;
         let inputs = argument(arguments, 1, "args");
         let payload = self.array_payload(inputs, frame)?;
-        if let Some(headers) = argument(arguments, 3, "nexusHeaders") {
-            self.operands(&[headers], frame)?;
-        }
+        let payload = self.then_evaluate_options(payload, arguments, frame, at)?;
         let count = match inputs.map(|inputs| &inputs.node) {
             Some(Node::Array(items)) => items.len(),
             _ => 0,
         };
 
-        self.start_nexus(&name, (payload, count), options, kind, frame, at)
+        let payload = self.kept_payload(&name, payload, frame, at)?;
+
+        self.for_each_name(&name, frame, at, &mut |compiler, name| compiler.start_nexus(name, (payload.clone(), count), options.clone(), kind, frame, at))
     }
 
     pub(crate) fn start_nexus(

@@ -10,7 +10,7 @@ mod world;
 use crate::ast::ClassKind;
 use crate::error::{Error, Result};
 use crate::model::Outcome;
-use crate::options::{Engine, ModelOptions};
+use crate::options::ModelOptions;
 use crate::project::Project;
 use groups::{evaluate, grouped};
 use reader::{Op, Reader, Unread};
@@ -64,7 +64,7 @@ pub fn read(project: &Project, path: &Path) -> Result<RuleFile> {
     Ok(file)
 }
 
-pub fn test(directory: &Path, rules: &Path, output: &Path, engine: bool, seconds: Option<u64>, memory: Option<u32>) -> Result<Report> {
+pub fn test(directory: &Path, rules: &Path, output: &Path, seconds: Option<u64>, memory: Option<u32>) -> Result<Report> {
     let start = Instant::now();
     let paths = match rules.is_dir() {
         true => crate::project::walk(rules)?.into_iter().filter(|path| path.to_string_lossy().ends_with("Test.php")).collect(),
@@ -76,7 +76,7 @@ pub fn test(directory: &Path, rules: &Path, output: &Path, engine: bool, seconds
     let members = files.iter().enumerate().flat_map(|(file, item)| (0..item.assertions.len()).map(move |index| (file, index)));
     let groups = grouped(&files, members, false);
     let mut retry = vec![];
-    for (group, result) in groups.iter().zip(evaluate(&project, &groups, output, 0, engine, seconds, memory)) {
+    for (group, result) in groups.iter().zip(evaluate(&project, &groups, output, 0, seconds, memory)) {
         match result {
             Ok(outcomes) => {
                 for &(file, index) in &group.members {
@@ -92,7 +92,7 @@ pub fn test(directory: &Path, rules: &Path, output: &Path, engine: bool, seconds
         }
     }
     let singles = grouped(&files, retry, true);
-    for (group, result) in singles.iter().zip(evaluate(&project, &singles, output, groups.len(), engine, seconds, memory)) {
+    for (group, result) in singles.iter().zip(evaluate(&project, &singles, output, groups.len(), seconds, memory)) {
         let (file, index) = group.members[0];
         results[file][index] = result.map_err(|error| error.to_string()).and_then(|outcomes| group.outcomes(&outcomes, &files[file].assertions[index]));
     }
@@ -126,12 +126,9 @@ pub fn test(directory: &Path, rules: &Path, output: &Path, engine: bool, seconds
     let report =
         Report { project: directory.to_path_buf(), output: output.to_path_buf(), files, results, statuses, shown, seconds: start.elapsed().as_secs_f64() };
     std::fs::create_dir_all(output)?;
-    for (number, (item, file, _, status, _)) in report.tests().enumerate() {
+    for (number, (item, _, _, status, _)) in report.tests().enumerate() {
         if let Status::Failed(index) = status {
             let mut options = item.assertions[*index].options.clone();
-            if report.results[file][*index].iter().flatten().any(|outcome| outcome.engine == Engine::Run) {
-                options["engine"] = json!("run");
-            }
             if let Some(seconds) = seconds {
                 options["seconds"] = json!(seconds);
             }

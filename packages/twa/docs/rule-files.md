@@ -1,8 +1,8 @@
 # Rule files
 
 A rule file is a plain PHP class. It extends no class and uses no trait. `twa test` reads it with the Mago parser
-and starts no PHP. `php/` declares the classes of the rule language for the IDE and the static analysers: `World`,
-`Activity`, `Message`, `Update`, `Value`, `Expression` and `Run`. Nothing executes these classes.
+and starts no PHP. The runner knows the classes of the rule language by their names in the namespace `Temporal\Twa`:
+`World`, `Activity`, `Message`, `Update`, `Value`, `Expression` and `Run`. No package declares them.
 
 ### World
 
@@ -184,7 +184,7 @@ model, a standard check, or the rule that defines `<rule>Applies` or `<rule>Reac
   verdict and message, the trace when the check gives one, and the command that repeats the check, for example
   `Repeat the check: twa check --text 'tests/php' 'App\MoneyTransferWorkflow' 'target/rules/test-3' 'target/rules/test-3.json'`.
 - The runner writes the options of the failed assertion to `<output>/test-<n>.json`. `<n>` is the position of the test
-  in the report. When the run engine made the check, the options have `"engine": "run"`.
+  in the report.
 - In the JSON report, a failed test has `failure` with the same text.
 - An unknown activity, property or status gives an error of the test with the error text of `twa`.
 
@@ -196,7 +196,7 @@ model, a standard check, or the rule that defines `<rule>Applies` or `<rule>Reac
 twa test --text tests/php tests/php/rules target/rules
 ```
 
-Use `twa test [--text] [--run] [--seconds <n>] [--memory <total MB>] <project> <rule file or directory> <output>`.
+Use `twa test [--text] [--seconds <n>] [--memory <total MB>] <project> <rule file or directory> <output>`.
 A directory gives each file with a name that ends with `Test.php`, also in the subdirectories. Each public method of a
 class with a name that starts with `test` is one test.
 
@@ -208,7 +208,7 @@ class with a name that starts with `test` is one test.
 
 The runner reads only these constructs:
 
-- the calls of `World`, `Activity`, `Message`, `Update`, `Value`, `Expression` and `Run` of `php/src`. The runner makes
+- the calls of `World`, `Activity`, `Message`, `Update`, `Value`, `Expression` and `Run`. The runner makes
   the options of `twa check` from the calls of each assertion.
 - local variables, `$this->property` and its default value, PHP literals and arrays, `X::class`, `X::CONSTANT`,
   and the concatenation of constant texts and integers.
@@ -225,8 +225,8 @@ error, the runner checks each assertion of the group alone. Thus an error belong
 the checks are in the output directory. Up to eight threads run the model checker.
 
 An assertion passes when each of its checks has the verdict `holds`. The verdicts `vacuous`, `possible` and `undetermined`
-fail the assertion. The runner uses only the model engine and executes no code of the project. A world that the converter
-refuses gives the text of the refusal for each of its tests. `--run` permits the run engine for such a world.
+fail the assertion. The runner executes no code of the project. A world that the converter
+refuses gives the text of the refusal for each of its tests.
 
 The command below gives this JSON for one file. The time varies.
 
@@ -240,12 +240,12 @@ twa test tests/php tests/php/rules/ContinueAsNewRulesTest.php target/rules
         {
             "file": "tests/php/rules/ContinueAsNewRulesTest.php", "class": "App\\Rules\\ContinueAsNewRulesTest",
             "method": "testSomePageContinues", "line": 20, "passed": true,
-            "assertions": [{"class": "App\\ContinueAsNewWorkflow", "line": 22, "check": "testSomePageContinues", "verdict": "holds", "message": null, "engine": "model", "trace": []}]
+            "assertions": [{"class": "App\\ContinueAsNewWorkflow", "line": 22, "check": "testSomePageContinues", "verdict": "holds", "message": null, "trace": []}]
         },
         {
             "file": "tests/php/rules/ContinueAsNewRulesTest.php", "class": "App\\Rules\\ContinueAsNewRulesTest",
             "method": "testLastPageDoesNotContinue", "line": 25, "passed": true,
-            "assertions": [{"class": "App\\ContinueAsNewWorkflow", "line": 27, "check": "testLastPageDoesNotContinue", "verdict": "holds", "message": null, "engine": "model", "trace": []}]
+            "assertions": [{"class": "App\\ContinueAsNewWorkflow", "line": 27, "check": "testLastPageDoesNotContinue", "verdict": "holds", "message": null, "trace": []}]
         }
     ],
     "summary": {"tests": 2, "passed": 2, "failed": 0, "errors": 0, "seconds": 0.348091125}

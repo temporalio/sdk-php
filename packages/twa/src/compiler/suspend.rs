@@ -90,7 +90,7 @@ impl<'a> Compiler<'a> {
         if let Node::Method { owner, name, arguments } = &value.node {
             let kind = self.types.of(owner, &frame.environment)?;
             if let (Kind::Object, Some(class)) = (kind.kind, &kind.class) {
-                let method = self.project.method_at(&value.at, class, name)?;
+                let method = self.project.called_method(&value.at, &frame.environment.scope, class, name)?;
                 if !method.is_generator() {
                     return unsupported(&value.at, "yield from a method that is not a generator");
                 }

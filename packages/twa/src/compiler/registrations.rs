@@ -34,7 +34,7 @@ impl<'a> Compiler<'a> {
                 if self.types.of(name, &frame.environment)?.kind != Kind::String {
                     return unsupported(at, "registration of a handler with a name that the model does not know");
                 }
-                let known = self.project.text(name, &frame.environment.scope).ok();
+                let known = self.project.text(name, frame.environment.constant_scope(name)).ok();
                 if known.as_ref().is_some_and(|known| known.starts_with(RESERVED)) {
                     return unsupported(at, format_args!("registration of a handler with a name that starts with {RESERVED}"));
                 }

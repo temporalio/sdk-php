@@ -20,7 +20,7 @@ fn never_two() -> Value {
     settings(json!([1, 2]), json!({ "NeverTwo": { "never": { "equals": [{ "continuation": ["0"] }, { "value": 2 }] } } }))
 }
 
-fn witness(engine: &str) -> Value {
+fn witness() -> Value {
     json!([{
         "rule": "NeverTwo",
         "check": "NeverTwo",
@@ -43,7 +43,6 @@ fn witness(engine: &str) -> Value {
                 "commands": [{ "args": [2, 2], "at": ["workflows/ContinueAsNewWorkflow.php:24"], "command": "ContinueAsNew", "id": 2, "name": "ContinueAsNew" }]
             }
         ],
-        "engine": engine
     }])
 }
 
@@ -81,12 +80,12 @@ fn run_without_continue_as_new_has_no_continuation_argument() {
 
 #[test]
 fn violated_continuation_rule_of_the_model_has_a_witness() {
-    assert_eq!(serde_json::to_value(checked(CONTINUE, &never_two(), "model").unwrap()).unwrap(), witness("model"));
+    assert_eq!(serde_json::to_value(checked(CONTINUE, &never_two(), "model").unwrap()).unwrap(), witness());
 }
 
 #[test]
 fn violated_continuation_rule_of_the_run_engine_has_a_witness() {
-    assert_eq!(serde_json::to_value(checked(CONTINUE, &never_two(), "run").unwrap()).unwrap(), witness("run"));
+    assert_eq!(serde_json::to_value(checked(CONTINUE, &never_two(), "run").unwrap()).unwrap(), witness());
 }
 
 #[test]

@@ -8,7 +8,7 @@ pub fn function_reference(target: &Expr) -> Option<Function> {
         Node::String(name) if ACCEPTS_EACH_TYPE.contains(&name.to_ascii_lowercase().as_str()) => name,
         _ => return None,
     };
-    let Node::Closure(closure) = arrow(&target.at, 1, |arguments| applied(target, arguments).unwrap_or(Node::Null)) else { return None };
+    let Node::Closure(closure) = arrow(&target.at, "", 1, |arguments| applied(target, arguments).unwrap_or(Node::Null)) else { return None };
 
     Some(Function { name: name.clone(), ..Function::clone(&closure) })
 }

@@ -56,11 +56,8 @@ impl<'a> Compiler<'a> {
                 comparison(Operator::Identical, &self.normal_value(&arguments.first()?.value, frame)?, NULL)
             }
             Node::Binary(operator, left, right) if *operator != Operator::Coalesce => {
-                let (operator, value, other) = if is_constant(right) { (*operator, left, right) } else { (mirrored(*operator), right, left) };
-                if !is_constant(other) {
-                    return None;
-                }
-                comparison(operator, &self.normal_value(value, frame)?, &self.normal_value(other, frame)?)
+                let (operator, value, other) = if is_constant(left) { (mirrored(*operator), right, left) } else { (*operator, left, right) };
+                comparison(operator, &self.normal_value(value, frame)?, &self.known_operand(other, frame)?)
             }
             _ => Some(format!("KnownTruth({})", self.normal_value(condition, frame)?)),
         }
@@ -71,6 +68,8 @@ impl<'a> Compiler<'a> {
             Node::Binary(Operator::Coalesce, left, right) => return self.coalesced(left, right, frame),
             Node::Variable(_) | Node::Property { .. } => self.attempt(frame, &mut |compiler| compiler.quiet(expression, frame))?,
             node if getters::is_read(node) => self.attempt(frame, &mut |compiler| compiler.expression(expression, frame))?,
+            Node::Index { array, key: Some(key) } => self.known_element(array, key, frame)?,
+            Node::Function { name, fallback, arguments } if fallback.as_deref().unwrap_or(name) == "count" => self.known_count(arguments, frame)?,
             _ if is_constant(expression) => self.attempt(frame, &mut |compiler| compiler.expression(expression, frame))?,
             _ => return None,
         };

@@ -77,7 +77,7 @@ fn float_inputs() {
 fn text_parameter_does_not_accept_a_float() {
     assert_eq!(
         refusal("NullArgumentWorkflow", json!({ "arguments": [1.5] })).as_deref(),
-        Some("The type string does not accept the type float in NullArgumentWorkflow.php:15. To check this code, give the option \"engine\": \"run\".")
+        Some("The type string does not accept the type float in NullArgumentWorkflow.php:15.")
     );
 }
 
@@ -102,9 +102,7 @@ fn run_that_waits_for_an_empty_list_ends_with_open_operations() {
 fn loop_over_an_unknown_value() {
     assert_eq!(
         refusal("UnknownIterationWorkflow", json!({})).as_deref(),
-        Some(
-            "Unsupported call on a value that the model does not know in UnknownIterationWorkflow.php:19. To check this code, give the option \"engine\": \"run\"."
-        )
+        Some("Unsupported call on a value that the model does not know in UnknownIterationWorkflow.php:19.")
     );
 }
 
@@ -152,9 +150,7 @@ fn built_in_class_without_a_source() {
 #[test]
 fn built_in_class_with_the_workflow_as_an_argument() {
     let reason = |call: &str, class: &str, place: &str| {
-        format!(
-            "Unsupported argument of {call}() that is not data: the class {class} is a class of PHP that the model does not contain in {place}. To check this code, give the option \"engine\": \"run\"."
-        )
+        format!("Unsupported argument of {call}() that is not data: the class {class} is a class of PHP that the model does not contain in {place}.")
     };
 
     assert_eq!(refusal("ReflectedWorkflow", json!({})), Some(reason("new ReflectionClass", "ReflectionClass", "ReflectedWorkflow.php:16")));

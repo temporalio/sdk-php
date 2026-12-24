@@ -69,11 +69,17 @@ struct Lowering<'a> {
     yielded_keys: RefCell<HashMap<u32, Expr>>,
 }
 
-pub fn parse(path: &Path, project: &Path) -> Result<(Vec<Class>, Vec<String>)> {
+#[derive(Default)]
+pub struct Functions {
+    pub listed: Vec<String>,
+    pub conditional: Vec<String>,
+}
+
+pub fn parse(path: &Path, project: &Path) -> Result<(Vec<Class>, Functions)> {
     parse_text(read_file(path)?, path, project)
 }
 
-pub fn parse_text(content: Vec<u8>, path: &Path, project: &Path) -> Result<(Vec<Class>, Vec<String>)> {
+pub fn parse_text(content: Vec<u8>, path: &Path, project: &Path) -> Result<(Vec<Class>, Functions)> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let arena = LocalArena::new();
     let file = File::ephemeral(name.clone().into_bytes().into(), content.into());
@@ -111,7 +117,7 @@ pub fn parse_text(content: Vec<u8>, path: &Path, project: &Path) -> Result<(Vec<
         yielded_keys: RefCell::default(),
     };
     let mut classes = Vec::new();
-    let mut functions = Vec::new();
+    let mut functions = Functions::default();
     lowering.classes(program.statements.as_slice(), &mut classes, &mut functions);
     classes.extend(lowering.anonymous.take().into_iter().map(|(_, class)| class));
     if let Some(at) = lowering.nested.take() {

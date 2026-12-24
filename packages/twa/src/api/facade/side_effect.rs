@@ -18,10 +18,15 @@ pub const SIDE_EFFECT: Unit = Unit {
 };
 
 fn translate(compiler: &mut Compiler, call: &Call, _: &Type, frame: &Rc<Frame>) -> Result<String> {
-    let Some(callback) = call.first() else { return compiler.unknown_result(call.arguments, frame) };
+    let Some(callback) = call.first() else { return compiler.unknown_result(call, frame) };
+    evaluate_options(compiler, call, 1, frame)?;
     let value = value(compiler, callback, frame)?;
 
     record(compiler, &value, frame, call)
+}
+
+pub fn evaluate_options(compiler: &mut Compiler, call: &Call, position: usize, frame: &Rc<Frame>) -> Result<Vec<String>> {
+    compiler.in_options(true, |compiler| compiler.operands(&call.values(position), frame))
 }
 
 pub fn record(compiler: &mut Compiler, value: &str, frame: &Rc<Frame>, call: &Call) -> Result<String> {

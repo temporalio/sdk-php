@@ -1182,21 +1182,6 @@ fn event_type_that_is_absent_or_not_ascii() {
 }
 
 #[test]
-fn trace_with_a_signal_event_without_a_message_is_refused() {
-    let directory = twa::temp_directory("history-trace").unwrap();
-    std::fs::create_dir_all(&directory).unwrap();
-    let trace = directory.join("trace.json");
-    std::fs::write(&trace, r#"{"rule":"R","check":"R","passed":false,"verdict":"violated","message":null,"trace":[{"status":"running","events":[{"event":"lost","id":1},{"event":"signal"}],"commands":[]}],"engine":"run"}"#).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_twa")).arg("replay").arg(project()).arg(SIGNAL).arg(&trace).output().unwrap();
-    std::fs::remove_dir_all(&directory).unwrap();
-
-    assert_eq!(
-        (output.status.code(), String::from_utf8(output.stderr).unwrap()),
-        (Some(2), "The step 1 of the trace file has a signal event without the field message.\n".to_string())
-    );
-}
-
-#[test]
 fn replay_over_the_budget_stops_at_the_memory_limit() {
     use std::os::unix::fs::PermissionsExt;
 

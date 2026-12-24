@@ -5,7 +5,8 @@ use super::{CONTEXT, DEFERRED, HEADER, NEXUS_HANDLE, SCOPE, TIME_CLASSES, Types,
 use crate::api::{self};
 use crate::ast::Expr;
 use crate::error::Result;
-use crate::project::{attribute, is_php_data};
+use crate::php::is_php_data;
+use crate::project::attribute;
 
 const COMMANDS: [&str; 11] = [
     "Temporal\\Internal\\Workflow\\Proxy",

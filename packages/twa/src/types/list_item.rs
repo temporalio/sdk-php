@@ -8,7 +8,7 @@ impl Type {
         Self { mixes_data: true, ..Kind::Mixed.into() }
     }
 
-    pub(super) fn is_known_data(&self) -> bool {
+    pub fn is_known_data(&self) -> bool {
         match (self.kind, &self.element) {
             (Kind::Int | Kind::String | Kind::Bool | Kind::Null, _) => true,
             (Kind::Mixed, _) => self.mixes_data,

@@ -41,7 +41,7 @@ fn fake_checker(bin: &Path, script: &str) {
 }
 
 fn holds(name: &str) -> Value {
-    json!({"rule": name, "check": name, "passed": true, "verdict": "holds", "message": null, "engine": "model"})
+    json!({"rule": name, "check": name, "passed": true, "verdict": "holds", "message": null})
 }
 
 fn empty_world() -> Value {
@@ -57,7 +57,7 @@ fn open_after(messages: usize) -> Value {
 }
 
 fn stopped(name: &str, message: &str) -> Value {
-    json!({"rule": name, "check": name, "passed": false, "verdict": "undetermined", "message": message, "engine": "model"})
+    json!({"rule": name, "check": name, "passed": false, "verdict": "undetermined", "message": message})
 }
 
 fn forever(message: &str) -> Value {
@@ -119,7 +119,7 @@ fn audit_reports_the_whole_project() {
                     {
                         "rule": "StandardNoOpenOperationAtTheEnd", "check": "StandardNoOpenOperationAtTheEnd",
                         "passed": false, "verdict": "violated", "message": "A run finishes with an open operation.",
-                        "values": ["finished = true", "open operation = true"], "engine": "model"
+                        "values": ["finished = true", "open operation = true"]
                     },
                     holds("StandardNoPhpError"),
                     holds("StandardHandlersFinishAtTheEnd"),
@@ -129,7 +129,7 @@ fn audit_reports_the_whole_project() {
             },
             {
                 "class": "Example\\Refused", "file": "src/Refused.php", "findings": [], "outcomes": [],
-                "error": "Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18. To check this code, give the option \"engine\": \"run\"."
+                "error": "Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18."
             }
         ],
         "summary": {"classes": 3, "checked": 2, "refused": 1, "findings": 2, "violated": 1, "undetermined": 0}
@@ -143,11 +143,11 @@ fn audit_text_shows_each_class_with_the_checks_that_do_not_hold() {
         .args(["audit", "--text", "--seconds", RUN_LIMIT_FOR_A_LOADED_MAC, "tests/php/audit", "target/audit-text"])
         .output()
         .unwrap();
-    let expected = r#"Example\Clean   src/Clean.php   engine: model
+    let expected = r#"Example\Clean   src/Clean.php
   World: start()
   Not covered: nothing
   5 checks hold
-Example\Pending   src/Pending.php   engine: model
+Example\Pending   src/Pending.php
   World: start(); send returns 0 or 1 or fails
   Not covered: other int values
   finding: Workflow code uses time() (wall clock) in src/Pending.php:18.
@@ -158,12 +158,65 @@ Example\Pending   src/Pending.php   engine: model
          -> ExecuteActivity send() at src/Pending.php:24
          -> the workflow returns 1 at src/Pending.php:26
   5 checks hold
-Example\Refused   src/Refused.php   engine: model
-  refused: Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18. To check this code, give the option "engine": "run".
+Example\Refused   src/Refused.php
+  refused: Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18.
 
 3 classes: 2 checked, 1 refused, 2 findings, 1 violated, 0 undetermined
 "#;
     assert_eq!((output.status.code(), String::from_utf8(output.stdout).unwrap()), (Some(1), expected.to_string()));
+}
+
+fn text_of(project: &str, output: &str) -> String {
+    let output = Command::new(env!("CARGO_BIN_EXE_twa")).args(["audit", "--text", "--seconds", RUN_LIMIT_FOR_A_LOADED_MAC, project, output]).output().unwrap();
+
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn audit_text_groups_equal_claims_and_names_a_function_in_an_if_statement() {
+    let class = |name: &str, claims: &str, assumptions: &[(u32, &str, &str)]| {
+        let assumptions: String = assumptions
+            .iter()
+            .map(|(line, function, source)| {
+                format!(
+                    "  assumption: The function {function}() in {name}.php:{line} {source}. The model takes its result as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error.\n"
+                )
+            })
+            .collect();
+        format!(
+            "Example\\Claims\\{name}   src/{name}.php\n  World: start()\n  Not covered: nothing\n  undetermined  StandardNoPhpError: No run raises a PHP error that the model knows. The check holds if {claims}.\n  4 checks hold\n{assumptions}"
+        )
+    };
+    let conditional = "has its source in an if statement, and the tool does not read it";
+    let expected = [
+        class("Orders", "the call of config() in Orders.php:16 raises no PHP error", &[(16, "config", conditional)]),
+        class(
+            "Payments",
+            "the call of config() in Payments.php:16 raises no PHP error and the call of config() in Payments.php:17 raises no PHP error",
+            &[(16, "config", conditional), (17, "config", conditional)],
+        ),
+        class("Prices", "the call of rate() in Prices.php:16 raises no PHP error", &[(16, "rate", "has no source in the project")]),
+        "\n2 checks StandardNoPhpError hold if the call of config() raises no PHP error.\n".into(),
+        "3 classes: 3 checked, 0 refused, 0 findings, 0 violated, 3 undetermined\n".into(),
+    ];
+
+    assert_eq!(text_of("tests/php/audit/claims", "target/audit-claims-text"), expected.concat());
+}
+
+#[test]
+fn audit_text_names_the_signal_that_the_world_does_not_hold() {
+    let expected = r#"Example\Absent\OpenOrder   src/OpenOrder.php
+  World: start(); signal pay()
+  Not covered: the signal submitCustomer
+  undetermined  StandardCanFinish: No run of the workflow finishes in the world of the audit with maxMessages = 8. The world does not hold the signal submitCustomer.
+      Within the bounds of this run, this part of the rule never becomes true: "finished"
+  undetermined  StandardFinishes: A run is still open after the bound maxMessages = 1 stopped the messages. The world does not hold the signal submitCustomer.
+  4 checks hold
+
+1 classes: 1 checked, 0 refused, 0 findings, 0 violated, 2 undetermined
+"#;
+
+    assert_eq!(text_of("tests/php/audit/absent", "target/audit-absent-text"), expected);
 }
 
 #[test]
@@ -172,7 +225,7 @@ fn audit_text_shows_each_assumption_of_a_class_one_time() {
         .args(["audit", "--text", "--seconds", RUN_LIMIT_FOR_A_LOADED_MAC, "tests/php/audit/found", "target/audit-assumption-text"])
         .output()
         .unwrap();
-    let expected = r#"Example\Found\Clock   src/Clock.php   engine: model
+    let expected = r#"Example\Found\Clock   src/Clock.php
   World: start()
   Not covered: nothing
   finding: Workflow code uses time() (wall clock) in src/Clock.php:11.
@@ -221,7 +274,7 @@ fn world_outcomes(class: &str) -> Value {
 fn workflow_that_ends_only_on_a_signal_gets_the_signal_in_the_audit() {
     let expected = json!([
         holds("StandardCanFinish"),
-        open_after(1),
+        holds("StandardFinishes"),
         holds("StandardNoOpenOperationAtTheEnd"),
         holds("StandardNoPhpError"),
         holds("StandardHandlersFinishAtTheEnd"),
@@ -292,7 +345,7 @@ fn exit_code_for_refused_audit() {
     let expected = json!({
         "classes": [{
             "class": "Example\\Refused", "file": "src/Refused.php", "findings": [], "outcomes": [],
-            "error": "Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18. To check this code, give the option \"engine\": \"run\"."
+            "error": "Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18."
         }],
         "summary": {"classes": 1, "checked": 0, "refused": 1, "findings": 0, "violated": 0, "undetermined": 0}
     });
@@ -320,7 +373,7 @@ fn exit_code_for_undetermined_audit() {
 
 #[test]
 fn class_that_does_not_finish_goes_back_to_one_event_in_a_batch() {
-    let expected = r#"Example\Pair\Pair   src/Pair.php   engine: model
+    let expected = r#"Example\Pair\Pair   src/Pair.php
   World: start(1) or start(0); left returns null or fails; right returns null or fails
   Not covered: other int values, a cancellation request for the checks other than StandardFinishesAfterCancel, StandardCleanupRunsAfterCancel and StandardStarts_<name>, a failure of an operation in a run with a cancellation request
   violated      StandardNoPhpError: PHP raises an error in the workflow code.
@@ -340,7 +393,7 @@ fn class_that_does_not_finish_goes_back_to_one_event_in_a_batch() {
 
 #[test]
 fn violation_of_two_events_stays_in_the_smaller_world() {
-    let expected = r#"Example\Pair\Pair   src/Pair.php   engine: model
+    let expected = r#"Example\Pair\Pair   src/Pair.php
   World: start(1); left returns null or fails; right returns null or fails
   Not covered: each array with an element, enum case and int value that the tool dropped at the limit, other int values, a cancellation request
   undetermined  StandardFinishes: The check stopped at the memory limit of 1024 MB. Give the option maxOperations or a smaller world. The class handles a cancellation. Run check with the option cancellable.
@@ -458,7 +511,7 @@ fn larger_bound_finds_a_violation_after_eight_operations() {
                     {
                         "rule": "StandardNoOpenOperationAtTheEnd", "check": "StandardNoOpenOperationAtTheEnd",
                         "passed": false, "verdict": "violated", "message": "A run finishes with an open operation.",
-                        "values": ["finished = true", "open operation = true"], "engine": "model"
+                        "values": ["finished = true", "open operation = true"]
                     },
                     holds("StandardNoPhpError"),
                     holds("StandardHandlersFinishAtTheEnd"),
@@ -485,14 +538,14 @@ fn larger_bound_finds_a_php_error_after_eight_operations() {
                     holds("StandardCanFinish"),
                     {
                         "rule": "StandardFinishes", "check": "StandardFinishes", "passed": false, "verdict": "violated",
-                        "message": "A run of the workflow does not finish when each signal and update of the world arrives.", "engine": "model",
+                        "message": "A run of the workflow does not finish when each signal and update of the world arrives.",
                         "loop": 10
                     },
                     holds("StandardNoOpenOperationAtTheEnd"),
                     {
                         "rule": "StandardNoPhpError", "check": "StandardNoPhpError", "passed": false, "verdict": "violated",
                         "message": "PHP raises an error in the workflow code.",
-                        "values": ["status = stuck", "PHP error = UnhandledMatchError: Unhandled match case 10 at src/Late.php:27"], "engine": "model"
+                        "values": ["status = stuck", "PHP error = UnhandledMatchError: Unhandled match case 10 at src/Late.php:27"]
                     },
                     holds("StandardHandlersFinishAtTheEnd"),
                     holds("StandardStarts_flag"),
@@ -527,7 +580,7 @@ fn class_that_never_ends_stays_undetermined_at_the_last_bound() {
                     {
                         "rule": "StandardCanFinish", "check": "StandardCanFinish", "passed": false, "verdict": "undetermined",
                         "message": format!("No run of the workflow finishes before the bound maxOperations = {bound} stopped a run. The run repeats timer in Endless.php:18 and can go on with no end. Give a world that ends the loop with the option signals, updates, failures or cancellable."),
-                        "unreached": "finished", "engine": "model"
+                        "unreached": "finished"
                     },
                     cut("StandardFinishes"),
                     cut("StandardNoOpenOperationAtTheEnd"),
@@ -807,11 +860,11 @@ fn constant_cycle_refuses_its_class() {
         "classes": [
             {
                 "class": "Example\\Constants\\ClassCycle", "file": "src/ClassCycle.php", "findings": [], "outcomes": [],
-                "error": "The constant Example\\Constants\\ClassCycle::A refers to itself in ClassCycle.php:14. To check this code, give the option \"engine\": \"run\"."
+                "error": "The constant Example\\Constants\\ClassCycle::A refers to itself in ClassCycle.php:14."
             },
             {
                 "class": "Example\\Constants\\GlobalCycle", "file": "src/GlobalCycle.php", "findings": [], "outcomes": [],
-                "error": "Unsupported constant that refers to itself in GlobalCycle.php:19. To check this code, give the option \"engine\": \"run\"."
+                "error": "Unsupported constant that refers to itself in GlobalCycle.php:19."
             }
         ],
         "summary": {"classes": 2, "checked": 0, "refused": 2, "findings": 0, "violated": 0, "undetermined": 0}
@@ -1160,7 +1213,7 @@ fn trace_of_a_compared_start_constant_shows_the_argument_values() {
                     "commands": [{"args": [], "at": ["src/Compared.php:28"], "command": "ExecuteActivity", "id": 3, "name": "alarm", "wait": false}]
                 }
             ]),
-            "Example\\Types\\Compared   engine: model\n  violated      NoAlarm: The rule NoAlarm is violated.\n      In the last state of the trace: started(alarm) = true\n      1. start(42, \"plan\")\n         -> ExecuteActivity level() at src/Compared.php:19\n      2. the result 0 of level\n         -> ExecuteActivity status() at src/Compared.php:23\n      3. the result \"status\" of status\n         -> ExecuteActivity alarm() at src/Compared.php:28\n\n1 checks: 0 hold, 1 violated, 0 undetermined, 0 vacuous, 0 errors".to_string()
+            "Example\\Types\\Compared\n  violated      NoAlarm: The rule NoAlarm is violated.\n      In the last state of the trace: started(alarm) = true\n      1. start(42, \"plan\")\n         -> ExecuteActivity level() at src/Compared.php:19\n      2. the result 0 of level\n         -> ExecuteActivity status() at src/Compared.php:23\n      3. the result \"status\" of status\n         -> ExecuteActivity alarm() at src/Compared.php:28\n\n1 checks: 0 hold, 1 violated, 0 undetermined, 0 vacuous, 0 errors".to_string()
         )
     );
 }
@@ -1249,7 +1302,7 @@ fn start_check_on_an_enum_with_more_than_four_cases_is_not_violated() {
     expected.as_array_mut().unwrap().push(json!({
         "rule": "StandardStarts_raise", "check": "StandardStarts_raise", "passed": false, "verdict": "undetermined",
         "message": "No run starts raise in the world of the audit. The world does not hold each case of Example\\Inputs\\Level between its first and its last case.",
-        "unreached": {"started": "raise"}, "engine": "model"
+        "unreached": {"started": "raise"}
     }));
 
     assert_eq!(outcomes, expected);
@@ -1299,7 +1352,7 @@ fn added_alternatives_that_pass_the_limit_are_dropped() {
     expected.as_array_mut().unwrap().push(json!({
         "rule": "StandardStarts_cancel", "check": "StandardStarts_cancel", "passed": false, "verdict": "undetermined",
         "message": "No run starts cancel in the world of the audit. The world does not hold each array with an element, enum case and int value that the tool dropped at the limit.",
-        "unreached": {"started": "cancel"}, "engine": "model"
+        "unreached": {"started": "cancel"}
     }));
 
     assert_eq!(found["outcomes"], expected);
@@ -1326,7 +1379,7 @@ fn start_check_on_an_array_start_argument_with_one_value_is_not_violated() {
     expected.as_array_mut().unwrap().push(json!({
         "rule": "StandardStarts_expedite", "check": "StandardStarts_expedite", "passed": false, "verdict": "undetermined",
         "message": "No run starts expedite in the world of the audit. The world does not hold other elements of an array input.",
-        "unreached": {"started": "expedite"}, "engine": "model"
+        "unreached": {"started": "expedite"}
     }));
 
     assert_eq!(outcomes, expected);
@@ -1339,7 +1392,7 @@ fn start_check_on_a_variadic_start_argument_is_not_violated() {
     expected.as_array_mut().unwrap().push(json!({
         "rule": "StandardStarts_expedite", "check": "StandardStarts_expedite", "passed": false, "verdict": "undetermined",
         "message": "No run starts expedite in the world of the audit. The world does not hold other elements of an array input.",
-        "unreached": {"started": "expedite"}, "engine": "model"
+        "unreached": {"started": "expedite"}
     }));
 
     assert_eq!(outcomes, expected);
@@ -1358,7 +1411,7 @@ fn start_check_of_a_class_without_a_cut_input_stays_violated() {
     let mut expected = standard_holds(&["wait"]);
     expected.as_array_mut().unwrap().push(json!({
         "rule": "StandardStarts_wake", "check": "StandardStarts_wake", "passed": false, "verdict": "violated",
-        "message": "No run starts wake.", "unreached": {"started": "wake"}, "engine": "model"
+        "message": "No run starts wake.", "unreached": {"started": "wake"}
     }));
 
     assert_eq!(outcomes, expected);
@@ -1379,7 +1432,6 @@ fn audit_finds_a_php_error_after_a_check_of_a_variadic_parameter() {
                         "rule": "StandardNoPhpError", "check": "StandardNoPhpError", "passed": false, "verdict": "violated",
                         "message": "PHP raises an error in the workflow code.",
                         "values": ["status = failed", "PHP error = TypeError: Cannot assign string to property Example\\Variadic\\Gate::$count of type int at src/Gate.php:19"],
-                        "engine": "model"
                     },
                     holds("StandardHandlersFinishAtTheEnd")
                 ],
@@ -1474,11 +1526,11 @@ fn messages_report(class: &str) -> Value {
 }
 
 fn cannot_finish(verdict: &str, message: &str) -> Value {
-    json!({"rule": "StandardCanFinish", "check": "StandardCanFinish", "passed": false, "verdict": verdict, "message": message, "unreached": "finished", "engine": "model"})
+    json!({"rule": "StandardCanFinish", "check": "StandardCanFinish", "passed": false, "verdict": verdict, "message": message, "unreached": "finished"})
 }
 
 fn stays_open(verdict: &str, message: &str) -> Value {
-    json!({"rule": "StandardFinishes", "check": "StandardFinishes", "passed": false, "verdict": verdict, "message": message, "loop": 0, "engine": "model"})
+    json!({"rule": "StandardFinishes", "check": "StandardFinishes", "passed": false, "verdict": verdict, "message": message, "loop": 0})
 }
 
 fn messages_outcomes(can_finish: Value, finishes: Value, php_error: Value) -> Value {
@@ -1525,7 +1577,7 @@ fn php_error_stays_a_violation_when_the_world_does_not_hold_a_signal() {
     let can_finish = cannot_finish("undetermined", CANNOT_FINISH_WITHOUT_DELIVER);
     let php_error = json!({
         "rule": "StandardNoPhpError", "check": "StandardNoPhpError", "passed": false, "verdict": "violated", "message": "PHP raises an error in the workflow code.",
-        "values": ["status = stuck", "PHP error = Error: broken at src/Broken.php:20"], "engine": "model"
+        "values": ["status = stuck", "PHP error = Error: broken at src/Broken.php:20"]
     });
 
     let mut expected = messages_outcomes(can_finish, stays_open("violated", STAYS_OPEN), php_error);
@@ -1565,7 +1617,7 @@ fn dynamic_signal_gets_the_compared_names_and_another_name() {
         (&report["world"]["signals"], &report["outcomes"]),
         (
             &json!({ "close": [[true], [false]], "other": [[true], [false]] }),
-            &messages_outcomes(holds("StandardCanFinish"), open_after(2), holds("StandardNoPhpError"))
+            &messages_outcomes(holds("StandardCanFinish"), holds("StandardFinishes"), holds("StandardNoPhpError"))
         )
     );
 }

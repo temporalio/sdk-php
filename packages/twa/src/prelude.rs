@@ -1,6 +1,6 @@
 use crate::ast::{Argument, Arm, At, Cast, Expr, Function, Item, Kind, Node, Operator, Parameter, Shape, Statement};
 use crate::function_reference::function_reference;
-use crate::project::is_built_in_function;
+use crate::php::facts;
 use crate::types::WORKFLOW;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -9,7 +9,7 @@ mod removed;
 
 pub const PRELUDE: &str = "Twa\\Prelude";
 pub const PRELUDE_FILE: &str = "Prelude.php";
-pub const NAMED: &str = "::class";
+pub const CALLABLE: &str = "callable";
 pub const SOURCE: &str = include_str!("../runtime/Prelude.php");
 
 const YIELDED: &str = "yielded";
@@ -46,9 +46,9 @@ pub fn rewritten(node: Node, at: &At) -> Node {
         ("boolval", [value]) => Some(Node::Cast(Cast::Bool, Box::new((*value).clone()))),
         ("floatval" | "doubleval", [value]) => Some(Node::Cast(Cast::Float, Box::new((*value).clone()))),
         ("end" | "reset", [array]) => Some(prelude(&function, vec![(*array).clone()])),
-        ("call_user_func", [callback, rest @ ..]) => applied(callback, rest.iter().copied().cloned().map(positional).collect()),
+        ("call_user_func", [callback, rest @ ..]) => called(callback, rest.iter().copied().cloned().map(positional).collect()),
         ("call_user_func_array", [callback, Expr { node: Node::Array(items), .. }]) if items.iter().flatten().all(|item| item.key.is_none()) => {
-            applied(callback, items.iter().flatten().map(|item| positional(item.value.clone())).collect())
+            called(callback, items.iter().flatten().map(|item| positional(item.value.clone())).collect())
         }
         ("array_splice", [array, rest @ ..]) if values.iter().all(|value| crate::parser::is_repeatable(value)) => Some(removed::by_splice(array, rest, at)),
         ("preg_match" | "preg_match_all", [pattern, subject, matches]) => {
@@ -112,7 +112,7 @@ pub fn statement(expression: Expr) -> Kind {
     }
 }
 
-pub fn arrow(at: &At, arity: usize, body: impl FnOnce(Vec<Argument>) -> Node) -> Node {
+pub fn arrow(at: &At, name: &str, arity: usize, body: impl FnOnce(Vec<Argument>) -> Node) -> Node {
     let names: Vec<String> = (0..arity).map(|index| format!("argument_{index}")).collect();
     let parameters = names.iter().map(|name| Parameter {
         at: at.clone(),
@@ -129,7 +129,8 @@ pub fn arrow(at: &At, arity: usize, body: impl FnOnce(Vec<Argument>) -> Node) ->
     Node::Closure(Rc::new(Function {
         at: at.clone(),
         shape: Shape::Arrow,
-        name: String::new(),
+        name: name.into(),
+        scope: String::new(),
         attributes: vec![],
         parameters: parameters.collect(),
         uses: vec![],
@@ -266,17 +267,28 @@ pub fn from_callable(callback: &Expr) -> Option<Node> {
 }
 
 fn callable(callback: &Expr, arity: usize) -> Option<Expr> {
-    if let Some(target) = referenced(callback) {
-        return callable(target, arity);
-    }
+    let (callback, name) = match referenced(callback) {
+        Some(target) => (target, ""),
+        None => (callback, CALLABLE),
+    };
     match &callback.node {
         Node::Closure(_) | Node::MethodReference { .. } | Node::Variable(_) | Node::Property { .. } => Some(callback.clone()),
         _ => {
             applied(callback, vec![])?;
-            let node = arrow(&callback.at, arity, |arguments| applied(callback, arguments).unwrap_or(Node::Null));
+            let node = arrow(&callback.at, name, arity, |arguments| applied(callback, arguments).unwrap_or(Node::Null));
             Some(Expr { at: callback.at.clone(), node })
         }
     }
+}
+
+fn invoked(callback: &Expr, values: Vec<Expr>) -> Option<Node> {
+    let mut callee = callable(callback, values.len())?;
+    for (position, value) in values.iter().enumerate() {
+        let given = Expr { at: value.at.clone(), node: Node::Array(vec![Some(Item { key: None, value: value.clone() })]) };
+        callee = with_elements(callee, &given, &[position]);
+    }
+
+    Some(Node::Invoke { callee: Box::new(callee), arguments: values.into_iter().map(positional).collect() })
 }
 
 fn with_elements(callback: Expr, array: &Expr, positions: &[usize]) -> Expr {
@@ -292,6 +304,23 @@ fn with_elements(callback: Expr, array: &Expr, positions: &[usize]) -> Expr {
     Expr { at: callback.at, node: Node::Closure(Rc::new(function)) }
 }
 
+pub fn called(callback: &Expr, arguments: Vec<Argument>) -> Option<Node> {
+    if !names_a_method(callback) {
+        return applied(callback, arguments);
+    }
+    let is_plain = arguments.iter().all(|argument| argument.name.is_none() && !matches!(argument.value.node, Node::Unpack(_)));
+
+    invoked(callback, arguments.into_iter().map(|argument| argument.value).collect()).filter(|_| is_plain)
+}
+
+fn names_a_method(callback: &Expr) -> bool {
+    match &callback.node {
+        Node::String(name) => name.contains("::"),
+        Node::Array(items) => matches!(items.first(), Some(Some(Item { value, .. })) if class_name(value).is_some()),
+        _ => false,
+    }
+}
+
 pub fn applied(callback: &Expr, arguments: Vec<Argument>) -> Option<Node> {
     if let Some(target) = referenced(callback) {
         return applied(target, arguments);
@@ -305,11 +334,7 @@ pub fn applied(callback: &Expr, arguments: Vec<Argument>) -> Option<Node> {
         Node::Array(items) => match &items[..] {
             [Some(Item { key: None, value: owner }), Some(Item { key: None, value: Expr { node: Node::String(method), .. } })] if !method.contains("::") => {
                 match &owner.node {
-                    Node::ClassConstant { .. } | Node::String(_) => {
-                        let class = class_name(owner)?;
-                        let class = if class == "self" || class == "parent" { format!("{class}{NAMED}") } else { class };
-                        Some(Node::StaticMethod { class, name: method.clone(), arguments })
-                    }
+                    Node::ClassConstant { .. } | Node::String(_) => Some(Node::StaticMethod { class: class_name(owner)?, name: method.clone(), arguments }),
                     Node::Variable(_) | Node::Property { .. } => Some(Node::Method { owner: Box::new(owner.clone()), name: method.clone(), arguments }),
                     _ => None,
                 }
@@ -342,7 +367,7 @@ pub fn reference(at: &At, target: Expr) -> Node {
     if let Some(function) = function_reference(&target) {
         return Node::Closure(Rc::new(Function { reference: Some(Box::new(target)), ..function }));
     }
-    let node = arrow(at, 1, |mut arguments| {
+    let node = arrow(at, "", 1, |mut arguments| {
         let given = arguments.remove(0).value;
         let unpacked = Expr { at: at.clone(), node: Node::Unpack(Box::new(given)) };
         applied(&target, vec![positional(unpacked)]).unwrap_or(Node::Null)
@@ -413,7 +438,7 @@ pub fn callbacks(method: &str, mut arguments: Vec<Argument>) -> Vec<Argument> {
     };
     for argument in &mut arguments {
         let is_name = match &argument.value.node {
-            Node::String(name) => name.contains("::") || is_built_in_function(name),
+            Node::String(name) => name.contains("::") || facts(name).is_known(),
             Node::Array(_) => true,
             _ => referenced(&argument.value).is_some(),
         };

@@ -11,7 +11,7 @@ pub const NEW_NEXUS_SERVICE_STUB: Unit = Unit {
             Ok(Type { class: call.class(types, environment)?, options: call.options(types, 1, environment)?, ..Kind::Nexus.into() })
         },
     },
-    translate: |compiler, call, _, frame| compiler.unknown_result(call.arguments, frame),
+    translate: |compiler, call, _, frame| compiler.unknown_result(call, frame),
 };
 
 pub const NEW_UNTYPED_NEXUS_SERVICE_STUB: Unit = Unit {
@@ -22,7 +22,7 @@ pub const NEW_UNTYPED_NEXUS_SERVICE_STUB: Unit = Unit {
         needs_yield: false,
         result: |types, call, environment| Ok(Type { options: call.options(types, 0, environment)?, ..Kind::Nexus.into() }),
     },
-    translate: |compiler, call, _, frame| compiler.unknown_result(call.arguments, frame),
+    translate: |compiler, call, _, frame| compiler.unknown_result(call, frame),
 };
 
 pub const EXECUTE_NEXUS_OPERATION: Unit = Unit {

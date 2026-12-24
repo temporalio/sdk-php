@@ -69,7 +69,7 @@ The check also examines workflows that the converter refuses.
 | `input or output` | Files, directories, streams, file metadata, file hashes, temporary files, database connections and writes to standard streams |
 | `network` | cURL, sockets, DNS, host lookup, HTTP headers and mail |
 | `output` | `echo`, `print`, `printf`, `vprintf`, `print_r` and `var_export` with a missing or false second argument, `var_dump`, `error_log` |
-| `shared state` | `gc_collect_cycles`, `gc_enable`, `gc_disable`, a write to a static property, including a write through a local reference, a function that changes its first argument, array destructuring and `unset` on an element, a `static` variable, a `global` statement, `$GLOBALS`, `ini_set`, `date_default_timezone_set` |
+| `shared state` | `gc_collect_cycles`, `gc_enable`, `gc_disable`, a write to a static property, including a write through a local reference, a PHP function that changes this argument, for example `sort()` or `preg_match()`, array destructuring and `unset` on an element, a `static` variable, a `global` statement, `$GLOBALS`, `ini_set`, `date_default_timezone_set` |
 | `object identity` | `spl_object_id`, `spl_object_hash` |
 | `dropped promise` | A call of an activity stub or a child workflow stub, `Workflow::await()`, `awaitWithTimeout()`, `timer()`, `executeActivity()` and `executeChildWorkflow()` whose promise no code reads |
 
@@ -174,8 +174,9 @@ A name-based UUID, a seeded engine and a hash of data already in memory do not r
   It checks other argument expressions, for example `time()` in `Workflow::sideEffect($this->build(time()))`.
 - The check follows constant string and array callables and first-class callables when code calls them.
   It reports a first-class function at its definition, for example `time(...)`. It skips unused first-class callables.
-  It also follows callbacks in `call_user_func`, `call_user_func_array`, `array_map`, `array_filter`, `array_reduce`,
-  `usort`, `uasort`, `uksort`, `array_walk`, `array_walk_recursive` and `iterator_apply`.
+  It also follows the callbacks of the PHP functions that run the callback before they return, for example
+  `array_map`, `usort`, `preg_replace_callback` and `call_user_func`. It does not follow the callback of
+  `register_shutdown_function` or `set_error_handler`, which runs later.
 - The function names follow the namespace rules of PHP. A function of the project with the same short name, for example
   `App\time()`, is not the built-in function. The check knows the functions in the files of the examined classes and in
   the `files` of the `autoload` and `autoload-dev` sections of `composer.json`.

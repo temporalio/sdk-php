@@ -27,21 +27,11 @@ fn check_same_verdict(class: &str, settings: Value, verdict: Verdict) {
 }
 
 fn check_refused_sort(class: &str, line: u32) {
-    assert_eq!(
-        refusal(class),
-        format!(
-            "Unsupported callback of usort() that can have an effect or throw an exception in {class}.php:{line}. To check this code, give the option \"engine\": \"run\"."
-        )
-    );
+    assert_eq!(refusal(class), format!("Unsupported callback of usort() that can have an effect or throw an exception in {class}.php:{line}."));
 }
 
 fn check_refused_generator(class: &str, line: u32) {
-    assert_eq!(
-        refusal(class),
-        format!(
-            "Unsupported generator that the workflow can use more than one time in {class}.php:{line}. To check this code, give the option \"engine\": \"run\"."
-        )
-    );
+    assert_eq!(refusal(class), format!("Unsupported generator that the workflow can use more than one time in {class}.php:{line}."));
 }
 
 #[test]
@@ -128,10 +118,7 @@ fn match_true_with_an_unknown_value_has_its_own_answer() {
 
 #[test]
 fn switch_true_with_an_int_is_refused() {
-    assert_eq!(
-        refusal("LooseSwitchWorkflow"),
-        "Unsupported loose comparison in LooseSwitchWorkflow.php:19. To check this code, give the option \"engine\": \"run\"."
-    );
+    assert_eq!(refusal("LooseSwitchWorkflow"), "Unsupported loose comparison in LooseSwitchWorkflow.php:19.");
 }
 
 #[test]
@@ -165,8 +152,37 @@ fn callable_with_self_in_an_object_keeps_the_class_of_the_object() {
 }
 
 #[test]
+fn private_static_method_of_another_class_is_refused() {
+    assert_eq!(
+        refusal("PrivateStaticMethodWorkflow"),
+        "Unsupported use of the private method App\\Semantics\\FastCounter::step() in the class App\\Semantics\\Counter in PrivateStaticMethodWorkflow.php:14."
+    );
+}
+
+#[test]
+fn private_constant_of_another_class_is_refused() {
+    assert_eq!(
+        refusal("HiddenConstantWorkflow"),
+        "Unsupported use of the private constant App\\Semantics\\WideGate::WIDTH in the class App\\Semantics\\Gate in HiddenConstantWorkflow.php:16."
+    );
+}
+
+#[test]
+fn private_property_of_a_parent_is_refused() {
+    assert_eq!(
+        refusal("PrivatePropertyWorkflow"),
+        "Unsupported use of the private property App\\Semantics\\Purse::$coins in the class App\\Semantics\\LeatherPurse in PrivatePropertyWorkflow.php:19."
+    );
+}
+
+#[test]
 fn generator_that_two_yields_use_is_refused() {
     check_refused_generator("TwiceYieldedGeneratorWorkflow", 17);
+}
+
+#[test]
+fn generator_in_a_branch_and_after_it_is_refused() {
+    check_refused_generator("GeneratorAfterBranchWorkflow", 17);
 }
 
 #[test]
@@ -176,7 +192,7 @@ fn generator_that_a_loop_uses_is_refused() {
 
 #[test]
 fn generator_that_a_closure_uses_is_refused() {
-    check_refused_generator("CapturedGeneratorWorkflow", 17);
+    check_refused_generator("CapturedGeneratorWorkflow", 19);
 }
 
 #[test]

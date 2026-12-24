@@ -73,10 +73,12 @@ impl<'a> Compiler<'a> {
     }
 
     pub(crate) fn execute_activity(&mut self, arguments: &[Argument], options: StubOptions, kind: &Type, frame: &Rc<Frame>, at: &At) -> Result<String> {
-        let name = self.name_argument(arguments, "name", frame, at)?;
+        let name = self.operation_name(arguments, "name", frame, at)?;
         let payload = self.array_payload(argument(arguments, 1, "args"), frame)?;
+        let payload = self.then_evaluate_options(payload, arguments, frame, at)?;
+        let payload = self.kept_payload(&name, payload, frame, at)?;
 
-        self.start_activity(&name, payload, options, kind, frame, at)
+        self.for_each_name(&name, frame, at, &mut |compiler, name| compiler.start_activity(name, payload.clone(), options.clone(), kind, frame, at))
     }
 
     pub(crate) fn record_results(&mut self, name: &str, kind: &Type, at: &At) -> Result<()> {

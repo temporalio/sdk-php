@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::rc::Rc;
 
 impl<'a> Compiler<'a> {
-    pub(crate) fn interval(&mut self, expression: &Expr, frame: &Rc<Frame>) -> Result<Vec<(&'static str, String)>> {
+    pub(crate) fn interval(&mut self, expression: &Expr, frame: &Rc<Frame>) -> Result<[String; 2]> {
         let kind = self.types.of(expression, &frame.environment)?;
         let constant = match &expression.node {
             Node::StaticProperty { class, name } if !kind.is_opaque() => match self.types.static_property(&expression.at, class, name, &frame.environment)? {
@@ -28,11 +28,14 @@ impl<'a> Compiler<'a> {
                 self.assume_safe("the duration of the timer", assumption, "the timer", &expression.at);
                 (self.opaque(&[expression], frame)?, OPAQUE.into())
             }
-            None if kind.kind == Kind::Int => (self.expression(expression, frame)?, "0".into()),
+            None if kind.kind == Kind::Int => {
+                let value = self.expression(expression, frame)?;
+                (if kind.nullable { format!("(IF {value} = Null THEN 0 ELSE {value})") } else { value }, "0".into())
+            }
             None => return unsupported(&expression.at, "interval"),
         };
 
-        Ok(vec![("seconds", seconds), ("milliseconds", milliseconds)])
+        Ok([seconds, milliseconds])
     }
 }
 

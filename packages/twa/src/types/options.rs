@@ -17,7 +17,7 @@ impl<'a> Types<'a> {
         if !name.starts_with("with") {
             return Ok(false);
         }
-        if class.starts_with("Temporal\\") && class.ends_with("Options") {
+        if is_options_class(class) {
             return Ok(true);
         }
         if self.project.find(class)?.is_none() || self.project.method(class, name)?.is_some() {
@@ -60,7 +60,7 @@ impl<'a> Types<'a> {
     }
 
     fn helper_options(&self, class: &str, name: &str, arguments: &[Argument], call: &Expr, environment: &Rc<Environment>) -> Result<StubOptions> {
-        let Some(method) = self.project.method(&self.static_class(class, environment)?, name)? else {
+        let Some(method) = self.resolved_method(class, name, environment)? else {
             return Err(Error::at(&call.at, "The options are not constant"));
         };
         let Some(returned) = single_return(&method) else {
@@ -103,7 +103,7 @@ impl<'a> Types<'a> {
         arguments: &[Argument],
         environment: &Rc<Environment>,
     ) -> Result<Option<(Rc<Function>, Rc<Environment>)>> {
-        let Some(method) = self.project.method(&self.static_class(class, environment)?, name)? else {
+        let Some(method) = self.resolved_method(class, name, environment)? else {
             return Ok(None);
         };
         let called = self.call(&self.late_class(class, &method, environment)?, &method, arguments, environment)?;
@@ -112,7 +112,8 @@ impl<'a> Types<'a> {
     }
 
     fn set_option(&self, mut options: StubOptions, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<StubOptions> {
-        let text = || match arguments.first().and_then(|value| self.project.text(constant(&value.value, &environment.function), &environment.class).ok()) {
+        let given = arguments.first().map(|value| constant(&value.value, &environment.function));
+        let text = || match given.and_then(|value| self.project.text(value, environment.constant_scope(value)).ok()) {
             Some(text) if text.is_empty() => OperationId::Generated,
             Some(text) => OperationId::Explicit(text),
             None => OperationId::Unknown,
@@ -124,7 +125,7 @@ impl<'a> Types<'a> {
             _ => {}
         }
         if matches!(name, "withCancellationType" | "withChildWorkflowCancellationType") {
-            let value = arguments.first().map(|argument| self.project.evaluate(&argument.value, &environment.scope)).transpose()?;
+            let value = arguments.first().map(|argument| self.project.evaluate(&argument.value, environment.constant_scope(&argument.value))).transpose()?;
             options.cancellation = value.and_then(|value| value.get("value").cloned().unwrap_or(value).as_i64());
         }
         if name == "withParentClosePolicy" {
@@ -138,8 +139,8 @@ impl<'a> Types<'a> {
                 arguments.first().is_some_and(|argument| retries::has_final_exceptions(constant(&argument.value, &environment.function)));
             options.limits.attempts = Attempts::of(attempts);
         }
-        if let (Some(name), [argument, ..]) = (limits::timeout_name(name), arguments) {
-            options.limits.set(name, limits::duration(self.project, constant(&argument.value, &environment.function), &environment.scope));
+        if let (Some(name), Some(value)) = (limits::timeout_name(name), given) {
+            options.limits.set(name, limits::duration(self.project, value, environment.constant_scope(value)));
         }
 
         Ok(options)
@@ -149,7 +150,7 @@ impl<'a> Types<'a> {
         match &expression.node {
             Node::Method { name, arguments, .. } if name == "withMaximumAttempts" => {
                 let value = constant(arguments.first().map(|argument| &argument.value)?, &environment.function);
-                self.project.evaluate(value, &environment.scope).ok().and_then(|value| value.as_i64()).map(Some)
+                self.project.evaluate(value, environment.constant_scope(value)).ok().and_then(|value| value.as_i64()).map(Some)
             }
             Node::Method { owner, .. } => self.maximum_attempts(owner, environment),
             Node::Variable(name) => self.maximum_attempts(single_assignment(&environment.function, name)?, environment),
@@ -175,8 +176,12 @@ impl<'a> Types<'a> {
             Expr { node: Node::Property { owner, name, .. }, .. } if name == "value" => owner,
             policy => policy,
         };
-        let policy = self.project.evaluate(policy, &environment.scope).ok();
+        let policy = self.project.evaluate(policy, environment.constant_scope(policy)).ok();
 
         policy.map(|policy| policy.get("value").cloned().unwrap_or(policy)).is_some_and(|policy| policy == ABANDON)
     }
+}
+
+pub fn is_options_class(class: &str) -> bool {
+    class.starts_with("Temporal\\") && class.ends_with("Options")
 }

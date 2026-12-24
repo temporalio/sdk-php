@@ -12,7 +12,7 @@ pub const NEW_EXTERNAL_WORKFLOW_STUB: Unit = Unit {
         result: |types, call, environment| Ok(Type { class: call.class(types, environment)?, ..Kind::External.into() }),
     },
     translate: |compiler, call, _, frame| match (call.first(), call.argument(1, "execution")) {
-        (None, _) => compiler.unknown_result(call.arguments, frame),
+        (None, _) => compiler.unknown_result(call, frame),
         (_, Some(execution)) => compiler.external_target(execution, frame),
         _ => unsupported(call.at, "external workflow stub without an execution"),
     },
@@ -28,6 +28,6 @@ pub const NEW_UNTYPED_EXTERNAL_WORKFLOW_STUB: Unit = Unit {
     },
     translate: |compiler, call, _, frame| match call.first() {
         Some(execution) => compiler.external_target(execution, frame),
-        None => compiler.unknown_result(call.arguments, frame),
+        None => compiler.unknown_result(call, frame),
     },
 };

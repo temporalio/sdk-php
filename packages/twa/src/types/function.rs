@@ -1,5 +1,5 @@
 use super::arithmetic::sums_integers;
-use super::bind::is_place;
+use super::bind::{argument, is_place};
 use super::environment::Environment;
 use super::kind::Kind;
 use super::shape::{Objects, Type};
@@ -8,8 +8,8 @@ use super::{INTEGER_SORTS, Types, UNTYPED};
 use crate::ast::{Argument, At, Expr, Function, Node};
 use crate::error::{Error, Result};
 use crate::format::{Piece, pieces};
+use crate::php::facts;
 use crate::prelude::PRELUDE;
-use crate::project::{built_in_result, has_reference_parameter, is_built_in_function, is_reference_parameter};
 use crate::{functions, key_order};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -131,7 +131,7 @@ impl<'a> Types<'a> {
 
     pub(super) fn unknown_function(&self, name: &str, arguments: &[Argument], types: &[Type]) -> Result<Type> {
         Ok(match name {
-            _ if !is_built_in_function(name) => Type::opaque(UNTYPED),
+            _ if !facts(name).is_known() => Type::opaque(UNTYPED),
             _ => {
                 let shared = |kind: &Type| {
                     let is_mixed = kind.kind == Kind::Mixed && kind.class.as_deref() != Some("float");
@@ -139,8 +139,8 @@ impl<'a> Types<'a> {
                 };
                 let changes = |position: usize, argument: &Argument| {
                     let reference = match argument.name {
-                        Some(_) => has_reference_parameter(name),
-                        None => is_reference_parameter(name, position),
+                        Some(_) => facts(name).can_write(),
+                        None => facts(name).writes(position),
                     };
                     reference && is_place(&argument.value)
                 };
@@ -149,11 +149,12 @@ impl<'a> Types<'a> {
                     let reason = format!("Unsupported variable argument of the built-in function {name}(), which the model does not know");
                     return Err(Error::at(&argument.value.at, reason));
                 }
-                let callback = callback_position(name, arguments.len()).and_then(|position| arguments.get(position)).map(|argument| &argument.value);
-                if let Some(callback) = callback.filter(|callback| !is_built_in_callback(callback)) {
+                let callbacks = facts(name).callbacks(arguments.len());
+                let mut given = callbacks.iter().filter_map(|place| argument(arguments, place.position, place.name));
+                if let Some(callback) = given.find(|callback| !is_built_in_callback(callback) && !has_built_in_callbacks(name, callback)) {
                     return Err(Error::at(&callback.at, format!("Unsupported callback of {name}() that the model does not know")));
                 }
-                match built_in_result(name) {
+                match facts(name).result() {
                     Some(result @ ("int" | "string" | "bool" | "float" | "array")) => Type::opaque(result),
                     Some("true" | "false") => Type::opaque("bool"),
                     _ => Type::opaque(UNTYPED),
@@ -177,31 +178,17 @@ pub fn item_callback(callback: &Rc<Function>, item: Type, environment: &Rc<Envir
     Environment::new(&environment.class, environment.scope.clone(), callback.clone(), parameters, Some(environment.clone()))
 }
 
-pub(super) fn callback_position(name: &str, count: usize) -> Option<usize> {
-    match name {
-        "call_user_func" | "call_user_func_array" | "forward_static_call" | "forward_static_call_array" | "array_map" | "register_shutdown_function" => Some(0),
-        "array_filter"
-        | "array_reduce"
-        | "array_walk"
-        | "array_walk_recursive"
-        | "usort"
-        | "uasort"
-        | "uksort"
-        | "preg_replace_callback"
-        | "iterator_apply" => Some(1),
-        "array_find" | "array_find_key" | "array_any" | "array_all" => Some(1),
-        "array_udiff" | "array_udiff_assoc" | "array_udiff_uassoc" | "array_diff_ukey" | "array_diff_uassoc" => Some(count.saturating_sub(1)),
-        "array_uintersect" | "array_uintersect_assoc" | "array_uintersect_uassoc" | "array_intersect_ukey" | "array_intersect_uassoc" => {
-            Some(count.saturating_sub(1))
-        }
-        _ => None,
-    }
-}
-
 fn is_built_in_callback(callback: &Expr) -> bool {
     match &callback.node {
         Node::Null => true,
-        Node::String(name) => is_built_in_function(name) && callback_position(name, 0).is_none(),
+        Node::String(name) => facts(name).is_known() && !facts(name).has_callback(),
+        _ => false,
+    }
+}
+
+fn has_built_in_callbacks(name: &str, callbacks: &Expr) -> bool {
+    match &callbacks.node {
+        Node::Array(items) if facts(name).has_a_list_of_callbacks() => items.iter().flatten().all(|item| is_built_in_callback(&item.value)),
         _ => false,
     }
 }

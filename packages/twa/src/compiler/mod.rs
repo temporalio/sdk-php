@@ -30,6 +30,7 @@ mod inline;
 mod input;
 mod interval;
 mod items;
+mod known_element;
 mod leave;
 mod library;
 mod loop_exit;
@@ -37,7 +38,9 @@ mod loops;
 mod method;
 mod misused;
 mod nexus;
+mod operation_name;
 mod operators;
+mod options;
 mod order;
 mod origin;
 mod payload;
@@ -65,6 +68,7 @@ use crate::api::failures::Questions;
 use crate::api::limits::Limits;
 use crate::ast::{At, Expr, Function};
 use crate::error::{Error, Result};
+use crate::found_names::FoundOperations;
 use crate::project::Project;
 use crate::routine::{Block, Frame, Place, Routine};
 use crate::sites::Sites;
@@ -127,6 +131,8 @@ pub struct Compiler<'a> {
     pub throwables: IndexMap<String, String>,
     pub foreign_ids: Vec<At>,
     pub replay_errors: Vec<Error>,
+    pub unnamed: BTreeSet<String>,
+    pub found_operations: FoundOperations,
     pub assumptions: Vec<String>,
     pub result_sites: Vec<(At, String)>,
     pub versioned: bool,
@@ -161,6 +167,7 @@ pub struct Compiler<'a> {
     carried: HashMap<(String, String), Place>,
     bound: usize,
     pub chooses: bool,
+    sets_option: bool,
     pub(crate) guesses: Option<Vec<Guess>>,
     decides: bool,
     looping: bool,
@@ -204,6 +211,8 @@ impl<'a> Compiler<'a> {
             throwables: IndexMap::new(),
             foreign_ids: vec![],
             replay_errors: vec![],
+            unnamed: BTreeSet::new(),
+            found_operations: FoundOperations::default(),
             assumptions: vec![],
             result_sites: vec![],
             versioned: false,
@@ -238,6 +247,7 @@ impl<'a> Compiler<'a> {
             carried: HashMap::new(),
             bound: 0,
             chooses: false,
+            sets_option: false,
             guesses: None,
             decides: false,
             looping: false,

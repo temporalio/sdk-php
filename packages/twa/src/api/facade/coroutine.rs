@@ -29,7 +29,7 @@ pub const ASYNC_DETACHED: Unit = Unit {
 };
 
 fn start(compiler: &mut Compiler, call: &Call, is_detached: bool, frame: &Rc<Frame>) -> Result<String> {
-    let Some(callback) = call.first() else { return compiler.unknown_result(call.arguments, frame) };
+    let Some(callback) = call.first() else { return compiler.unknown_result(call, frame) };
     let callable = compiler.types.of(callback, &frame.environment)?;
     if callable.kind != Kind::Closure {
         return unsupported(call.at, format_args!("coroutine of the type {}", callable.kind));

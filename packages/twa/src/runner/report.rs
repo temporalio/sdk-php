@@ -98,7 +98,6 @@ impl Report {
                         "check": outcome.check,
                         "verdict": outcome.verdict,
                         "message": outcome.message,
-                        "engine": outcome.engine,
                         "trace": outcome.trace,
                     });
                     assertions.push(json!(Classed { class: &assertion.class, outcome }));

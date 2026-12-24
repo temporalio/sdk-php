@@ -18,8 +18,14 @@ fn answer(outcome: Outcome) -> (Verdict, Option<String>) {
     (outcome.verdict, outcome.message)
 }
 
+fn listed(assumptions: &[String]) -> String {
+    let (last, others) = assumptions.split_last().unwrap();
+
+    format!("{} and {last}", others.join(", "))
+}
+
 fn unproven(assumption: &str) -> (Verdict, Option<String>) {
-    let message = format!("No run raises a PHP error, but the model assumes that {assumption}. To check this code, give the option \"engine\": \"run\".");
+    let message = format!("No run raises a PHP error that the model knows. The check holds if {assumption}.");
 
     (Verdict::Undetermined, Some(message))
 }
@@ -53,7 +59,8 @@ fn call_that_can_raise_an_error_keeps_the_other_checks() {
 fn call_without_source_leaves_the_error_check_undetermined() {
     let outcome = outcome_of(NO_ERROR, "App\\Run\\ConfigFunctionWorkflow", json!({ "arguments": ["name"] }), "model");
 
-    assert_eq!(answer(outcome), unproven("the call of config() in ConfigFunctionWorkflow.php:18 raises no PHP error"));
+    let assumptions = [18, 19].map(|line| format!("the call of config() in ConfigFunctionWorkflow.php:{line} raises no PHP error"));
+    assert_eq!(answer(outcome), unproven(&listed(&assumptions)));
 }
 
 #[test]
@@ -78,6 +85,71 @@ fn call_in_a_query_leaves_the_error_check_undetermined() {
     let outcome = outcome_of(NO_ERROR, "App\\Claims\\QueriedChunkWorkflow", json!({ "rules": rules }), "model");
 
     assert_eq!(answer(outcome), unproven("the call of array_chunk() in QueriedChunkWorkflow.php:26 raises no PHP error"));
+}
+
+#[test]
+fn error_in_an_argument_of_the_options_stops_the_run() {
+    let forms = [
+        "activity",
+        "untyped stub",
+        "stub",
+        "stub without a use",
+        "retry options",
+        "nested retry options",
+        "local activity",
+        "child",
+        "child stub",
+        "continue as new",
+        "nexus",
+        "timer",
+        "await",
+        "await interval",
+        "side effect",
+        "helper",
+        "choice",
+    ];
+    for form in forms {
+        let outcome = outcome_of(NO_ERROR, "App\\Claims\\OptionErrorsWorkflow", json!({ "arguments": [form] }), "model");
+
+        assert_eq!(outcome.verdict, Verdict::Violated, "{form}");
+    }
+}
+
+#[test]
+fn unknown_argument_of_the_options_leaves_the_error_check_undetermined() {
+    let assumptions = [
+        "the call of config() in UnknownOptionWorkflow.php:22 raises no PHP error",
+        "the call of config() in UnknownOptionWorkflow.php:23 raises no PHP error",
+        "the value of the argument $taskQueue of Temporal\\Activity\\ActivityOptions::withTaskQueue() in UnknownOptionWorkflow.php:23 fits the type ?string",
+    ];
+
+    let outcome = outcome_of(NO_ERROR, "App\\Claims\\UnknownOptionWorkflow", json!({}), "model");
+    assert_eq!(answer(outcome), unproven(&listed(&assumptions.map(String::from))));
+}
+
+#[test]
+fn error_in_the_options_of_a_stub_in_the_constructor_stops_the_run() {
+    let outcome = outcome_of(NO_ERROR, "App\\Claims\\ConstructedOptionsWorkflow", json!({}), "model");
+    let error = "PHP error = DivisionByZeroError: Division by zero at workflows/Claims/ConstructedOptionsWorkflow.php:23";
+
+    assert_eq!((outcome.verdict, outcome.values), (Verdict::Violated, vec!["status = stuck".into(), error.into()]));
+}
+
+#[test]
+fn branch_on_unknown_data_in_the_options_is_an_assumption_only_when_the_code_has_no_effect() {
+    let form = |name: &str| {
+        let settings = json!({ "arguments": [name], "standard": true });
+        let outcomes = checked("App\\Options\\CalculatedOptionsWorkflow", &settings, "model").unwrap();
+
+        outcomes.into_iter().map(|outcome| outcome.verdict).collect::<Vec<_>>()
+    };
+    use Verdict::{Holds, Possible, Undetermined};
+
+    assert_eq!(form("pure"), [Holds, Holds, Holds, Undetermined, Holds, Holds]);
+    assert_eq!(form("choice"), [Holds, Holds, Holds, Undetermined, Holds, Holds]);
+    assert_eq!(form("write"), [Holds, Holds, Holds, Undetermined, Holds, Possible]);
+    assert_eq!(form("throw"), [Possible, Possible, Holds, Possible, Holds, Possible]);
+    assert_eq!(form("endless"), [Possible, Undetermined, Undetermined, Undetermined, Undetermined, Possible]);
 }
 
 fn counter(name: &str, messages: usize, engine: &str) -> (Verdict, Option<String>) {
@@ -106,6 +178,30 @@ fn messages_that_end_each_run_keep_the_finish_checks() {
     assert_eq!(counter(CAN_FINISH, 4, "run"), (Verdict::Holds, None));
     assert_eq!(counter(FINISHES, 4, "model"), (Verdict::Holds, None));
     assert_eq!(counter(FINISHES, 4, "run"), (Verdict::Holds, None));
+}
+
+fn finishes(class: &str, messages: Value) -> Verdict {
+    outcome_of(FINISHES, class, messages, "model").verdict
+}
+
+#[test]
+fn each_message_of_the_world_arrives_without_a_bound_of_the_user() {
+    let updates = json!({ "set": [[-1], [0], [3]] });
+    let class = "App\\Claims\\PositiveUpdateWorkflow";
+
+    assert_eq!(finishes(class, json!({ "updates": updates })), Verdict::Holds);
+    assert_eq!(finishes(class, json!({ "updates": updates, "maxMessages": 1 })), Verdict::Undetermined);
+}
+
+#[test]
+fn run_that_is_open_after_each_message_leaves_the_check_undetermined() {
+    assert_eq!(finishes("App\\Claims\\CounterWorkflow", json!({ "signals": { "add": [[]] } })), Verdict::Undetermined);
+    assert_eq!(finishes("App\\Claims\\PositiveUpdateWorkflow", json!({ "updates": { "set": [[-1], [0]] } })), Verdict::Undetermined);
+}
+
+#[test]
+fn message_that_arrives_again_can_leave_the_check_undetermined() {
+    assert_eq!(finishes("App\\Claims\\SumWorkflow", json!({ "signals": { "add": [[1], [2]] } })), Verdict::Undetermined);
 }
 
 #[test]
@@ -199,14 +295,16 @@ fn each_form_of_an_assumption_about_an_error_leaves_the_error_check_undetermined
         raises("static array", "the write to the static value", 65),
         fits("property", "property App\\Claims\\AssumedErrorsWorkflow::$count", 68, "int"),
         fits("argument", "argument $number of App\\Claims\\AssumedErrorsWorkflow::twice()", 71, "int"),
+        raises("argument", "the operator *", 87),
         fits("callback", "argument $row of a promise callback", 73, "array"),
         raises("object", "the change of the object", 76),
         raises("class", "the call of new ReflectionClass()", 79),
     ];
-    for (form, assumption) in forms {
+    let assumptions = forms.clone().map(|(_, assumption)| assumption);
+    for (form, _) in forms {
         let outcome = outcome_of(NO_ERROR, "App\\Claims\\AssumedErrorsWorkflow", json!({ "arguments": [form] }), "model");
 
-        assert_eq!(answer(outcome), unproven(&assumption), "{form}");
+        assert_eq!(answer(outcome), unproven(&listed(&assumptions)), "{form}");
     }
 }
 

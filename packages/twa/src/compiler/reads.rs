@@ -5,6 +5,7 @@ use crate::api::{self, getters};
 use crate::ast::{Expr, Node};
 use crate::error::Result;
 use crate::functions;
+use crate::php::facts;
 use crate::routine::Frame;
 use crate::types::{Kind, WORKFLOW};
 use std::rc::Rc;
@@ -41,9 +42,9 @@ impl<'a> Compiler<'a> {
                 }
                 Node::Method { owner, name, .. } => api::info::is_getter(&self.types.of(owner, &frame.environment)?, name),
                 Node::StaticMethod { class, name, .. } => class == WORKFLOW && name == "getInfo",
-                Node::Function { name, fallback, .. } => {
+                Node::Function { name, fallback, arguments } => {
                     let name = fallback.as_deref().unwrap_or(name);
-                    functions::find(name).is_some_and(|function| !function.has_effect)
+                    functions::find(name).is_some() && facts(name).has_no_effect(arguments.len())
                 }
                 Node::Index { key, .. } => key.as_ref().is_some_and(|key| is_constant(key)),
                 Node::Interpolated(_)

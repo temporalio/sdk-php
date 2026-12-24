@@ -4,16 +4,17 @@ use super::syntax::{single_assignment, single_return};
 use super::{TIME_CLASSES, Types, UNTYPED};
 use crate::ast::{Argument, Expr, Hint, Node};
 use crate::error::{Action, DECLARE_RETURN, INSTALL, NO_RESULT, Result, UNTYPED_RESULT};
-use crate::project::{is_built_in, is_built_in_function, is_php_data, short_name};
+use crate::php::{facts, is_php_data};
+use crate::project::{is_built_in, short_name};
 use std::rc::Rc;
 
 const UNTYPED_CHILD: &str = "newUntypedChildWorkflowStub";
-pub(crate) const UNKNOWN_CHILD_NAME: &str = "the model does not know the name of the child workflow";
+const UNKNOWN_CHILD_NAME: &str = "the model does not know the name of the child workflow";
 const ORIGIN_DEPTH: usize = 8;
 
 impl<'a> Types<'a> {
     pub fn unknown_origin(&self, expression: &Expr, environment: &Rc<Environment>) -> Result<(String, Action<'static>)> {
-        Ok(self.origin(expression, environment, ORIGIN_DEPTH)?.unwrap_or_else(|| ("on a value that the model does not know".into(), Action::Run)))
+        Ok(self.origin(expression, environment, ORIGIN_DEPTH)?.unwrap_or_else(|| ("on a value that the model does not know".into(), Action::None)))
     }
 
     pub fn opaque_source(&self, expression: &Expr, environment: &Rc<Environment>) -> Result<Option<(String, Action<'static>)>> {
@@ -43,10 +44,10 @@ impl<'a> Types<'a> {
                 match holder.class.as_deref().filter(|_| !self.is_unknown(&holder).unwrap_or(true)) {
                     Some(UNTYPED) => self.origin(owner, environment, depth - 1)?.or_else(|| {
                         let reason = format!("{UNTYPED}->{name}(): the model does not know the class of the object");
-                        Some((reason, Action::Run))
+                        Some((reason, Action::None))
                     }),
                     Some(class) if is_php_data(class) => {
-                        Some((format!("{}->{name}(): a method of PHP with a result that the model does not know", short_name(class)), Action::Run))
+                        Some((format!("{}->{name}(): a method of PHP with a result that the model does not know", short_name(class)), Action::None))
                     }
                     Some(class) if self.project.find(class)?.is_none() && !TIME_CLASSES.contains(&class) && !is_built_in(class) => {
                         Some((format!("{}->{name}(): the class {class} {source}", short_name(class)), INSTALL))
@@ -59,7 +60,7 @@ impl<'a> Types<'a> {
                 let class = self.static_class(class, environment)?;
                 if is_php_data(&class) && !TIME_CLASSES.contains(&class.as_str()) {
                     let reason = format!("{}::{name}(): a method of PHP with a result that the model does not know", short_name(&class));
-                    return Ok(Some((reason, Action::Run)));
+                    return Ok(Some((reason, Action::None)));
                 }
                 if self.project.find(&class)?.is_none() {
                     return Ok(Some((format!("{}::{name}(): the class {class} {source}", short_name(&class)), INSTALL)));
@@ -68,8 +69,8 @@ impl<'a> Types<'a> {
             }
             Node::Function { name, fallback, .. } => {
                 let name = fallback.as_deref().unwrap_or(name);
-                if is_built_in_function(name) {
-                    Some((format!("{name}(): a PHP function with a result that the model does not know"), Action::Run))
+                if facts(name).is_known() {
+                    Some((format!("{name}(): a PHP function with a result that the model does not know"), Action::None))
                 } else {
                     Some((format!("{name}(): the project and its installed packages do not define the function {name}()"), INSTALL))
                 }
@@ -101,11 +102,11 @@ impl<'a> Types<'a> {
         environment: &Rc<Environment>,
         depth: usize,
     ) -> Result<(String, Action<'static>)> {
-        let Some(method) = self.project.method(class, name)? else {
-            return Ok((format!("{call}: the model does not know the result of the method {class}::{name}()"), Action::Run));
+        let Some(method) = self.resolved_method(class, name, environment)? else {
+            return Ok((format!("{call}: the model does not know the result of the method {class}::{name}()"), Action::None));
         };
         if name == UNTYPED_CHILD {
-            return Ok((format!("{call}: {UNKNOWN_CHILD_NAME}"), Action::Run));
+            return Ok((format!("{call}: {UNKNOWN_CHILD_NAME}"), Action::None));
         }
         let label = format!("{call}: the method {class}::{name}()");
         if let Some(missing) = self.missing_class(method.result.as_ref())? {
@@ -121,7 +122,7 @@ impl<'a> Types<'a> {
             return Ok((format!("{label} has no return type"), DECLARE_RETURN));
         }
 
-        Ok((format!("{label} returns a value that the model does not know"), Action::Run))
+        Ok((format!("{label} returns a value that the model does not know"), Action::None))
     }
 
     fn missing_class(&self, hint: Option<&Hint>) -> Result<Option<String>> {

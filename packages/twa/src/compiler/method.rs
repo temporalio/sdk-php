@@ -4,7 +4,8 @@ use crate::api::objects::{self, Receiver};
 use crate::api::{self};
 use crate::ast::{Argument, Expr};
 use crate::error::Result;
-use crate::project::{is_php_data, short_name};
+use crate::php::is_php_data;
+use crate::project::short_name;
 use crate::receiver::Member;
 use crate::routine::Frame;
 use crate::tla;
@@ -24,10 +25,7 @@ impl<'a> Compiler<'a> {
         if let Some(class) = &holder.class
             && self.types.is_setter(class, name)?
         {
-            for argument in arguments {
-                self.check_dropped(&argument.value, frame)?;
-            }
-            return self.expression(owner, frame);
+            return self.in_options(true, |compiler| compiler.option_setter(class, name, owner, arguments, frame, at));
         }
         if holder.kind == Kind::Null {
             self.expression(owner, frame)?;

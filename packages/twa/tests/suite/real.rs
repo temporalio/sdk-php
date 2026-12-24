@@ -3,7 +3,7 @@ use crate::engines::checked;
 use crate::support::everystate::State;
 use crate::support::{options, project, replay, specification};
 use serde_json::{Value, json};
-use twa::{Cases, Engine, Model, Project, Verdict};
+use twa::{Model, Project, Verdict};
 
 fn results_of(class: &str, settings: Value) -> Vec<String> {
     let class = format!("App\\Real\\{class}");
@@ -52,6 +52,19 @@ fn down() -> Value {
 }
 
 #[test]
+fn private_helper_of_a_parent_gives_the_class_of_the_stub() {
+    assert_eq!(results_of("HiddenHelpersWorkflow", json!({ "arguments": [false] })), ["\"orders\""]);
+}
+
+#[test]
+fn private_helper_of_a_parent_in_the_options_has_an_effect() {
+    let outcomes = checked("App\\Real\\HiddenHelpersWorkflow", &json!({ "arguments": [true], "standard": true }), "model").unwrap();
+    let starts = outcomes.into_iter().find(|outcome| outcome.check == "StandardStarts_order").unwrap();
+
+    assert_eq!(starts.verdict, Verdict::Possible);
+}
+
+#[test]
 fn tested_class_gives_the_method_of_a_package() {
     assert_eq!(results_of("TimeoutWorkflow", down()), ["\"done\""]);
 }
@@ -90,8 +103,7 @@ fn method_of_a_tested_result_gives_both_answers() {
 
 #[test]
 fn assignment_ends_the_tested_class() {
-    let reason =
-        "Unsupported method isIdleTimeout() of the type throwable in OtherVariableWorkflow.php:23. To check this code, give the option \"engine\": \"run\".";
+    let reason = "Unsupported method isIdleTimeout() of the type throwable in OtherVariableWorkflow.php:23.";
 
     assert_eq!(refusal("OtherVariableWorkflow"), reason);
 }
@@ -174,50 +186,48 @@ fn enum_that_can_be_null_gives_its_value_after_a_null_check() {
 }
 
 fn verdict_of(class: &str, settings: Value, check: &str) -> (Verdict, Option<String>) {
-    let directory = twa::temp_directory(&format!("real-{class}")).unwrap();
-    let project = Project::open(&project()).unwrap();
+    engine_verdict_of(class, settings, check, "model")
+}
+
+fn engine_verdict_of(class: &str, settings: Value, check: &str, engine: &str) -> (Verdict, Option<String>) {
     let mut settings = settings;
     settings["standard"] = true.into();
-    let (class, options) = (format!("App\\Real\\{class}"), options(settings));
-    let outcomes = match options.engine {
-        Engine::Run => twa::check(&project, &class, &options, &directory).unwrap(),
-        Engine::Model => Cases::convert(&project, &class, &options).unwrap().check(&directory).unwrap(),
-    };
+    let outcomes = checked(&format!("App\\Real\\{class}"), &settings, engine).unwrap();
     let outcome = outcomes.into_iter().find(|outcome| outcome.check == check).unwrap();
 
     (outcome.verdict, outcome.message)
 }
 
-fn failed_deploy_with_a_cancel(engine: &str) -> Value {
-    json!({ "engine": engine, "failures": { "deploy": ["down"] }, "updates": { "cancel": [[]] }, "maxMessages": 1 })
+fn failed_deploy_with_a_cancel() -> Value {
+    json!({ "failures": { "deploy": ["down"] }, "updates": { "cancel": [[]] }, "maxMessages": 1 })
 }
 
 const OPEN_AT_THE_END: &str = "StandardNoOpenOperationAtTheEnd";
 
 #[test]
 fn failure_path_that_does_not_wait_for_an_update_leaves_its_operation_open() {
-    let (verdict, _) = verdict_of("OpenUpdateWorkflow", failed_deploy_with_a_cancel("model"), OPEN_AT_THE_END);
+    let (verdict, _) = verdict_of("OpenUpdateWorkflow", failed_deploy_with_a_cancel(), OPEN_AT_THE_END);
 
     assert_eq!(verdict, Verdict::Violated);
 }
 
 #[test]
 fn failure_path_that_does_not_wait_for_an_update_ends_with_a_running_handler() {
-    let (verdict, _) = verdict_of("OpenUpdateWorkflow", failed_deploy_with_a_cancel("model"), "StandardHandlersFinishAtTheEnd");
+    let (verdict, _) = verdict_of("OpenUpdateWorkflow", failed_deploy_with_a_cancel(), "StandardHandlersFinishAtTheEnd");
 
     assert_eq!(verdict, Verdict::Violated);
 }
 
 #[test]
 fn failure_path_that_waits_for_an_update_has_no_open_operation() {
-    let (verdict, _) = verdict_of("AwaitedUpdateWorkflow", failed_deploy_with_a_cancel("model"), OPEN_AT_THE_END);
+    let (verdict, _) = verdict_of("AwaitedUpdateWorkflow", failed_deploy_with_a_cancel(), OPEN_AT_THE_END);
 
     assert_eq!(verdict, Verdict::Holds);
 }
 
 #[test]
 fn failure_path_that_waits_for_an_update_has_no_running_handler() {
-    let (verdict, _) = verdict_of("AwaitedUpdateWorkflow", failed_deploy_with_a_cancel("model"), "StandardHandlersFinishAtTheEnd");
+    let (verdict, _) = verdict_of("AwaitedUpdateWorkflow", failed_deploy_with_a_cancel(), "StandardHandlersFinishAtTheEnd");
 
     assert_eq!(verdict, Verdict::Holds);
 }
@@ -228,7 +238,7 @@ fn filter_of_a_property_without_a_default_value_reads_a_captured_variable() {
 }
 
 fn error_after_a_refused_start(engine: &str) {
-    let settings = json!({ "engine": engine, "arguments": [false], "signals": { "open": [[]] }, "batchSize": 2, "standard": true });
+    let settings = json!({ "arguments": [false], "signals": { "open": [[]] }, "batchSize": 2, "standard": true });
     let outcomes = checked("App\\Real\\RefusedStartWorkflow", &settings, engine).unwrap();
     let outcome = outcomes.into_iter().find(|outcome| outcome.check == "StandardNoPhpError").unwrap();
     let error = "PHP error = Error: Typed property App\\Real\\RefusedStartWorkflow::$lock must not be accessed before initialization at workflows/Real/RefusedStartWorkflow.php:38";
@@ -255,7 +265,7 @@ fn abandoned_child_that_started_is_not_an_open_operation() {
 
 #[test]
 fn abandoned_child_that_started_is_not_an_open_operation_in_the_run_engine() {
-    let (verdict, _) = verdict_of("DetachedChildWorkflow", json!({ "engine": "run", "results": { "scan": [null] } }), OPEN_AT_THE_END);
+    let (verdict, _) = engine_verdict_of("DetachedChildWorkflow", json!({ "results": { "scan": [null] } }), OPEN_AT_THE_END, "run");
 
     assert_eq!(verdict, Verdict::Holds);
 }
@@ -316,8 +326,9 @@ fn list_in_a_documented_list_has_texts() {
 }
 
 #[test]
-fn child_workflow_with_an_unknown_name_is_a_refusal() {
-    let reason = "Unsupported call newUntypedChildWorkflowStub(): the model does not know the name of the child workflow in NamedChildWorkflow.php:18. To check this code, give the option \"engine\": \"run\".";
+fn child_workflow_with_an_unknown_name_is_some_operation() {
+    let model = Model::convert(&Project::open(&project()).unwrap(), "App\\Real\\NamedChildWorkflow", &options(json!({}))).unwrap();
+    let text = "The tool does not know the name of the operation in NamedChildWorkflow.php:18. It takes the name as one that is different from each name that the tool knows.";
 
-    assert_eq!(refusal("NamedChildWorkflow"), reason);
+    assert!(model.assumptions.contains(&text.to_string()));
 }

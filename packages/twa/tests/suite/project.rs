@@ -210,6 +210,22 @@ fn output_directory_inside_vendor_is_refused() {
 }
 
 #[test]
+fn replay_is_not_a_command() {
+    assert_eq!(
+        tool(&["replay".as_ref(), crate::support::project().as_os_str(), place("replay").as_os_str()]),
+        (Some(2), "The project directory replay does not exist. Give the directory of a Composer project.\n".into())
+    );
+}
+
+#[test]
+fn test_has_no_option_run() {
+    assert_eq!(
+        tool(&["test".as_ref(), "--run".as_ref(), crate::support::project().as_os_str(), "rules".as_ref(), place("test-run").as_os_str()]),
+        (Some(2), "The command test has no option --run. Remove --run.\n".into())
+    );
+}
+
+#[test]
 fn audit_has_no_option_run() {
     assert_eq!(
         tool(&["audit".as_ref(), "--run".as_ref(), crate::support::project().as_os_str(), place("audit-run").as_os_str()]),
@@ -532,7 +548,7 @@ fn classmap_class_is_found_by_check_lint_and_audit() {
     }]);
     let holds = |check: &str| {
         serde_json::json!({
-            "class": "Rev\\Simple", "rule": check, "check": check, "passed": true, "verdict": "holds", "message": null, "trace": [], "engine": "model"
+            "class": "Rev\\Simple", "rule": check, "check": check, "passed": true, "verdict": "holds", "message": null, "trace": []
         })
     };
     let outcomes =

@@ -2,65 +2,10 @@ use super::arguments::{Arguments, argument, missing};
 use super::body::Found;
 use super::file::Scan;
 use super::rule::Rule;
+use crate::php::RANDOM;
 use mago_syntax::cst;
 
-pub(super) const RANDOM: &str = "random value";
-
-pub(super) const RULE: Rule = Rule {
-    reason: RANDOM,
-    functions: &[
-        "rand",
-        "mt_rand",
-        "srand",
-        "mt_srand",
-        "random_int",
-        "random_bytes",
-        "shuffle",
-        "array_rand",
-        "str_shuffle",
-        "uniqid",
-        "lcg_value",
-        "password_hash",
-        "openssl_random_pseudo_bytes",
-        "openssl_pkey_new",
-        "openssl_seal",
-        "openssl_public_encrypt",
-        "openssl_pkcs7_encrypt",
-        "openssl_cms_encrypt",
-        "sodium_crypto_aead_aes256gcm_keygen",
-        "sodium_crypto_aead_aegis128l_keygen",
-        "sodium_crypto_aead_aegis256_keygen",
-        "sodium_crypto_aead_chacha20poly1305_keygen",
-        "sodium_crypto_aead_chacha20poly1305_ietf_keygen",
-        "sodium_crypto_aead_xchacha20poly1305_ietf_keygen",
-        "sodium_crypto_auth_keygen",
-        "sodium_crypto_box_keypair",
-        "sodium_crypto_box_seal",
-        "sodium_crypto_core_ristretto255_random",
-        "sodium_crypto_core_ristretto255_scalar_random",
-        "sodium_crypto_generichash_keygen",
-        "sodium_crypto_kdf_keygen",
-        "sodium_crypto_kx_keypair",
-        "sodium_crypto_secretbox_keygen",
-        "sodium_crypto_secretstream_xchacha20poly1305_keygen",
-        "sodium_crypto_secretstream_xchacha20poly1305_init_push",
-        "sodium_crypto_shorthash_keygen",
-        "sodium_crypto_sign_keypair",
-        "sodium_crypto_stream_keygen",
-        "sodium_crypto_stream_xchacha20_keygen",
-        "sodium_crypto_pwhash_str",
-        "sodium_crypto_pwhash_scryptsalsa208sha256_str",
-        "sodium_crypto_ipcrypt_keygen",
-        "sodium_crypto_ipcrypt_nd_keygen",
-        "sodium_crypto_ipcrypt_ndx_keygen",
-        "sodium_crypto_ipcrypt_pfx_keygen",
-        "sodium_crypto_kem_keypair",
-        "sodium_crypto_kem_mlkem768_keypair",
-    ],
-    static_method: Some(static_method),
-    instance: Some(instance),
-    ..Rule::NONE
-};
+pub(super) const RULE: Rule = Rule { reason: RANDOM, static_method: Some(static_method), instance: Some(instance), ..Rule::NONE };
 
 const RANDOMIZER_METHODS: [&str; 9] =
     ["getint", "getbytes", "getbytesfromstring", "getfloat", "nextfloat", "nextint", "pickarraykeys", "shufflearray", "shufflebytes"];

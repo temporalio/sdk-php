@@ -5,7 +5,6 @@ use crate::model::{Cases, MEMORY, Outcome, cores, units};
 use crate::options::ModelOptions;
 use crate::project::Project;
 use crate::rules::Verdict;
-use crate::run::{PATHS, run};
 use serde_json::{Map, Value};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -81,7 +80,6 @@ pub(super) fn evaluate(
     groups: &[Group],
     output: &Path,
     first: usize,
-    engine: bool,
     seconds: Option<u64>,
     memory: Option<u32>,
 ) -> Vec<Result<Vec<Outcome>>> {
@@ -100,7 +98,6 @@ pub(super) fn evaluate(
         options.parallel_checks = u32::try_from(units).unwrap_or(u32::MAX);
         match Cases::convert(project, &group.class, &options) {
             Ok(cases) => jobs.push((index, cases)),
-            Err(Error::Unsupported { .. }) if engine => results[index] = Some(run(project, &group.class, &options, PATHS)),
             Err(error) => results[index] = Some(Err(error)),
         }
     }

@@ -10,7 +10,7 @@ use crate::api::{self};
 use crate::ast::{At, Expr, Function, Hint};
 use crate::compiler::CONSTRUCTOR;
 use crate::documented_list::{documented_class, documented_list};
-use crate::error::{Action, Error, Result};
+use crate::error::{Error, Result};
 use crate::receiver::Member;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -23,7 +23,7 @@ impl<'a> Types<'a> {
         let Some(property) = self.project.property(class, name)? else {
             if self.project.method(class, "__get")?.is_some() {
                 let reason = format!("The property {class}::${name} has no declaration, and {class}::__get() gives its value");
-                return Err(Error::Project(format!("{reason}. {}", Action::Run.text())));
+                return Err(Error::Project(format!("{reason}.")));
             }
             return Err(Error::Project(format!("The property {class}::${name} does not exist.")));
         };
@@ -59,7 +59,7 @@ impl<'a> Types<'a> {
                         let caller = Environment::new(class, class.into(), method.clone(), HashMap::new(), None);
                         self.call(class, method, &[], &caller)?
                     }
-                    false => Environment::new(class, self.project.scope(class, method)?, method.clone(), HashMap::new(), None),
+                    false => Environment::new(class, method.scope.clone(), method.clone(), HashMap::new(), None),
                 };
                 result = result.join_written(self.assigned(&method.body, &environment, Target::Property(name))?);
             }
@@ -83,6 +83,14 @@ impl<'a> Types<'a> {
         Ok(result)
     }
 
+    fn used_property(&self, at: &At, class: &str, name: &str, environment: &Environment) -> Result<Type> {
+        if let Some(property) = self.project.property(class, name)? {
+            self.project.check_private_property(at, &environment.scope, &property)?;
+        }
+
+        self.property(class, name)
+    }
+
     fn declared_static(&self, at: &At, class: &str, name: &str, environment: &Environment) -> Result<(String, crate::ast::Property)> {
         let owner = match class {
             "self" => environment.scope.clone(),
@@ -90,10 +98,15 @@ impl<'a> Types<'a> {
             "parent" => self.project.parent(&environment.scope)?,
             named => named.to_string(),
         };
-        let lineage = self.project.lineage(&owner)?;
-        let declared = lineage.iter().find_map(|class| Some((class, class.properties.iter().find(|property| property.is_static && property.name == name)?)));
+        let lineage = self.project.scopes(&owner)?;
+        let declared = lineage
+            .iter()
+            .find_map(|(scope, class)| Some((scope, class, class.properties.iter().find(|property| property.is_static && property.name == name)?)));
         match declared {
-            Some((declaring, property)) => Ok((declaring.name.clone(), property.clone())),
+            Some((scope, declaring, property)) => {
+                self.project.check_access(at, &environment.scope, (property.is_private, scope), &format!("static property {scope}::${name}"))?;
+                Ok((declaring.name.clone(), property.clone()))
+            }
             None => Err(Error::at(at, format!("Unsupported read of the undeclared static property {owner}::${name}"))),
         }
     }
@@ -157,9 +170,9 @@ impl<'a> Types<'a> {
                 Some(value) => Ok(of_value(value)),
                 None => Err(Error::at(at, format!("The enum {class} has no value"))),
             },
-            Some(class) if owner.kind == Kind::Object => self.property(class, name),
+            Some(class) if owner.kind == Kind::Object => self.used_property(at, class, name, environment),
             None if owner.kind == Kind::Object && !owner.classes.is_empty() => {
-                owner.classes.iter().try_fold(Kind::Never.into(), |result: Type, class| Ok(result.join(self.property(class, name)?)))
+                owner.classes.iter().try_fold(Kind::Never.into(), |result: Type, class| Ok(result.join(self.used_property(at, class, name, environment)?)))
             }
             _ if owner.kind == Kind::Promise => Ok(Kind::Opaque.into()),
             Some(class) if owner.kind == Kind::Throwable && class == REJECTED_VALUE && name == "value" => Ok(Kind::Mixed.into()),

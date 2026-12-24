@@ -118,11 +118,11 @@ impl<'a> Compiler<'a> {
     pub(crate) fn argument_payload(&mut self, class: &str, name: &str, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<Option<String>> {
         let expressions: Vec<_> = arguments.iter().map(|argument| &argument.value).collect();
         let method = self.project.method_at(at, class, name)?;
-        let owner = self.project.scope(class, &method)?;
+        let owner = &method.scope;
         if arguments.iter().all(|argument| argument.name.is_none()) {
             let payload = self.payload(&expressions, frame)?;
             if let Some(receiver) = self.receiver_kind(class)?
-                && let Some(message) = misuse::too_few_arguments(receiver, &owner, &method.name, &method.parameters, arguments)
+                && let Some(message) = misuse::too_few_arguments(receiver, owner, &method.name, &method.parameters, arguments)
             {
                 self.report_misuse(misuse::ARGUMENT_COUNT, &message, at)?;
             }
@@ -133,12 +133,12 @@ impl<'a> Compiler<'a> {
             Err(Misbinding::Repeated(name)) => return self.overwrites(&name, frame, at).map(|_| None),
             Err(Misbinding::Overwrites(_) | Misbinding::Unknown(..)) if arguments.len() > method.parameters.len() => {
                 self.values(arguments, frame)?;
-                let message = misuse::too_many_arguments(&owner, &method.name, method.parameters.len(), arguments.len());
+                let message = misuse::too_many_arguments(owner, &method.name, method.parameters.len(), arguments.len());
                 return self.misuse(misuse::INVALID_ARGUMENT, &message, frame, at).map(|_| None);
             }
             Err(Misbinding::Overwrites(name)) => {
                 self.values(arguments, frame)?;
-                let message = misuse::conflicting_argument(&owner, &method.name, &method.parameters, &name);
+                let message = misuse::conflicting_argument(owner, &method.name, &method.parameters, &name);
                 return self.misuse(misuse::INVALID_ARGUMENT, &message, frame, at).map(|_| None);
             }
             Err(Misbinding::Unknown(name, at)) => return unsupported(&at, format_args!("named argument ${name} that the method does not declare")),
@@ -154,7 +154,7 @@ impl<'a> Compiler<'a> {
             let value = match (given, &parameter.default) {
                 (Some(index), _) => values[index].clone(),
                 (None, Some(default)) => {
-                    let value = self.project.evaluate(default, &owner)?;
+                    let value = self.project.evaluate(default, &method.scope)?;
                     if tla::outside_the_model(&value).is_some() {
                         return Err(outside_the_range(&default.at));
                     }

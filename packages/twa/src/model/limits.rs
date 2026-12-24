@@ -54,22 +54,6 @@ impl Model {
     }
 }
 
-#[cfg(target_os = "macos")]
-pub(crate) fn resident() -> u64 {
-    let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
-    let size = libc::c_int::try_from(std::mem::size_of::<libc::proc_taskinfo>()).unwrap_or(libc::c_int::MAX);
-    match unsafe { libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDTASKINFO, 0, (&raw mut info).cast(), size) } == size {
-        true => info.pti_resident_size,
-        false => 0,
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn resident() -> u64 {
-    let pages = std::fs::read_to_string("/proc/self/statm").ok().and_then(|text| text.split_whitespace().nth(1)?.parse::<u64>().ok()).unwrap_or_default();
-    pages * u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or_default()
-}
-
 pub(crate) fn limit_text(stop: &str, sampled: &str) -> String {
     format!("{STOPPED}{stop}.{sampled} Give the option maxOperations or a smaller world.")
 }

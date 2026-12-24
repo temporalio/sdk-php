@@ -81,7 +81,9 @@ impl<'a> Compiler<'a> {
     }
 
     pub(super) fn assume_library_call(&mut self, name: &str, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<()> {
-        if self.has_unknown(arguments.iter().map(|argument| &argument.value), frame)? {
+        let sets_option = self.sets_option && name.starts_with("with");
+        let given = arguments.iter().map(|argument| &argument.value).filter(|value| !sets_option || !matches!(value.node, Node::Float(_)));
+        if self.has_unknown(given, frame)? {
             self.assume_call(&format!("the operands of the call {name}()"), name, at);
         }
 

@@ -3,7 +3,8 @@ use super::{CONSTRUCTOR, Compiler, NULL, OPAQUE, unsupported};
 use crate::api::{exceptions, getters};
 use crate::ast::{Argument, At, ClassKind, Expr, Kind as StatementKind, Node};
 use crate::error::Result;
-use crate::project::{is_php_data, short_name};
+use crate::php::is_php_data;
+use crate::project::short_name;
 use crate::routine::{Frame, Link};
 use crate::tla;
 use crate::types::{APPLICATION_FAILURE, Kind, NEXUS_FAILURE, TIME_CLASSES, Type, argument};
@@ -35,7 +36,7 @@ impl<'a> Compiler<'a> {
         self.writable(at)?;
         let constructor = self.project.method(class, CONSTRUCTOR)?;
         let values = match &constructor {
-            Some(constructor) => match self.arguments(&self.project.scope(class, constructor)?, constructor, arguments, frame, at)? {
+            Some(constructor) => match self.arguments(&constructor.scope, constructor, arguments, frame, at)? {
                 Some(values) => values,
                 None => return Ok(NULL.into()),
             },
@@ -123,7 +124,7 @@ impl<'a> Compiler<'a> {
         let Some(constructor) = self.project.method(class, CONSTRUCTOR)? else {
             return Ok(["message", "previous"].into_iter().filter_map(|name| Some((name, values.get(name)?.clone()))).collect());
         };
-        let scope = self.project.scope(class, &constructor)?;
+        let scope = constructor.scope.clone();
         let given = constructor.body.iter().find_map(|statement| match &statement.kind {
             StatementKind::Expression(Expr { node: Node::StaticMethod { class, name, arguments }, .. })
                 if class == "parent" && name.eq_ignore_ascii_case(CONSTRUCTOR) =>

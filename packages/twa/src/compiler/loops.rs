@@ -170,7 +170,8 @@ impl<'a> Compiler<'a> {
         frame: &Rc<Frame>,
         at: &At,
     ) -> Result<()> {
-        self.expression(array, frame)?;
+        let source = self.expression(array, frame)?;
+        let known = self.known_items(&source, frame, at)?;
         if let Some(class) = element.class.as_deref().filter(|class| self.project.is_own(class)) {
             self.assume(format!(
                 "The tool takes each element of the array in {} as an object of the class {class}, because the doc comment of the property gives this class. This needs a data converter of the project, because the JSON converter of the SDK gives an array.",
@@ -183,20 +184,32 @@ impl<'a> Compiler<'a> {
         let (head, inner, next, end) = (self.next(frame, at), self.next(frame, at), self.next(frame, at), self.next(frame, at));
         self.jump(&head, &head, at)?;
         let outer = (std::mem::replace(&mut self.looping, true), self.rounds.replace(rounds.clone()));
-        let question = Question { text: format!("{} has one more element", self.source_text(array)), parts: vec![array], normal: None, lasts: false };
+        let normal = known.as_ref().map(|(items, index)| format!("KnownHasItem({}, {})", self.load(items), self.load(index)));
+        let question = Question { text: format!("{} has one more element", self.source_text(array)), parts: vec![array], normal, lasts: false };
         let condition = self.guess(&question, frame, at);
         (self.looping, self.rounds) = outer;
         self.branch(&condition?, &inner, &end, &inner, at)?;
         self.count_rounds(None, &rounds, MOST_ROUNDS, frame, at)?;
-        self.assign(value, OPAQUE.into(), element, frame)?;
+        let item = |compiler: &Self, field: &str| match &known {
+            Some((items, index)) => format!("KnownItem({}, {}).{field}", compiler.load(items), compiler.load(index)),
+            None => OPAQUE.into(),
+        };
+        self.assign(value, item(self, "value"), element, frame)?;
         if let Some(key) = key {
-            self.assign(key, OPAQUE.into(), &Type::opaque("mixed"), frame)?;
+            self.assign(key, item(self, "key"), &Type::opaque("mixed"), frame)?;
         }
         self.looped(body, &end, &next, frame)?;
         self.jump(&next, &next, at)?;
+        if let Some((items, index)) = &known {
+            self.store(index, &format!("KnownNext({}, {})", self.load(items), self.load(index)), at)?;
+        }
         self.bound_loop(", because the model does not know the array", at);
+        self.jump(&head, &end, at)?;
 
-        self.jump(&head, &end, at)
+        known.map_or(Ok(()), |(items, index)| {
+            self.store(&items, NULL, at)?;
+            self.store(&index, NULL, at)
+        })
     }
 
     pub(super) fn new_rounds(&mut self, frame: &Frame) -> Rounds {

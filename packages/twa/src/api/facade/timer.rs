@@ -17,8 +17,9 @@ pub const TIMER: Unit = Unit {
 };
 
 fn translate(compiler: &mut Compiler, call: &Call, _: &Type, frame: &Rc<Frame>) -> Result<String> {
-    let Some(interval) = call.first() else { return compiler.unknown_result(call.arguments, frame) };
+    let Some(interval) = call.first() else { return compiler.unknown_result(call, frame) };
     let interval = compiler.interval(interval, frame)?;
+    let [seconds, milliseconds] = compiler.then_evaluate(interval, &call.values(1), frame, call.at)?;
 
-    compiler.call("timer", interval, frame, call.at)
+    compiler.call("timer", vec![("seconds", seconds), ("milliseconds", milliseconds)], frame, call.at)
 }

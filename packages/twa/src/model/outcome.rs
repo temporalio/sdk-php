@@ -8,12 +8,12 @@ use super::steps::{Step, choices, steps};
 use super::{BEFORE_THE_BOUND, Model, NO_PROGRESS, VIEW};
 use crate::checks::{can_finish, cleanup_runs_after_cancel, finishes, no_php_error};
 use crate::error::{Error, Result};
-use crate::options::Engine;
 use crate::rules::{self, Test, Verdict};
+use crate::state::{self};
 use crate::stopped_start::stopped_start;
+use crate::tla;
 use crate::value::parse_value;
-use crate::{run, tla};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
@@ -23,22 +23,21 @@ const BEFORE_THE_LAST_MESSAGE: &str = "BeforeTheLastMessage";
 const NO_ERROR_IS_ASSUMED: &str = "NoErrorIsAssumed";
 const CERTAIN: &str = "Check_Without_A_Guess";
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Outcome {
     pub rule: String,
     pub check: String,
     pub passed: bool,
     pub verdict: Verdict,
     pub message: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unreached: Option<Value>,
     pub trace: Vec<Step>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub r#loop: Option<usize>,
-    pub engine: Engine,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub assumptions: Vec<String>,
 }
 
@@ -134,7 +133,7 @@ impl Model {
         };
         let explained = check.test.as_ref().filter(|_| !passed);
         let values = match (explained, &last) {
-            (Some(test), Some(state)) => run::values(test, &host_state(state, &self.shown, &self.positions), Some(&state["received"])),
+            (Some(test), Some(state)) => state::values(test, &host_state(state, &self.shown, &self.positions), Some(&state["received"])),
             _ => vec![],
         };
         Ok(Outcome {
@@ -147,7 +146,6 @@ impl Model {
             unreached: explained.and_then(Test::unreached),
             trace: trace_steps,
             r#loop,
-            engine: Engine::Model,
             assumptions: self.assumptions.clone(),
         })
     }
@@ -191,23 +189,27 @@ impl Model {
                 None => self.invariant(directory, &self.name, BEFORE_THE_LAST_MESSAGE, BEFORE_THE_LAST_MESSAGE)?,
             };
             let report = bounds.messages.insert(report);
-            return Ok(self.stopped_by(report, |_| rules::unfinished(&check.failure, self.max_messages)));
+            let open = self.stopped_by(report, rules::unfinished(&check.failure, self.max_messages));
+            return match self.each_message {
+                Some(messages) if open.is_some() && check.temporal && self.finishes_after_each_message(directory, messages)? => Ok(None),
+                _ => Ok(open),
+            };
         }
-        if verdict == Verdict::Holds && check.name == no_php_error::NAME && self.is_unproven {
+        if verdict == Verdict::Holds && check.name == no_php_error::NAME && !self.unproven.is_empty() {
             let report = self.invariant(directory, &self.name, NO_ERROR_IS_ASSUMED, NO_ERROR_IS_ASSUMED)?;
-            return Ok(self.stopped_by(&report, |state| rules::unproven(state["assumed"].as_str().unwrap_or_default())));
+            return Ok(self.stopped_by(&report, rules::unproven(&self.unproven)));
         }
 
         Ok(None)
     }
 
-    fn stopped_by(&self, report: &Value, reason: impl Fn(&Value) -> String) -> Option<String> {
+    fn stopped_by(&self, report: &Value, reason: String) -> Option<String> {
         if is_limit(report) {
             return Some(self.limit_message(report, None));
         }
-        let last = report["trace"].as_array()?.last()?["state"]["state"].as_str()?;
+        report["trace"].as_array()?.last()?;
 
-        Some(reason(&parse_value(last)))
+        Some(reason)
     }
 
     fn is_bounded(&self) -> bool {
@@ -244,7 +246,6 @@ pub(super) fn undetermined(check: &Check, message: String) -> Outcome {
         unreached: None,
         trace: vec![],
         r#loop: None,
-        engine: Engine::Model,
         assumptions: vec![],
     }
 }
@@ -264,10 +265,8 @@ pub(super) fn stopped(check: &Check, reason: impl std::fmt::Display) -> Error {
         let quoted = tla::string(text);
         quoted[1..quoted.len() - 1].to_string()
     };
-    let (prefix, suffix) = (inner(&rules::unknown_value(&check.rule)), inner(rules::UNKNOWN_VALUE_ACTION));
-    if let Some(start) = reason.find(&prefix)
-        && let Some(length) = reason[start..].find(&suffix)
-        && let Ok(message) = serde_json::from_str::<String>(&format!("\"{}\"", &reason[start..start + length + suffix.len()]))
+    if let Some(start) = reason.find(&inner(&rules::unknown_value(&check.rule)))
+        && let Some(Ok(message)) = serde_json::Deserializer::from_str(&format!("\"{}", &reason[start..])).into_iter::<String>().next()
     {
         return Error::Check(message);
     }

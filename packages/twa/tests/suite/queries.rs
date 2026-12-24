@@ -40,11 +40,11 @@ fn effect(query: &str, line: u32) -> Option<Error> {
         reason: format!("The query {query} has an effect, for example a command, a yield or a write to a property"),
         file: "EffectWorkflow.php".into(),
         line,
-        action: "To check this code, give the option \"engine\": \"run\".".into(),
+        action: String::new(),
     })
 }
 
-fn witness(engine: &str) -> Value {
+fn witness() -> Value {
     let signal = json!({ "event": "signal", "message": { "add": [] } });
     json!([{
         "rule": "NeverTwo",
@@ -65,7 +65,6 @@ fn witness(engine: &str) -> Value {
                 ]
             }
         ],
-        "engine": engine
     }])
 }
 
@@ -92,14 +91,14 @@ fn query_has_no_value_in_a_stuck_run() {
 fn violated_query_rule_of_the_model_has_a_witness() {
     let outcomes = checked(COUNTER, &never_two(), "model").unwrap();
 
-    assert_eq!(serde_json::to_value(&outcomes).unwrap(), witness("model"));
+    assert_eq!(serde_json::to_value(&outcomes).unwrap(), witness());
 }
 
 #[test]
 fn violated_query_rule_of_the_run_engine_has_a_witness() {
     let outcomes = checked(COUNTER, &never_two(), "run").unwrap();
 
-    assert_eq!(serde_json::to_value(&outcomes).unwrap(), witness("run"));
+    assert_eq!(serde_json::to_value(&outcomes).unwrap(), witness());
 }
 
 #[test]
@@ -110,14 +109,7 @@ fn query_with_an_unknown_value_stops_only_the_model() {
     assert_eq!(
         (verdicts(&checked(stamp, &settings, "model").unwrap()), verdicts(&checked(stamp, &settings, "run").unwrap())),
         (
-            vec![(
-                "Stamp",
-                Verdict::Error,
-                false,
-                Some(
-                    "The rule Stamp compares a value that the model does not know: {\"query\":\"stamp\"}. To check this rule, give the option \"engine\": \"run\"."
-                )
-            )],
+            vec![("Stamp", Verdict::Error, false, Some("The rule Stamp compares a value that the model does not know: {\"query\":\"stamp\"}."))],
             vec![("Stamp", Verdict::Holds, true, None)]
         )
     );
@@ -150,12 +142,8 @@ fn query_that_writes_a_property() {
 fn object_argument_of_a_query() {
     let rules = json!({ "Owner": { "reachable": { "equals": [{ "query": { "name": "basket", "arguments": [{ "owner": "Ann", "items": [] }] } }, { "value": "Ann" }] } } });
 
-    let error = Error::Unsupported {
-        reason: "Unsupported object argument of a query".into(),
-        file: "EffectWorkflow.php".into(),
-        line: 52,
-        action: "To check this code, give the option \"engine\": \"run\".".into(),
-    };
+    let error =
+        Error::Unsupported { reason: "Unsupported object argument of a query".into(), file: "EffectWorkflow.php".into(), line: 52, action: String::new() };
 
     assert_eq!(checked(EFFECT, &json!({ "rules": rules }), "model").err(), Some(error));
 }

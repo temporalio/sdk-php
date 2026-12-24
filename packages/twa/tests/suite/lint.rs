@@ -99,7 +99,7 @@ fn model_refuses_the_workflow_with_the_dropped_promises() {
 
     assert_eq!(
         error.map(|error| error.to_string()),
-        Some("Unsupported variable argument of the built-in function similar_text(), which the model does not know in DroppedPromiseWorkflow.php:44. To check this code, give the option \"engine\": \"run\".".into())
+        Some("Unsupported variable argument of the built-in function similar_text(), which the model does not know in DroppedPromiseWorkflow.php:44.".into())
     );
 }
 
@@ -434,11 +434,10 @@ fn general_usage_lists_lint_last() {
        twa audit [--text] [--seconds <n>] [--memory <total MB>] <project> <output>
        twa snapshot <project> <workflow class> <file> [<options.json>]
        twa compatible --snapshot <file> <project> <class> <output>
-       twa test [--text] [--run] [--seconds <n>] [--memory <total MB>] <project> <rule file or directory> <output>
+       twa test [--text] [--seconds <n>] [--memory <total MB>] <project> <rule file or directory> <output>
        twa compatible <project> <old class> <new class> <output> [<options.json>]
        twa compatible --against <git ref> <project> <class> <output> [<options.json>]
        twa conform <project> <workflow class> <output> <options.json> <history.json>
-       twa replay [--check <name>] <project> <workflow class> <outcome file> [<options.json>]
        twa mago-worker <project>
        twa lint <project> [<workflow class>]
 ";
@@ -724,6 +723,36 @@ fn sort_callback() {
 fn walk_callback() {
     let workflow = "WalkCallback";
     assert_eq!(findings(workflow), vec![found(workflow, "time()", "wall clock", [17, 36, 297, 303])]);
+}
+
+#[test]
+fn first_of_two_callbacks() {
+    let workflow = "FirstOfTwoCallbacks";
+    assert_eq!(findings(workflow), vec![found(workflow, "time()", "wall clock", [16, 45, 287, 293])]);
+}
+
+#[test]
+fn callback_of_a_pattern() {
+    let workflow = "PatternCallback";
+    assert_eq!(findings(workflow), vec![found(workflow, "time()", "wall clock", [16, 71, 309, 315])]);
+}
+
+#[test]
+fn callback_that_runs_later() {
+    let workflow = "LateCallback";
+    assert_eq!(findings(workflow), vec![found(workflow, "register_shutdown_function()", "shared state", [16, 16, 251, 277])]);
+}
+
+#[test]
+fn second_sorted_array_in_a_static_property() {
+    let workflow = "SortedTogether";
+    assert_eq!(findings(workflow), vec![found(workflow, "self::$labels", "shared state", [19, 51, 354, 367])]);
+}
+
+#[test]
+fn matches_in_a_static_property() {
+    let workflow = "WrittenMatches";
+    assert_eq!(findings(workflow), vec![found(workflow, "self::$matches", "shared state", [18, 39, 317, 331])]);
 }
 
 #[test]
