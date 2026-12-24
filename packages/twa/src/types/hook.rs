@@ -1,5 +1,10 @@
-use super::{At, Environment, Expr, Kind, Node, Rc, Result, Types};
+use super::Types;
+use super::environment::Environment;
+use super::kind::Kind;
+use crate::ast::{At, Expr, Node};
+use crate::error::Result;
 use crate::parser::getter_name;
+use std::rc::Rc;
 
 impl Types<'_> {
     pub fn hooked_read(&self, at: &At, owner: &Expr, name: &str, environment: &Rc<Environment>) -> Result<Option<Expr>> {

@@ -1,5 +1,6 @@
+use super::audit_world;
 use super::second::{SecondWorld, improve};
-use super::{FINISHES, audit_world};
+use crate::checks::finishes;
 use crate::error::Result;
 use crate::{ModelOptions, Outcome};
 
@@ -9,7 +10,7 @@ pub(super) fn add_known_messages(second: &SecondWorld, options: &ModelOptions, l
         return Ok(());
     }
     let mut found = second.check(&world)?;
-    found.retain(|outcome| outcome.check != FINISHES);
+    found.retain(|outcome| outcome.check != finishes::NAME);
     improve(outcomes, found);
 
     Ok(())

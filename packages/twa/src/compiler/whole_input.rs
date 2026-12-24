@@ -1,4 +1,6 @@
-use super::{Compiler, Expr, Node, Type};
+use super::Compiler;
+use crate::ast::{Expr, Node};
+use crate::types::Type;
 
 impl Compiler<'_> {
     pub(super) fn follow_input(&mut self, expression: &Expr) {

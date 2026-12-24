@@ -1,4 +1,8 @@
-use super::{Arguments, Found, Hit, Index, MethodName, Receiver, Result, Scan, argument, assigned};
+use super::arguments::{Arguments, argument, assigned};
+use super::body::{Found, Hit, MethodName, Receiver};
+use super::file::Scan;
+use super::index::Index;
+use crate::error::Result;
 use mago_syntax::cst;
 
 const REASON: &str = "The SDK cannot bind a method of another object or of a parent class to the workflow, so each message fails. Give an arrow function, for example fn (string $x) => $this->saga->onCancel($x).";

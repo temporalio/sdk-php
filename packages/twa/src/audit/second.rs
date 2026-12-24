@@ -1,6 +1,6 @@
-use super::{CAN_FINISH, FIRST_BOUND, deepen};
+use super::{FIRST_BOUND, deepen};
+use crate::checks::{can_finish, starts};
 use crate::error::Result;
-use crate::model::STARTS;
 use crate::{Cases, ModelOptions, Outcome, Project, Verdict};
 use std::path::PathBuf;
 
@@ -39,5 +39,5 @@ fn is_open(outcome: &Outcome) -> bool {
 }
 
 fn looks_for_one_run(check: &str) -> bool {
-    check == CAN_FINISH || check.starts_with(STARTS)
+    check == can_finish::NAME || check.starts_with(starts::PREFIX)
 }

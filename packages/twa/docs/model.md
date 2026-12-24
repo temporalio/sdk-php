@@ -604,6 +604,59 @@ A failure that the workflow code throws has these effects in the model and in th
 A class with its own constructor can change the message. The model knows the message only when the class is not an
 `ApplicationFailure` and the constructor gives `$message` to `parent::__construct()`.
 
+## API
+
+The table comes from the units in `src/api/facade`. A test compares it with the units.
+
+| Method | Model |
+|---|---|
+| `Workflow::newActivityStub()` | A stub for the activities of an interface. A call of a method starts an activity. |
+| `Workflow::newUntypedActivityStub()` | A stub without an interface. `execute()` starts the activity that its first argument names. |
+| `Workflow::executeActivity()` | Starts an activity. The world gives its results and its failures. |
+| `Workflow::newChildWorkflowStub()` | A stub for one child workflow. A call of the workflow method starts the child. A call of a signal method sends a signal to it. |
+| `Workflow::newUntypedChildWorkflowStub()` | A stub for one child workflow that the first argument names. |
+| `Workflow::executeChildWorkflow()` | Starts a child workflow. The world gives its results and its failures. |
+| `Workflow::newExternalWorkflowStub()` | A stub for another workflow. A call of a signal method sends a signal to it. |
+| `Workflow::newUntypedExternalWorkflowStub()` | A stub for another workflow. `signal()` sends a signal to it and `cancel()` requests its cancellation. |
+| `Workflow::newNexusServiceStub()` | A stub for the operations of a Nexus service. A call of a method starts an operation. |
+| `Workflow::newUntypedNexusServiceStub()` | A stub without an interface. `execute()` and `start()` start the operation that the first argument names. |
+| `Workflow::executeNexusOperation()` | Starts a Nexus operation. The world gives its results and its failures. |
+| `Workflow::newContinueAsNewStub()` | A stub for the next run. A call of the workflow method ends the run as `Workflow::continueAsNew()` does. |
+| `Workflow::continueAsNew()` | Ends the run with the status `continued`. |
+| `Workflow::timer()` | An operation that the server ends. Timers with known durations end in the order of the server. |
+| `Workflow::await()` | A promise that the workflow task resolves when one of the conditions is true or one of the promises is settled. |
+| `Workflow::awaitWithTimeout()` | `await` and a timer. The result is `false` when the timer ends first. |
+| `Workflow::async()` | Starts a coroutine in a new cancellation scope. |
+| `Workflow::asyncDetached()` | Starts a coroutine in a new scope that a cancellation of the scope around it does not cancel. |
+| `Workflow::runLocked()` | The model runs the method of the SDK: a coroutine waits for the mutex, runs the callback and releases the mutex. |
+| `Workflow::sideEffect()` | The callback runs one time. A replay takes the recorded value. |
+| `Workflow::uuid()` | A side effect. The model does not know the value. |
+| `Workflow::uuid4()` | A side effect. The model does not know the value. |
+| `Workflow::uuid7()` | A side effect. The model does not know the value. |
+| `Workflow::getVersion()` | A new run gets the maximum version. The checks `StandardStarts_<name>` also use the minimum version. |
+| `Workflow::registerSignal()` | The handler gets the signals of this name after the call, also the signals that wait for it. |
+| `Workflow::registerQuery()` | The handler answers the queries of this name after the call. |
+| `Workflow::registerUpdate()` | The handler gets the updates of this name after the call. |
+| `Workflow::registerDynamicSignal()` | The handler gets each signal that has no handler of its name. |
+| `Workflow::registerDynamicQuery()` | The handler answers each query that has no handler of its name. |
+| `Workflow::registerDynamicUpdate()` | The handler gets each update that has no handler of its name. |
+| `Workflow::upsertMemo()` | Sends a command with no answer. `Workflow::getInfo()->memo` gives the last value. |
+| `Workflow::upsertSearchAttributes()` | Sends a command with no answer. `Workflow::getInfo()->searchAttributes` gives the last value. |
+| `Workflow::upsertTypedSearchAttributes()` | Sends a command with no answer. `Workflow::getInfo()->typedSearchAttributes` gives the last value. |
+| `Workflow::getCurrentDetails()` | The value of the last `Workflow::setCurrentDetails()` of the run, or `null`. |
+| `Workflow::setCurrentDetails()` | Keeps the value for `Workflow::getCurrentDetails()`. It sends no command. |
+| `Workflow::getInput()` | The arguments of the world. |
+| `Workflow::getUpdateContext()` | `null` in the workflow method and in a signal handler. In an update handler the ID of the update is a value that the model does not know. |
+| `Workflow::now()` | An object with the time of the workflow task. Each call in one frame gives the same object. |
+| `Workflow::isReplaying()` | `false` in a check. `true` in `compatible`, `conform` and `replay`. |
+| `Workflow::allHandlersFinished()` | `true` when no signal handler and no update handler runs. |
+| `Workflow::getInstance()` | The object of the workflow class. |
+| `Workflow::getCurrentContext()` | The context of the workflow. Its methods are the methods of `Workflow` with the same name. |
+| `Workflow::getInfo()` | An object with values that the model does not know. The name of the workflow type, the memo and the search attributes can be known. |
+| `Workflow::getLogger()` | A logger that does nothing. The model keeps the effects of the arguments of its calls. |
+| `Workflow::getLastCompletionResult()` | A value that the model does not know. `assumptions` names the place. |
+| `Workflow::getStackTrace()` | A value that the model does not know. `assumptions` names the place. |
+
 ## Limits
 
 - The check covers only the environment in the options. A larger `batchSize` or `maxMessages` can show more errors.

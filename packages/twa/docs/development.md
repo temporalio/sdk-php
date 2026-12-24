@@ -37,14 +37,14 @@ Do not start a Temporal server or RoadRunner for the tests. The tests start and 
 
 One check goes through these steps:
 
-1. `src/project.rs` reads `composer.json` and finds the source of each class. `src/unlisted.rs` finds the classes that
+1. `src/project/` reads `composer.json` and finds the source of each class. `src/unlisted.rs` finds the classes that
    `composer.json` does not name.
-2. `src/parser.rs` parses the PHP code with Mago and makes the tree of `src/ast.rs`.
-3. `src/types.rs` finds the type of each expression.
-4. `src/compiler.rs` converts the methods of the workflow to blocks of TLA+. A block ends at a jump, a call, a `yield`, a
+2. `src/parser/` parses the PHP code with Mago and makes the tree of `src/ast/`.
+3. `src/types/` finds the type of each expression.
+4. `src/compiler/` converts the methods of the workflow to blocks of TLA+. A block ends at a jump, a call, a `yield`, a
    `return` or a `throw`. A construct that the compiler does not know is a refusal with the file and the line.
-5. `src/rules.rs` converts the rules and the standard checks to TLA+ formulas.
-6. `src/model.rs` writes the module and starts `everystate`. Then it converts the answer to verdicts and traces.
+5. `src/rules/` converts the rules to TLA+ formulas. `src/checks/` gives the standard checks.
+6. `src/model/` writes the module and starts `everystate`. Then it converts the answer to verdicts and traces.
 7. `src/report.rs` prints the text report.
 
 | File | Content |
@@ -56,15 +56,31 @@ One check goes through these steps:
 | `src/format.rs` | The format of `sprintf` |
 | `runtime/WorkflowRuntime.tla` | The behaviour of the SDK and of the server: promises, scopes, timers, signals, cancellation |
 | `src/run.rs`, `src/host.rs`, `php/worker` | The run engine: the real SDK in a PHP process |
+| `src/api/objects/` | One unit for each kind of object: the result type and the translation of its methods |
+| `src/api/facade/` | One unit for each method of the `Workflow` facade |
+| `src/functions/` | One record for each PHP function that the model describes |
 | `src/audit.rs` | The world and the rounds of `audit` |
-| `src/lint.rs`, `src/mago.rs` | The determinism check and its Mago worker |
+| `src/lint/`, `src/mago.rs` | The determinism check and its Mago worker |
 | `src/lost.rs` | The check for data of a message that the workflow erases before it reads it |
 | `src/stale.rs` | The check for data that the workflow reads before a lock and changes under the lock |
-| `src/runner.rs`, `php/src` | The rule files and the PHP classes of the rule language |
-| `src/compatible.rs`, `src/history.rs` | The comparison of two versions and of a real history |
+| `src/runner/`, `php/src` | The rule files and the PHP classes of the rule language |
+| `src/compatible/`, `src/history/` | The comparison of two versions and of a real history |
 | `src/sites.rs`, `src/definitions.rs` | The digests of the data that a condition reads. Only `compatible` calculates them |
 | `src/lookup.rs` | The memory of the class lookup: one question to the disk for each class name |
+| `src/checks/` | One unit for each standard check |
 | `src/children.rs`, `src/cache.rs` | The child processes and the result cache |
+
+The determinism check has one file for each reason in `src/lint`, for example `src/lint/wall_clock.rs`. The file holds a
+`Rule`: the names that the rule reports and the functions that examine a call. `src/lint/rule.rs` lists the rules.
+`src/lint/walk.rs` walks the syntax tree one time, resolves each call and asks the rules. `src/lint/reach.rs` follows the
+calls from the handlers.
+
+A standard check has one file in `src/checks`. Its `StandardCheck` gives the name, the PHP assertion, the world that
+the check needs, the condition for its existence, the formula and the function that reads a violation in the audit.
+`CHECKS` in `src/checks/mod.rs` lists the checks in the order of the report.
+
+A unit in `src/api/facade` holds the name of the method, the text for [model.md](model.md#api), the type of the result and the
+translation. `UNITS` in `src/api/facade/mod.rs` lists the units. A test fails when the SDK has a method that is not in this list.
 
 [design.md](design.md) gives the reason for each decision. [model.md](model.md) lists what the model covers.
 
@@ -82,7 +98,7 @@ value with an assumption, or a refusal. A wrong verdict is worse than a refusal.
    cargo test --test suite convergence::money_transfer
    ```
 
-5. Change `src/types.rs` for the type, `src/compiler.rs` for the code and `runtime/` for the behaviour.
+5. Change `src/types/` for the type, `src/compiler/` for the code and `runtime/` for the behaviour.
 6. Run the test again. Then change [model.md](model.md) and the test in `tests/suite/unsupported.rs` that asserts the refusal.
 
 ## Look into a model
@@ -106,7 +122,7 @@ cargo clippy --all-targets
 cargo test --no-fail-fast
 ```
 
-After a change in `src/compiler.rs`, `src/types.rs` or `runtime/`, compare more random programs with the real PHP. The usual
+After a change in `src/compiler/`, `src/types/` or `runtime/`, compare more random programs with the real PHP. The usual
 run has 200 programs. The test fails for each disagreement and gives the seed.
 
 ```bash

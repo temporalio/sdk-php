@@ -1,4 +1,9 @@
-use super::{At, Compiler, Expr, Frame, MOST_ROUNDS, Node, Rc, Result, Statement, StatementKind, suspends_each_round};
+use super::loops::suspends_each_round;
+use super::{Compiler, MOST_ROUNDS};
+use crate::ast::{At, Expr, Kind as StatementKind, Node, Statement};
+use crate::error::Result;
+use crate::routine::Frame;
+use std::rc::Rc;
 
 pub(super) struct Exit {
     condition: *const Expr,

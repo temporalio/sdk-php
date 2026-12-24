@@ -1,12 +1,14 @@
 use crate::api::given::Given;
 use crate::breadth::Breadth;
 use crate::cache;
+use crate::checks::{self, Audited, starts};
 use crate::children::spent;
 use crate::error::{Error, Result, caught};
-use crate::model::{Classed, STARTS, STOPPED, cores, declared_messages, units};
+use crate::lint::lint_class;
+use crate::model::{Classed, STOPPED, cores, declared_messages, units};
 use crate::options::{Alternatives, Standard};
 use crate::report::{escaped, not_holding, possible_count};
-use crate::rules::{BOUND_ADVICE, Expression, Kind, MESSAGES_ADVICE, OPERATIONS_BOUND, Rule};
+use crate::rules::{BOUND_ADVICE, OPERATIONS_BOUND};
 use crate::unknown_inputs::{UnknownInputs, shown_arguments, shown_result};
 use crate::{Cases, Model, ModelOptions, Outcome, Project, Verdict};
 use serde_json::{Value, json};
@@ -33,17 +35,11 @@ const TIMES: &str = "audit-milliseconds.json";
 const FIRST_BOUND: usize = 8;
 const AUDIT_BATCH_SIZE: usize = 2;
 const LAST_BOUND: usize = 512;
-const RUN_LIMITS_PER_CLASS: u32 = 3;
-const LAST_MESSAGES: usize = 8;
-const MESSAGES: &str = "Messages";
-pub(crate) const CAN_FINISH: &str = "StandardCanFinish";
-pub(crate) const FINISHES: &str = "StandardFinishes";
-const RUNNING: &str = "running";
+pub(crate) const RUN_LIMITS_PER_CLASS: u32 = 3;
 const NO_WORKFLOW: &str = "The project has no concrete workflow class. The tool searches the autoload paths of composer.json and the other folders of the project. It does not search vendor, test and stub folders and folders with a composer.json of their own. Give the project directory of a class with the attribute #[WorkflowInterface], or add its file to autoload in composer.json.";
 const CANCELLATION_HINT: &str = "The class handles a cancellation. Run check with the option cancellable.";
 const COMBINATIONS: &str = "each combination of the parameters of a message";
 const DROPPED: &str = "each array with an element, enum case and int value that the tool dropped at the limit";
-const MINIMUM_VERSIONS: &str = "MinimumVersions";
 const OTHER_INTS: &str = "other int values";
 const OTHER_STRINGS: &str = "other strings";
 const LONGER_ARRAYS: &str = "other elements of an array input";
@@ -75,14 +71,9 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
     for (class, (file, refused)) in workflows {
         let path = output.join(class.replace('\\', "/"));
         std::fs::create_dir_all(&path)?;
-        let (items, error) = match refused.map_or_else(|| caught(|| project.lint(&class)), Err) {
-            Ok(items) => (items, None),
-            Err(error) => (vec![], Some(error)),
-        };
-        findings += items.len();
         let size = std::fs::metadata(directory.join(&file)).map_or(0, |metadata| metadata.len());
-        classes.push(json!({"class": class, "file": file, "findings": items, "outcomes": []}));
-        jobs.push((class, path, error, size));
+        classes.push(json!({"class": class, "file": file, "findings": [], "outcomes": []}));
+        jobs.push((class, path, refused, size));
     }
     let mut order: Vec<usize> = (0..jobs.len()).collect();
     order.sort_by_key(|&index| (Reverse(times.get(&jobs[index].0).copied().unwrap_or(u64::MAX)), Reverse(jobs[index].3)));
@@ -110,19 +101,22 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
             threads.push(scope.spawn(|| {
                 let mut done = Vec::new();
                 while let Some(&index) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let (class, path, error, _) = &jobs[index];
+                    let (class, path, refused, _) = &jobs[index];
                     let class_started = Instant::now();
-                    let result = match error {
-                        Some(error) => Err(error.clone()),
-                        None => caught(|| checked(&Project::from_index(Arc::clone(&shared)), class, path, &options, seconds)),
+                    let project = || Project::from_index(Arc::clone(&shared));
+                    let (items, result) = match refused.clone().map_or_else(|| caught(|| lint_class(&project(), class)), Err) {
+                        Ok(items) => (items, caught(|| checked(&project(), class, path, &options, seconds))),
+                        Err(error) => (vec![], Err(error)),
                     };
-                    done.push((index, result, class_started.elapsed()));
+                    done.push((index, items, result, class_started.elapsed()));
                 }
                 done
             }));
         }
-        for (index, result, elapsed) in threads.into_iter().flat_map(|thread| thread.join().unwrap()) {
+        for (index, items, result, elapsed) in threads.into_iter().flat_map(|thread| thread.join().unwrap()) {
             let report = &mut classes[index];
+            findings += items.len();
+            report["findings"] = json!(items);
             report["seconds"] = json!(rounded(elapsed));
             measured.insert(jobs[index].0.clone(), json!(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)));
             match result {
@@ -290,55 +284,14 @@ fn checked_in_world(project: &Project, class: &str, path: &Path, options: &Model
             *outcome = found;
         }
     }
-    if model.versioned {
-        let violated: Vec<String> = outcomes
-            .iter()
-            .filter(|outcome| outcome.verdict == Verdict::Violated && outcome.check.starts_with(STARTS))
-            .map(|outcome| outcome.check.clone())
-            .collect();
-        for name in violated {
-            let old = ModelOptions { minimum_versions: Some(name.clone()), ..checked_world.clone() };
-            let (_, found) = deepen(project, class, &path.join(MINIMUM_VERSIONS), &old, seconds)?;
-            if let (Some(found), Some(outcome)) =
-                (found.into_iter().find(|found| found.verdict == Verdict::Holds), outcomes.iter_mut().find(|outcome| outcome.check == name))
-            {
-                *outcome = found;
-            }
-        }
-    }
-    let handlers = !checked_world.signals.is_empty() || !checked_world.updates.is_empty();
-    if (handlers || !left_out.is_empty())
-        && let Some(outcome) =
-            outcomes.iter_mut().find(|outcome| outcome.check == CAN_FINISH && (outcome.verdict == Verdict::Violated || needs_messages(outcome)))
-    {
-        let (messages, finish) = more_messages(project, class, &path.join(MESSAGES), &checked_world, seconds)?;
-        if let Some(finish) = finish {
-            *outcome = finish;
-        } else {
-            outcome.verdict = Verdict::Undetermined;
-            let budget = if handlers { format!(" with maxMessages = {messages}") } else { String::new() };
-            outcome.message = Some(format!("No run of the workflow finishes in the world of the audit{budget}.{}", without(&left_out)));
-        }
-    }
-    if !left_out.is_empty()
-        && let Some(outcome) = outcomes.iter_mut().find(|outcome| outcome.check == FINISHES && outcome.verdict == Verdict::Violated)
-        && outcome.trace.last().is_some_and(|step| step.status == RUNNING)
-    {
-        outcome.verdict = Verdict::Undetermined;
-        outcome.message = Some(format!("A run of the workflow does not finish in the world of the audit.{}", without(&left_out)));
-    }
-    if !uncovered.is_empty() {
-        let inputs = listed(&uncovered);
-        for outcome in outcomes.iter_mut().filter(|outcome| outcome.verdict == Verdict::Violated && outcome.check.starts_with(STARTS)) {
-            let name = &outcome.check[STARTS.len()..];
-            outcome.verdict = Verdict::Undetermined;
-            outcome.message = Some(format!("No run starts {name} in the world of the audit. The world does not hold {inputs}."));
-        }
+    let audited = Audited { project, class, path, options: &checked_world, model: &model, seconds, left_out: &left_out, uncovered: &uncovered };
+    for outcome in &mut outcomes {
+        checks::read(&audited, outcome)?;
     }
     let gets_cancellation = model.handles_cancellation && !outcomes.iter().any(limited);
     if model.cancels && !gets_cancellation {
         for outcome in &mut outcomes {
-            let starts = outcome.verdict == Verdict::Violated && outcome.check.starts_with(STARTS);
+            let starts = outcome.verdict == Verdict::Violated && outcome.check.starts_with(starts::PREFIX);
             if outcome.verdict == Verdict::Undetermined || starts {
                 outcome.message = Some(format!("{} {CANCELLATION_HINT}", outcome.message.take().unwrap_or_default()));
             }
@@ -381,26 +334,7 @@ fn violations(outcomes: Vec<Outcome>, model: &Model) -> Vec<Outcome> {
     violated
 }
 
-fn more_messages(project: &Project, class: &str, path: &Path, world: &ModelOptions, seconds: u64) -> Result<(usize, Option<Outcome>)> {
-    let started = spent();
-    let budget = Duration::from_secs(seconds) * RUN_LIMITS_PER_CLASS;
-    let mut messages = world.max_messages;
-    let finish = Rule { given: None, kind: Kind::Reachable(Expression::Finished) };
-    let only_finish = ModelOptions { standard: Standard::Switch(false), rules: [(CAN_FINISH.to_string(), finish)].into(), ..world.clone() };
-    while (!world.signals.is_empty() || !world.updates.is_empty()) && messages < LAST_MESSAGES && spent() - started < budget {
-        let more = (messages * 2).min(LAST_MESSAGES);
-        let (_, outcomes) = deepen(project, class, path, &ModelOptions { max_messages: more, ..only_finish.clone() }, seconds)?;
-        match outcomes.into_iter().next() {
-            Some(outcome) if outcome.verdict == Verdict::Holds => return Ok((more, Some(outcome))),
-            Some(outcome) if outcome.verdict == Verdict::Violated => messages = more,
-            _ => break,
-        }
-    }
-
-    Ok((messages, None))
-}
-
-fn without(inputs: &[String]) -> String {
+pub(crate) fn without(inputs: &[String]) -> String {
     if inputs.is_empty() { String::new() } else { format!(" The world does not hold {}.", listed(inputs)) }
 }
 
@@ -473,22 +407,18 @@ fn limited(outcome: &Outcome) -> bool {
     outcome.verdict == Verdict::Undetermined && outcome.message.as_ref().is_some_and(|message| message.starts_with(STOPPED))
 }
 
-fn needs_messages(outcome: &Outcome) -> bool {
-    outcome.message.as_ref().is_some_and(|message| message.ends_with(MESSAGES_ADVICE))
-}
-
 fn needs_operations(outcome: &Outcome) -> bool {
     outcome.verdict == Verdict::Undetermined && outcome.message.as_ref().is_some_and(|message| message.contains(OPERATIONS_BOUND))
 }
 
-fn listed(items: &[String]) -> String {
+pub(crate) fn listed(items: &[String]) -> String {
     match items {
         [.., last] if items.len() > 1 => format!("{} and {last}", items[..items.len() - 1].join(", ")),
         _ => items.concat(),
     }
 }
 
-fn deepen(project: &Project, class: &str, path: &Path, options: &ModelOptions, seconds: u64) -> Result<(usize, Vec<Outcome>)> {
+pub(crate) fn deepen(project: &Project, class: &str, path: &Path, options: &ModelOptions, seconds: u64) -> Result<(usize, Vec<Outcome>)> {
     let started = spent();
     let budget = Duration::from_secs(seconds) * RUN_LIMITS_PER_CLASS;
     let mut bound = FIRST_BOUND;

@@ -1,5 +1,6 @@
 use crate::api::given::{APPLICATION_FAILURE, CHILD_EXISTS, Given};
 use crate::cache;
+use crate::checks::{self, Facts, starts};
 use crate::compiler::CANCEL_EXTERNAL;
 use crate::error::{Action, Error, Result};
 use crate::host::{Host, Operation, State, both, canceled, is_answered};
@@ -95,7 +96,7 @@ pub fn run(project: &Project, class: &str, options: &ModelOptions, limit: usize)
     }
     model::sort(&mut outcomes, &options.rules.keys().cloned().collect::<Vec<_>>());
     if options.is_without_failures() {
-        model::undetermined_without_failures(&mut outcomes);
+        starts::undetermined_without_failures(&mut outcomes);
     }
 
     Ok(outcomes)
@@ -163,7 +164,7 @@ fn search(project: &Project, class: &str, options: &ModelOptions, world: &ModelO
     let queried = rules::queried(&checks).into_iter().cloned().collect();
     let first = checks.len();
     let standard_checks = |operations| {
-        let checks = rules::standard(&names_with(Some(operations)), bounded, options.cancellable);
+        let checks = checks::standard(&Facts { operations, bounded, cancellable: options.cancellable, ..Facts::default() });
         if let Some(error) = model::standard_in_use(world.rules.keys(), checks.iter().map(|check| (&check.name, &check.definition))) {
             return Err(error);
         }

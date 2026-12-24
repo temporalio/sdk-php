@@ -1,7 +1,10 @@
-use super::{Kind, Result, Type, Types};
+use super::Types;
+use super::kind::Kind;
+use super::shape::Type;
+use crate::error::Result;
 
 impl Type {
-    pub(super) fn data_mix() -> Self {
+    pub(crate) fn data_mix() -> Self {
         Self { mixes_data: true, ..Kind::Mixed.into() }
     }
 

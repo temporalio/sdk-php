@@ -1,8 +1,7 @@
 use super::Verdict;
 use super::second::SecondWorld;
+use crate::checks::{cleanup_runs_after_cancel, finishes_after_cancel, starts};
 use crate::error::Result;
-use crate::model::STARTS;
-use crate::rules::{CLEANUP_RUNS_AFTER_CANCEL, FINISHES_AFTER_CANCEL};
 use crate::{ModelOptions, Outcome};
 
 const WITH_FAILURES: &str = "WithFailures";
@@ -15,11 +14,11 @@ pub(super) fn without_failures(world: &ModelOptions) -> ModelOptions {
 
 impl SecondWorld<'_> {
     pub fn after_cancel(&self, world: &ModelOptions) -> Result<Vec<Outcome>> {
-        self.check(&with_cancellation(without_failures(world), vec![FINISHES_AFTER_CANCEL.into(), CLEANUP_RUNS_AFTER_CANCEL.into()]))
+        self.check(&with_cancellation(without_failures(world), vec![finishes_after_cancel::NAME.into(), cleanup_runs_after_cancel::NAME.into()]))
     }
 
     pub fn add_starts(&self, world: &ModelOptions, outcomes: &mut [Outcome]) -> Result<()> {
-        let missing = outcomes.iter().filter(|outcome| outcome.check.starts_with(STARTS) && outcome.verdict != Verdict::Holds);
+        let missing = outcomes.iter().filter(|outcome| outcome.check.starts_with(starts::PREFIX) && outcome.verdict != Verdict::Holds);
         let missing: Vec<String> = missing.map(|outcome| outcome.check.clone()).collect();
         if missing.is_empty() {
             return Ok(());

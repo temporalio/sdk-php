@@ -7,7 +7,7 @@ use crate::routine::Frame;
 use crate::tla;
 
 impl Compiler<'_> {
-    pub(super) fn misuse(&mut self, class: &str, message: &str, frame: &Frame, at: &At) -> Result<String> {
+    pub(crate) fn misuse(&mut self, class: &str, message: &str, frame: &Frame, at: &At) -> Result<String> {
         let error = self.report_misuse(class, message, at)?;
         self.throw(error, frame, at)?;
 
@@ -22,7 +22,7 @@ impl Compiler<'_> {
         Ok(error)
     }
 
-    pub(super) fn bad_call_message(&mut self, message: &str, at: &At) -> Result<String> {
+    pub(crate) fn bad_call_message(&mut self, message: &str, at: &At) -> Result<String> {
         self.throwable(BAD_METHOD_CALL)?;
         self.locate_misuse(BAD_METHOD_CALL, message, at);
 

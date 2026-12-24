@@ -1,28 +1,49 @@
-pub mod details;
 pub mod exceptions;
+pub mod facade;
 pub mod failures;
-pub mod get_input;
-pub mod get_update_context;
 pub mod getters;
 pub mod given;
 pub mod info;
 pub mod kinds;
 pub mod limits;
 pub mod mutex;
+pub mod objects;
 pub mod observed;
 pub mod options;
 pub mod promises;
-pub mod register_dynamic_query;
-pub mod register_dynamic_signal;
-pub mod register_dynamic_update;
-pub mod register_query;
-pub mod register_signal;
-pub mod register_update;
 pub mod retries;
 pub mod scopes;
 pub mod stubs;
 
+use crate::ast::{Argument, At, Expr};
+use crate::error::Result;
+use crate::types::{Environment, StubOptions, Types, argument};
 use indexmap::IndexMap;
+use std::rc::Rc;
+
+pub struct Call<'a> {
+    pub at: &'a At,
+    pub name: &'a str,
+    pub arguments: &'a [Argument],
+}
+
+impl<'a> Call<'a> {
+    pub fn first(&self) -> Option<&'a Expr> {
+        self.arguments.first().map(|argument| &argument.value)
+    }
+
+    pub fn argument(&self, position: usize, name: &str) -> Option<&'a Expr> {
+        argument(self.arguments, position, name)
+    }
+
+    pub fn class(&self, types: &Types, environment: &Rc<Environment>) -> Result<Option<String>> {
+        self.first().map(|class| types.class_text(class, environment)).transpose()
+    }
+
+    pub fn options(&self, types: &Types, position: usize, environment: &Rc<Environment>) -> Result<StubOptions> {
+        types.stub_options(self.argument(position, "options"), environment)
+    }
+}
 
 const FIELDS: &str = "RunFields";
 const INSTANCE: &str = "Runtime == INSTANCE WorkflowRuntime\n";

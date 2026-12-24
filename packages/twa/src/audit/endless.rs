@@ -1,7 +1,7 @@
 use super::cancelled::without_failures;
-use super::{CAN_FINISH, FINISHES, Verdict, deepen};
+use super::{Verdict, deepen};
+use crate::checks::{can_finish, finishes, finishes_after_cancel, never_stops};
 use crate::error::Result;
-use crate::rules::{FINISHES_AFTER_CANCEL, NEVER_STOPS};
 use crate::{ModelOptions, Outcome, Project};
 use std::path::Path;
 
@@ -18,7 +18,7 @@ pub(super) fn ends_only_after_a_cancellation(
     seconds: u64,
 ) -> Result<()> {
     let has = |check: &str, verdict: Verdict| outcomes.iter().any(|outcome| outcome.check == check && outcome.verdict == verdict);
-    if !has(FINISHES, Verdict::Violated) || !has(FINISHES_AFTER_CANCEL, Verdict::Holds) {
+    if !has(finishes::NAME, Verdict::Violated) || !has(finishes_after_cancel::NAME, Verdict::Holds) {
         return Ok(());
     }
     let path = path.join(ENDLESS);
@@ -26,8 +26,10 @@ pub(super) fn ends_only_after_a_cancellation(
         let only = ModelOptions { only_checks: Some(vec![check.into()]), ..world.clone() };
         Ok(deepen(project, class, &path.join(check), &only, seconds)?.1.iter().all(|outcome| outcome.verdict == verdict))
     };
-    if is(NEVER_STOPS, Verdict::Holds, world)? && is(CAN_FINISH, Verdict::Violated, &without_failures(world))? {
-        for outcome in outcomes.iter_mut().filter(|outcome| [FINISHES, CAN_FINISH].contains(&outcome.check.as_str()) && outcome.verdict != Verdict::Holds) {
+    if is(never_stops::NAME, Verdict::Holds, world)? && is(can_finish::NAME, Verdict::Violated, &without_failures(world))? {
+        for outcome in
+            outcomes.iter_mut().filter(|outcome| [finishes::NAME, can_finish::NAME].contains(&outcome.check.as_str()) && outcome.verdict != Verdict::Holds)
+        {
             outcome.passed = true;
             outcome.verdict = Verdict::Holds;
             outcome.message = Some(ONLY_A_CANCELLATION.into());

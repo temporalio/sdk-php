@@ -1,4 +1,10 @@
-use super::{Argument, At, Compiler, Creation, Environment, Expr, Frame, Function, Kind, Node, Rc, Registered, Result, Statement, StatementKind, unsupported};
+use super::registrations::Registered;
+use super::{Compiler, Creation, unsupported};
+use crate::ast::{Argument, At, Expr, Function, Kind as StatementKind, Node, Statement};
+use crate::error::Result;
+use crate::routine::Frame;
+use crate::types::{Environment, Kind};
+use std::rc::Rc;
 
 const UNBOUND: &str = "the text of the error for a handler that PHP cannot bind to the workflow";
 

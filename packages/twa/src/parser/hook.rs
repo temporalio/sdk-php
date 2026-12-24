@@ -1,4 +1,5 @@
-use super::{Lowering, text};
+use super::Lowering;
+use super::source::text;
 use crate::ast::{Function, Hint, Kind, Shape, Statement};
 use mago_syntax::cst::{self, PropertyHookBody, PropertyHookConcreteBody};
 

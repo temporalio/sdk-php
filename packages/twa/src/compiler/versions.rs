@@ -7,7 +7,7 @@ use crate::types::{Kind, Type, argument};
 use std::rc::Rc;
 
 impl Compiler<'_> {
-    pub(super) fn change_id(&mut self, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
+    pub(crate) fn change_id(&mut self, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
         if let Ok(id) = self.name_argument(arguments, "changeId", frame, at) {
             return Ok(tla::string(&id));
         }

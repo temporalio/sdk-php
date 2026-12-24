@@ -29,4 +29,5 @@ mago-reporting = "1.68"
 warnings = "deny"
 
 [profile.dev]
+lto = "off"
 opt-level = 1

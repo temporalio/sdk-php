@@ -1,4 +1,10 @@
-use super::{Argument, Environment, Kind, Rc, Result, Type, Types};
+use super::Types;
+use super::environment::Environment;
+use super::kind::Kind;
+use super::shape::Type;
+use crate::ast::Argument;
+use crate::error::Result;
+use std::rc::Rc;
 
 pub struct KeyRead {
     pub operator: &'static str,
