@@ -1,5 +1,5 @@
 use crate::compiler::{OPERATION_ORIGIN, PROPERTY_ORIGIN, RESULT_ORIGIN};
-use crate::error::{Error, Result};
+use crate::error::{Action, Error, Result};
 use crate::options::{Case, ModelOptions};
 use crate::tla;
 use crate::types::{Objects, Types};
@@ -8,6 +8,9 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::{Map, Value};
 use std::cell::{Cell, RefCell};
 
+pub const FINISHES_AFTER_CANCEL: &str = "StandardFinishesAfterCancel";
+pub const CLEANUP_RUNS_AFTER_CANCEL: &str = "StandardCleanupRunsAfterCancel";
+pub const NEVER_STOPS: &str = "StandardNeverStops";
 const STATUSES: [&str; 7] = ["new", "running", "completed", "failed", "cancelled", "continued", "stuck"];
 const FINISHED: &str = "Status \\in {\"completed\", \"failed\", \"cancelled\", \"continued\"}";
 const OPEN: &str = "state.operations[id].status = \"open\"";
@@ -83,6 +86,8 @@ pub enum Expression {
     HandlerRunning,
     #[serde(skip)]
     PhpError,
+    #[serde(skip)]
+    CancelRequested,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -180,6 +185,7 @@ pub enum Verdict {
     Violated,
     Vacuous,
     Undetermined,
+    Possible,
     Error,
 }
 
@@ -187,19 +193,60 @@ pub enum Failure {
     Message(String),
     CanFinish,
     Starts(String),
+    Rejected(Option<String>),
     Reachable(String),
     Applies(String),
     Reaches(String),
 }
 
+pub const NO_PHP_ERROR: &str = "StandardNoPhpError";
+
+const STEP_END: &str = "]_(DeliveryProgress(state))";
 const MAKE_IT_HOLD: &str =
     "Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\".";
+
+pub fn or_guessed(formula: &str, temporal: bool) -> String {
+    if temporal { format!("<>(state.guessed) \\/ ({formula})") } else { format!("state.guessed \\/ ({formula})") }
+}
+
+pub fn choice_text(choice: &Value) -> String {
+    let text = |field: &str| choice[field].as_str().unwrap_or_default();
+
+    format!("{} is {} in {}:{}", text("condition"), choice["answer"], text("file"), choice["line"])
+}
+
+pub fn possible(failure: &Failure, holds: bool, check: &str, choices: &[&Value]) -> String {
+    let found = if holds { failure.message("", None) } else { format!("A run gets to the state that the check {check} looks for.") };
+
+    format!("{found} {}", guessed(choices))
+}
+
+pub fn stopped(loops: &[String]) -> String {
+    format!("The model does not run {}.", loops.join(" or "))
+}
+
+pub fn guessed(choices: &[&Value]) -> String {
+    let mut advice: Vec<&str> = vec![];
+    for choice in choices {
+        let text = choice["give"].as_str().unwrap_or_default();
+        if !advice.contains(&text) {
+            advice.push(text);
+        }
+    }
+    let texts: Vec<String> = choices.iter().map(|choice| choice_text(choice)).collect();
+
+    format!("The run takes a branch on data that the model does not know: {}. Give {}.", texts.join(", "), advice.join(" and "))
+}
 
 impl Failure {
     pub fn message(&self, rule: &str, bound: Option<usize>) -> String {
         let stopped = bound.map_or_else(String::new, |n| format!(" before the bound maxOperations = {n} stopped a run"));
         let mut message = match self {
             Self::Message(text) => return text.clone(),
+            Self::Rejected(place) => {
+                let command = place.as_ref().map_or_else(|| "a command".into(), |place| format!("the command at {place}"));
+                return format!("A cancelled scope rejects {command}, and the workflow ends with this error. Start the cleanup in Workflow::asyncDetached().");
+            }
             Self::CanFinish => format!("No run of the workflow finishes{stopped}."),
             Self::Starts(name) => format!("No run starts {name}{stopped}."),
             Self::Reachable(undelivered) if bound.is_none() && !undelivered.is_empty() => {
@@ -222,6 +269,22 @@ pub const BOUND_ADVICE: &str = " Give a larger maxOperations.";
 
 pub fn unviolated(check: &str, bound: usize) -> String {
     format!("The check {check} found no violation before the bound maxOperations = {bound} stopped a run.{BOUND_ADVICE}")
+}
+
+pub const OPERATIONS_BOUND: &str = "before the bound maxOperations";
+pub const MESSAGES_ADVICE: &str = " A larger maxMessages helps only when a fixed number of messages ends the run.";
+
+pub fn unfinished(failure: &Failure, messages: usize) -> String {
+    let open = match failure {
+        Failure::CanFinish => format!("No run of the workflow finishes before the bound maxMessages = {messages} stopped a run."),
+        _ => format!("A run is still open after the bound maxMessages = {messages} stopped the messages."),
+    };
+
+    open + MESSAGES_ADVICE
+}
+
+pub fn unproven(assumption: &str) -> String {
+    format!("No run raises a PHP error, but the model assumes that {assumption}. {}", Action::Run.text())
 }
 
 pub struct Check {
@@ -341,7 +404,7 @@ pub fn compile(rules: &IndexMap<String, Rule>, names: &Names, bounded: bool) -> 
             }),
             Kind::Step { from: source, to } => {
                 let from = expression(source)?;
-                let formula = format!("[][({from}) /\\ ~Runtime!Holds(batch', {{\"lost\"}}) => ({})']_<<state, batch>>", expression(to)?);
+                let formula = format!("[][({from}) /\\ ~Runtime!Holds(batch', {{\"lost\"}}) => ({})'{STEP_END}", expression(to)?);
                 checks.push(check(formula, true, Test::Step(source.clone(), to.clone())));
                 checks.push(applies(from, source, false));
             }
@@ -362,9 +425,8 @@ pub fn compile(rules: &IndexMap<String, Rule>, names: &Names, bounded: bool) -> 
     Ok(checks)
 }
 
-pub fn standard(names: &Names, bounded: bool) -> Vec<Check> {
+pub fn standard(names: &Names, bounded: bool, cancellable: bool) -> Vec<Check> {
     let finished = format!("({FINISHED})");
-    let waits = "(Status = \"running\" /\\ state.messages = MaxMessages /\\ Signals \\cup Updates /= {})";
     let goal = if bounded { format!("{finished} \\/ Cut(state)") } else { finished.clone() };
     let check = |name: String, formula: String, temporal: bool, holds: bool, failure: Failure, test: Test| Check {
         formula,
@@ -375,7 +437,7 @@ pub fn standard(names: &Names, bounded: bool) -> Vec<Check> {
         check("StandardCanFinish".into(), format!("~{finished}"), false, false, Failure::CanFinish, Test::Exists { test: Expression::Finished, uncut: false }),
         check(
             "StandardFinishes".into(),
-            format!("WF_<<state, batch>>(Delivery) => (<>({goal}) \\/ <>[]{waits})"),
+            format!("([]<>~CanDeliver \\/ []<><<HasDelivered>>_(DeliveryProgress(state))) => (<>({goal}) \\/ <>[]WaitsForAMessage)"),
             true,
             true,
             Failure::Message("A run of the workflow does not finish when each signal and update of the world arrives.".into()),
@@ -390,7 +452,7 @@ pub fn standard(names: &Names, bounded: bool) -> Vec<Check> {
             at_the_end(Expression::OpenOperation),
         ),
         check(
-            "StandardNoPhpError".into(),
+            NO_PHP_ERROR.into(),
             "Status /= \"stuck\" /\\ state.phpError = Null".into(),
             false,
             true,
@@ -399,13 +461,23 @@ pub fn standard(names: &Names, bounded: bool) -> Vec<Check> {
         ),
         check(
             "StandardHandlersFinishAtTheEnd".into(),
-            format!("~({finished} /\\ ~HandlersFinished(state))"),
+            format!("~({finished} /\\ HandlersAreInterrupted(state))"),
             false,
             true,
             Failure::Message("A run finishes while a handler is still running.".into()),
             at_the_end(Expression::HandlerRunning),
         ),
     ];
+    if cancellable {
+        checks.push(check(
+            FINISHES_AFTER_CANCEL.into(),
+            format!("state.cancelRequested ~> ({goal})"),
+            true,
+            true,
+            Failure::Message("A run of the workflow does not finish after a cancellation request.".into()),
+            Test::LeadsTo(Expression::CancelRequested, Expression::Finished),
+        ));
+    }
     for (number, operation) in names.operations.iter().flatten().enumerate() {
         let started = exists(&format!("state.operations[id].name = {}", tla::string(operation)));
         checks.push(Check {
@@ -422,6 +494,79 @@ pub fn standard(names: &Names, bounded: bool) -> Vec<Check> {
     }
 
     checks
+}
+
+pub fn awaits() -> Check {
+    let name = "StandardAwaitsAreYielded";
+
+    Check {
+        formula: "~(Status \\in {\"completed\", \"continued\"} /\\ \\E i \\in DOMAIN state.awaits : ~Runtime!IsYielded(state, state.awaits[i].promise))".into(),
+        ..Check::new(
+            name,
+            name.into(),
+            false,
+            true,
+            Failure::Message("A run finishes, but no code waits for the promise of Workflow::await() or Workflow::awaitWithTimeout().".into()),
+            Verdict::Violated,
+            Test::Always(Expression::Not(Box::new(Expression::Finished))),
+        )
+    }
+}
+
+pub fn stops(chooses: bool) -> Check {
+    let runs = if chooses { "LET runs == Runtime!Runs(state, <<message>>) IN {runs[i] : i \\in DOMAIN runs}" } else { "{Runtime!Run(state, <<message>>)}" };
+    let wakes = format!("\\E message \\in Signals \\cup Updates : \\E after \\in ({runs}) : after.status /= \"running\" \\/ Runtime!Replies(after) /= {{}}");
+
+    Check {
+        formula: format!("Status /= \"stuck\" /\\ (Status = \"running\" /\\ ~Cut(state) /\\ ~CanServe => {wakes})"),
+        ..Check::new(
+            NEVER_STOPS,
+            NEVER_STOPS.into(),
+            false,
+            true,
+            Failure::Message("A run stops before its end.".into()),
+            Verdict::Violated,
+            Test::Always(Expression::Not(Box::new(Expression::Finished))),
+        )
+    }
+}
+
+pub fn compensations() -> Check {
+    let name = "StandardCompensationsAllStart";
+
+    Check {
+        formula: format!("~({FINISHED} /\\ state.uncompensated)"),
+        ..Check::new(
+            name,
+            name.into(),
+            false,
+            true,
+            Failure::Message("A compensation fails, and the Saga does not start the compensations after it. Call Saga::setContinueWithError(true).".into()),
+            Verdict::Violated,
+            Test::Always(Expression::Not(Box::new(Expression::Finished))),
+        )
+    }
+}
+
+pub fn cleanup<'a>(calls: impl Iterator<Item = &'a String>) -> Check {
+    let calls: Vec<_> = calls.map(|call| tla::string(call)).collect();
+    let ended = Expression::And(vec![Expression::CancelRequested, Expression::Finished]);
+
+    Check {
+        formula: format!(
+            "~(Status \\in {{\"failed\", \"cancelled\"}} /\\ state.rejected \\in {{{}}} /\\ Result.message = Runtime!RejectedRequest)",
+            calls.join(", ")
+        ),
+        ..Check::new(
+            CLEANUP_RUNS_AFTER_CANCEL,
+            CLEANUP_RUNS_AFTER_CANCEL.into(),
+            false,
+            true,
+            Failure::Rejected(None),
+            Verdict::Violated,
+            Test::Always(Expression::Not(Box::new(ended))),
+        )
+    }
 }
 
 pub fn queried(checks: &[Check]) -> Vec<&Call> {
@@ -518,6 +663,13 @@ impl Check {
             test,
         }
     }
+
+    pub fn without_a_guess(&self) -> String {
+        match self.formula.strip_prefix("[][").and_then(|text| text.strip_suffix(STEP_END)).filter(|_| matches!(self.test, Test::Step(..))) {
+            Some(step) => format!("[][state'.guessed \\/ ({step}){STEP_END}"),
+            None => or_guessed(&self.definition, self.temporal),
+        }
+    }
 }
 
 impl Names<'_> {
@@ -571,10 +723,18 @@ impl Names<'_> {
                 let signal = sent.signal();
                 let mut tests = vec![SENT_SIGNAL.to_string(), format!("state.operations[id].name = {}", tla::string(&signal.name))];
                 if let Some(child) = &signal.child {
-                    tests.push(format!("state.operations[state.operations[id].child].name = {}", tla::string(child)));
+                    tests.push(format!(
+                        "\"child\" \\in DOMAIN state.operations[id] /\\ state.operations[state.operations[id].child].name = {}",
+                        tla::string(child)
+                    ));
                 }
                 if let Some(workflow) = &signal.workflow {
-                    tests.push(format!("\"workflow\" \\in DOMAIN state.operations[id] /\\ state.operations[id].workflow = {}", tla::string(workflow)));
+                    let part = format!("the ID of the external workflow of {}", signal.name);
+                    let id = pattern(&[Value::String(workflow.clone())]);
+                    tests.push(format!(
+                        "\"workflow\" \\in DOMAIN state.operations[id] /\\ Fitting(<<state.operations[id].workflow>>, {id}, {})",
+                        unknown(rule, &part, &[])
+                    ));
                 }
                 Ok(format!(
                     "Cardinality({{id \\in DOMAIN state.operations : {}{}}})",
@@ -611,8 +771,9 @@ impl Names<'_> {
             Expression::OneOf(items) if !items.is_empty() => self.expression(&one_of(items), rule),
             Expression::OneOf(_) => Err(Error::Project("The expression oneOf has no value.".into())),
             Expression::OpenOperation => Ok(exists(OPEN)),
-            Expression::HandlerRunning => Ok("~HandlersFinished(state)".into()),
+            Expression::HandlerRunning => Ok("HandlersAreInterrupted(state)".into()),
             Expression::PhpError => Ok("state.phpError /= Null".into()),
+            Expression::CancelRequested => Ok("state.cancelRequested".into()),
         }
     }
 
@@ -825,6 +986,7 @@ pub fn describe(atom: &Expression) -> String {
         Expression::OpenOperation => "open operation".into(),
         Expression::HandlerRunning => "running handler".into(),
         Expression::PhpError => "PHP error".into(),
+        Expression::CancelRequested => "cancellation request".into(),
         other => serde_json::to_string(other).unwrap_or_default(),
     }
 }

@@ -25,6 +25,6 @@ final class UnknownUpdateResultWorkflow
     {
         $this->charged = true;
 
-        return Workflow::getInfo()->searchAttributes['charge'];
+        return explode(',', Workflow::getStackTrace())[0];
     }
 }

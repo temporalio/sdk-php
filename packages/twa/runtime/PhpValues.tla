@@ -36,6 +36,27 @@ Text(value) ==
     ELSE IF shown \in {"FALSE", ToString(Null)} THEN ""
     ELSE IF Assert(SubSeq(shown, 1, 1) \in Digits, "The model does not convert this value to a string.") THEN shown ELSE shown
 
+Truth(value) ==
+    IF Assert(ToString(value) /= ToString(Opaque), "The model does not know the value of this condition. To check this code, give the option \"engine\": \"run\".")
+    THEN ToString(value) \notin {ToString(Null), "FALSE", "0", "\"\"", "\"0\"", "<<>>"}
+    ELSE FALSE
+
+LooselySame(left, right) ==
+    LET first == ToString(left)
+        second == ToString(right)
+        null == ToString(Null)
+        message == "The model does not compare these values with ==. To check this code, give the option \"engine\": \"run\"."
+        isBool(shown) == shown \in {"TRUE", "FALSE"}
+        isNumber(shown) == SubSeq(shown, 1, 1) \in Digits
+        isText(shown) == SubSeq(shown, 1, 1) = "\""
+        canBeNumber(shown) == isNumber(shown) \/ SubSeq(shown, 2, 2) \in Digits \cup {"+", ".", " ", "\t", "\n", "\r", "\\"}
+        isKnown(shown) == isBool(shown) \/ shown = null \/ isNumber(shown) \/ isText(shown)
+    IN IF ~Assert(isKnown(first) /\ isKnown(second), message) THEN FALSE
+       ELSE IF first = second THEN TRUE
+       ELSE IF isBool(first) \/ isBool(second) THEN Truth(left) = Truth(right)
+       ELSE IF null \in {first, second} THEN {first, second} \ {null} \subseteq {"\"\"", "0"}
+       ELSE ~Assert((isNumber(first) /\ isNumber(second)) \/ ~canBeNumber(first) \/ ~canBeNumber(second), message)
+
 Entry(key, value) == [key |-> key, value |-> value]
 
 Object(id) == [object |-> id]
@@ -74,6 +95,13 @@ Keys(array) == [i \in 1..Len(array) |-> array[i].key]
 ArrayValues(array) == List(Values(array))
 
 ArrayKeys(array) == List(Keys(array))
+
+RECURSIVE Unique(_)
+Unique(array) ==
+    IF array = <<>> THEN <<>>
+    ELSE LET kept == Unique(SubSeq(array, 1, Len(array) - 1))
+             last == array[Len(array)]
+         IN IF \E i \in 1..Len(kept) : Text(kept[i].value) = Text(last.value) THEN kept ELSE Append(kept, last)
 
 Positions(array, key) == {i \in 1..Len(array) : ToString(array[i].key) = ToString(key)}
 
@@ -117,6 +145,24 @@ Rank(value, other) == IF value = Null \/ other = Null THEN (IF value = Null \/ v
 Plus(left, right, message) == IF Assert(IF right > 0 THEN left <= Largest - right ELSE left >= -Largest - right, message) THEN left + right ELSE 0
 Minus(left, right, message) == Plus(left, -right, message)
 Times(left, right, message) == IF Assert(left = 0 \/ Magnitude(right) <= Largest \div Magnitude(left), message) THEN left * right ELSE 0
+RECURSIVE Power(_, _, _)
+Power(base, exponent, message) ==
+    IF exponent = 0 THEN 1
+    ELSE IF Assert(exponent > 0, "PHP gives a float for a negative exponent. To check this code, give the option \"engine\": \"run\".")
+    THEN Times(base, Power(base, exponent - 1, message), message)
+    ELSE 0
+Remainder(left, right) == IF left < 0 THEN -(Magnitude(left) % Magnitude(right)) ELSE left % Magnitude(right)
+RECURSIVE BitAnd(_, _)
+BitAnd(left, right) ==
+    IF left = 0 \/ right = 0 THEN 0
+    ELSE IF left = -1 THEN right
+    ELSE IF right = -1 THEN left
+    ELSE 2 * BitAnd(left \div 2, right \div 2) + (left % 2) * (right % 2)
+BitOr(left, right) == (left - BitAnd(left, right)) + right
+BitXor(left, right) == (left - BitAnd(left, right)) + (right - BitAnd(left, right))
+ShiftLeft(value, count, message) == IF value = 0 THEN 0 ELSE Times(value, Power(2, count, message), message)
+ShiftRight(value, count) == IF count > 30 THEN (IF value < 0 THEN -1 ELSE 0) ELSE value \div 2^count
+Comparison(left, right) == IF left < right THEN -1 ELSE IF left > right THEN 1 ELSE 0
 RECURSIVE Sum(_, _)
 Sum(array, message) == IF array = <<>> THEN 0 ELSE Plus(Head(array).value, Sum(Tail(array), message), message)
 
@@ -150,8 +196,11 @@ Slice(array, offset, length) ==
         end == IF length < 0 THEN size + length ELSE Min(size, start + length)
     IN Renumbered(SubSeq(array, start + 1, end))
 
-HandlersFinished(state) ==
-    \A i \in 1..Len(state.scopes) : state.scopes[i].kind \in {"signal", "update"} => state.promises[state.scopes[i].promise].status /= "pending"
+RunningHandlers(state) == {i \in 1..Len(state.scopes) : state.scopes[i].kind \in {"signal", "update"} /\ state.promises[state.scopes[i].promise].status = "pending"}
+
+HandlersFinished(state) == RunningHandlers(state) = {}
+
+HandlersAreInterrupted(state) == ~(RunningHandlers(state) \subseteq (IF "abandoned" \in DOMAIN state THEN state.abandoned.scopes ELSE {}))
 
 UpperLetters == "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -203,6 +252,53 @@ Trim(text) == IF Assert(\A i \in 1..Len(text) : SubSeq(text, i, i) \in Ascii, "T
 
 ByteLength(text) == IF Assert(\A i \in 1..Len(text) : SubSeq(text, i, i) \in Ascii, "The model does not count the bytes of a text that is not ASCII.") THEN Len(text) ELSE 0
 
+NumberSpaces == {" ", "\t", "\n", "\r", "\f"}
+
+RECURSIVE Unspaced(_)
+Unspaced(text) == IF Len(text) > 0 /\ SubSeq(text, 1, 1) \in NumberSpaces THEN Unspaced(SubSeq(text, 2, Len(text))) ELSE text
+
+RECURSIVE DigitCount(_, _)
+DigitCount(text, count) == IF count < Len(text) /\ SubSeq(text, count + 1, count + 1) \in Digits \ {"-"} THEN DigitCount(text, count + 1) ELSE count
+
+RECURSIVE NumberOf(_, _)
+NumberOf(text, count) ==
+    IF count = 0 THEN 0 ELSE 10 * NumberOf(text, count - 1) + (CHOOSE digit \in 0..9 : ToString(digit) = SubSeq(text, count, count))
+
+RECURSIVE Unpadded(_)
+Unpadded(digits) == IF Len(digits) > 0 /\ SubSeq(digits, 1, 1) = "0" THEN Unpadded(SubSeq(digits, 2, Len(digits))) ELSE digits
+
+HasSymbol(text, position, symbols) == position <= Len(text) /\ SubSeq(text, position, position) \in symbols
+
+ToInteger(text) ==
+    LET number == Unspaced(text)
+        body == IF HasSymbol(number, 1, {"-", "+"}) THEN SubSeq(number, 2, Len(number)) ELSE number
+        whole == DigitCount(body, 0)
+        dotted == HasSymbol(body, whole + 1, {"."})
+        end == IF dotted THEN DigitCount(body, whole + 1) ELSE whole
+        digits == SubSeq(body, 1, whole) \o (IF dotted THEN SubSeq(body, whole + 2, end) ELSE "")
+        marked == digits /= "" /\ HasSymbol(body, end + 1, {"e", "E"})
+        before == IF HasSymbol(body, end + 2, {"-", "+"}) THEN end + 2 ELSE end + 1
+        scale == IF marked THEN DigitCount(body, before) - before ELSE 0
+        size == NumberOf(SubSeq(body, before + 1, before + scale), scale)
+        exponent == IF scale = 0 THEN 0 ELSE IF HasSymbol(body, end + 2, {"-"}) THEN -size ELSE size
+        point == whole + exponent
+        kept == Unpadded(SubSeq(digits, 1, Min(Max(point, 0), Len(digits))))
+        zeros == Max(point - Len(digits), 0)
+        value == NumberOf(kept, Len(kept)) * 10 ^ zeros
+    IN IF kept = "" THEN 0
+       ELSE IF Assert(Len(kept) + zeros <= 9 /\ Len(Unpadded(digits)) <= 15, "The model does not convert this text to an integer, because the number has too many digits.")
+            THEN IF HasSymbol(number, 1, {"-"}) THEN -value ELSE value
+            ELSE 0
+
+RECURSIVE Filling(_, _)
+Filling(fill, count) == IF count <= 0 THEN "" ELSE fill \o Filling(fill, count - 1)
+
+Filled(text, width, fill, left) ==
+    LET filling == Filling(fill, width - ByteLength(text)) IN IF left THEN text \o filling ELSE filling \o text
+
+ZeroPadded(number, width) ==
+    IF SubSeq(number, 1, 1) = "-" THEN "-" \o Filled(SubSeq(number, 2, Len(number)), width - 1, "0", FALSE) ELSE Filled(number, width, "0", FALSE)
+
 Contains(text, part) == Len(part) = 0 \/ \E i \in 0..(Len(text) - Len(part)) : SubSeq(text, i + 1, i + Len(part)) = part
 
 StartsWith(text, part) == Len(part) <= Len(text) /\ SubSeq(text, 1, Len(part)) = part
@@ -211,4 +307,53 @@ RECURSIVE Merged(_, _)
 Merged(array, other) ==
     IF other = <<>> THEN Renumbered(array)
     ELSE LET entry == Head(other) IN Merged(IF IsText(entry.key) THEN Put(array, entry.key, entry.value) ELSE Append(array, entry), Tail(other))
+
+Assume(s, assumption) == IF s.assumed = "" THEN [s EXCEPT !.assumed = assumption] ELSE s
+
+Forget(s, names) == [s EXCEPT !.remembered = [key \in {key \in DOMAIN @ : key[2] \notin names} |-> @[key]], !.answers = <<>>]
+
+Agreed(Value(_), given) ==
+    LET guesses == {guess \in [DOMAIN given -> BOOLEAN] : \A index \in DOMAIN given : guess[index] \in given[index]}
+        first == Value(CHOOSE guess \in guesses : TRUE)
+    IN IF \A guess \in guesses : ToString(Value(guess)) = ToString(first) THEN first ELSE Opaque
+
+Decided(Value(_), given) ==
+    LET guesses == {guess \in [DOMAIN given -> BOOLEAN] : \A index \in DOMAIN given : guess[index] \in given[index]}
+        Decides(index) == given[index] = BOOLEAN /\ \E guess \in guesses :
+            ToString(Value(guess)) /= ToString(Value([guess EXCEPT ![index] = ~@]))
+        deciding == {index \in DOMAIN given : Decides(index)}
+    IN IF deciding = {} THEN [value |-> Value(CHOOSE guess \in guesses : TRUE), asks |-> 0]
+       ELSE [value |-> Null, asks |-> CHOOSE index \in deciding : \A other \in deciding : index <= other]
+
+KnownTruth(value) ==
+    IF value = Opaque THEN Opaque
+    ELSE ToString(value) \notin {"FALSE", "0", ToString(Null), ToString(""), ToString("0"), ToString(<<>>)}
+
+KnownNegation(answer) == IF answer = Opaque THEN Opaque ELSE ~answer
+
+KnownIdentical(value, constant) == IF value = Opaque \/ constant = Opaque THEN Opaque ELSE Same(value, constant)
+
+IsCount(value) == value = Null \/ SubSeq(ToString(value), 1, 1) \in Digits
+
+KnownLess(left, right) ==
+    IF left /= Opaque /\ right /= Opaque /\ IsCount(left) /\ IsCount(right) THEN Rank(left, right) < Rank(right, left) ELSE Opaque
+
+IsFlag(value) == ToString(value) \in {"TRUE", "FALSE"}
+
+IsWord(value) == IsText(value) /\ SubSeq(value, 1, 1) \notin Digits \cup {"+", ".", " ", "\t", "\n", "\r", "\f"}
+
+KnownEqual(value, constant) ==
+    IF value = Opaque \/ constant = Opaque THEN Opaque
+    ELSE IF IsCount(value) /\ IsCount(constant) THEN Rank(value, constant) = Rank(constant, value)
+    ELSE IF IsFlag(value) \/ IsFlag(constant) THEN KnownTruth(value) = KnownTruth(constant)
+    ELSE IF IsText(value) /\ constant = Null THEN value = ""
+    ELSE IF IsWord(constant) /\ value = Null THEN constant = ""
+    ELSE IF IsWord(constant) /\ (IsText(value) \/ IsCount(value)) THEN Same(value, constant)
+    ELSE Opaque
+
+WrittenEntry(entries, name, of) ==
+    LET places == {i \in DOMAIN entries : entries[i].name = name}
+        entry == entries[CHOOSE i \in places : \A other \in places : other <= i]
+    IN IF places = {} \/ entry.of /= of THEN Opaque ELSE entry.value
+
 ====

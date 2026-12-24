@@ -1,5 +1,5 @@
-use crate::support::project;
-use serde_json::json;
+use crate::support::{OUT_OF_MEMORY, project};
+use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
@@ -42,6 +42,58 @@ fn a_second_check_takes_the_report_from_the_cache_and_starts_no_check() {
     std::fs::remove_dir_all(&directory).unwrap();
 
     assert_eq!((String::from_utf8(second).unwrap(), second_starts), (String::from_utf8(first).unwrap(), "-version\n".to_string()));
+}
+
+fn starts_of_a_stopped_check(name: &str, script: &str, class: &str, runs: &[Value]) -> (Vec<usize>, Vec<Value>) {
+    let directory = twa::temp_directory(name).unwrap();
+    std::fs::create_dir_all(directory.join("bin")).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let everystate = std::env::split_paths(&path).map(|directory| directory.join("everystate")).find(|file| file.is_file()).unwrap();
+    let starts = directory.join("starts");
+    let checker = directory.join("bin/everystate");
+    let text = format!("#!/bin/sh\nif [ \"$1\" = -json ]; then echo \"$1\" >> '{}'\n{script}\nfi\nexec '{}' \"$@\"\n", starts.display(), everystate.display());
+    std::fs::write(&checker, text).unwrap();
+    std::fs::set_permissions(&checker, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let results = runs
+        .iter()
+        .map(|options| {
+            std::fs::write(&starts, "").unwrap();
+            std::fs::write(directory.join("options.json"), options.to_string()).unwrap();
+            let output = Command::new(env!("CARGO_BIN_EXE_twa"))
+                .arg("check")
+                .arg(project())
+                .arg(class)
+                .arg(directory.join("model"))
+                .arg(directory.join("options.json"))
+                .env("PATH", format!("{}:{path}", directory.join("bin").display()))
+                .output()
+                .unwrap();
+            let outcomes: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+            (std::fs::read_to_string(&starts).unwrap().lines().count(), outcomes[0]["message"].clone())
+        })
+        .unzip();
+    std::fs::remove_dir_all(&directory).unwrap();
+
+    results
+}
+
+#[test]
+fn a_search_that_stopped_at_the_memory_limit_starts_again_only_with_another_limit() {
+    let options = |memory: u32| json!({"arguments": ["A", "B", "ref", 10], "memory": memory, "rules": {"Ends": {"eventually": "finished"}}});
+    let (starts, messages) =
+        starts_of_a_stopped_check("stopped-memory", OUT_OF_MEMORY, "App\\MoneyTransferWorkflow", &[options(1000), options(1000), options(2000)]);
+    let message = |memory: u32| json!(format!("The check stopped at the memory limit of {memory} MB. Give the option maxOperations or a smaller world."));
+
+    assert_eq!((starts, messages), (vec![1, 0, 1], vec![message(1000), message(1000), message(2000)]));
+}
+
+#[test]
+fn a_search_that_stopped_at_the_time_limit_starts_again_only_with_a_larger_limit() {
+    let options = |seconds: u32| json!({"seconds": seconds, "rules": {"Ends": {"eventually": "finished"}}});
+    let (starts, messages) = starts_of_a_stopped_check("stopped-time", "", "App\\Defects\\EndlessTimerWorkflow", &[options(1), options(1), options(2)]);
+    let message = |seconds: u32| json!(format!("The check stopped at the time limit of {seconds} seconds. Give the option maxOperations or a smaller world."));
+
+    assert_eq!((starts, messages), (vec![1, 0, 1], vec![message(1), message(1), message(2)]));
 }
 
 struct Race {

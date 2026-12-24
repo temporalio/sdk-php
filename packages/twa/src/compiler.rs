@@ -1,48 +1,69 @@
+use crate::api;
 use crate::ast::{
-    Argument, Arm, At, Case, Cast, Catch, ClassKind, Expr, Function, Hint, Item, Kind as StatementKind, Node, Operator, Parameter, Part, Shape, Statement,
+    Argument, Arm, At, Case, Cast, Catch, Class, ClassKind, Expr, Function, Hint, Item, Kind as StatementKind, Node, Operator, Parameter, Part, Shape,
+    Statement,
 };
-use crate::error::{Action, CANNOT_CHECK, CHILD_STUB, Error, Nesting, Result, UNTYPED_RESULT};
-use crate::project::{Project, attribute, is_built_in_function, short_name};
-use crate::routine::{Block, Control, Frame, Link, Place, Routine};
+use crate::definitions;
+use crate::error::{Action, CANNOT_CHECK, Error, INSTALL, Nesting, Result, UNTYPED_RESULT};
+use crate::format::Piece;
+use crate::model::CANCELED_FAILURE;
+use crate::parser::REFERENCE_KEY;
+use crate::prelude::{self, PRELUDE, PRELUDE_FILE, from_callable};
+use crate::project::{Project, attribute, is_built_in_function, is_dynamic_start, is_php_data, short_name};
+use crate::routine::{Block, Control, Frame, Link, Place, Routine, cell};
 use crate::tla;
 use crate::types::{
-    ACTIVITY_PROXY, CHILD_PROXY, ENCODED_VALUES, Environment, Kind, MIXED_CANCELLATION, Misbinding, NEXUS_FAILURE, NEXUS_HANDLE, NEXUS_PROXY, OperationId,
-    PROMISE, STANDARD_OBJECT, StubOptions, Type, Types, WORKFLOW, argument, bind, check_type, decodes_objects, has_object, is_described_function, is_mutex,
-    is_unknown_array, mismatch, of_value, variadic,
+    ACTIVITY_PROXY, APPLICATION_FAILURE, CHILD_PROXY, CONTEXT_VALUES, ENCODED_VALUES, EXECUTION, Environment, INPUT_METHODS, Input, Kind, MIXED_CANCELLATION,
+    Misbinding, NEXUS_FAILURE, NEXUS_HANDLE, NEXUS_PROXY, NUMBER, OperationId, PROMISE, REJECTED_VALUE, STANDARD_OBJECT, StubOptions, TIME_CLASSES, Type,
+    Types, VALUES_INTERFACE, WORKFLOW, argument, bind, check_type, decodes_objects, has_object, holds_generator, is_described_function, is_mutex, is_null_test,
+    is_read_once, is_relative, is_replaying, is_unknown_array, is_unpacked, item_callback, mismatch, of_value, single_return, sums_integers, variadic,
 };
 use crate::value::parse_value;
 use indexmap::IndexMap;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-type Subject<'a> = (&'a Type, &'a dyn Fn(&str) -> String);
+type Subject<'a> = (&'a Expr, &'a Type, &'a dyn Fn(&str) -> String);
 
 const NO_CATCH: &str = "";
+const TWO_GENERATOR_USES: &str = "generator that the workflow can use more than one time";
+const BLOCK_MARK: char = '\u{1}';
+const REFERENCE_ARGUMENT: &str =
+    "parameter by reference that is not for a local variable in a call of a method of the same class through $this, self or static";
+const VALIDATOR: &str = "validator";
+const RESERVED: &str = "__temporal_";
 pub const PHP_ERROR: &str = "PhpError";
 const SDK_INVALID_ARGUMENT: &str = "Temporal\\Exception\\InvalidArgumentException";
+const SAGA: &str = "Temporal\\Workflow\\Saga";
 const PROMISE_INTERFACE: &str = "React\\Promise\\PromiseInterface";
 const UNTYPED_ACTIVITY: &str = "Temporal\\Workflow\\ActivityStubInterface";
 const UNTYPED_CHILD: &str = "Temporal\\Workflow\\ChildWorkflowStubInterface";
+const SHARED: usize = usize::MAX;
 const WORKFLOW_OBJECT: &str = "Object(1)";
-const CONSTRUCTOR: &str = "__construct";
+pub const CONSTRUCTOR: &str = "__construct";
 pub(crate) const OPAQUE: &str = "Opaque";
+pub(crate) const FORGOTTEN_BY_CONDITIONS: &str = "ForgottenByConditions";
 const TEXT_FUNCTIONS: [&str; 8] = ["sprintf", "trim", "strtolower", "strtoupper", "strlen", "mb_strlen", "str_contains", "str_starts_with"];
 pub const PROPERTY_ORIGIN: &str = "property:";
 pub const OPERATION_ORIGIN: &str = "operation:";
 pub const RESULT_ORIGIN: &str = "result";
-const NULL: &str = "Null";
+pub const NULL: &str = "Null";
+const MOST_ROUNDS: usize = 2;
+const CHANGING_FUNCTIONS: [&str; 5] = ["random_int", "usleep", "error_log", "array_shift", "array_pop"];
 const UNINITIALIZED: &str = "Uninitialized";
 const MARSHALLER: &str = "Temporal\\Internal\\Marshaller\\Meta\\";
 const LENGTH_EXCEPTION: &str = "React\\Promise\\Exception\\LengthException";
-const APPLICATION_FAILURE: &str = "Temporal\\Exception\\Failure\\ApplicationFailure";
 const FAILURE: &str = "Temporal\\Exception\\Failure\\TemporalFailure";
 
 const ACTIVITY_WAITS: i64 = 0;
 const ACTIVITY_ABANDONS: i64 = 2;
+const EXTERNAL_PROXY: &str = "Temporal\\Internal\\Workflow\\ExternalWorkflowProxy";
+const UNTYPED_EXTERNAL: &str = "Temporal\\Workflow\\ExternalWorkflowStubInterface";
 const UNTYPED_NEXUS: &str = "Temporal\\Workflow\\NexusServiceStubInterface";
 const NEXUS_CANCELLATIONS: [&str; 5] = ["WaitCompleted", "Abandon", "TryCancel", "WaitRequested", "WaitCompleted"];
 const OPERATION_FAILURES: &str = r#"{"ActivityFailure", "ChildWorkflowFailure", "NexusOperationFailure"}"#;
+pub(crate) const CANCEL_EXTERNAL: &str = "CancelExternalWorkflow";
 const CHILD_WAITS: i64 = 0;
 const CHILD_TRIES: i64 = 2;
 const RETURN_TYPE: Action = Action::Change("a declared return type");
@@ -55,8 +76,8 @@ enum Level {
 }
 
 pub struct Compiler<'a> {
-    project: &'a Project,
-    types: &'a Types<'a>,
+    pub(crate) project: &'a Project,
+    pub types: &'a Types<'a>,
     replay: bool,
     pub blocks: IndexMap<String, Block>,
     block_numbers: HashMap<String, usize>,
@@ -64,20 +85,30 @@ pub struct Compiler<'a> {
     pub conditions: IndexMap<String, String>,
     pub results: IndexMap<String, Vec<Type>>,
     pub children: HashSet<String>,
+    pub externals: HashSet<String>,
     pub throwables: IndexMap<String, String>,
     pub foreign_ids: Vec<At>,
+    pub replay_errors: Vec<Error>,
     pub assumptions: Vec<String>,
     pub result_sites: Vec<(At, String)>,
     pub versioned: bool,
     pub caught: IndexMap<String, String>,
+    log_guards: HashSet<*const Expr>,
     literals: Vec<Literal>,
     yielded: *const Expr,
     pub scopes: bool,
+    pub extras: IndexMap<&'static str, &'static str>,
+    pub awaits: bool,
+    pub handles_cancellation: bool,
+    pub compensates: bool,
+    in_cleanup: bool,
+    pub cleanups: IndexMap<String, String>,
     pub positions: IndexMap<String, Vec<String>>,
     located: HashSet<(String, String)>,
     pub origins: IndexMap<String, Vec<String>>,
     variables: HashMap<String, Vec<String>>,
     main: Option<Rc<Function>>,
+    pub(crate) workflow: String,
     continuations: usize,
     source: &'static str,
     shortened: Option<At>,
@@ -88,13 +119,106 @@ pub struct Compiler<'a> {
     catch: String,
     pure: bool,
     checked_conditions: Vec<*const Function>,
+    loops: usize,
+    carried: HashMap<(String, String), Place>,
     bound: usize,
+    pub chooses: bool,
+    guesses: Option<Vec<Guess>>,
+    decides: bool,
+    looping: bool,
+    rounds: Option<Rounds>,
+    spinning: bool,
+    routine: usize,
+    writes: Vec<Write>,
+    answers: IndexMap<(usize, String), Answer>,
+    unproven: Vec<(Option<String>, String)>,
+    calls: Vec<Call>,
+    leaks: bool,
+    unknown_write: Option<At>,
+    has_unknown_items: bool,
+    pub bounded_loops: Vec<String>,
+    library_call: Option<At>,
+    callers: BTreeSet<String>,
+    pub definitions: IndexMap<String, Vec<Option<String>>>,
+    registering: Vec<(*const Function, &'static str)>,
+    query_sites: Vec<QuerySite>,
+}
+
+struct Missing {
+    give: String,
+    definitions: Option<String>,
+}
+
+struct Write {
+    routine: usize,
+    block: String,
+    step: usize,
+    target: Written,
+}
+
+enum Written {
+    Slot(String),
+    Property(String),
+}
+
+struct Answer {
+    name: String,
+    reads: Reads,
+}
+
+#[derive(Default)]
+struct Reads {
+    variables: Vec<String>,
+    captured: Vec<String>,
+    properties: Vec<String>,
+    objects: bool,
+}
+
+struct Guess {
+    key: Option<String>,
+    text: String,
+}
+
+struct Question<'e> {
+    text: String,
+    parts: Vec<&'e Expr>,
+    normal: Option<String>,
+    lasts: bool,
+}
+
+struct Call {
+    block: Option<String>,
+    gets_known_object: bool,
+}
+
+#[derive(Clone)]
+struct Rounds {
+    count: Place,
+    asked: Place,
 }
 
 struct Literal {
     function: Rc<Function>,
     captures: Vec<String>,
     entries: Vec<String>,
+    creators: Vec<Option<Rc<Frame>>>,
+}
+
+type Creation = (Rc<Function>, Vec<String>, String, Option<Rc<Frame>>);
+
+struct Registered<'v> {
+    kind: &'static str,
+    name: &'v str,
+    arguments: &'v [Value],
+    is_dynamic: bool,
+}
+
+struct QuerySite {
+    name: Option<String>,
+    is_dynamic: bool,
+    environment: Rc<Environment>,
+    captures: Vec<String>,
+    creator: Option<Rc<Frame>>,
 }
 
 struct Initialization<'c> {
@@ -103,6 +227,7 @@ struct Initialization<'c> {
     arguments: &'c [Value],
     constructs: bool,
     swallows: bool,
+    wraps: bool,
 }
 
 enum Key<'e> {
@@ -167,29 +292,6 @@ fn mentions_this(function: &Function) -> bool {
     })
 }
 
-fn identity(at: &At) -> Function {
-    let name = String::from("value");
-    let parameter = Parameter { at: at.clone(), name: name.clone(), hint: None, default: None, variadic: false, by_reference: false, promoted: false };
-    let value = Expr { at: at.clone(), node: Node::Variable(name) };
-
-    Function {
-        at: at.clone(),
-        shape: Shape::Arrow,
-        name: String::new(),
-        attributes: vec![],
-        parameters: vec![parameter],
-        uses: vec![],
-        result: None,
-        doc_result: None,
-        templates: vec![],
-        body: vec![Statement { at: at.clone(), kind: StatementKind::Return(Some(value)) }],
-        is_abstract: false,
-        is_static: true,
-        is_public: true,
-        is_private: false,
-    }
-}
-
 fn first_reads<'e>(expression: &'e Expr, reads: &mut Vec<&'e str>) {
     match &expression.node {
         Node::Property { owner, name, nullsafe: false } if matches!(&owner.node, Node::Variable(this) if this == "this") => reads.push(name),
@@ -218,42 +320,6 @@ pub(crate) fn place(at: &At) -> String {
     format!("{}:{}", at.file.rsplit('/').next().unwrap_or_default(), at.line)
 }
 
-fn is_replaying(node: &Node) -> bool {
-    matches!(node, Node::StaticMethod { class, name, .. } if class == WORKFLOW && name == "isReplaying")
-}
-
-fn replay_in_condition(condition: &Expr) -> Option<&Expr> {
-    match &condition.node {
-        Node::Not(value) => replay_in_condition(value),
-        Node::Binary(Operator::And | Operator::Or, left, right) => replay_in_condition(left).or_else(|| replay_in_condition(right)),
-        _ => replay_decides(condition, false),
-    }
-}
-
-fn replay_decides(expression: &Expr, deciding: bool) -> Option<&Expr> {
-    match &expression.node {
-        node if is_replaying(node) => deciding.then_some(expression),
-        Node::Assign(target, value) | Node::Compound(_, target, value) => replay_decides(target, deciding).or_else(|| replay_decides(value, true)),
-        Node::Binary(Operator::And | Operator::Or | Operator::Coalesce, left, right) => replay_decides(left, true).or_else(|| replay_decides(right, true)),
-        Node::Ternary { condition, then, otherwise } => {
-            replay_decides(condition, true).or_else(|| replay_decides(then, deciding)).or_else(|| replay_decides(otherwise, deciding))
-        }
-        Node::Match { .. } => expression.children().into_iter().find_map(|child| replay_decides(child, true)),
-        Node::New { arguments, .. }
-        | Node::Method { arguments, .. }
-        | Node::StaticMethod { arguments, .. }
-        | Node::Function { arguments, .. }
-        | Node::Invoke { arguments, .. } => {
-            let owner = expression.children().into_iter().take(expression.children().len() - arguments.len());
-            owner
-                .map(|child| replay_decides(child, deciding))
-                .chain(arguments.iter().map(|argument| replay_decides(&argument.value, true)))
-                .find_map(|found| found)
-        }
-        _ => expression.children().into_iter().find_map(|child| replay_decides(child, deciding)),
-    }
-}
-
 fn spins(conditions: &[Expr], body: &[Statement]) -> bool {
     matches!(conditions, [] | [Expr { node: Node::Bool(true), .. }])
         && body.iter().all(|statement| match &statement.kind {
@@ -268,7 +334,7 @@ fn endless<T>(at: &At) -> Result<T> {
     Err(Error::refused(at, "Unsupported loop that never ends", &action))
 }
 
-fn unsupported<T>(at: &At, reason: impl std::fmt::Display) -> Result<T> {
+pub(crate) fn unsupported<T>(at: &At, reason: impl std::fmt::Display) -> Result<T> {
     Err(Error::at(at, format!("Unsupported {reason}")))
 }
 
@@ -297,9 +363,92 @@ fn has_return(statement: &Statement) -> bool {
 pub(crate) fn is_write(node: &Node) -> bool {
     match node {
         Node::Compound(..) | Node::Increment { .. } | Node::Assign(..) => true,
-        Node::Function { name, fallback, .. } => ["array_shift", "array_pop"].contains(&fallback.as_deref().unwrap_or(name).to_ascii_lowercase().as_str()),
+        Node::Function { name, fallback, .. } => {
+            let name = fallback.as_deref().unwrap_or(name).to_ascii_lowercase();
+            ["array_shift", "array_pop"].contains(&name.as_str())
+        }
         _ => false,
     }
+}
+
+fn referenced(argument: &Expr) -> Option<&str> {
+    match &argument.node {
+        Node::Assign(_, value) if let Node::Reference { variable, .. } = &value.node => target_variable(variable),
+        _ => None,
+    }
+}
+
+fn marks(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut position = 0;
+
+    text.split(BLOCK_MARK).enumerate().filter_map(move |(index, part)| {
+        let start = position;
+        position += part.len() + BLOCK_MARK.len_utf8();
+        (index % 2 == 1).then(|| (start - BLOCK_MARK.len_utf8(), part))
+    })
+}
+
+fn unmarked(text: &str) -> String {
+    text.split(BLOCK_MARK).step_by(2).collect()
+}
+
+fn is_name(symbol: char) -> bool {
+    symbol.is_ascii_alphanumeric() || symbol == '_'
+}
+
+fn path_length(text: &str) -> usize {
+    let brackets = groups(text);
+    let mut length = 0;
+    while let Some(symbol) = text[length..].chars().next() {
+        length = match symbol {
+            '.' => text[length + 1..].find(|symbol| !is_name(symbol)).map_or(text.len(), |end| length + 1 + end),
+            '[' => brackets.iter().find(|(start, _)| *start == length).map_or(text.len(), |(_, end)| *end),
+            _ => break,
+        };
+    }
+
+    length
+}
+
+fn groups(text: &str) -> Vec<(usize, usize)> {
+    let mut groups = vec![];
+    let mut open = vec![];
+    let (mut is_text, mut is_escaped) = (false, false);
+    let mut skipped = 0;
+    for (position, symbol) in text.char_indices() {
+        let is_pair = position >= skipped && text[position..].starts_with(if symbol == '<' { "<<" } else { ">>" });
+        match symbol {
+            _ if is_escaped => is_escaped = false,
+            '\\' if is_text => is_escaped = true,
+            '"' => is_text = !is_text,
+            _ if is_text => {}
+            '(' => open.push(text[..position].trim_end_matches(is_name).len()),
+            '[' | '{' => open.push(position),
+            '<' if is_pair => {
+                skipped = position + 2;
+                open.push(position);
+            }
+            ')' | ']' | '}' => groups.extend(open.pop().map(|start| (start, position + 1))),
+            '>' if is_pair => {
+                skipped = position + 2;
+                groups.extend(open.pop().map(|start| (start, position + 2)));
+            }
+            _ => {}
+        }
+    }
+
+    groups
+}
+
+fn is_in_try(value: &Expr, function: &Function) -> bool {
+    let mut found = false;
+    for statement in &function.body {
+        statement.walk(&mut |part| {
+            found |= matches!(part.kind, StatementKind::Try { .. }) && part.any(&mut |node| std::ptr::eq(node, &value.node));
+        });
+    }
+
+    found
 }
 
 fn target_variable(target: &Expr) -> Option<&str> {
@@ -309,6 +458,12 @@ fn target_variable(target: &Expr) -> Option<&str> {
         Node::Index { array, .. } => target_variable(array),
         _ => None,
     }
+}
+
+fn received(kind: &'static str, handler: &Function, arguments: &[Value]) -> Input {
+    let needed = handler.parameters.iter().filter(|parameter| parameter.default.is_none() && !parameter.variadic).count();
+
+    Input { kind, values: (arguments.len() >= needed).then(|| Rc::new(arguments.to_vec())) }
 }
 
 fn is_time(kind: &Type) -> bool {
@@ -354,20 +509,30 @@ impl<'a> Compiler<'a> {
             conditions: IndexMap::new(),
             results: IndexMap::new(),
             children: HashSet::new(),
+            externals: HashSet::new(),
             throwables: IndexMap::new(),
             foreign_ids: vec![],
+            replay_errors: vec![],
             assumptions: vec![],
             result_sites: vec![],
             versioned: false,
             caught: IndexMap::new(),
+            log_guards: HashSet::new(),
             literals: vec![],
             yielded: std::ptr::null(),
             scopes: false,
+            extras: IndexMap::new(),
+            awaits: false,
+            handles_cancellation: false,
+            compensates: false,
+            in_cleanup: false,
+            cleanups: IndexMap::new(),
             positions: IndexMap::new(),
             located: HashSet::new(),
             origins: IndexMap::new(),
             variables: HashMap::new(),
             main: None,
+            workflow: String::new(),
             continuations: 0,
             source: "",
             shortened: None,
@@ -378,26 +543,56 @@ impl<'a> Compiler<'a> {
             catch: NO_CATCH.into(),
             pure: false,
             checked_conditions: vec![],
+            loops: 0,
+            carried: HashMap::new(),
             bound: 0,
+            chooses: false,
+            guesses: None,
+            decides: false,
+            looping: false,
+            rounds: None,
+            spinning: false,
+            routine: 0,
+            writes: vec![],
+            answers: IndexMap::new(),
+            unproven: vec![],
+            calls: vec![],
+            leaks: false,
+            has_unknown_items: false,
+            unknown_write: None,
+            bounded_loops: vec![],
+            library_call: None,
+            callers: BTreeSet::new(),
+            definitions: IndexMap::new(),
+            registering: vec![],
+            query_sites: vec![],
         }
     }
 
     pub fn workflow(&mut self, class: &str, handler: &str, arguments: &[Value]) -> Result<String> {
         let method = self.entry_method(class, handler)?;
         self.main = Some(method.clone());
+        self.workflow = class.into();
+        self.callers.insert(class.into());
         let environment = self.entry_environment(class, &method, arguments)?;
+        let input = match self.gets_input(&method) {
+            true => Input { kind: "workflow", values: self.start_values(arguments) },
+            false => received("workflow", &method, arguments),
+        };
+        environment.input.replace(Some(Rc::new(input)));
         let scope = environment.scope.clone();
-        let initialization = Initialization { class, handler: &method, arguments, constructs: true, swallows: false };
+        let initialization = Initialization { class, handler: &method, arguments, constructs: true, swallows: false, wraps: true };
         let routine = self.routine(environment, None, true, false, Some(&initialization))?;
 
         Ok(format!("{routine}({})", self.entry_arguments(&scope, &method, arguments)?))
     }
 
-    pub fn handler(&mut self, class: &str, name: &str, arguments: &[Value], swallows: bool) -> Result<String> {
+    pub fn handler(&mut self, class: &str, name: &str, arguments: &[Value], kind: &'static str) -> Result<String> {
         let method = self.entry_method(class, name)?;
         let environment = self.entry_environment(class, &method, arguments)?;
+        environment.input.replace(Some(Rc::new(received(kind, &method, arguments))));
         let scope = environment.scope.clone();
-        let initialization = Initialization { class, handler: &method, arguments, constructs: false, swallows };
+        let initialization = Initialization { class, handler: &method, arguments, constructs: false, swallows: kind != VALIDATOR, wraps: true };
         let routine = self.routine(environment, None, true, false, Some(&initialization))?;
 
         Ok(format!("{routine}({})", self.entry_arguments(&scope, &method, arguments)?))
@@ -411,7 +606,7 @@ impl<'a> Compiler<'a> {
             }
         }
 
-        self.handler(class, name, arguments, false)
+        self.handler(class, name, arguments, VALIDATOR)
     }
 
     pub fn query(&mut self, class: &str, name: &str, method: &str, arguments: &[Value]) -> Result<String> {
@@ -422,12 +617,21 @@ impl<'a> Compiler<'a> {
             }
         }
         let environment = self.entry_environment(class, &method, arguments)?;
+        environment.input.replace(Some(Rc::new(received("query", &method, arguments))));
         let frame = Frame::new(environment.clone(), 0, Link::None, None);
         let parameters = method.parameters.iter().map(|parameter| parameter.name.clone());
         frame.bindings.borrow_mut().extend(parameters.zip(self.entry_values(&environment.scope, &method, arguments)?));
-        let outer = (self.block.take(), std::mem::replace(&mut self.pure, true));
+
+        self.query_value(name, frame)
+    }
+
+    fn query_value(&mut self, name: &str, frame: Frame) -> Result<String> {
+        let environment = frame.environment.clone();
+        let method = environment.function.clone();
+        let outer = (self.block.take(), std::mem::replace(&mut self.pure, true), self.guesses.replace(vec![]));
         let value = self.pure_body(&method.body, &[], &Rc::new(frame));
-        (self.block, self.pure) = outer;
+        let guesses = self.guesses.take().unwrap_or_default();
+        (self.block, self.pure, self.guesses) = outer;
         let value = value.map_err(|error| match error {
             Error::Unsupported { reason, file, line, action } if reason == "Unsupported effect in a condition" => {
                 let reason = format!("The query {name} has an effect, for example a command, a yield or a write to a property");
@@ -440,7 +644,7 @@ impl<'a> Compiler<'a> {
         let shown = self.export(value, &kind, &method.at);
         self.types.hidden_object.set(hidden);
 
-        shown
+        shown.map(|value| agreed("Agreed", value, guesses.len(), &tla::sequence(guesses.iter().map(|_| "BOOLEAN".into()))))
     }
 
     pub fn check_arrays(&self) -> Result<()> {
@@ -464,11 +668,7 @@ impl<'a> Compiler<'a> {
         for property in self.project.properties(class)? {
             if property.is_hooked || !self.types.property(class, &property.name)?.is_static() {
                 let value = match (&property.default, &property.hint) {
-                    (Some(default), _) if self.types.is_unknown_constant(default, &property.scope) => {
-                        self.assume_unknown(&format!("the default value of the property {}::${}", property.scope, property.name), &default.at);
-                        OPAQUE.into()
-                    }
-                    (Some(default), _) => self.constant(default, &property.scope)?,
+                    (Some(default), _) => self.default_value(&property, default)?,
                     (None, Some(_)) if !property.is_hooked => UNINITIALIZED.into(),
                     _ => NULL.into(),
                 };
@@ -479,14 +679,44 @@ impl<'a> Compiler<'a> {
         Ok(fields)
     }
 
+    fn default_value(&mut self, property: &crate::ast::Property, default: &Expr) -> Result<String> {
+        if self.types.is_unknown_constant(default, &property.scope) {
+            self.assume_unknown(&format!("the default value of the property {}::${}", property.scope, property.name), &default.at);
+            return Ok(OPAQUE.into());
+        }
+
+        self.constant(default, &property.scope)
+    }
+
     fn entry_method(&self, class: &str, name: &str) -> Result<Rc<Function>> {
         self.project.method(class, name)?.ok_or_else(|| Error::Project(format!("The method {class}::{name}() does not exist.")))
     }
 
     fn entry_environment(&self, class: &str, method: &Rc<Function>, arguments: &[Value]) -> Result<Rc<Environment>> {
+        let parameters = self.entry_parameters(method, arguments)?;
+
+        Ok(Environment::new(class, self.project.scope(class, method)?, method.clone(), parameters, None))
+    }
+
+    fn start_values(&self, arguments: &[Value]) -> Option<Rc<Vec<Value>>> {
+        (!self.types.options.arguments_omitted).then(|| Rc::new(arguments.to_vec()))
+    }
+
+    fn gets_input(&self, method: &Function) -> bool {
+        is_dynamic_start(method) || method.name == CONSTRUCTOR && self.main.as_ref().is_some_and(|main| is_dynamic_start(main))
+    }
+
+    fn entry_parameters(&self, method: &Function, arguments: &[Value]) -> Result<HashMap<String, Type>> {
+        if self.gets_input(method) {
+            let input = Type::input(self.start_values(arguments));
+            return Ok(method.parameters.iter().map(|parameter| (parameter.name.clone(), input.clone())).collect());
+        }
         let mut parameters = HashMap::new();
         for (position, parameter) in method.parameters.iter().enumerate() {
             let declared = self.types.declared(parameter.hint.as_ref())?;
+            if declared.is_input() {
+                return unsupported(&parameter.at, "parameter that takes all values in a handler that is not dynamic");
+            }
             if declared.is(&[Kind::Object, Kind::Enum]) && parameter.variadic {
                 return unsupported(&parameter.at, "object argument of a handler");
             }
@@ -494,6 +724,9 @@ impl<'a> Compiler<'a> {
             if given.iter().any(has_object) && decodes_objects(parameter.hint.as_ref(), &declared) {
                 let reason = format!("Unsupported argument ${} that the SDK gives as an object of the class stdClass", parameter.name);
                 return Err(Error::refused(&parameter.at, reason, &Action::Do("Declare the parameter type array, so that the SDK gives an array")));
+            }
+            if given.iter().any(Value::is_f64) && declared.kind != Kind::Mixed {
+                return Err(Error::at(&parameter.at, format!("The type {} does not accept the type float", declared.kind)));
             }
             if parameter.variadic {
                 for (index, value) in given.iter().enumerate() {
@@ -508,14 +741,14 @@ impl<'a> Compiler<'a> {
                 check_type(&declared, &of_value(value), &parameter.at)?;
             }
             if arguments.get(position).is_none() && parameter.default.is_none() {
-                parameters.insert(parameter.name.clone(), Type::unknown(&declared));
+                parameters.insert(parameter.name.clone(), Type::unknown(&declared).decoded());
                 continue;
             }
-            let value = arguments.get(position).filter(|_| declared.is(&[Kind::Mixed, Kind::Array]) && declared.class.is_none());
+            let value = arguments.get(position).filter(|value| declared.is(&[Kind::Mixed, Kind::Array]) && declared.class.is_none() || value.is_f64());
             parameters.insert(parameter.name.clone(), value.map_or(declared, of_value));
         }
 
-        Ok(Environment::new(class, self.project.scope(class, method)?, method.clone(), parameters, None))
+        Ok(parameters)
     }
 
     fn entry_arguments(&mut self, scope: &str, method: &Function, arguments: &[Value]) -> Result<String> {
@@ -525,6 +758,9 @@ impl<'a> Compiler<'a> {
     }
 
     fn entry_values(&mut self, scope: &str, method: &Function, arguments: &[Value]) -> Result<Vec<String>> {
+        if self.gets_input(method) {
+            return Ok(method.parameters.iter().map(|_| OPAQUE.into()).collect());
+        }
         let mut result = vec![];
         for (position, parameter) in method.parameters.iter().enumerate() {
             let declared = self.types.declared(parameter.hint.as_ref())?;
@@ -546,7 +782,13 @@ impl<'a> Compiler<'a> {
                         }
                     }
                 }
-                (Some(value), _) => tla::literal(value),
+                (Some(value), _) => {
+                    if declared.kind != Kind::Object && tla::without_floats(value) != *value {
+                        self.assume_unknown(&format!("the float in the argument ${}", parameter.name), &parameter.at);
+                    }
+                    tla::literal(value)
+                }
+                (None, Some(Expr { node: Node::New { .. }, .. })) if declared.kind == Kind::Object => NULL.into(),
                 (None, Some(default)) => self.constant(default, scope)?,
                 (None, None) => {
                     self.assume(format!(
@@ -572,10 +814,11 @@ impl<'a> Compiler<'a> {
         initialization: Option<&Initialization>,
     ) -> Result<String> {
         let function = environment.function.clone();
-        let outer = (self.block.take(), std::mem::take(&mut self.catch), std::mem::take(&mut self.pure));
+        let outer = (self.block.take(), std::mem::take(&mut self.catch), std::mem::take(&mut self.pure), std::mem::take(&mut self.loops));
 
         let entry = self.block_at(&environment, &function.at);
         let index = self.routines.len();
+        let context = (std::mem::replace(&mut self.routine, index), std::mem::take(&mut self.looping), std::mem::take(&mut self.spinning));
         self.routines.push(Routine::new(entry.clone()));
         self.block = Some(entry.clone());
         let link = if creator.is_some() { Link::Creator } else { Link::None };
@@ -586,8 +829,10 @@ impl<'a> Compiler<'a> {
         names.extend(function.parameters.iter().map(|parameter| parameter.name.clone()));
         for (position, name) in names.into_iter().enumerate() {
             let slot = self.routines[index].slot(&name, Some(format!("p{}", position + 1)));
-            frame.slots.borrow_mut().insert(name, slot);
+            let is_cell = function.refers(&name);
+            frame.slots.borrow_mut().insert(name, Place { is_cell, ..Place::new(slot) });
         }
+        self.share_variables(&frame, &function.at)?;
 
         if let Some(initialization) = initialization {
             self.hydrate_arguments(initialization, &frame)?;
@@ -597,15 +842,16 @@ impl<'a> Compiler<'a> {
                 self.finish("main", vec![("next", tla::string(&main))], &[&main], &main, &function.at)?;
             }
         }
-        let dispatch = initialization.filter(|_| !function.is_generator()).map(|initialization| (self.next(&frame, &function.at), initialization.swallows));
+        let dispatch = initialization.filter(|_| !function.is_generator()).map(|initialization| (self.next(&frame, &function.at), initialization));
         if let Some((root, _)) = &dispatch {
             self.catch = root.clone();
         }
         self.body(&frame, &function.at)?;
-        if let Some((root, swallows)) = dispatch {
-            self.dispatch_error(root, swallows, &frame, &function.at)?;
+        if let Some((root, initialization)) = dispatch {
+            self.dispatch_error(root, initialization, &frame, &function.at)?;
         }
-        (self.block, self.catch, self.pure) = outer;
+        (self.block, self.catch, self.pure, self.loops) = outer;
+        (self.routine, self.looping, self.spinning) = context;
 
         Ok(format!("New_{entry}"))
     }
@@ -620,16 +866,17 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    fn dispatch_error(&mut self, root: String, swallows: bool, frame: &Rc<Frame>, at: &At) -> Result<()> {
+    fn dispatch_error(&mut self, root: String, initialization: &Initialization, frame: &Rc<Frame>, at: &At) -> Result<()> {
+        let swallows = initialization.swallows;
         self.block = Some(root);
         self.catch = NO_CATCH.into();
-        let mut sets = vec![self.subclasses("TypeError")];
+        let mut sets = if initialization.wraps { vec![self.subclasses("TypeError")] } else { vec![] };
         if swallows {
             sets.push(self.subclasses(SDK_INVALID_ARGUMENT));
         }
         let (caught, other) = (self.next(frame, at), self.next(frame, at));
+        self.branch(&format!("{}.class \\in ({})", self.error(), sets.join(" \\cup ")), &caught, &other, &caught, at)?;
         let error = self.error();
-        self.branch(&format!("{error}.class \\in ({})", sets.join(" \\cup ")), &caught, &other, &caught, at)?;
         self.step(&format!("[{} EXCEPT !.phpError = IF @ = Null /\\ {error}.class \\in PhpErrors THEN {error} ELSE @]", self.state()), at)?;
         if swallows {
             self.finish_return(NULL.into(), false, frame, at)?;
@@ -639,7 +886,7 @@ impl<'a> Compiler<'a> {
         }
         self.block = Some(other);
 
-        self.throw(error, frame, at)
+        self.throw(self.error(), frame, at)
     }
 
     fn initialize(&mut self, initialization: &Initialization, frame: &Rc<Frame>) -> Result<()> {
@@ -647,12 +894,19 @@ impl<'a> Compiler<'a> {
             return Ok(());
         };
         let mut values = vec![];
-        if attribute([&constructor.attributes], "Temporal\\Workflow\\WorkflowInit").is_some() {
+        let gets_arguments = attribute([&constructor.attributes], "Temporal\\Workflow\\WorkflowInit").is_some();
+        let environment = if gets_arguments {
+            let environment = self.entry_environment(initialization.class, &constructor, initialization.arguments)?;
+            environment.input.replace(frame.environment.input.borrow().clone());
+            environment
+        } else {
+            self.types.call(initialization.class, &constructor, &[], &frame.environment)?
+        };
+        if gets_arguments {
             for (parameter, given) in constructor.parameters.iter().zip(&initialization.handler.parameters) {
                 values.push((parameter.name.clone(), self.read(&given.name, frame, &given.at)?));
             }
         }
-        let environment = self.entry_environment(initialization.class, &constructor, initialization.arguments)?;
         self.inline(environment, &values, None, frame, &initialization.handler.at, Link::Call)?;
 
         Ok(())
@@ -661,7 +915,13 @@ impl<'a> Compiler<'a> {
     fn hydrate_arguments(&mut self, initialization: &Initialization, frame: &Rc<Frame>) -> Result<()> {
         for (position, parameter) in initialization.handler.parameters.iter().enumerate() {
             let declared = self.types.declared(parameter.hint.as_ref())?;
-            let (Some(class), Some(value)) = (declared.class.as_ref().filter(|_| declared.kind == Kind::Object), initialization.arguments.get(position)) else {
+            let given = initialization.arguments.get(position);
+            if let (None, Some(default @ Expr { node: Node::New { .. }, .. }), Kind::Object) = (given, &parameter.default, declared.kind) {
+                let value = self.expression(default, frame)?;
+                self.write(&parameter.name, value, frame, &default.at)?;
+                continue;
+            }
+            let (Some(class), Some(value)) = (declared.class.as_ref().filter(|_| declared.kind == Kind::Object), given) else {
                 continue;
             };
             if value.is_null() && declared.nullable {
@@ -702,7 +962,7 @@ impl<'a> Compiler<'a> {
             let name = &property.name;
             let field = match (object.get(name).filter(|_| property.is_public), &property.default) {
                 (Some(given), _) => self.fit(class, &property, property.hint.as_ref(), given, at, frame)?,
-                (None, Some(default)) => Field::Literal(self.constant(default, &property.scope)?),
+                (None, Some(default)) => Field::Literal(self.default_value(&property, default)?),
                 (None, None) if property.hint.is_none() => Field::Literal(NULL.into()),
                 (None, None) => {
                     let shape = format!("{option} with the property {name} in the JSON object of the {owner}, for example {{\"{name}\": <value>}}");
@@ -731,6 +991,16 @@ impl<'a> Compiler<'a> {
         let shape = format!("{} with a value of the type of {class}::${name}", self.source);
         let refused = || Err(Error::refused(at, format!("The property {class}::${name} does not accept the JSON value {value}"), &Action::Give(&shape)));
         let literal = Field::Literal(tla::literal(value));
+        let is_float = match hint {
+            Some(Hint::Name(kind)) if kind == "float" => value.is_number(),
+            Some(Hint::Name(kind)) => kind == "mixed" && value.is_f64(),
+            other => other.is_none() && value.is_f64(),
+        };
+        if is_float {
+            self.assume_unknown(&format!("the float in the property {class}::${name}"), at);
+            self.types.learn_property(property, Type::opaque("float"))?;
+            return Ok(Field::Literal(OPAQUE.into()));
+        }
         let fits = match (hint, value) {
             (None, _) => check_type(&self.types.property(class, name)?, &of_value(value), at).is_ok(),
             (Some(Hint::Name(kind)), _) if kind == "mixed" => check_type(&self.types.property(class, name)?, &of_value(value), at).is_ok(),
@@ -777,10 +1047,22 @@ impl<'a> Compiler<'a> {
                 }
                 fitting == 1
             }
-            (Some(Hint::Other | Hint::Generic(..)), _) => return unsupported(at, format_args!("property {class}::${name} of a union type in an argument")),
+            (Some(Hint::Object | Hint::Other | Hint::Generic(..)), _) => {
+                return unsupported(at, format_args!("property {class}::${name} of a union type in an argument"));
+            }
         };
 
-        if fits { Ok(literal) } else { refused() }
+        if fits && tla::without_floats(value) != *value {
+            return unsupported(at, format_args!("float in the array of the property {class}::${name}"));
+        }
+        if !fits {
+            return refused();
+        }
+        if self.types.declared(property.hint.as_ref())?.kind == Kind::Array {
+            self.types.learn_elements(property, of_value(value));
+        }
+
+        Ok(literal)
     }
 
     fn case(&self, class: &str, value: &Value) -> Result<Option<Value>> {
@@ -804,7 +1086,7 @@ impl<'a> Compiler<'a> {
         };
         let mut names = match function.shape {
             Shape::Arrow => variables(function).into_iter().filter(|name| self.is_defined(name, creator)).collect(),
-            _ => function.uses.iter().filter(|item| !item.by_reference).map(|item| item.name.clone()).collect::<Vec<_>>(),
+            _ => function.uses.iter().map(|item| item.name.clone()).collect::<Vec<_>>(),
         };
         if self.is_defined("this", creator) {
             names.push("this".into());
@@ -825,15 +1107,14 @@ impl<'a> Compiler<'a> {
     }
 
     fn closure(&mut self, function: &Rc<Function>, frame: &Rc<Frame>, at: &At) -> Result<String> {
-        self.declare_references(function, frame);
         let mut values = vec!["c".to_string()];
         let captures = self.captures(function, Some(frame))?;
         for name in &captures {
-            values.push(self.read(name, frame, at)?);
+            values.push(self.captured(name, function, frame, at)?);
         }
         values.extend(self.defaults(function, &frame.environment.scope)?);
         let routine = self.routine(frame.environment.child(function), Some(frame), false, false, None)?;
-        self.remember(function, captures, &routine);
+        self.remember(function, captures, &routine, Some(frame));
 
         Ok(format!("{routine}({})", values.join(", ")))
     }
@@ -876,8 +1157,51 @@ impl<'a> Compiler<'a> {
         self.block_at(&frame.environment, at)
     }
 
-    fn state(&self) -> String {
-        self.block.as_ref().map_or_else(|| "s".into(), |name| self.blocks[name].state.clone())
+    pub(crate) fn state(&self) -> String {
+        self.block.as_ref().map_or_else(|| "s".into(), |name| format!("{}{BLOCK_MARK}{name}{BLOCK_MARK}", self.blocks[name].state))
+    }
+
+    fn local(&mut self, text: &str, at: &At) -> Result<String> {
+        let current = self.block.clone().unwrap_or_default();
+
+        self.text_in(&current, text, at)
+    }
+
+    fn text_in(&mut self, target: &str, text: &str, at: &At) -> Result<String> {
+        let Some((position, block)) = marks(text).find(|(_, block)| *block != target) else {
+            return Ok(unmarked(text));
+        };
+        let start = text[..position].rfind('s').unwrap_or_default();
+        let is_old_value = |(from, to): &(usize, usize)| {
+            let is_index = text[*from..].starts_with('[') && text[..*from].ends_with(|symbol| is_name(symbol) || symbol == ']' || symbol == ')');
+            *from <= start && position < *to && !is_index && !text[*from..*to].contains('@') && marks(&text[*from..*to]).all(|(_, other)| other == block)
+        };
+        let path = position + block.len() + 2 * BLOCK_MARK.len_utf8();
+        let (from, to) = groups(text).into_iter().filter(is_old_value).min().unwrap_or((start, path + path_length(&text[path..])));
+        if to == path {
+            return unsupported(at, "value that the model reads after a step that can change it");
+        }
+        let value = self.text_in(block, &text[from..to], at)?;
+        let place = self.carry(block, value, at)?;
+        let following = self.text_in(target, &text[to..], at)?;
+
+        Ok(format!("{}{}{following}", unmarked(&text[..from]), place.held(&self.blocks[target].state)))
+    }
+
+    fn carry(&mut self, block: &str, value: String, at: &At) -> Result<Place> {
+        let key = (block.to_string(), value);
+        if let Some(place) = self.carried.get(&key) {
+            return Ok(place.clone());
+        }
+        if self.blocks[block].exit.is_empty() {
+            return unsupported(at, "value that the model reads after a step that can change it");
+        }
+        let place = Place::new(self.routines[self.routine].slot("held", None));
+        let block = &mut self.blocks[block];
+        block.append(&place.write(&block.state, &key.1));
+        self.carried.insert(key, place.clone());
+
+        Ok(place)
     }
 
     fn writable(&mut self, at: &At) -> Result<&mut Block> {
@@ -888,6 +1212,8 @@ impl<'a> Compiler<'a> {
     }
 
     fn step(&mut self, expression: &str, at: &At) -> Result<()> {
+        self.writable(at)?;
+        let expression = self.local(expression, at)?;
         let block = self.writable(at)?;
         let name = format!("s{}", block.steps.len() + 1);
         block.steps.push(format!("{name} == {expression}"));
@@ -896,19 +1222,40 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    fn store(&mut self, place: &Place, value: &str, at: &At) -> Result<()> {
-        self.step(&place.write(&self.state(), value), at)
+    pub(crate) fn store(&mut self, place: &Place, value: &str, at: &At) -> Result<()> {
+        self.step(&place.write(&self.state(), value), at)?;
+        if place.is_own() {
+            self.record_write(Written::Slot(place.slot.clone()));
+        }
+
+        Ok(())
     }
 
-    fn load(&self, place: &Place) -> String {
+    fn store_property(&mut self, owner: &str, name: &str, value: &str, at: &At) -> Result<()> {
+        self.step(&format!("[{} EXCEPT !.heap[{owner}.object].{} = {value}]", self.state(), tla::identifier(name)), at)?;
+        self.record_write(Written::Property(name.into()));
+
+        Ok(())
+    }
+
+    fn record_write(&mut self, target: Written) {
+        if let Some(block) = self.block.clone() {
+            let step = self.blocks[&block].steps.len() - 1;
+            self.writes.push(Write { routine: self.routine, block, step, target });
+        }
+    }
+
+    pub(crate) fn load(&self, place: &Place) -> String {
         place.read(&self.state())
     }
 
-    fn slot(&mut self, frame: &Frame, name: &str) -> Place {
+    pub(crate) fn slot(&mut self, frame: &Frame, name: &str) -> Place {
         Place::new(self.routines[frame.routine].slot(name, None))
     }
 
     fn finish(&mut self, kind: &str, fields: Vec<(&'static str, String)>, targets: &[&str], next: &str, at: &At) -> Result<()> {
+        self.writable(at)?;
+        let fields = fields.into_iter().map(|(name, value)| Ok((name, self.local(&value, at)?))).collect::<Result<Vec<_>>>()?;
         let block = self.writable(at)?;
         block.exit = vec![("do", tla::string(kind)), ("state", block.state.clone())];
         block.exit.extend(fields);
@@ -928,14 +1275,14 @@ impl<'a> Compiler<'a> {
         self.finish("jump", vec![("next", target)], &[then, otherwise], next, at)
     }
 
-    fn throw(&mut self, error: String, frame: &Frame, at: &At) -> Result<()> {
+    pub(crate) fn throw(&mut self, error: String, frame: &Frame, at: &At) -> Result<()> {
         let next = self.next(frame, at);
         let catch = self.catch.clone();
 
         self.finish("throw", vec![("value", error), ("catch", tla::string(&catch))], &[&catch], &next, at)
     }
 
-    fn call(&mut self, name: &str, operation: Vec<(&'static str, String)>, frame: &Frame, at: &At) -> Result<String> {
+    pub(crate) fn call(&mut self, name: &str, operation: Vec<(&'static str, String)>, frame: &Frame, at: &At) -> Result<String> {
         let into = self.slot(frame, "t");
 
         self.call_into(name, operation, &into, frame, at)
@@ -950,7 +1297,8 @@ impl<'a> Compiler<'a> {
             "localActivity" => Some("ExecuteLocalActivity"),
             "child" => Some("ExecuteChildWorkflow"),
             "nexus" => Some("ExecuteNexusOperation"),
-            "signalChild" => Some("SignalExternalWorkflow"),
+            "signalChild" | "signalExternal" => Some("SignalExternalWorkflow"),
+            "cancelExternal" => Some(CANCEL_EXTERNAL),
             "continueAsNew" => Some("ContinueAsNew"),
             "timer" | "awaitWithTimeout" => Some("NewTimer"),
             "sideEffect" => Some("SideEffect"),
@@ -963,6 +1311,8 @@ impl<'a> Compiler<'a> {
             let sent = operation.iter().find(|(field, _)| *field == "name").map(|(_, value)| parse_value(value));
             self.locate(command, sent.as_ref().and_then(Value::as_str).unwrap_or_default(), at);
         }
+        self.awaits |= matches!(name, "await" | "awaitWithTimeout");
+        self.cleanups.extend(self.block.clone().filter(|_| self.in_cleanup).map(|block| (block, format!("{}:{}", at.file, at.line))));
         operation.insert(0, ("call", tla::string(name)));
         let fields = vec![
             ("operation", tla::record(&operation)),
@@ -975,7 +1325,7 @@ impl<'a> Compiler<'a> {
         Ok(self.load(into))
     }
 
-    fn locate(&mut self, command: &str, name: &str, at: &At) {
+    pub(crate) fn locate(&mut self, command: &str, name: &str, at: &At) {
         let key = position_key(command, name);
         let position = format!("{}:{}", at.file, at.line);
         if self.located.insert((key.clone(), position.clone())) {
@@ -984,21 +1334,13 @@ impl<'a> Compiler<'a> {
     }
 
     fn place(&self, name: &str, frame: &Rc<Frame>) -> Option<Place> {
-        if let Some(slot) = frame.slots.borrow().get(name) {
-            return Some(Place::new(slot.clone()));
+        if let Some(place) = frame.slots.borrow().get(name) {
+            return Some(place.clone());
         }
-        let parent = frame.parent.as_ref().filter(|_| frame.link != Link::Call)?;
-        let is_shared = frame.environment.function.refers(name);
-        if !is_shared && !(frame.link == Link::Inline && name == "this") {
-            return None;
-        }
-        let place = self.place(name, parent)?;
+        let is_shared = name == "this" || frame.environment.function.refers(name);
+        let parent = frame.parent.as_ref().filter(|_| frame.link == Link::Inline && is_shared)?;
 
-        Some(match frame.link {
-            Link::Inline => place,
-            Link::Condition => Place { base: "closure.up", ..place },
-            _ => Place { depth: place.depth + 1, ..place },
-        })
+        self.place(name, parent)
     }
 
     fn declare(&mut self, name: &str, frame: &Rc<Frame>) -> Place {
@@ -1006,15 +1348,51 @@ impl<'a> Compiler<'a> {
             return place;
         }
         let place = self.slot(frame, name);
-        frame.slots.borrow_mut().insert(name.into(), place.slot.clone());
+        frame.slots.borrow_mut().insert(name.into(), place.clone());
 
         place
     }
 
-    fn declare_references(&mut self, function: &Function, frame: &Rc<Frame>) {
-        for item in function.uses.iter().filter(|item| item.by_reference) {
-            self.declare(&item.name, frame);
+    fn share_variables(&mut self, frame: &Rc<Frame>, at: &At) -> Result<()> {
+        let function = frame.environment.function.clone();
+        for name in function.shared() {
+            if function.refers(name) || self.types.variable(name, &frame.environment)?.is_static() {
+                continue;
+            }
+            if let Some(parameter) = function.parameters.iter().find(|parameter| parameter.by_reference && parameter.name == name) {
+                match self.place(name, frame) {
+                    Some(place) if place.is_cell => continue,
+                    _ => return unsupported(&parameter.at, "parameter by reference that a closure captures by reference"),
+                }
+            }
+            let value = self.place(name, frame).map_or_else(|| NULL.into(), |place| self.load(&place));
+            let place = self.declare(name, frame);
+            let (state, slot) = (self.state(), tla::identifier(&place.slot));
+            self.step(&format!("[{state} EXCEPT !.heap = Append(@, [value |-> {value}]), !.scopes[c].vars.{slot} = Object(Len({state}.heap) + 1)]"), at)?;
+            frame.slots.borrow_mut().insert(name.into(), Place { is_cell: true, ..place });
         }
+
+        Ok(())
+    }
+
+    fn captured(&mut self, name: &str, function: &Function, frame: &Rc<Frame>, at: &At) -> Result<String> {
+        if !function.refers(name) {
+            return self.read(name, frame, at);
+        }
+
+        match self.place(name, frame).filter(|place| place.is_cell) {
+            Some(place) => Ok(place.held(&self.state())),
+            None => unsupported(at, "effect in a condition"),
+        }
+    }
+
+    fn bind_values(&self, frame: &Frame, values: &[(String, String)]) {
+        let state = self.state();
+        let bound = values.iter().map(|(name, value)| match frame.environment.function.refers(name) {
+            true => (name.clone(), cell(&state, value)),
+            false => (name.clone(), value.clone()),
+        });
+        frame.bindings.borrow_mut().extend(bound);
     }
 
     fn binding(name: &str, frame: &Rc<Frame>) -> Option<String> {
@@ -1071,16 +1449,6 @@ impl<'a> Compiler<'a> {
 
     fn statement(&mut self, statement: &Statement, frame: &Rc<Frame>) -> Result<()> {
         let at = &statement.at;
-        let deciding = matches!(statement.kind, StatementKind::For { .. } | StatementKind::DoWhile { .. } | StatementKind::Switch { .. });
-        let replaying = match &statement.kind {
-            StatementKind::If { clauses, .. } => clauses.iter().find_map(|(condition, _)| replay_in_condition(condition)),
-            _ => statement.expressions().into_iter().find_map(|expression| replay_decides(expression, deciding)),
-        };
-        if let Some(call) = replaying {
-            let reason =
-                "Unsupported Workflow::isReplaying() outside the condition of an if statement, in a place where its value can change what the workflow does";
-            return Err(Error::refused(&call.at, reason, &CANNOT_CHECK));
-        }
         match &statement.kind {
             StatementKind::Expression(value) => {
                 let is_unknown = |expression: &Expr| self.types.is_unknown(&self.expression_type(expression, &frame.environment)?);
@@ -1102,21 +1470,33 @@ impl<'a> Compiler<'a> {
             StatementKind::Switch { subject, cases } => self.switch(subject, cases, frame, at),
             StatementKind::Unset(values) => values.iter().try_for_each(|value| self.unset(value, frame)),
             StatementKind::Block(body) => self.statements(body, frame),
-            StatementKind::Nothing => Ok(()),
+            StatementKind::Nothing | StatementKind::Label(_) => Ok(()),
+            StatementKind::Goto(_) => unsupported(at, "goto to a label that is not in a statement list around it"),
             StatementKind::Unsupported(reason) => unsupported(at, reason),
         }
     }
 
     fn leave(&mut self, value: Option<&Expr>, reachable: bool, frame: &Rc<Frame>, at: &At) -> Result<()> {
-        let kind = value.map_or_else(|| Ok(Kind::Null.into()), |value| self.expression_type(value, &frame.environment))?;
+        let mut kind = value.map_or_else(|| Ok(Kind::Null.into()), |value| self.expression_type(value, &frame.environment))?;
         if let Some(value) = value.filter(|_| self.main.as_ref().is_some_and(|main| Rc::ptr_eq(main, &frame.environment.function))) {
             let origin = self.origin(value, &kind);
             self.record_origin(RESULT_ORIGIN.into(), origin);
         }
         let continuations = self.continuations;
-        let mut result = value.map_or_else(|| Ok(NULL.into()), |value| self.expression(value, frame))?;
-        let continues = self.continuations > continuations;
         let function = frame.environment.function.clone();
+        let is_coroutine = frame.returns.is_none();
+        let delegated = value.filter(|_| is_coroutine && kind.kind == Kind::Generator && !function.is_generator());
+        if let Some(value) = delegated.filter(|value| is_in_try(value, &function)) {
+            return unsupported(&value.at, "return of a generator in a try statement");
+        }
+        let catch = self.catch.clone();
+        let mut result = match (delegated, value) {
+            (Some(value), _) => self.delegate(value, true, frame)?,
+            (None, Some(value)) => self.expression(value, frame)?,
+            (None, None) => NULL.into(),
+        };
+        self.catch = catch;
+        let continues = self.continuations > continuations;
         let declared = function.result.as_ref().filter(|hint| !function.is_generator() && !matches!(hint, Hint::Name(name) if name == "void"));
         let fits = match declared {
             Some(hint) if value.is_some() && kind.kind != Kind::Never => {
@@ -1153,7 +1533,9 @@ impl<'a> Compiler<'a> {
             self.jump(&returned, &returned, at)?;
             result = self.load(&place);
         }
-        let is_coroutine = frame.returns.is_none();
+        if delegated.is_some() {
+            kind = kind.element_or_mixed();
+        }
         let follows = is_coroutine && kind.is(&[Kind::Promise, Kind::Scope]);
         let gives_object = kind.element.as_ref().is_some_and(|element| element.kind == Kind::Object || holds_object(element));
         if let Some(value) = value.filter(|_| follows && gives_object)
@@ -1165,7 +1547,7 @@ impl<'a> Compiler<'a> {
             Kind::Never => return Ok(()),
             Kind::Ambiguous => return Err(Error::refused(at, "The type of the returned value is not known", &RETURN_TYPE)),
             Kind::Generator if is_coroutine => return unsupported(at, "generator as the result of a coroutine"),
-            _ if is_coroutine && self.types.is_unknown(&kind)? => {
+            _ if is_coroutine && self.library_call.is_none() && self.types.is_unknown(&kind)? => {
                 let owner = if frame.environment.function.shape == Shape::Method { "method" } else { "closure" };
                 return Err(Error::refused(at, format!("Unsupported value that the model does not know as the result of a {owner}"), &RETURN_TYPE));
             }
@@ -1174,7 +1556,7 @@ impl<'a> Compiler<'a> {
             _ => {}
         }
         if frame.exports {
-            result = self.export(result, &kind, at)?;
+            result = if follows { self.export(result, &kind, at)? } else { self.encoded(result, &kind, at)? };
         }
 
         if let Some((block, slot)) = &frame.returns {
@@ -1228,11 +1610,14 @@ impl<'a> Compiler<'a> {
 
     fn condition(&mut self, clauses: &[(Expr, Vec<Statement>)], otherwise: &[Statement], frame: &Rc<Frame>, at: &At) -> Result<()> {
         let end = self.next(frame, at);
-        let replaying = clauses.iter().position(|(condition, _)| condition.any(&mut is_replaying));
-        if let Some(first) = replaying {
-            let guarded = clauses[first..].iter().flat_map(|(_, body)| body).chain(otherwise);
-            for statement in guarded {
-                self.check_without_effect(statement, frame)?;
+        if let Some(first) = clauses.iter().position(|(condition, _)| condition.any(&mut is_replaying)) {
+            let mut guarded = clauses[first..].iter().flat_map(|(_, body)| body).chain(otherwise);
+            if guarded.all(|statement| self.only_logs(statement, frame)) {
+                for (condition, _) in clauses {
+                    condition.walk(&mut |part| {
+                        self.log_guards.insert(std::ptr::from_ref(part));
+                    });
+                }
             }
         }
         for (condition, body) in clauses {
@@ -1256,18 +1641,15 @@ impl<'a> Compiler<'a> {
         self.jump(&end, &end, at)
     }
 
-    fn check_without_effect(&self, statement: &Statement, frame: &Rc<Frame>) -> Result<()> {
-        if let StatementKind::Block(body) = &statement.kind {
-            return body.iter().try_for_each(|statement| self.check_without_effect(statement, frame));
+    fn only_logs(&self, statement: &Statement, frame: &Rc<Frame>) -> bool {
+        match &statement.kind {
+            StatementKind::Block(body) => body.iter().all(|statement| self.only_logs(statement, frame)),
+            StatementKind::Expression(Expr { node: Node::Method { owner, arguments, .. }, .. }) => {
+                self.types.of(owner, &frame.environment).is_ok_and(|kind| kind.kind == Kind::Logger)
+                    && !arguments.iter().any(|argument| argument.value.any(&mut is_effect))
+            }
+            _ => false,
         }
-        if let StatementKind::Expression(Expr { node: Node::Method { owner, arguments, .. }, .. }) = &statement.kind
-            && self.types.of(owner, &frame.environment)?.kind == Kind::Logger
-            && !arguments.iter().any(|argument| argument.value.any(&mut is_effect))
-        {
-            return Ok(());
-        }
-        let action = Action::Do("The code under Workflow::isReplaying() must have no effect");
-        Err(Error::refused(&statement.at, "Unsupported effect under Workflow::isReplaying()", &action))
     }
 
     fn repeat(&mut self, init: &[Expr], conditions: &[Expr], advance: &[Expr], body: &[Statement], frame: &Rc<Frame>, at: &At) -> Result<()> {
@@ -1275,29 +1657,85 @@ impl<'a> Compiler<'a> {
             self.expression(expression, frame)?;
         }
         let (head, inner, next, end) = (self.next(frame, at), self.next(frame, at), self.next(frame, at), self.next(frame, at));
+        let before = self.block.clone();
         self.jump(&head, &head, at)?;
-        let mut condition = tla::boolean(true).to_string();
-        for expression in conditions {
-            condition = self.truth(expression, frame)?;
-        }
+        self.loops += 1;
+        let (condition, rounds) = self.loop_condition(conditions, body, frame, at)?;
         self.branch(&condition, &inner, &end, &inner, at)?;
+        if let Some(rounds) = rounds {
+            self.count_rounds(before.as_deref(), &rounds, MOST_ROUNDS, frame, at)?;
+        }
+        let spins = init.is_empty() && advance.is_empty() && !suspends_each_round(body);
+        let outer = std::mem::replace(&mut self.spinning, spins);
         self.looped(body, &end, &next, frame)?;
+        self.spinning = outer;
         self.jump(&next, &next, at)?;
         for expression in advance {
             self.expression(expression, frame)?;
         }
+        self.loops -= 1;
 
         self.jump(&head, &end, at)
     }
 
     fn repeat_after(&mut self, body: &[Statement], condition: &Expr, frame: &Rc<Frame>, at: &At) -> Result<()> {
         let (head, next, end) = (self.next(frame, at), self.next(frame, at), self.next(frame, at));
+        let before = self.block.clone();
         self.jump(&head, &head, at)?;
+        self.loops += 1;
+        let outer = std::mem::replace(&mut self.spinning, !suspends_each_round(body));
         self.looped(body, &end, &next, frame)?;
+        self.spinning = outer;
         self.jump(&next, &next, at)?;
-        let condition = self.truth(condition, frame)?;
+        let (condition, rounds) = self.loop_condition(std::slice::from_ref(condition), body, frame, at)?;
+        self.loops -= 1;
+        let Some(rounds) = rounds else {
+            return self.branch(&condition, &head, &end, &end, at);
+        };
+        let again = self.next(frame, at);
+        self.branch(&condition, &again, &end, &again, at)?;
+        self.count_rounds(before.as_deref(), &rounds, MOST_ROUNDS - 1, frame, at)?;
 
-        self.branch(&condition, &head, &end, &end, at)
+        self.jump(&head, &end, at)
+    }
+
+    fn loop_condition(&mut self, conditions: &[Expr], body: &[Statement], frame: &Rc<Frame>, at: &At) -> Result<(String, Option<Rounds>)> {
+        let outer = (std::mem::replace(&mut self.looping, &*at.file != PRELUDE_FILE), self.rounds.take());
+        let spinning = std::mem::replace(&mut self.spinning, !suspends_each_round(body));
+        let mut condition = tla::boolean(true).to_string();
+        for expression in conditions {
+            condition = self.truth(expression, frame)?;
+        }
+        let rounds = self.rounds.take();
+        (self.looping, self.rounds) = outer;
+        self.spinning = spinning;
+        if rounds.is_some() {
+            self.bound_loop(" in which its condition uses a value that the model does not know", at);
+        }
+
+        Ok((condition, rounds))
+    }
+
+    fn count_rounds(&mut self, before: Option<&str>, rounds: &Rounds, most: usize, frame: &Rc<Frame>, at: &At) -> Result<()> {
+        if let Some(block) = before.and_then(|name| self.blocks.get_mut(name)) {
+            block.append(&rounds.count.write(&block.state, "0"));
+            block.append(&rounds.asked.write(&block.state, tla::boolean(false)));
+        }
+        let (stop, inner) = (self.next(frame, at), self.next(frame, at));
+        let is_last = format!("{} /\\ {} >= {most}", self.load(&rounds.asked), self.load(&rounds.count));
+        self.branch(&is_last, &stop, &inner, &stop, at)?;
+        self.finish("cut", vec![("loop", tla::string(&more_rounds(self.shown(at))))], &[], &inner, at)?;
+        self.store(&rounds.count, &format!("{} + (IF {} THEN 1 ELSE 0)", self.load(&rounds.count), self.load(&rounds.asked)), at)?;
+        self.store(&rounds.asked, tla::boolean(false), at)
+    }
+
+    fn bound_loop(&mut self, reason: &str, at: &At) {
+        let at = &self.shown(at).clone();
+        let rounds = more_rounds(at);
+        if !self.bounded_loops.contains(&rounds) {
+            self.bounded_loops.push(rounds);
+        }
+        self.assume(format!("The model runs at most {MOST_ROUNDS} rounds of the loop in {}{reason}.", place(at)));
     }
 
     fn looped(&mut self, body: &[Statement], exit: &str, next: &str, frame: &Rc<Frame>) -> Result<()> {
@@ -1309,7 +1747,19 @@ impl<'a> Compiler<'a> {
     }
 
     fn iterate(&mut self, array: &Expr, key: Option<&Expr>, value: &Expr, body: &[Statement], frame: &Rc<Frame>, at: &At) -> Result<()> {
+        if let Some(called) = self.types.listed(array, &frame.environment)?
+            && let Node::Method { owner, name, arguments } = &array.node
+        {
+            let kind = self.types.returned(&called)?;
+            let is_nullable = self.types.of(owner, &frame.environment)?.nullable;
+            let owner = self.receiver(owner, name, is_nullable, frame, at)?;
+            let pairs = self.inline_function(called, owner, arguments, false, frame, at)?;
+            return self.iterate_list((&pairs, &kind), None, &crate::prelude::pair(key, value), body, frame, at);
+        }
         let kind = self.types.of(array, &frame.environment)?;
+        if let Some(element) = self.types.unknown_element(&kind)? {
+            return self.iterate_unknown((array, &element), key, value, body, frame, at);
+        }
         if kind.kind != Kind::Array {
             if let Some(name) = self.types.untyped_operation(array, &frame.environment)? {
                 return Err(Error::refused(at, format!("Unsupported foreach over the result of {name}, which has no declared type"), &UNTYPED_RESULT));
@@ -1331,15 +1781,27 @@ impl<'a> Compiler<'a> {
             let typed = Action::Change("an array with a declared item type, for example the docblock @var list<string>");
             return Err(Error::refused(at, format!("Unsupported foreach over the type {}", kind.kind), &typed));
         }
-        let (items, index) = (self.slot(frame, "items"), self.slot(frame, "index"));
+        if let (Node::Variable(key), Node::Function { arguments, .. }) = (&value.node, &array.node)
+            && key.starts_with(REFERENCE_KEY)
+            && arguments.iter().filter_map(|argument| target_variable(&argument.value)).any(|name| self.place(name, frame).is_some_and(|place| place.is_cell))
+        {
+            return unsupported(at, "foreach by reference of an array that a closure captures by reference");
+        }
         let array = self.expression(array, frame)?;
-        self.store(&items, &array, at)?;
+
+        self.iterate_list((&array, &kind), key, value, body, frame, at)
+    }
+
+    fn iterate_list(&mut self, (array, kind): (&str, &Type), key: Option<&Expr>, value: &Expr, body: &[Statement], frame: &Rc<Frame>, at: &At) -> Result<()> {
+        let (items, index) = (self.slot(frame, "items"), self.slot(frame, "index"));
+        self.store(&items, array, at)?;
         self.store(&index, "1", at)?;
 
         let (head, inner, next, end) = (self.next(frame, at), self.next(frame, at), self.next(frame, at), self.next(frame, at));
         self.jump(&head, &head, at)?;
         let condition = format!("{} <= Len({})", self.load(&index), self.load(&items));
         self.branch(&condition, &inner, &end, &inner, at)?;
+        self.loops += 1;
         let entry = format!("{}[{}]", self.load(&items), self.load(&index));
         self.assign(value, format!("{entry}.value"), &kind.element_or_mixed(), frame)?;
         if let Some(key) = key {
@@ -1347,6 +1809,7 @@ impl<'a> Compiler<'a> {
             self.assign(key, format!("{entry}.key"), &Kind::Mixed.into(), frame)?;
         }
         self.looped(body, &end, &next, frame)?;
+        self.loops -= 1;
         self.jump(&next, &next, at)?;
         let following = format!("{} + 1", self.load(&index));
         self.store(&index, &following, at)?;
@@ -1354,6 +1817,38 @@ impl<'a> Compiler<'a> {
         self.store(&items, NULL, at)?;
 
         self.store(&index, NULL, at)
+    }
+
+    fn iterate_unknown(
+        &mut self,
+        (array, element): (&Expr, &Type),
+        key: Option<&Expr>,
+        value: &Expr,
+        body: &[Statement],
+        frame: &Rc<Frame>,
+        at: &At,
+    ) -> Result<()> {
+        self.expression(array, frame)?;
+        let rounds = self.new_rounds(frame);
+        self.store(&rounds.count, "0", at)?;
+        self.store(&rounds.asked, tla::boolean(false), at)?;
+        let (head, inner, next, end) = (self.next(frame, at), self.next(frame, at), self.next(frame, at), self.next(frame, at));
+        self.jump(&head, &head, at)?;
+        let outer = (std::mem::replace(&mut self.looping, true), self.rounds.replace(rounds.clone()));
+        let question = Question { text: format!("{} has one more element", self.source_text(array)), parts: vec![array], normal: None, lasts: false };
+        let condition = self.guess(&question, frame, at);
+        (self.looping, self.rounds) = outer;
+        self.branch(&condition?, &inner, &end, &inner, at)?;
+        self.count_rounds(None, &rounds, MOST_ROUNDS, frame, at)?;
+        self.assign(value, OPAQUE.into(), element, frame)?;
+        if let Some(key) = key {
+            self.assign(key, OPAQUE.into(), &Type::opaque("mixed"), frame)?;
+        }
+        self.looped(body, &end, &next, frame)?;
+        self.jump(&next, &next, at)?;
+        self.bound_loop(", because the model does not know the array", at);
+
+        self.jump(&head, &end, at)
     }
 
     fn leave_loop(&mut self, levels: usize, is_break: bool, frame: &Rc<Frame>, at: &At) -> Result<()> {
@@ -1402,8 +1897,16 @@ impl<'a> Compiler<'a> {
             };
             let value = self.expression(condition, frame)?;
             let other = self.expression_type(condition, &frame.environment)?;
-            check_loose(subject, &kind, condition, &other, &case.at)?;
-            let test = equal(&self.load(&place), &kind, &value, &other, &case.at)?;
+            let test = if kind.is_opaque() || other.is_opaque() {
+                let text = format!("{} == {}", self.operand_text(subject), self.operand_text(condition));
+                let normal = if is_constant(condition) { comparison(Operator::Equal, &self.load(&place), &value) } else { None };
+                self.guess(&Question { text, parts: vec![subject, condition], normal, lasts: true }, frame, &case.at)?
+            } else {
+                if !is_loosely_equal(subject, &kind, condition, &other) {
+                    return unsupported(&case.at, "loose comparison");
+                }
+                equal(&self.load(&place), &kind, &value, &other, &case.at)?
+            };
             let next = self.next(frame, &case.at);
             self.branch(&test, body, &next, &next, &case.at)?;
         }
@@ -1422,6 +1925,10 @@ impl<'a> Compiler<'a> {
         let outer = self.catch.clone();
         let (end, dispatch) = (self.next(frame, at), self.next(frame, at));
         let rethrow = finally.map(|_| self.next(frame, at));
+        self.handles_cancellation |= finally.is_some();
+        for class in catches.iter().flat_map(|catch| &catch.classes) {
+            self.handles_cancellation |= self.project.is_a(CANCELED_FAILURE, class)? || self.project.is_a(class, CANCELED_FAILURE)?;
+        }
         if let Some(finally) = finally {
             frame.controls.borrow_mut().push(Control::Finally { body: finally.clone(), catch: outer.clone() });
         }
@@ -1439,7 +1946,7 @@ impl<'a> Compiler<'a> {
             if let Some(name) = &catch.variable {
                 self.write(name, self.error(), frame, &catch.at)?;
             }
-            self.statements(&catch.body, frame)?;
+            self.cleanup(&catch.body, frame)?;
             self.leave_guard(&end, &next, finally.is_some(), frame, at)?;
         }
 
@@ -1450,7 +1957,7 @@ impl<'a> Compiler<'a> {
             self.store(&saved, &self.error(), at)?;
             let replaced = self.next(frame, at);
             self.catch = replaced.clone();
-            self.statements(finally, frame)?;
+            self.cleanup(finally, frame)?;
             self.catch = outer;
             self.throw(self.load(&saved), frame, at)?;
             self.block = Some(replaced);
@@ -1461,6 +1968,14 @@ impl<'a> Compiler<'a> {
         self.block = Some(end);
 
         Ok(())
+    }
+
+    fn cleanup(&mut self, body: &[Statement], frame: &Rc<Frame>) -> Result<()> {
+        let outer = std::mem::replace(&mut self.in_cleanup, true);
+        let compiled = self.statements(body, frame);
+        self.in_cleanup = outer;
+
+        compiled
     }
 
     fn error(&self) -> String {
@@ -1484,10 +1999,21 @@ impl<'a> Compiler<'a> {
         let Node::Index { array, key: Some(key) } = &value.node else {
             return unsupported(&value.at, "unset");
         };
+        if matches!(base(array).node, Node::StaticProperty { .. } | Node::StaticVariable(_)) {
+            let target = self.target(value, false, frame)?;
+            return self.write_target(&target, NULL.into(), &Kind::Null.into(), frame);
+        }
         if self.types.of(key, &frame.environment)?.is_opaque() {
             return unsupported(&value.at, "unset of an array element with a key that the model does not know");
         }
         let values = self.operands(&[array, key], frame)?;
+        let kind = self.types.of(array, &frame.environment)?;
+        if kind.kind == Kind::Opaque {
+            if !is_unknown_array(&kind) {
+                self.assume_safe("the type of the array of unset()", "the operation raises no PHP error", "unset()", &value.at);
+            }
+            return self.assign(array, OPAQUE.into(), &kind, frame);
+        }
         self.shortened.get_or_insert_with(|| value.at.clone());
 
         self.assign(array, format!("Without({}, {})", values[0], self.key(key, &values[1], frame)?), &Type::list(None), frame)
@@ -1497,6 +2023,11 @@ impl<'a> Compiler<'a> {
         let at = &target.at;
         match &target.node {
             Node::Variable(name) => self.write(name, value, frame, at),
+            Node::Property { owner, nullsafe: false, .. } if self.types.of(owner, &frame.environment)?.is_opaque() => {
+                self.expression(owner, frame)?;
+                self.write_to_unknown_object(kind, at);
+                Ok(())
+            }
             Node::Property { owner, name, nullsafe: false } => {
                 let value = self.check_assigned(owner, name, value, kind, frame, at)?;
                 if let Type { kind: Kind::Object, class: Some(class), .. } = self.types.of(owner, &frame.environment)?
@@ -1506,13 +2037,14 @@ impl<'a> Compiler<'a> {
                 }
                 self.check_readonly(owner, name, frame, at)?;
                 let owner = self.object(owner, frame)?;
-                self.step(&format!("[{} EXCEPT !.heap[{owner}.object].{} = {value}]", self.state(), tla::identifier(name)), at)
+                self.store_property(&owner, name, &value, at)
             }
             Node::Index { .. } => {
                 let resolved = self.target(target, false, frame)?;
                 self.write_target(&resolved, value, kind, frame)
             }
             Node::Array(items) => {
+                let is_unknown = kind.kind == Kind::Opaque;
                 let source = self.slot(frame, "list");
                 self.store(&source, &value, at)?;
                 for (position, item) in items.iter().enumerate() {
@@ -1530,14 +2062,34 @@ impl<'a> Compiler<'a> {
                             }
                             None => position.to_string(),
                         };
-                        let element = format!("Get({}, {key})", self.load(&source));
+                        let element = if is_unknown { OPAQUE.into() } else { format!("Get({}, {key})", self.load(&source)) };
                         self.assign(value, element, &kind, frame)?;
                     }
                 }
                 Ok(())
             }
+            Node::StaticVariable(_) => Ok(()),
+            Node::StaticProperty { class, name } => {
+                let hint = self.types.static_hint(at, class, name, &frame.environment)?;
+                let fits = match &hint {
+                    Some(hint) => {
+                        self.fits(hint, kind, &frame.environment.scope)? || self.assumes_fit(kind, hint, &format!("the static property ${name}"), at)?
+                    }
+                    None => true,
+                };
+                if fits { Ok(()) } else { unsupported(at, "assignment that can fail the type of the static property") }
+            }
             _ => unsupported(at, "assignment"),
         }
+    }
+
+    fn write_to_unknown_object(&mut self, written: &Type, at: &At) {
+        self.assume_safe("the object that the workflow changes", "the change raises no PHP error", "the change of the object", at);
+        let place = place(self.shown(at));
+        self.assume(format!("The model assumes that the object that the workflow changes in {place} is not an object that the workflow made."));
+        self.calls.push(Call { block: self.block.clone(), gets_known_object: false });
+        self.leaks |= written.may_hold_known_object();
+        self.unknown_write.get_or_insert_with(|| at.clone());
     }
 
     fn target<'e>(&mut self, expression: &'e Expr, early: bool, frame: &Rc<Frame>) -> Result<Target<'e>> {
@@ -1596,14 +2148,26 @@ impl<'a> Compiler<'a> {
     fn write_target(&mut self, target: &Target, value: String, kind: &Type, frame: &Rc<Frame>) -> Result<()> {
         match target {
             Target::Plain(expression) => self.assign(expression, value, kind, frame),
+            Target::Element(array, container, key) if matches!(base(array).node, Node::StaticProperty { .. } | Node::StaticVariable(_)) => {
+                if self.types.of(base(array), &frame.environment)?.class.as_deref() != Some("array") {
+                    self.assume_safe("the static value", "the value is an array", "the write to the static value", &array.at);
+                }
+                self.key_of(key, frame)?;
+                self.write_target(container, OPAQUE.into(), &Type::opaque("array"), frame)
+            }
             Target::Element(array, container, key) => {
                 let holder = self.types.of(array, &frame.environment)?;
                 let scalar = tla::string("Cannot use a scalar value as an array");
                 if holder.kind == Kind::Int && !holder.nullable {
                     return self.raise("Error", scalar, frame, &array.at).map(drop);
                 }
-                if is_unknown_array(&holder) || self.has_unknown_key(key, frame)? {
+                if holder.kind == Kind::Opaque || self.has_unknown_key(key, frame)? {
                     self.key_of(key, frame)?;
+                    if holder.kind == Kind::Opaque && !is_unknown_array(&holder) {
+                        self.write_to_unknown_object(kind, &array.at);
+                        return self.write_target(container, OPAQUE.into(), &holder, frame);
+                    }
+                    self.leaks |= kind.may_hold_known_object();
                     return self.write_target(container, OPAQUE.into(), &Type::opaque("array"), frame);
                 }
                 let is_unknown = holder.is(&[Kind::Mixed, Kind::Ambiguous]);
@@ -1628,7 +2192,12 @@ impl<'a> Compiler<'a> {
                     current = format!("Container({})", self.load(&place));
                 } else if is_unknown {
                     return unsupported(&array.at, "write into an element of a value that can be a scalar in a condition");
-                } else if holder.nullable || holder.kind == Kind::Never || uninitialized || matches!(container.as_ref(), Target::Element(..)) {
+                } else if holder.nullable
+                    || holder.kind == Kind::Never
+                    || uninitialized
+                    || matches!(container.as_ref(), Target::Element(..))
+                    || is_only_filled(array, &frame.environment.function)
+                {
                     current = format!("(IF {current} = Null THEN <<>> ELSE {current})");
                 }
                 let value = match self.key_of(key, frame)? {
@@ -1817,6 +2386,9 @@ impl<'a> Compiler<'a> {
     }
 
     fn is_strict(&self, at: &At) -> Result<bool> {
+        if &*at.file == PRELUDE_FILE {
+            return Ok(true);
+        }
         let path = self.project.directory.join(&*at.file);
         let text = std::fs::read_to_string(&path).map_err(|error| Error::Project(format!("Unable to read {}: {error}.", path.display())))?;
 
@@ -1854,7 +2426,12 @@ impl<'a> Compiler<'a> {
             }
             Hint::Name(name) if matches!(name.to_ascii_lowercase().as_str(), "self" | "static") => self.accepts_class(scope, passed),
             Hint::Name(name) => self.accepts_class(name, passed),
-            Hint::Generic(..) | Hint::Other => Ok(None),
+            Hint::Object
+                if passed.is(&[Kind::Object, Kind::Enum, Kind::Throwable, Kind::Closure, Kind::Promise, Kind::Scope]) || handle_class(passed).is_some() =>
+            {
+                Ok(Some(true))
+            }
+            Hint::Object | Hint::Generic(..) | Hint::Other => Ok(None),
         }
     }
 
@@ -1869,6 +2446,7 @@ impl<'a> Compiler<'a> {
                 passed.class.as_deref().filter(|class| *class == name || self.project.is_a(class, name).unwrap_or(false)).map(|_| true)
             }
             _ if passed.is(&[Kind::Mixed, Kind::Ambiguous]) => None,
+            _ if passed.kind == Kind::Generator && matches!(name, "Generator" | "Iterator" | "Traversable" | "iterable") => Some(true),
             _ if name == "float" && passed.kind == Kind::Int => Some(true),
             _ if passed.kind == declared.kind && is_known => match (&declared.class, &passed.class) {
                 (None, _) => Some(true),
@@ -1937,12 +2515,31 @@ impl<'a> Compiler<'a> {
         Ok(values)
     }
 
-    fn values(&mut self, arguments: &[Argument], frame: &Rc<Frame>) -> Result<Vec<String>> {
+    fn assume_array(&mut self, arguments: &[Argument], frame: &Rc<Frame>) -> Result<()> {
+        for argument in arguments {
+            let Node::Unpack(list) = &argument.value.node else { continue };
+            let kind = self.types.of(list, &frame.environment)?;
+            if kind.kind == Kind::Opaque && kind.class.as_deref() != Some("array") {
+                self.assume_safe("the value of the argument unpacking", "the value is an array", "the argument unpacking", &list.at);
+            }
+        }
+
+        Ok(())
+    }
+
+    pub(crate) fn values(&mut self, arguments: &[Argument], frame: &Rc<Frame>) -> Result<Vec<String>> {
         self.operands(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame)
     }
 
     fn breaks(&mut self, expression: &Expr, frame: &Rc<Frame>) -> bool {
-        !self.pure && !is_literal(expression) && self.attempt(frame, &mut |compiler| compiler.expression(expression, frame)).is_none()
+        if self.pure || is_literal(expression) {
+            return false;
+        }
+        let assumed = self.assumed();
+        let breaks = self.attempt(frame, &mut |compiler| compiler.expression(expression, frame)).is_none();
+        self.forget_assumed(assumed);
+
+        breaks
     }
 
     fn changes(&mut self, expression: &Expr, frame: &Rc<Frame>) -> bool {
@@ -1958,37 +2555,39 @@ impl<'a> Compiler<'a> {
     }
 
     fn check_dropped(&mut self, expression: &Expr, frame: &Rc<Frame>) -> Result<()> {
-        let mut parts = vec![];
-        expression.walk(&mut |part| parts.push(part));
-        for part in parts {
-            let is_change = match &part.node {
-                Node::Method { owner, name, .. } => {
-                    let holder = self.types.of(owner, &frame.environment)?;
-                    let setter = match holder.class.as_deref() {
-                        Some(class) => self.types.is_setter(class, name)?,
-                        None => false,
-                    };
-                    holder.kind == Kind::Object && !setter && self.changes(part, frame)
-                }
-                Node::StaticMethod { class, .. } => ["self", "static", "parent"].contains(&class.as_str()) && self.changes(part, frame),
-                Node::Invoke { .. } | Node::Yield(_) | Node::YieldFrom(_) => self.changes(part, frame),
-                node => is_write(node),
-            };
-            if is_change {
-                return unsupported(&part.at, "change in a value that the model does not contain");
+        let is_call = match &expression.node {
+            Node::Method { owner, name, .. } => {
+                let holder = self.types.of(owner, &frame.environment)?;
+                let setter = match holder.class.as_deref() {
+                    Some(class) => self.types.is_setter(class, name)?,
+                    None => false,
+                };
+                holder.kind == Kind::Object && !setter
             }
+            Node::StaticMethod { class, .. } => is_relative(class),
+            _ => false,
+        };
+        if is_call && self.changes(expression, frame) {
+            return self.expression(expression, frame).map(drop);
+        }
+        let is_change = match &expression.node {
+            Node::Invoke { .. } | Node::Yield(_) | Node::YieldFrom(_) => self.changes(expression, frame),
+            node => is_write(node),
+        };
+        if is_change {
+            return unsupported(&expression.at, "change in a value that the model does not contain");
         }
 
-        Ok(())
+        expression.children().into_iter().try_for_each(|child| self.check_dropped(child, frame))
     }
 
     fn attempt(&mut self, frame: &Rc<Frame>, compile: Continuation<'_, 'a>) -> Option<String> {
         let pure = std::mem::replace(&mut self.pure, true);
         let bindings = frame.bindings.borrow().clone();
-        let assumed = self.assumptions.len();
-        let result = compile(self).ok();
+        let assumed = self.assumed();
+        let result = compile(self).ok().filter(|_| *frame.bindings.borrow() == bindings);
         if result.is_none() {
-            self.assumptions.truncate(assumed);
+            self.forget_assumed(assumed);
         }
         self.pure = pure;
         *frame.bindings.borrow_mut() = bindings;
@@ -1996,7 +2595,16 @@ impl<'a> Compiler<'a> {
         result
     }
 
-    fn expression_type(&self, expression: &Expr, environment: &Rc<Environment>) -> Result<Type> {
+    fn assumed(&self) -> (usize, usize) {
+        (self.assumptions.len(), self.unproven.len())
+    }
+
+    fn forget_assumed(&mut self, (assumptions, unproven): (usize, usize)) {
+        self.assumptions.truncate(assumptions);
+        self.unproven.truncate(unproven);
+    }
+
+    pub(crate) fn expression_type(&self, expression: &Expr, environment: &Rc<Environment>) -> Result<Type> {
         let result = self.types.of(expression, environment);
         if let Node::Binary(
             Operator::Equal
@@ -2037,7 +2645,7 @@ impl<'a> Compiler<'a> {
             };
         }
         match &expression.node {
-            Node::Method { owner, name, .. } if matches!(name.as_str(), "then" | "otherwise" | "always") => {
+            Node::Method { owner, name, .. } if result.is_err() && matches!(name.as_str(), "then" | "otherwise" | "always") => {
                 if self.expression_type(owner, environment)?.kind == Kind::Promise { Ok(Kind::Promise.into()) } else { result }
             }
             Node::StaticMethod { class, name, arguments } if class == PROMISE => {
@@ -2087,7 +2695,359 @@ impl<'a> Compiler<'a> {
         self.truth_of(expression, value, frame)
     }
 
-    fn truth_of(&self, expression: &Expr, value: String, frame: &Rc<Frame>) -> Result<String> {
+    fn guess(&mut self, question: &Question, frame: &Rc<Frame>, at: &At) -> Result<String> {
+        if self.pure {
+            return self.guess_in_condition(question, frame, at);
+        }
+        self.chooses = true;
+        let reads = if question.lasts && !self.spinning { self.reads(&question.parts, frame)? } else { None };
+        let key = reads.map(|reads| self.answer(&question.text, reads, frame));
+        let is_known = question.normal.as_ref().map_or(tla::boolean(false).into(), |normal| format!("{normal} /= Opaque"));
+        let mut answers: Vec<(String, String)> = question.normal.iter().map(|normal| (format!("{normal} /= Opaque"), normal.clone())).collect();
+        if let Some(key) = &key {
+            let remembered = format!("{}.remembered", self.state());
+            answers.push((format!("{key} \\in DOMAIN {remembered}"), format!("{remembered}[{key}]")));
+        }
+        if self.looping {
+            let rounds = self.rounds.take().unwrap_or_else(|| self.new_rounds(frame));
+            self.store(&rounds.asked, &format!("({} \\/ ~({}))", self.load(&rounds.asked), is_known), at)?;
+            self.rounds = Some(rounds);
+        }
+        let next = self.next(frame, at);
+        let into = self.slot(frame, "guess");
+        let mut fields = vec![
+            ("known", tests(&answers)),
+            ("answer", answers.iter().rev().fold(tla::boolean(false).into(), |other, (test, answer)| format!("(IF {test} THEN {answer} ELSE {other})"))),
+            ("next", tla::string(&next)),
+            ("into", tla::string(&tla::identifier(&into.slot))),
+            ("place", self.choice_place(&question.text, &self.missing_option(&question.parts, &frame.environment)?, at)),
+        ];
+        fields.extend(key.map(|key| ("key", key)));
+        self.finish("choose", fields, &[&next], &next, at)?;
+
+        Ok(self.load(&into))
+    }
+
+    fn new_rounds(&mut self, frame: &Frame) -> Rounds {
+        Rounds { count: self.slot(frame, "rounds"), asked: self.slot(frame, "asked") }
+    }
+
+    fn guess_in_condition(&mut self, question: &Question, frame: &Rc<Frame>, at: &At) -> Result<String> {
+        if self.guesses.is_none() {
+            return Err(self.unknown_condition(question.parts[0], &frame.environment)?);
+        }
+        let text = &question.text;
+        let reads = if question.lasts { self.reads(&question.parts, frame)? } else { None };
+        let key = reads.as_ref().map(|reads| format!("{text} {}", reads.captured.join(" ")));
+        let same = self.guesses.as_ref().and_then(|guesses| guesses.iter().position(|guess| key.is_some() && guess.key == key));
+        let position = if let Some(index) = same {
+            index + 1
+        } else {
+            let is_shared = reads.as_ref().is_some_and(|reads| reads.captured.is_empty());
+            let lasts = is_shared || self.decides && reads.is_some();
+            let answer = match reads {
+                Some(reads) if is_shared => self.shared_answer(text, reads, frame),
+                reads => self.new_answer((SHARED, format!("{text} {}", self.answers.len())), reads.unwrap_or_default()),
+            };
+            let guess = tla::record(&[
+                ("name", tla::string(&answer)),
+                ("shared", tla::boolean(is_shared).into()),
+                ("lasts", tla::boolean(lasts).into()),
+                ("place", self.choice_place(text, &self.missing_option(&question.parts, &frame.environment)?, at)),
+            ]);
+            let guesses = self.guesses.get_or_insert_default();
+            guesses.push(Guess { key, text: guess });
+            guesses.len()
+        };
+
+        Ok(match &question.normal {
+            Some(normal) => format!("(IF {normal} /= Opaque THEN {normal} ELSE guess[{position}])"),
+            None => format!("guess[{position}]"),
+        })
+    }
+
+    fn answer(&mut self, text: &str, reads: Reads, frame: &Frame) -> String {
+        if reads.variables.is_empty() {
+            return format!("<<0, {}>>", tla::string(&self.shared_answer(text, reads, frame)));
+        }
+        let key = (frame.routine, format!("{text} {}", reads.variables.join(" ")));
+
+        format!("<<c, {}>>", tla::string(&self.new_answer(key, reads)))
+    }
+
+    fn shared_answer(&mut self, text: &str, reads: Reads, frame: &Frame) -> String {
+        self.new_answer((SHARED, format!("{} {text}", frame.environment.scope)), reads)
+    }
+
+    fn new_answer(&mut self, key: (usize, String), reads: Reads) -> String {
+        let name = format!("answer{}", self.answers.len() + 1);
+
+        self.answers.entry(key).or_insert(Answer { name, reads }).name.clone()
+    }
+
+    fn reads(&self, parts: &[&Expr], frame: &Rc<Frame>) -> Result<Option<Reads>> {
+        let mut reads = Reads::default();
+        let mut pending: Vec<(&Expr, bool)> = parts.iter().map(|part| (*part, false)).collect();
+        while let Some((part, is_owner)) = pending.pop() {
+            if matches!(part.node, Node::Variable(_) | Node::Property { .. }) {
+                let kind = self.types.of(part, &frame.environment)?;
+                let is_known_object = kind.kind == Kind::Object && kind.class.as_ref().is_some_and(|class| self.project.is_own(class));
+                let is_fixed = api::info::is_fixed(&kind);
+                if !kind.is_held() && !is_fixed && !(is_owner && is_known_object) {
+                    return Ok(None);
+                }
+                reads.objects |= !kind.is_scalar() && !is_known_object && !is_fixed;
+            }
+            let is_same = match &part.node {
+                Node::Variable(name) => self.reads_variable(name, frame, &mut reads),
+                Node::Property { owner, name, .. } => {
+                    reads.properties.push(name.clone());
+                    api::info::keeps_its_value(&self.types.of(owner, &frame.environment)?, name)
+                }
+                Node::Method { owner, name, .. } => api::info::is_getter(&self.types.of(owner, &frame.environment)?, name),
+                Node::StaticMethod { class, name, .. } => class == WORKFLOW && name == "getInfo",
+                Node::Function { name, fallback, .. } => {
+                    let name = fallback.as_deref().unwrap_or(name);
+                    is_described_function(name) && !CHANGING_FUNCTIONS.contains(&name)
+                }
+                Node::Index { key, .. } => key.as_ref().is_some_and(|key| is_constant(key)),
+                Node::Interpolated(_)
+                | Node::Float(_)
+                | Node::Binary(..)
+                | Node::Not(_)
+                | Node::Cast(..)
+                | Node::Empty(_)
+                | Node::Isset(_)
+                | Node::InstanceOf(..) => true,
+                Node::Negate(_) => true,
+                _ => is_constant(part),
+            };
+            if !is_same {
+                return Ok(None);
+            }
+            pending.extend(part.children().into_iter().map(|child| (child, matches!(part.node, Node::Property { .. }))));
+        }
+
+        Ok(Some(reads))
+    }
+
+    fn reads_variable(&self, name: &str, frame: &Rc<Frame>, reads: &mut Reads) -> bool {
+        if name == "this" && frame.environment.class == self.workflow {
+            return true;
+        }
+        if let Some(value) = Self::binding(name, frame) {
+            let is_captured = self.pure
+                && value.strip_prefix("closure.").is_some_and(|value| value.chars().all(|symbol| symbol.is_ascii_alphanumeric() || "_.".contains(symbol)));
+            reads.captured.push(value);
+            return is_captured;
+        }
+        let function = &frame.environment.function;
+        let is_shared = function.refers(name)
+            || function.body.iter().any(|statement| statement.any(&mut |node| matches!(node, Node::Closure(inner) if inner.refers(name))));
+        let Some(place) = self.place(name, frame).filter(|place| !is_shared && place.is_own()) else {
+            return false;
+        };
+        reads.variables.push(place.slot);
+
+        true
+    }
+
+    fn passed_to_unknown_code(&mut self, operands: &[&Expr], frame: &Rc<Frame>) -> Result<String> {
+        self.note_call(operands, frame)?;
+
+        self.opaque(operands, frame)
+    }
+
+    fn note_call(&mut self, operands: &[&Expr], frame: &Rc<Frame>) -> Result<()> {
+        let mut is_changeable = false;
+        let mut gets_known_object = false;
+        for operand in operands {
+            let kind = self.types.of(operand, &frame.environment)?;
+            is_changeable |= !kind.is_scalar();
+            gets_known_object |= kind.may_hold_known_object();
+        }
+        self.leaks |= gets_known_object;
+        if is_changeable {
+            self.calls.push(Call { block: self.block.clone(), gets_known_object });
+        }
+
+        Ok(())
+    }
+
+    fn stale_after(&self, gets_known_object: bool) -> String {
+        let stale = self.answers.values().filter(|answer| answer.reads.objects || gets_known_object && !answer.reads.properties.is_empty());
+
+        tla::set(stale.map(|answer| tla::string(&answer.name)))
+    }
+
+    pub fn forgotten_by_conditions(&self) -> String {
+        self.stale_after(true)
+    }
+
+    pub fn check_unknown_writes(&self) -> Result<()> {
+        match &self.unknown_write {
+            Some(at) if self.leaks => unsupported(at, "write to an object that can be an object of the workflow"),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn forget_answers(&mut self) {
+        if !self.chooses {
+            let field = format!(", forgets |-> {FORGOTTEN_BY_CONDITIONS}");
+            for block in self.blocks.values_mut() {
+                block.steps.iter_mut().chain(block.exit.iter_mut().map(|(_, value)| value)).for_each(|text| *text = text.replace(&field, ""));
+            }
+            return;
+        }
+        for (block, gets_known_object) in std::mem::take(&mut self.calls).into_iter().filter_map(|call| Some((call.block?, call.gets_known_object))) {
+            let names = self.stale_after(gets_known_object);
+            let forgets = &mut self.blocks[&block].forgets;
+            if gets_known_object || forgets.is_none() {
+                *forgets = Some(names);
+            }
+        }
+        for write in &self.writes {
+            let stale = |((routine, _), answer): &(&(usize, String), &Answer)| match &write.target {
+                Written::Slot(slot) => *routine == write.routine && answer.reads.variables.contains(slot),
+                Written::Property(name) => answer.reads.properties.contains(name),
+            };
+            let names: Vec<_> = self.answers.iter().filter(stale).map(|(_, answer)| tla::string(&answer.name)).collect();
+            if !names.is_empty() {
+                let step = &mut self.blocks[&write.block].steps[write.step];
+                let (name, value) = step.split_once(" == ").unwrap_or_default();
+                *step = format!("{name} == Forget({value}, {{{}}})", names.join(", "));
+            }
+        }
+    }
+
+    pub fn mark_unproven(&mut self) -> bool {
+        let unproven = std::mem::take(&mut self.unproven);
+        for (block, assumption) in &unproven {
+            let names = block.as_ref().map_or_else(|| self.routines.iter().map(|routine| routine.entry.clone()).collect(), |name| vec![name.clone()]);
+            for name in names {
+                let block = &mut self.blocks[&name];
+                block.append(&format!("Assume({}, {})", block.state, tla::string(assumption)));
+            }
+        }
+
+        !unproven.is_empty()
+    }
+
+    fn shown<'p>(&'p self, at: &'p At) -> &'p At {
+        self.library_call.as_ref().filter(|_| &*at.file == PRELUDE_FILE).unwrap_or(at)
+    }
+
+    fn choice_place(&mut self, text: &str, missing: &Missing, at: &At) -> String {
+        let at = self.shown(at).clone();
+        let place = format!("<<{}, {}, {}>>", tla::string(&at.file), at.line, tla::string(text));
+        let definitions = self.definitions.entry(place).or_default();
+        if !definitions.contains(&missing.definitions) {
+            definitions.push(missing.definitions.clone());
+            definitions.sort();
+        }
+
+        tla::record(&[("condition", tla::string(text)), ("file", tla::string(&at.file)), ("line", at.line.to_string()), ("give", tla::string(&missing.give))])
+    }
+
+    fn missing_option(&self, expressions: &[&Expr], environment: &Rc<Environment>) -> Result<Missing> {
+        let give = self.option_to_give(expressions, environment)?;
+
+        Ok(Missing { give, definitions: definitions::digest(self.types, expressions, environment, &self.callers) })
+    }
+
+    fn option_to_give(&self, expressions: &[&Expr], environment: &Rc<Environment>) -> Result<String> {
+        let mut parts = vec![];
+        for expression in expressions {
+            expression.walk(&mut |part| parts.push(part));
+        }
+        for part in parts {
+            if let Some(name) = self.types.operation_name(part, environment)? {
+                return Ok(format!("the option \"results\": {{{}: [<result>]}}", tla::string(&name)));
+            }
+            if let Node::Variable(name) = &part.node
+                && self
+                    .main
+                    .as_ref()
+                    .is_some_and(|main| Rc::ptr_eq(main, &environment.function) && main.parameters.iter().any(|parameter| parameter.name == *name))
+            {
+                return Ok(format!("the option \"arguments\" with a value of ${name}"));
+            }
+        }
+
+        Ok("the option \"arguments\", \"results\", \"signals\" or \"updates\" that sets this data".into())
+    }
+
+    fn normal_answer(&mut self, condition: &Expr, frame: &Rc<Frame>) -> Option<String> {
+        match &condition.node {
+            Node::Function { name, fallback, arguments } if fallback.as_deref().unwrap_or(name) == "is_null" => {
+                comparison(Operator::Identical, &self.normal_value(&arguments.first()?.value, frame)?, NULL)
+            }
+            Node::Binary(operator, left, right) if *operator != Operator::Coalesce => {
+                let (operator, value, other) = if is_constant(right) { (*operator, left, right) } else { (mirrored(*operator), right, left) };
+                if !is_constant(other) {
+                    return None;
+                }
+                comparison(operator, &self.normal_value(value, frame)?, &self.normal_value(other, frame)?)
+            }
+            _ => Some(format!("KnownTruth({})", self.normal_value(condition, frame)?)),
+        }
+    }
+
+    fn normal_value(&mut self, expression: &Expr, frame: &Rc<Frame>) -> Option<String> {
+        let value = match &expression.node {
+            Node::Binary(Operator::Coalesce, left, right) => return self.coalesced(left, right, frame),
+            Node::Variable(_) | Node::Property { .. } => self.attempt(frame, &mut |compiler| compiler.quiet(expression, frame))?,
+            _ if is_constant(expression) => self.attempt(frame, &mut |compiler| compiler.expression(expression, frame))?,
+            _ => return None,
+        };
+
+        Some(value).filter(|value| value != OPAQUE)
+    }
+
+    fn coalesced(&mut self, left: &Expr, right: &Expr, frame: &Rc<Frame>) -> Option<String> {
+        let (left, right) = (self.normal_value(left, frame)?, self.normal_value(right, frame)?);
+
+        Some(format!("(IF {left} /= Null THEN {left} ELSE {right})"))
+    }
+
+    fn operand_text(&self, expression: &Expr) -> String {
+        let text = self.source_text(expression);
+        let is_whole = is_constant(expression)
+            || matches!(expression.node, Node::Variable(_) | Node::Property { .. } | Node::Index { .. } | Node::Method { .. } | Node::Function { .. });
+
+        if is_whole { text } else { format!("({text})") }
+    }
+
+    fn source_text(&self, expression: &Expr) -> String {
+        if let Node::Binary(Operator::Identical, left, _) = &expression.node
+            && left.at.span == expression.at.span
+        {
+            return format!("{} === null", self.source_text(left));
+        }
+        let at = self.shown(&expression.at);
+        let source = std::fs::read(self.project.directory.join(&*at.file)).unwrap_or_default();
+        let span = at.span.start as usize..at.span.end as usize;
+
+        without_line_breaks(&String::from_utf8_lossy(source.get(span).unwrap_or_default()))
+    }
+
+    fn called_function(&self, expression: &Expr, frame: &Rc<Frame>) -> Result<Option<Rc<Function>>> {
+        let Node::Invoke { callee, .. } = &expression.node else { return Ok(None) };
+
+        Ok(self.types.of(callee, &frame.environment)?.closure().filter(|_| &*expression.at.file == PRELUDE_FILE).map(|closure| closure.function.clone()))
+    }
+
+    fn has_unknown<'e>(&self, expressions: impl IntoIterator<Item = &'e Expr>, frame: &Rc<Frame>) -> Result<bool> {
+        for expression in expressions {
+            if self.types.of(expression, &frame.environment)?.is_opaque() {
+                return Ok(true);
+            }
+        }
+
+        Ok(false)
+    }
+
+    fn truth_of(&mut self, expression: &Expr, value: String, frame: &Rc<Frame>) -> Result<String> {
         let kind = self.expression_type(expression, &frame.environment)?;
 
         Ok(match kind.kind {
@@ -2097,31 +3057,71 @@ impl<'a> Compiler<'a> {
             Kind::String => format!("({value} \\notin {{\"\", \"0\", Null}})"),
             Kind::Array => format!("({value} \\notin {{<<>>, Null}})"),
             Kind::Null => tla::boolean(false).into(),
-            Kind::Object | Kind::Enum | Kind::Throwable | Kind::Promise | Kind::Scope | Kind::Closure | Kind::Deferred | Kind::Child | Kind::NexusHandle => {
+            Kind::Object
+            | Kind::Enum
+            | Kind::Throwable
+            | Kind::Promise
+            | Kind::Scope
+            | Kind::Closure
+            | Kind::Deferred
+            | Kind::Child
+            | Kind::External
+            | Kind::NexusHandle => {
                 format!("({value} /= Null)")
             }
-            Kind::Opaque => return Err(self.unknown_condition(expression, &frame.environment)?),
+            Kind::Mixed => format!("Truth({value})"),
+            Kind::Opaque => {
+                let callback = self.called_function(expression, frame)?;
+                let asked = callback.as_deref().and_then(single_return).unwrap_or(expression);
+                let normal = self.normal_answer(expression, frame);
+                return self.guess(&Question { text: self.source_text(asked), parts: vec![expression], normal, lasts: true }, frame, &asked.at);
+            }
             other => return Err(Error::at(&expression.at, format!("The condition uses the type {other}"))),
         })
     }
 
-    fn expression(&mut self, expression: &Expr, frame: &Rc<Frame>) -> Result<String> {
+    pub(crate) fn expression(&mut self, expression: &Expr, frame: &Rc<Frame>) -> Result<String> {
         let at = &expression.at;
         let Some(_nesting) = Nesting::enter() else { return Err(Error::nested(at)) };
         let kind = self.expression_type(expression, &frame.environment)?;
+        if kind.kind == Kind::Child && kind.options.id == OperationId::Foreign && matches!(expression.node, Node::Method { .. } | Node::StaticMethod { .. }) {
+            return self.foreign_child(expression, &kind, frame);
+        }
         if kind.is_static() && !matches!(expression.node, Node::Assign(..)) {
             self.static_value(expression, frame)?;
-            return Ok(NULL.into());
+            return Ok(kind.class.as_ref().filter(|_| kind.kind == Kind::Activity).map_or(NULL.into(), |class| tla::string(class)));
         }
 
         match &expression.node {
+            Node::Float(number) => {
+                self.assume_unknown(&format!("the float {number}"), at);
+                Ok(OPAQUE.into())
+            }
             Node::ClassConstant { name, .. } if kind.is_opaque() => {
                 self.assume_unknown(&format!("the value of the constant {name}"), at);
                 Ok(OPAQUE.into())
             }
-            Node::StaticProperty { name, .. } if kind.is_opaque() => {
-                self.assume_unknown(&format!("the value of the static property ${name}"), at);
+            Node::StaticVariable(name) => {
+                self.assume_unknown(&format!("the value of the static variable ${name}"), at);
                 Ok(OPAQUE.into())
+            }
+            Node::StaticProperty { class, name } if kind.is_opaque() => {
+                let shared = self.types.shared_property(at, class, name, &frame.environment)?;
+                let reason = shared.map(|(_, reason)| format!(" ({reason})")).unwrap_or_default();
+                self.assume_unknown(&format!("the value of the static property ${name}{reason}"), at);
+                Ok(OPAQUE.into())
+            }
+            Node::Clone(value) if kind.kind == Kind::Object => {
+                self.writable(at)?;
+                let value = self.expression(value, frame)?;
+                let id = self.slot(frame, "object");
+                self.call_into("clone", vec![("object", value)], &id, frame, at)?;
+                if let Some(class) = kind.class.as_ref()
+                    && let Some(hook) = self.project.method(class, "__clone")?
+                {
+                    self.inline_method(class, &hook, self.load(&id), &[], frame, at)?;
+                }
+                Ok(self.load(&id))
             }
             Node::Clone(value) => {
                 self.assume_unknown("the value of the clone", at);
@@ -2141,20 +3141,43 @@ impl<'a> Compiler<'a> {
             Node::Interpolated(parts) => self.interpolated(parts, frame),
             Node::Array(_) if kind.kind == Kind::Opaque => self.opaque(&expression.children(), frame),
             Node::Array(items) => self.array(items, frame, at),
+            Node::Variable(name) if holds_generator(&kind) && !is_read_once(&frame.environment.function, name) => unsupported(at, TWO_GENERATOR_USES),
             Node::Variable(name) => self.read(name, frame, at),
+            Node::Property { .. } if holds_generator(&kind) => unsupported(at, TWO_GENERATOR_USES),
             Node::Assign(target, value) => self.assignment(target, value, frame),
             Node::Compound(operator, target, value) => self.compound(*operator, target, value, &kind, frame),
             Node::Increment { target, .. } if self.changes_target(target, frame) => unsupported(at, "change in the target of an assignment"),
             Node::Increment { target, step, prefix } => {
                 let counted = self.expression_type(target, &frame.environment)?;
-                if counted.kind != Kind::Int || counted.nullable || counted.is_opaque() {
+                let is_static = matches!(target.node, Node::StaticVariable(_));
+                if is_static {
+                    self.assume_safe("the static value", "the value is a number", "the change of the static value", at);
+                }
+                let is_unknown_number = is_static || counted.kind == Kind::Opaque && matches!(counted.class.as_deref(), Some("int" | "float"));
+                if counted.is_text_or_unknown() && !is_static {
+                    self.assume_unknown("the value of the increment", at);
+                    if counted.kind == Kind::Opaque {
+                        self.assume_safe("the type of the value of the increment", "the increment raises no PHP error", "the increment", at);
+                    }
+                }
+                let is_text = counted.is_text_or_unknown();
+                if counted.nullable && is_unknown_number || counted.kind != Kind::Int && !is_unknown_number && !is_text {
                     return unsupported(at, "increment of a value that is not an int");
                 }
                 let old = self.expression(target, frame)?;
-                self.assign(target, format!("Plus({old}, {step}, {})", range_message(at)), &Kind::Int.into(), frame)?;
+                if is_unknown_number || is_text {
+                    self.assign(target, OPAQUE.into(), &kind, frame)?;
+                    return Ok(old);
+                }
+                let number = if counted.nullable { format!("Number({old})") } else { old.clone() };
+                let changed = format!("Plus({number}, {step}, {})", range_message(at));
+                let keeps_null = counted.nullable && *step < 0;
+                let value = if keeps_null { format!("(IF {old} = Null THEN Null ELSE {changed})") } else { changed };
+                self.assign(target, value, &if keeps_null { Type::from(Kind::Int).or_null() } else { Kind::Int.into() }, frame)?;
                 if *prefix { self.expression(target, frame) } else { Ok(old) }
             }
             Node::Property { owner, name, nullsafe } => self.property(owner, name, *nullsafe, &kind, false, frame),
+            Node::Index { .. } if let Some(value) = api::info::read(self, expression, frame)? => Ok(value),
             Node::Index { array, key } => match key {
                 Some(key) if !kind.is_opaque() => {
                     let values = self.operands(&[array, key], frame)?;
@@ -2164,19 +3187,39 @@ impl<'a> Compiler<'a> {
                 None => self.opaque(&[array], frame),
             },
             Node::Yield(value) => self.suspend(value.as_deref(), frame, at),
-            Node::YieldFrom(value) => self.delegate(value, frame),
+            Node::YieldFrom(value) => self.delegate(value, false, frame),
             Node::Binary(operator @ (Operator::And | Operator::Or), left, right) => self.logical(left, right, *operator == Operator::And, frame, at),
             Node::Binary(Operator::Coalesce, left, right) => self.coalesce(left, right, frame, at),
+            Node::Binary(Operator::Xor, left, right) => {
+                let values = self.operands(&[left, right], frame)?;
+                if kind.is_opaque() {
+                    return Ok(OPAQUE.into());
+                }
+                Ok(format!("({} /= {})", self.truth_of(left, values[0].clone(), frame)?, self.truth_of(right, values[1].clone(), frame)?))
+            }
+            Node::Binary(operator, ..) if let Some((value, class)) = self.types.class_test(expression, &frame.environment)? => {
+                let test = self.is_exactly(value, &class, frame, at)?;
+                Ok(if matches!(operator, Operator::NotEqual | Operator::NotIdentical) { format!("~{test}") } else { test })
+            }
+            Node::Binary(Operator::InstanceOf, value, class) if !kind.is_opaque() => match self.types.class_text(class, &frame.environment) {
+                Ok(class) => self.instance_of(value, class.trim_start_matches('\\'), frame),
+                Err(_) => unsupported(&class.at, "instanceof with a class name that is not constant"),
+            },
             Node::Binary(operator, left, right) => {
-                if let Ok(value) = self.project.evaluate(expression, frame.environment.constant_scope(expression))
-                    && tla::outside_the_model(&value).is_some()
-                {
-                    return Err(outside_the_range(at));
+                if let Ok(value) = self.project.evaluate(expression, frame.environment.constant_scope(expression)) {
+                    if tla::outside_the_model(&value).is_some() {
+                        return Err(outside_the_range(at));
+                    }
+                    if *operator == Operator::Divide {
+                        return Ok(tla::literal(&value));
+                    }
                 }
                 self.binary(*operator, left, right, &kind, frame, at)
             }
-            Node::Negate(value) => {
-                let value = self.expression(value, frame)?;
+            Node::Negate(operand) => {
+                self.assume_unknown_operation(Operator::Subtract, operand, operand, frame, at)?;
+                let value = self.expression(operand, frame)?;
+                self.assume_numbers("-", &[operand], frame, at)?;
                 Ok(if kind.is_opaque() { OPAQUE.into() } else { format!("(-Number({value}))") })
             }
             Node::Not(value) => Ok(format!("~{}", self.truth(value, frame)?)),
@@ -2187,6 +3230,10 @@ impl<'a> Compiler<'a> {
             Node::Cast(Cast::Bool, value) => self.truth(value, frame),
             Node::Cast(cast, value) => self.cast(*cast, value, frame),
             Node::Isset(values) => self.isset(values, frame),
+            Node::InstanceOf(value, _) if kind.is_opaque() => {
+                self.assume_unknown("the class of the value", at);
+                self.opaque(&[value], frame)
+            }
             Node::InstanceOf(value, class) => self.instance_of(value, class, frame),
             Node::Ternary { condition, then, otherwise } => self.ternary(condition, then, otherwise, frame, at),
             Node::Match { .. } if self.pure && expression.any(&mut |node| is_write(node)) => unsupported(at, "effect in a condition"),
@@ -2201,7 +3248,17 @@ impl<'a> Compiler<'a> {
                         self.locate(PHP_ERROR, short_name(class), at);
                     }
                 }
+                if self.types.of(error, &frame.environment)?.is_opaque() {
+                    let (origin, action) = self.types.unknown_origin(error, &frame.environment)?;
+                    return Err(Error::refused(at, format!("Unsupported throw {origin}"), &action));
+                }
                 let error = self.expression(error, frame)?;
+                if frame.environment.class == SAGA {
+                    self.compensates = true;
+                    self.add_field("uncompensated", tla::boolean(false));
+                    let left = self.read("i", frame, at)?;
+                    self.step(&format!("[{} EXCEPT !.uncompensated = @ \\/ {left} > 0]", self.state()), at)?;
+                }
                 self.throw(error, frame, at)?;
                 Ok(NULL.into())
             }
@@ -2229,6 +3286,7 @@ impl<'a> Compiler<'a> {
             }
             Node::Unsupported(reason) => unsupported(at, reason),
             Node::Unpack(_) => unsupported(at, "argument unpacking"),
+            Node::Reference { variable, .. } => self.expression(variable, frame),
         }
     }
 
@@ -2268,11 +3326,41 @@ impl<'a> Compiler<'a> {
             return self.opaque(&[expression], frame);
         }
         let value = self.expression(expression, frame)?;
+        if cast == Cast::Float {
+            self.assume_unknown("the float of the conversion", &expression.at);
+            return Ok(OPAQUE.into());
+        }
 
         match cast {
+            Cast::Array if kind.kind == Kind::Array => Ok(format!("Container({value})")),
+            Cast::Array if kind.kind == Kind::Null => Ok(tla::sequence([])),
+            Cast::Array if kind.is(&[Kind::Int, Kind::String, Kind::Bool]) => {
+                let single = tla::sequence([tla::entry("0", &value)]);
+                Ok(if kind.nullable { format!("(IF {value} = Null THEN <<>> ELSE {single})") } else { single })
+            }
+            Cast::Array if kind.kind != Kind::Opaque || self.types.is_unknown(&kind)? => {
+                unsupported(&expression.at, format_args!("conversion of the type {} to an array", kind.kind))
+            }
+            Cast::Int if kind.kind == Kind::String && !self.types.converts_to_integer(expression, &frame.environment) => {
+                self.assume_unknown("the integer of the conversion", &expression.at);
+                Ok(OPAQUE.into())
+            }
             _ if kind.is_opaque() => Ok(OPAQUE.into()),
             Cast::String => text(value, &kind, &expression.at),
-            _ if kind.kind == Kind::Int && !kind.nullable => Ok(value),
+            _ if cast == Cast::Object && kind.kind == Kind::Object => Ok(value),
+            _ if cast == Cast::Object => {
+                self.assume_unknown("the object of the conversion", &expression.at);
+                Ok(OPAQUE.into())
+            }
+            _ if kind.is(&[Kind::Int, Kind::Bool, Kind::String, Kind::Null]) => {
+                let number = match kind.kind {
+                    Kind::Bool => format!("(IF {value} THEN 1 ELSE 0)"),
+                    Kind::String => format!("ToInteger({value})"),
+                    Kind::Null => "0".into(),
+                    _ => value.clone(),
+                };
+                Ok(if kind.nullable { format!("(IF {value} = Null THEN 0 ELSE {number})") } else { number })
+            }
             _ => unsupported(&expression.at, format_args!("conversion of the type {} to an integer", kind.kind)),
         }
     }
@@ -2326,7 +3414,7 @@ impl<'a> Compiler<'a> {
 
     fn assignment(&mut self, target: &Expr, value: &Expr, frame: &Rc<Frame>) -> Result<String> {
         let kind = self.expression_type(value, &frame.environment)?;
-        if kind.is_static() {
+        if kind.is_static() && !matches!(target.node, Node::Index { .. }) && self.types.of(target, &frame.environment)?.is_static() {
             self.static_value(value, frame)?;
             return Ok(NULL.into());
         }
@@ -2403,7 +3491,16 @@ impl<'a> Compiler<'a> {
                 if operator == Operator::Concat && kind.is_opaque() {
                     self.takes_unknown_text(value, frame)?;
                 }
-                if kind.is_opaque() { OPAQUE.into() } else { self.operate(operator, target, value, vec![left, right], frame, at)? }
+                let values = self.guarded(operator, target, value, vec![left, right], frame, at)?;
+                if is_arithmetic(operator) {
+                    self.assume_numbers(symbol(operator), &[target, value], frame, at)?;
+                }
+                if kind.is_opaque() {
+                    self.assume_unknown_operation(operator, target, value, frame, at)?;
+                    OPAQUE.into()
+                } else {
+                    self.operate(operator, target, value, values, frame, at)?
+                }
             }
         };
         self.write_target(&resolved, result, kind, frame)?;
@@ -2423,8 +3520,15 @@ impl<'a> Compiler<'a> {
 
     fn property(&mut self, owner: &Expr, name: &str, nullsafe: bool, kind: &Type, quiet: bool, frame: &Rc<Frame>) -> Result<String> {
         let holder = self.types.of(owner, &frame.environment)?;
+        if let Some(name) = api::info::type_name(self, &holder, name)? {
+            self.expression(owner, frame)?;
+            return Ok(tla::string(&name));
+        }
         if holder.is_opaque() {
             return self.opaque(&[owner], frame);
+        }
+        if holder.kind == Kind::Throwable && !kind.is_opaque() {
+            return Ok(format!("{}.{}", self.expression(owner, frame)?, tla::identifier(name)));
         }
         if holder.kind == Kind::Promise {
             self.assume_unknown(&format!("the value of the property ${name} of a promise"), &owner.at);
@@ -2494,22 +3598,29 @@ impl<'a> Compiler<'a> {
         self.writable(at)?;
         let kind = value.map_or_else(|| Ok(Kind::Null.into()), |value| self.expression_type(value, &frame.environment))?;
         self.yielded = value.map_or(std::ptr::null(), |value| value as *const Expr);
-        let value = value.map_or_else(|| Ok(NULL.into()), |value| self.expression(value, frame))?;
+        let waits_for_mutex = is_mutex(&kind) && !kind.nullable;
+        let value = match value {
+            Some(mutex) if waits_for_mutex => api::mutex::wait(self, mutex, frame, at)?,
+            Some(value) => self.expression(value, frame)?,
+            None => NULL.into(),
+        };
         let is_awaited = kind.is(&[Kind::Promise, Kind::Scope, Kind::Deferred, Kind::Generator]);
         let is_unknown = kind.is(&[Kind::Mixed, Kind::Ambiguous, Kind::Closure]);
         if kind.kind == Kind::Never {
             return Ok(value);
         }
-        if kind.is_opaque() {
+        if kind.is_opaque() && self.types.is_awaitable(&kind)? {
             return unsupported(at, "yield of a value that the model does not know");
         }
-        if is_unknown || is_awaited && kind.nullable || is_mutex(&kind) {
+        let may_be_null = is_awaited && kind.nullable;
+        if is_unknown || is_mutex(&kind) && !waits_for_mutex || may_be_null && kind.element.as_ref().is_some_and(|element| element.kind == Kind::Object) {
             return unsupported(at, format_args!("yield of the type {}", kind.kind));
         }
         let mode = match kind.kind {
             Kind::Promise | Kind::Deferred => "promise",
             Kind::Scope => "scope",
             Kind::Generator => "generator",
+            Kind::Object if waits_for_mutex => "promise",
             _ => "value",
         };
         if mode == "promise" && kind.element.as_ref().is_some_and(|element| holds_object(element)) {
@@ -2522,7 +3633,9 @@ impl<'a> Compiler<'a> {
             (None, _) => None,
         };
 
+        let given = value.clone();
         let value = match mode {
+            _ if waits_for_mutex => format!("{value}.promise"),
             "promise" => self.promise(value, &kind),
             "scope" => format!("{value}.scope"),
             _ => value,
@@ -2535,12 +3648,13 @@ impl<'a> Compiler<'a> {
             }
             None => (value, None),
         };
+        let or_value = |kind: String, other: &str| if may_be_null { format!("(IF {given} = Null THEN {other} ELSE {kind})") } else { kind };
         let into = self.slot(frame, "t");
         let next = self.next(frame, at);
         let catch = self.catch.clone();
         let fields = vec![
-            ("kind", tla::string(mode)),
-            ("value", value),
+            ("kind", or_value(tla::string(mode), "\"value\"")),
+            ("value", or_value(value, NULL)),
             ("next", tla::string(&next)),
             ("into", tla::string(&tla::identifier(&into.slot))),
             ("catch", tla::string(&catch)),
@@ -2577,15 +3691,21 @@ impl<'a> Compiler<'a> {
         self.jump(&end, &end, at)
     }
 
-    fn delegate(&mut self, value: &Expr, frame: &Rc<Frame>) -> Result<String> {
+    fn delegate(&mut self, value: &Expr, leaves: bool, frame: &Rc<Frame>) -> Result<String> {
+        if self.types.of(value, &frame.environment)?.kind == Kind::Array {
+            let list = Argument { name: None, value: value.clone() };
+            return self.inline_method(PRELUDE, &self.project.method_at(&value.at, PRELUDE, "each")?, WORKFLOW_OBJECT.into(), &[list], frame, &value.at);
+        }
         if let Node::Method { owner, name, arguments } = &value.node {
             let kind = self.types.of(owner, &frame.environment)?;
             if let (Kind::Object, Some(class)) = (kind.kind, &kind.class) {
-                if !self.project.method_at(&value.at, class, name)?.is_generator() {
+                let method = self.project.method_at(&value.at, class, name)?;
+                if !method.is_generator() {
                     return unsupported(&value.at, "yield from a method that is not a generator");
                 }
-                let owner = self.object(owner, frame)?;
-                return self.inline_method(class, name, owner, arguments, frame, &value.at);
+                let owner = self.receiver(owner, name, kind.nullable, frame, &value.at)?;
+                let environment = self.types.call(class, &method, arguments, &frame.environment)?;
+                return self.inline_function(environment, owner, arguments, leaves, frame, &value.at);
             }
         }
 
@@ -2598,7 +3718,7 @@ impl<'a> Compiler<'a> {
             Some(_) => return self.truth(right, frame),
             None => {}
         }
-        if !self.changes(right, frame) {
+        if !self.changes(right, frame) && (self.pure || !self.has_unknown([right], frame)?) {
             let (left, right) = (self.truth(left, frame)?, self.truth(right, frame)?);
             return Ok(format!("({left} {} {right})", if is_and { "/\\" } else { "\\/" }));
         }
@@ -2637,11 +3757,22 @@ impl<'a> Compiler<'a> {
     }
 
     fn coalesce(&mut self, left: &Expr, right: &Expr, frame: &Rc<Frame>, at: &At) -> Result<String> {
-        if self.types.of(left, &frame.environment)?.is_opaque() {
-            if self.changes(right, frame) {
-                return unsupported(&right.at, "change in a value that the model does not contain");
+        let tested = self.types.of(left, &frame.environment)?;
+        if tested.is_opaque() && !tested.tells_null() {
+            let unknown = self.opaque(&[left], frame)?;
+            if !self.changes(right, frame) {
+                return Ok(self.coalesced(left, right, frame).unwrap_or(unknown));
             }
-            return self.opaque(&[left], frame);
+            let normal = self.normal_value(left, frame).and_then(|value| comparison(Operator::NotIdentical, &value, NULL));
+            let text = format!("{} !== null", self.operand_text(left));
+            let test = self.guess(&Question { text, parts: vec![left], normal, lasts: true }, frame, at)?;
+            return self.choose(
+                &test,
+                &mut |compiler| Ok(compiler.normal_value(left, frame).unwrap_or(OPAQUE.into())),
+                &mut |compiler| compiler.expression(right, frame),
+                frame,
+                at,
+            );
         }
         let value = self.quiet(left, frame)?;
 
@@ -2667,15 +3798,83 @@ impl<'a> Compiler<'a> {
         } else {
             self.operands(&[left, right], frame)?
         };
+        let values = self.guarded(operator, left, right, values, frame, at)?;
         if kind.is_opaque() {
             if operator == Operator::Concat {
                 self.takes_unknown_text(left, frame)?;
                 self.takes_unknown_text(right, frame)?;
             }
-            return Ok(OPAQUE.into());
+            if is_arithmetic(operator) {
+                self.assume_numbers(symbol(operator), &[left, right], frame, at)?;
+            }
+            self.assume_unknown_operation(operator, left, right, frame, at)?;
+            let is_known = !values.iter().any(|value| value == OPAQUE);
+            let normal = match (is_constant(left), is_constant(right)) {
+                (_, true) if is_known => comparison(operator, &values[0], &values[1]),
+                (true, _) if is_known => comparison(mirrored(operator), &values[1], &values[0]),
+                _ => None,
+            };
+            return Ok(normal.unwrap_or(OPAQUE.into()));
         }
 
         self.operate(operator, left, right, values, frame, at)
+    }
+
+    fn assume_unknown_operation(&mut self, operator: Operator, left: &Expr, right: &Expr, frame: &Frame, at: &At) -> Result<()> {
+        if self.types.knows(operator, left, right, &frame.environment)? {
+            return Ok(());
+        }
+        let is_text = |operand: &Expr| Ok::<_, Error>(self.types.of(operand, &frame.environment)?.kind == Kind::String);
+        let is_comparison = matches!(operator, Operator::Equal | Operator::NotEqual | Operator::Less | Operator::LessOrEqual)
+            || matches!(operator, Operator::Greater | Operator::GreaterOrEqual | Operator::Spaceship);
+        if !is_comparison && (is_text(left)? || is_text(right)?) {
+            self.assume_safe("the text", "the text is a number", &format!("the operator {}", symbol(operator)), at);
+        }
+        self.assume_unknown(&format!("the result of the operator {}", symbol(operator)), at);
+
+        Ok(())
+    }
+
+    fn guarded(&mut self, operator: Operator, left: &Expr, right: &Expr, values: Vec<String>, frame: &Rc<Frame>, at: &At) -> Result<Vec<String>> {
+        let (failure, class, message) = match operator {
+            Operator::Divide => ("= 0", "DivisionByZeroError", "Division by zero"),
+            Operator::Modulo => ("= 0", "DivisionByZeroError", "Modulo by zero"),
+            Operator::ShiftLeft | Operator::ShiftRight => ("< 0", "ArithmeticError", "Bit shift by negative number"),
+            _ => return Ok(values),
+        };
+        for operand in [left, right] {
+            let kind = self.expression_type(operand, &frame.environment)?;
+            if !kind.is(&[Kind::Int, Kind::Mixed, Kind::Opaque, Kind::String, Kind::Bool, Kind::Null]) {
+                return unsupported(&operand.at, format_args!("operator {} for the type {}", symbol(operator), kind.kind));
+            }
+        }
+        if operator == Operator::Divide {
+            self.assume_unknown("the quotient", at);
+        }
+        let constant = self.project.evaluate(right, frame.environment.constant_scope(right)).ok().and_then(|value| value.as_i64());
+        if constant.is_some_and(|number| number > 0 || number < 0 && failure == "= 0") {
+            return Ok(values);
+        }
+        let divisor = self.expression_type(right, &frame.environment)?;
+        if divisor.is_opaque() || divisor.kind == Kind::String || self.types.in_condition.get() && frame.environment.parent.is_some() {
+            let correct = if failure == "= 0" { "the value is not zero" } else { "the value is not negative" };
+            let operator = format!("the operator {}", symbol(operator));
+            self.assume_safe(&format!("the right side of {operator}"), correct, &operator, at);
+            return Ok(values);
+        }
+        if self.pure {
+            return unsupported(at, format_args!("operator {} in a condition with a right side that is not constant", symbol(operator)));
+        }
+        let places = [self.slot(frame, "left"), self.slot(frame, "right")];
+        for (place, value) in places.iter().zip(&values) {
+            self.store(place, value, at)?;
+        }
+        let (failed, passed) = (self.next(frame, at), self.next(frame, at));
+        self.branch(&format!("Number({}) {failure}", self.load(&places[1])), &failed, &passed, &failed, at)?;
+        self.raise(class, tla::string(message), frame, at)?;
+        self.jump(&passed, &passed, at)?;
+
+        Ok(places.iter().map(|place| self.load(place)).collect())
     }
 
     fn operate(&mut self, operator: Operator, left: &Expr, right: &Expr, mut values: Vec<String>, frame: &Rc<Frame>, at: &At) -> Result<String> {
@@ -2688,29 +3887,20 @@ impl<'a> Compiler<'a> {
             }
             kinds = [Kind::Int.into(), Kind::Int.into()];
         }
-        let symbol = match operator {
+        match operator {
             Operator::Concat => {
                 let [first, second] = &kinds;
                 return Ok(concatenate(&[text(values[0].clone(), first, &left.at)?, text(values[1].clone(), second, &right.at)?]));
             }
             Operator::Equal | Operator::NotEqual | Operator::Identical | Operator::NotIdentical => {
-                let is_loose = matches!(operator, Operator::Equal | Operator::NotEqual);
-                if is_loose {
-                    check_loose(left, &kinds[0], right, &kinds[1], at)?;
-                }
                 let test = equal(&values[0], &kinds[0], &values[1], &kinds[1], at)?;
                 let is_negated = matches!(operator, Operator::NotEqual | Operator::NotIdentical);
                 return Ok(if is_negated { format!("~{test}") } else { test });
             }
-            Operator::Add => "+",
-            Operator::Subtract => "-",
-            Operator::Multiply => "*",
-            Operator::Less => "<",
-            Operator::LessOrEqual => "<=",
-            Operator::Greater => ">",
-            Operator::GreaterOrEqual => ">=",
-            Operator::Coalesce | Operator::And | Operator::Or => return unsupported(at, "operator"),
-        };
+            Operator::Divide | Operator::Coalesce | Operator::And | Operator::Or | Operator::Xor | Operator::InstanceOf => return unsupported(at, "operator"),
+            _ => {}
+        }
+        let symbol = symbol(operator);
         for operand in &kinds {
             if !operand.is(&[Kind::Int, Kind::Mixed]) {
                 return unsupported(at, format_args!("operator {symbol} for the type {}", operand.kind));
@@ -2722,6 +3912,14 @@ impl<'a> Compiler<'a> {
             Operator::Add => "Plus",
             Operator::Subtract => "Minus",
             Operator::Multiply => "Times",
+            Operator::Power => "Power",
+            Operator::ShiftLeft => "ShiftLeft",
+            Operator::Modulo => return Ok(format!("Remainder(Number({first}), Number({second}))")),
+            Operator::BitAnd => return Ok(format!("BitAnd(Number({first}), Number({second}))")),
+            Operator::BitOr => return Ok(format!("BitOr(Number({first}), Number({second}))")),
+            Operator::BitXor => return Ok(format!("BitXor(Number({first}), Number({second}))")),
+            Operator::ShiftRight => return Ok(format!("ShiftRight(Number({first}), Number({second}))")),
+            Operator::Spaceship => return Ok(format!("Comparison(Rank({first}, {second}), Rank({second}, {first}))")),
             _ => return Ok(format!("(Rank({first}, {second}) {symbol} Rank({second}, {first}))")),
         };
 
@@ -2729,13 +3927,22 @@ impl<'a> Compiler<'a> {
     }
 
     fn isset(&mut self, expressions: &[Expr], frame: &Rc<Frame>) -> Result<String> {
+        if let [first, _, ..] = expressions
+            && self.has_unknown(expressions, frame)?
+        {
+            let part = |items: &[Expr]| Expr { at: first.at.clone(), node: Node::Isset(items.to_vec()) };
+            return self.logical(&part(&expressions[..1]), &part(&expressions[1..]), true, frame, &first.at);
+        }
         let mut conditions = vec![];
         for expression in expressions {
             if expressions.len() > 1 && self.changes(expression, frame) {
                 return unsupported(&expression.at, "change in isset()");
             }
             if self.types.of(expression, &frame.environment)?.is_opaque() {
-                return Err(Error::at(&expression.at, "The value is not known"));
+                self.quiet(expression, frame)?;
+                let normal = self.normal_value(expression, frame).and_then(|value| comparison(Operator::NotIdentical, &value, NULL));
+                let text = format!("isset({})", self.source_text(expression));
+                return self.guess(&Question { text, parts: vec![expression], normal, lasts: true }, frame, &expression.at);
             }
             conditions.push(format!("({} /= Null)", self.quiet(expression, frame)?));
         }
@@ -2745,6 +3952,11 @@ impl<'a> Compiler<'a> {
 
     fn instance_of(&mut self, expression: &Expr, class: &str, frame: &Rc<Frame>) -> Result<String> {
         let kind = self.types.of(expression, &frame.environment)?;
+        if kind.kind == Kind::Opaque {
+            self.expression(expression, frame)?;
+            let text = format!("{} instanceof {class}", self.operand_text(expression));
+            return self.guess(&Question { text, parts: vec![expression], normal: None, lasts: true }, frame, &expression.at);
+        }
         if kind.kind != Kind::Throwable {
             let mut answers = vec![];
             match kind.kind {
@@ -2770,6 +3982,24 @@ impl<'a> Compiler<'a> {
         Ok(if kind.nullable { format!("({value} /= Null /\\ {test})") } else { format!("({test})") })
     }
 
+    fn is_exactly(&mut self, expression: &Expr, class: &str, frame: &Rc<Frame>, at: &At) -> Result<String> {
+        let mut value = self.expression(expression, frame)?;
+        if self.types.of(expression, &frame.environment)?.nullable {
+            let place = self.slot(frame, "failure");
+            self.store(&place, &value, at)?;
+            let (failed, read) = (self.next(frame, at), self.next(frame, at));
+            self.branch(&format!("{} = Null", self.load(&place)), &failed, &read, &failed, at)?;
+            self.type_error("Cannot use \"::class\" on null", frame, at)?;
+            self.jump(&read, &read, at)?;
+            value = self.load(&place);
+        }
+        if !self.project.is_a(class, "Throwable")? {
+            return Ok(tla::boolean(false).into());
+        }
+
+        Ok(format!("({value}.class = {})", self.throwable(class)?))
+    }
+
     fn ternary(&mut self, condition: &Expr, then: &Expr, otherwise: &Expr, frame: &Rc<Frame>, at: &At) -> Result<String> {
         match self.types.absent_test(condition, &frame.environment)? {
             Some(true) => return self.expression(then, frame),
@@ -2786,38 +4016,49 @@ impl<'a> Compiler<'a> {
     }
 
     fn choice(&mut self, subject: &Expr, arms: &[Arm], default: Option<&Expr>, frame: &Rc<Frame>, at: &At) -> Result<String> {
-        if matches!(subject.node, Node::Bool(true)) {
-            return self.arms(None, arms, default, frame, at);
-        }
         let kind = self.expression_type(subject, &frame.environment)?;
+        if matches!(subject.node, Node::Bool(true)) {
+            return self.arms((subject, &kind, &|_| tla::boolean(true).into()), arms, default, frame, at);
+        }
         if self.pure {
             let value = self.expression(subject, frame)?;
-            return self.arms(Some((&kind, &|_| value.clone())), arms, default, frame, at);
+            return self.arms((subject, &kind, &|_| value.clone()), arms, default, frame, at);
         }
         let place = self.subject(subject, frame, at)?;
 
-        self.arms(Some((&kind, &|state| place.read(state))), arms, default, frame, at)
+        self.arms((subject, &kind, &|state| place.read(state)), arms, default, frame, at)
     }
 
-    fn arms(&mut self, subject: Option<Subject>, arms: &[Arm], default: Option<&Expr>, frame: &Rc<Frame>, at: &At) -> Result<String> {
+    fn arms(&mut self, (subject, kind, value): Subject, arms: &[Arm], default: Option<&Expr>, frame: &Rc<Frame>, at: &At) -> Result<String> {
+        let is_true = matches!(subject.node, Node::Bool(true));
         let mut levels = vec![];
         for arm in arms {
             let mut remaining = arm.conditions.as_slice();
+            let asks = !self.pure && (kind.is_opaque() || self.has_unknown(remaining, frame)?);
             while !remaining.is_empty() {
-                let length = remaining.iter().skip(1).position(|condition| self.changes(condition, frame)).map_or(remaining.len(), |index| index + 1);
+                let length = if asks { 1 } else { usize::MAX };
+                let length =
+                    length.min(remaining.iter().skip(1).position(|condition| self.changes(condition, frame)).map_or(remaining.len(), |index| index + 1));
                 let (part, later) = remaining.split_at(length);
                 remaining = later;
                 let mut conditions = vec![];
                 for condition in part {
-                    if subject.is_none() && self.types.absent_test(condition, &frame.environment)? == Some(false) {
+                    if is_true && self.types.absent_test(condition, &frame.environment)? == Some(false) {
                         continue;
                     }
-                    conditions.push(match subject {
-                        None => self.truth(condition, frame)?,
-                        Some((kind, value)) => {
-                            let other = self.expression(condition, frame)?;
-                            equal(&value(&self.state()), kind, &other, &self.types.of(condition, &frame.environment)?, &condition.at)?
-                        }
+                    let other_kind = self.types.of(condition, &frame.environment)?;
+                    if is_true && other_kind.is_bool() {
+                        conditions.push(self.truth(condition, frame)?);
+                        continue;
+                    }
+                    let other = self.expression(condition, frame)?;
+                    conditions.push(if kind.is_opaque() || other_kind.is_opaque() {
+                        let text = format!("{} === {}", self.operand_text(subject), self.operand_text(condition));
+                        let known = value(&self.state());
+                        let normal = if is_constant(condition) { comparison(Operator::Identical, &known, &other) } else { None };
+                        self.guess(&Question { text, parts: vec![subject, condition], normal, lasts: true }, frame, &condition.at)?
+                    } else {
+                        equal(&value(&self.state()), kind, &other, &other_kind, &condition.at)?
                     });
                 }
                 if conditions.is_empty() {
@@ -2836,10 +4077,9 @@ impl<'a> Compiler<'a> {
         let mut value = match default {
             Some(default) => self.expression(default, frame)?,
             None => {
-                let message = match subject {
-                    Some((kind, _)) if kind.kind == Kind::Enum => OPAQUE.to_string(),
-                    Some((_, read)) => format!("Unhandled({})", read(&self.state())),
-                    None => "Unhandled(TRUE)".to_string(),
+                let message = match kind.kind == Kind::Enum || kind.is_opaque() {
+                    true => OPAQUE.to_string(),
+                    false => format!("Unhandled({})", value(&self.state())),
                 };
                 self.raise("UnhandledMatchError", message, frame, at)?
             }
@@ -2862,7 +4102,7 @@ impl<'a> Compiler<'a> {
         Ok(NULL.into())
     }
 
-    fn throwable(&mut self, class: &str) -> Result<String> {
+    pub(crate) fn throwable(&mut self, class: &str) -> Result<String> {
         let name = short_name(class);
         let known = self.throwables.entry(name.into()).or_insert_with(|| class.into());
         if known != class {
@@ -2872,9 +4112,10 @@ impl<'a> Compiler<'a> {
         Ok(tla::string(name))
     }
 
-    fn promise(&self, value: String, kind: &Type) -> String {
+    pub(crate) fn promise(&self, value: String, kind: &Type) -> String {
         match kind.kind {
             Kind::Scope => format!("{}.scopes[{value}.scope].promise", self.state()),
+            Kind::Ambiguous => format!("(IF \"scope\" \\in DOMAIN {value} THEN {}.scopes[{value}.scope].promise ELSE {value}.promise)", self.state()),
             Kind::Deferred => format!("{value}.deferred"),
             _ => format!("{value}.promise"),
         }
@@ -2896,8 +4137,11 @@ impl<'a> Compiler<'a> {
                     let name = &property.name;
                     let field = format!("{state}.heap[{value}.object].{}", tla::identifier(name));
                     let kind = types.property(class, name).ok()?;
+                    if kind.holds_handle() {
+                        return None;
+                    }
                     let documented = match (&kind.objects, &property.doc) {
-                        (Objects::None, Some(doc)) if kind.kind == Kind::Array => types.documented_elements(doc).ok()?,
+                        (Objects::None, Some(doc)) if kind.kind == Kind::Array => types.documented_list(doc).ok()?.objects,
                         _ => Objects::None,
                     };
                     let is_class = property.hint.as_ref().is_some_and(is_class_hint);
@@ -2970,11 +4214,20 @@ impl<'a> Compiler<'a> {
         format!("{name}{}", self.bound)
     }
 
+    fn encoded(&mut self, value: String, kind: &Type, at: &At) -> Result<String> {
+        if kind.kind == Kind::Ambiguous || kind.holds_handle() {
+            self.assume_unknown("the payload of a promise, a scope or a stub", at);
+            return Ok(OPAQUE.into());
+        }
+
+        self.export(value, kind, at)
+    }
+
     fn payload(&mut self, expressions: &[&Expr], frame: &Rc<Frame>) -> Result<String> {
         let mut result = vec![];
         for (value, expression) in self.operands(expressions, frame)?.into_iter().zip(expressions) {
             let kind = self.types.of(expression, &frame.environment)?;
-            result.push(self.export(value, &kind, &expression.at)?);
+            result.push(self.encoded(value, &kind, &expression.at)?);
         }
 
         Ok(tla::sequence(result))
@@ -2998,7 +4251,7 @@ impl<'a> Compiler<'a> {
         let mut values = vec![];
         for (value, expression) in self.operands(&expressions, frame)?.into_iter().zip(&expressions) {
             let kind = self.types.of(expression, &frame.environment)?;
-            values.push(self.export(value, &kind, &expression.at)?);
+            values.push(self.encoded(value, &kind, &expression.at)?);
         }
         let lineage = self.project.lineage(class)?;
         let scope = lineage.iter().find(|owner| owner.methods.iter().any(|other| Rc::ptr_eq(other, &method))).map_or(class, |owner| &owner.name);
@@ -3030,11 +4283,23 @@ impl<'a> Compiler<'a> {
     }
 
     fn create(&mut self, class: &str, arguments: &[Argument], kind: &Type, frame: &Rc<Frame>, at: &At) -> Result<String> {
+        let created = kind.class.as_deref().unwrap_or(class);
+        if self.project.is_own(created) && self.project.method(created, "__destruct")?.is_some() {
+            return unsupported(at, format_args!("new object of the class {created} with a destructor"));
+        }
         let class = match (kind.kind, &kind.class) {
             (Kind::Deferred, _) => return self.call("deferred", vec![], frame, at),
             (Kind::Throwable, _) => return self.create_throwable(class, arguments, frame, at),
             (Kind::Object, Some(class)) => class,
-            (Kind::Opaque, _) => return self.opaque(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame),
+            (Kind::Opaque, _) if is_php_data(class) && !TIME_CLASSES.contains(&class) || self.project.has_no_source(class)? => {
+                return self.foreign_call(&format!("new {}", short_name(class)), class, arguments, frame, at);
+            }
+            (Kind::Opaque, _) => {
+                if !arguments.is_empty() {
+                    self.assume_safe(&format!("the value of new {class}()"), "the constructor raises no PHP error", &format!("new {class}()"), at);
+                }
+                return self.passed_to_unknown_code(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame);
+            }
             _ => return unsupported(at, "new object"),
         };
         self.writable(at)?;
@@ -3073,7 +4338,6 @@ impl<'a> Compiler<'a> {
             Some(constructor) => constructor.parameters.iter().map(|parameter| parameter.name.clone()).collect(),
             None => ["message", "code", "previous"].map(Into::into).to_vec(),
         };
-        let has_constructor = self.project.find(class)?.is_some_and(|class| class.methods.iter().any(|method| method.name == CONSTRUCTOR));
         let position = |name: &str| names.iter().position(|other| other == name);
         let given = |name: &str| position(name).and_then(|position| argument(arguments, position, name));
         let given: Vec<_> = ["message", "type", "nonRetryable", "previous"].into_iter().filter_map(|name| Some((name, given(name)?))).collect();
@@ -3088,8 +4352,18 @@ impl<'a> Compiler<'a> {
             }
             values.insert(name, if kind.is_opaque() { OPAQUE.into() } else { operands[index].clone() });
         }
+        let is_own = !class.starts_with("Temporal\\") && self.project.method(class, CONSTRUCTOR)?.is_some();
+        if is_own {
+            let named = names.iter().enumerate().filter_map(|(position, name)| {
+                let index = arguments.iter().position(|argument| argument.name.as_ref() == Some(name));
+                let index = index.or_else(|| arguments.get(position).filter(|argument| argument.name.is_none()).map(|_| position))?;
+                let is_known = self.types.of(&arguments[index].value, &frame.environment).is_ok_and(|kind| !kind.is_opaque());
+                Some((name.clone(), if is_known { operands[index].clone() } else { OPAQUE.into() }))
+            });
+            values = self.given_to_the_exception(class, named.collect(), at)?;
+        }
         let message = match values.get("message") {
-            None if has_constructor => OPAQUE.into(),
+            None if is_own => OPAQUE.into(),
             None => tla::string(""),
             Some(message) if class == APPLICATION_FAILURE => {
                 let (Some(kind), Some(retryable)) = (values.get("type"), values.get("nonRetryable")) else {
@@ -3107,22 +4381,90 @@ impl<'a> Compiler<'a> {
         Ok(format!("Throwable({}, {message}, {})", self.throwable(class)?, values.remove("previous").unwrap_or_else(|| NULL.into())))
     }
 
+    fn given_to_the_exception(&self, class: &str, values: HashMap<String, String>, at: &At) -> Result<HashMap<&'static str, String>> {
+        let Some(constructor) = self.project.method(class, CONSTRUCTOR)? else {
+            return Ok(["message", "previous"].into_iter().filter_map(|name| Some((name, values.get(name)?.clone()))).collect());
+        };
+        let scope = self.project.scope(class, &constructor)?;
+        let given = constructor.body.iter().find_map(|statement| match &statement.kind {
+            StatementKind::Expression(Expr { node: Node::StaticMethod { class, name, arguments }, .. })
+                if class == "parent" && name.eq_ignore_ascii_case(CONSTRUCTOR) =>
+            {
+                Some(arguments)
+            }
+            _ => None,
+        });
+        let Some(given) = given else { return Ok(HashMap::from([("message", OPAQUE.into())])) };
+        let value = |expression: &Expr| match (self.project.evaluate(expression, &scope), &expression.node) {
+            (Ok(Value::String(text)), _) => tla::string(&text),
+            (Ok(Value::Null), _) => NULL.into(),
+            (_, Node::Variable(name)) if !constructor.body.iter().any(|statement| statement.expressions().iter().any(|part| writes(part, name))) => {
+                let parameter = constructor.parameters.iter().find(|parameter| &parameter.name == name);
+                let default = parameter.and_then(|parameter| parameter.default.as_ref()).map(|default| self.project.evaluate(default, &scope));
+                values.get(name).cloned().unwrap_or_else(|| match default {
+                    Some(Ok(Value::String(text))) => tla::string(&text),
+                    Some(Ok(Value::Null)) => NULL.into(),
+                    _ => OPAQUE.into(),
+                })
+            }
+            _ => OPAQUE.into(),
+        };
+        let mut parent = String::new();
+        for name in &self.project.class(&scope)?.parents {
+            if parent.is_empty() && self.project.find(name)?.is_none_or(|class| class.kind == ClassKind::Class) {
+                parent.clone_from(name);
+            }
+        }
+        let names: Vec<String> = match self.project.method(&parent, CONSTRUCTOR)? {
+            Some(constructor) => constructor.parameters.iter().map(|parameter| parameter.name.clone()).collect(),
+            None => ["message", "code", "previous"].map(Into::into).to_vec(),
+        };
+        let given = names.into_iter().enumerate().filter_map(|(position, name)| Some((name.clone(), value(argument(given, position, &name)?)))).collect();
+        let result = self.given_to_the_exception(&parent, given, at)?;
+        if result.get("previous").is_some_and(|previous| previous == OPAQUE) {
+            return unsupported(at, format_args!("previous exception that the constructor of {class} changes"));
+        }
+
+        Ok(result)
+    }
+
     fn overwrites(&mut self, name: &str, frame: &Frame, at: &At) -> Result<String> {
         self.raise("Error", tla::string(&format!("Named parameter ${name} overwrites previous argument")), frame, at)
     }
 
     fn arguments(&mut self, scope: &str, method: &Function, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<Option<Vec<(String, String)>>> {
+        self.callers.insert(frame.environment.class.clone());
         let bound = match bind(&method.parameters, arguments) {
             Ok(bound) => bound,
             Err(Misbinding::Repeated(name) | Misbinding::Overwrites(name, _)) => return self.overwrites(&name, frame, at).map(|_| None),
             Err(Misbinding::Unknown(name, _)) => return self.raise("Error", tla::string(&format!("Unknown named parameter ${name}")), frame, at).map(|_| None),
             Err(Misbinding::Refused(at, reason)) => return unsupported(&at, reason),
         };
-        let values = self.values(arguments, frame)?;
+        let expressions: Vec<&Expr> =
+            arguments.iter().map(|argument| if let Node::Unpack(list) = &argument.value.node { list } else { &argument.value }).collect();
+        self.assume_array(arguments, frame)?;
+        let mut values = self.operands(&expressions, frame)?;
+        if let Some(argument) =
+            arguments.iter().find(|argument| is_unpacked(argument)).filter(|_| method.parameters.iter().any(|parameter| !parameter.variadic))
+        {
+            self.assume_safe("the items of the argument unpacking", "the items fit the parameters", "the argument unpacking", &argument.value.at);
+        }
+        let nullable = if self.pure { vec![] } else { self.nullable_arguments(scope, method, &bound, arguments, frame)? };
+        self.reject_null(&nullable, &mut values, frame, at)?;
         let mut result = vec![];
         for (position, parameter) in method.parameters.iter().enumerate() {
             if parameter.by_reference {
-                return unsupported(&parameter.at, "parameter by reference");
+                let given = bound[position].map(|index| (index, &arguments[index].value));
+                match given.map(|(index, value)| (index, referenced(value))) {
+                    Some((index, Some(name))) if !self.pure => values[index] = name.into(),
+                    Some((_, Some(_))) => return unsupported(at, "effect in a condition"),
+                    _ => return unsupported(given.map_or(at, |(_, value)| &value.at), REFERENCE_ARGUMENT),
+                }
+            }
+            if parameter.variadic && self.types.has_unknown_rest(arguments, position, &frame.environment)? {
+                self.types.learn_parameter(method, parameter, Type::opaque("array"))?;
+                result.push((parameter.name.clone(), OPAQUE.into()));
+                continue;
             }
             if parameter.variadic {
                 for argument in arguments.iter().skip(position) {
@@ -3138,14 +4480,22 @@ impl<'a> Compiler<'a> {
                     }
                     self.types.learn_parameter(method, parameter, Type::list(Some(passed)))?;
                 }
-                let rest = values.iter().skip(position).enumerate();
-                result.push((parameter.name.clone(), tla::sequence(rest.map(|(key, value)| tla::entry(&key.to_string(), value)))));
+                let first = arguments.iter().position(is_unpacked).unwrap_or(arguments.len());
+                let listed = values[..first].iter().skip(position).enumerate();
+                let listed = tla::sequence(listed.map(|(key, value)| tla::entry(&key.to_string(), value)));
+                let rest = values[first..].iter().fold(listed, |rest, list| format!("Merged({rest}, {list})"));
+                result.push((parameter.name.clone(), rest));
                 continue;
             }
             let value = match (bound[position], &parameter.default) {
+                (Some(index), _) if is_unpacked(&arguments[index]) => {
+                    self.types.learn_parameter(method, parameter, self.types.given(&arguments[index].value, &frame.environment)?)?;
+                    OPAQUE.into()
+                }
                 (Some(index), _) => {
                     let passed = self.types.of(&arguments[index].value, &frame.environment)?;
                     if let Some(hint) = &parameter.hint
+                        && !nullable.contains(&index)
                         && !self.fits(hint, &passed, scope)?
                         && !self.assumes_fit(
                             &passed,
@@ -3169,6 +4519,43 @@ impl<'a> Compiler<'a> {
         Ok(Some(result))
     }
 
+    fn nullable_arguments(&self, scope: &str, method: &Function, bound: &[Option<usize>], arguments: &[Argument], frame: &Rc<Frame>) -> Result<Vec<usize>> {
+        let mut result = vec![];
+        for (parameter, index) in method.parameters.iter().zip(bound) {
+            if let (Some(hint), Some(index)) = (&parameter.hint, *index) {
+                let passed = self.types.given(&arguments[index].value, &frame.environment)?;
+                if passed.nullable && self.accepts(hint, &passed, scope)? == Some(true) && !self.fits(hint, &passed, scope)? {
+                    result.push(index);
+                }
+            }
+        }
+
+        Ok(result)
+    }
+
+    fn reject_null(&mut self, nullable: &[usize], values: &mut [String], frame: &Rc<Frame>, at: &At) -> Result<()> {
+        if nullable.is_empty() {
+            return Ok(());
+        }
+        let mut places = vec![];
+        for value in values.iter() {
+            let place = self.slot(frame, "argument");
+            self.store(&place, value, at)?;
+            places.push(place);
+        }
+        let has_null = nullable.iter().map(|index| format!("{} = Null", self.load(&places[*index]))).collect::<Vec<_>>().join(" \\/ ");
+        let (failed, called) = (self.next(frame, at), self.next(frame, at));
+        self.branch(&has_null, &failed, &called, &failed, at)?;
+        self.raise("TypeError", OPAQUE.into(), frame, at)?;
+        self.types.learn_message("TypeError");
+        self.jump(&called, &called, at)?;
+        for (value, place) in values.iter_mut().zip(&places) {
+            *value = self.load(place);
+        }
+
+        Ok(())
+    }
+
     fn inline(
         &mut self,
         environment: Rc<Environment>,
@@ -3183,16 +4570,27 @@ impl<'a> Compiler<'a> {
             return unsupported(at, "recursion");
         }
 
+        let start = (self.loops > 0).then(|| self.next(caller, at));
         let mut slots = HashMap::new();
         for (name, value) in values {
+            if function.parameters.iter().any(|parameter| parameter.by_reference && &parameter.name == name) {
+                let Some(place) = self.place(value, caller) else { return unsupported(at, REFERENCE_ARGUMENT) };
+                slots.insert(name.clone(), place);
+                continue;
+            }
             if !self.types.variable(name, &environment)?.is_static() {
                 let place = self.slot(caller, name);
                 self.store(&place, value, at)?;
-                slots.insert(name.clone(), place.slot);
+                slots.insert(name.clone(), Place { is_cell: function.refers(name), ..place });
             }
         }
         if let Some(object) = object {
-            slots.insert("this".into(), object.slot.clone());
+            slots.insert("this".into(), object.clone());
+        }
+        let given: Vec<String> = slots.keys().cloned().collect();
+        let entry = self.block.clone();
+        if let Some(start) = &start {
+            self.jump(start, start, at)?;
         }
         let end = self.next(caller, at);
         let result = self.slot(caller, "t");
@@ -3200,14 +4598,35 @@ impl<'a> Compiler<'a> {
         frame.slots = slots.into();
         frame.returns = Some((end.clone(), result.clone()));
         let frame = Rc::new(frame);
+        self.share_variables(&frame, at)?;
 
         if function.name == CONSTRUCTOR {
             self.promote(&function, &frame)?;
         }
-        self.body(&frame, at)?;
+        let catch = self.catch.clone();
+        let body = self.body(&frame, at);
+        self.catch = catch;
+        body?;
+        if start.is_some() {
+            self.block = entry;
+            self.clear_variables(&frame, &given, at)?;
+        }
         self.block = Some(end);
 
         Ok(self.load(&result))
+    }
+
+    fn clear_variables(&mut self, frame: &Frame, given: &[String], at: &At) -> Result<()> {
+        let slots = frame.slots.borrow();
+        let mut cleared: Vec<_> = slots.iter().filter(|(name, place)| !place.is_cell && !given.contains(name)).map(|(_, place)| place).collect();
+        cleared.sort_by_key(|place| &place.slot);
+        for place in cleared {
+            self.store(place, NULL, at)?;
+        }
+        let block = self.writable(at)?;
+        block.exit[1].1 = block.state.clone();
+
+        Ok(())
     }
 
     fn promote(&mut self, constructor: &Function, frame: &Rc<Frame>) -> Result<()> {
@@ -3218,16 +4637,37 @@ impl<'a> Compiler<'a> {
             }
             if !kind.is_static() {
                 let (id, value) = (self.read("this", frame, &parameter.at)?, self.read(&parameter.name, frame, &parameter.at)?);
-                self.step(&format!("[{} EXCEPT !.heap[{id}.object].{} = {value}]", self.state(), tla::identifier(&parameter.name)), &parameter.at)?;
+                self.store_property(&id, &parameter.name, &value, &parameter.at)?;
             }
         }
 
         Ok(())
     }
 
-    fn inline_method(&mut self, class: &str, name: &str, owner: String, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
-        let method = self.project.method_at(at, class, name)?;
-        let environment = self.types.call(class, &method, arguments, &frame.environment)?;
+    fn inline_method(&mut self, class: &str, method: &Rc<Function>, owner: String, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
+        let environment = self.types.call(class, method, arguments, &frame.environment)?;
+
+        self.inline_function(environment, owner, arguments, false, frame, at)
+    }
+
+    fn receiver(&mut self, owner: &Expr, name: &str, is_nullable: bool, frame: &Rc<Frame>, at: &At) -> Result<String> {
+        let object = self.object(owner, frame)?;
+        if !is_nullable || self.block.is_none() {
+            return Ok(object);
+        }
+
+        self.check_value(&object, |_, object| format!("{object} = Null"), &format!("Call to a member function {name}() on null"), frame, at)
+    }
+
+    fn inline_function(
+        &mut self,
+        environment: Rc<Environment>,
+        owner: String,
+        arguments: &[Argument],
+        leaves: bool,
+        frame: &Rc<Frame>,
+        at: &At,
+    ) -> Result<String> {
         let object = if owner == WORKFLOW_OBJECT {
             None
         } else {
@@ -3235,18 +4675,21 @@ impl<'a> Compiler<'a> {
             self.store(&object, &owner, at)?;
             Some(object)
         };
-        let Some(values) = self.arguments(&environment.scope, &method, arguments, frame, at)? else { return Ok(NULL.into()) };
+        let function = environment.function.clone();
+        let Some(values) = self.arguments(&environment.scope, &function, arguments, frame, at)? else { return Ok(NULL.into()) };
+        if leaves {
+            self.catch = NO_CATCH.into();
+        }
 
         self.inline(environment, &values, object.as_ref(), frame, at, Link::Call)
     }
 
-    fn pure_method(&mut self, class: &str, name: &str, owner: &str, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
-        let method = self.project.method_at(at, class, name)?;
-        if frame.runs(&method) {
+    fn pure_method(&mut self, class: &str, method: &Rc<Function>, owner: &str, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
+        if frame.runs(method) {
             return unsupported(at, "recursion");
         }
-        let environment = self.types.call(class, &method, arguments, &frame.environment)?;
-        let Some(values) = self.arguments(&environment.scope, &method, arguments, frame, at)? else { return Ok(NULL.into()) };
+        let environment = self.types.call(class, method, arguments, &frame.environment)?;
+        let Some(values) = self.arguments(&environment.scope, method, arguments, frame, at)? else { return Ok(NULL.into()) };
         let called = Frame::new(environment, frame.routine, Link::Call, Some(frame.clone()));
         called.bindings.borrow_mut().extend(values);
         called.bindings.borrow_mut().insert("this".into(), owner.into());
@@ -3314,7 +4757,30 @@ impl<'a> Compiler<'a> {
 
     fn pure_return(&mut self, value: Option<&Expr>, frame: &Rc<Frame>, at: &At) -> Result<String> {
         let function = frame.environment.function.clone();
-        let result = value.map_or_else(|| Ok(NULL.into()), |value| self.expression(value, frame))?;
+        let result = value.map_or_else(|| Ok(NULL.into()), |value| self.expression(value, frame));
+        let has_unknown_items = std::mem::take(&mut self.has_unknown_items);
+        if let Some(value) = value.filter(|_| self.decides && frame.link == Link::Condition)
+            && let kind = self.types.of(value, &frame.environment)?
+            && (kind.kind == Kind::Opaque || has_unknown_items)
+        {
+            let is_bool = kind.kind == Kind::Bool || matches!(&function.result, Some(Hint::Name(name)) if name == "bool");
+            let normal = if has_unknown_items { None } else { self.normal_answer(value, frame) };
+            let question = Question { text: self.source_text(value), parts: vec![value], normal, lasts: !has_unknown_items };
+            let truth = self.guess(&question, frame, &value.at)?;
+            return Ok(match kind.class.as_deref() {
+                Some("bool" | "true") => truth,
+                _ if is_bool => truth,
+                None if kind.kind == Kind::Array => format!("(~closure.first /\\ {truth})"),
+                None | Some("mixed") => {
+                    let normal = self.normal_value(value, frame).and_then(|value| comparison(Operator::Identical, &value, tla::boolean(true)));
+                    let text = format!("{} === true", self.operand_text(value));
+                    let exact = self.guess(&Question { text, parts: vec![value], normal, lasts: true }, frame, &value.at)?;
+                    format!("({truth} /\\ (closure.first => {exact}))")
+                }
+                Some(_) => format!("(~closure.first /\\ {truth})"),
+            });
+        }
+        let result = result?;
         let Some(hint) = function.result.as_ref().filter(|hint| !matches!(hint, Hint::Name(name) if name == "void")) else {
             return Ok(result);
         };
@@ -3330,6 +4796,12 @@ impl<'a> Compiler<'a> {
     fn method(&mut self, owner: &Expr, name: &str, arguments: &[Argument], expression: &Expr, kind: &Type, frame: &Rc<Frame>) -> Result<String> {
         let at = &expression.at;
         let holder = self.expression_type(owner, &frame.environment)?;
+        if let Some(value) = api::info::read(self, expression, frame)? {
+            return Ok(value);
+        }
+        if let Some(value) = api::stubs::get(self, owner, &holder, name, arguments, frame, at)? {
+            return Ok(value);
+        }
         if let Some(class) = &holder.class
             && self.types.is_setter(class, name)?
         {
@@ -3337,6 +4809,24 @@ impl<'a> Compiler<'a> {
                 self.check_dropped(&argument.value, frame)?;
             }
             return self.expression(owner, frame);
+        }
+        if holder.kind == Kind::Null {
+            self.expression(owner, frame)?;
+            return self.raise("Error", tla::string(&format!("Call to a member function {name}() on null")), frame, at);
+        }
+        if holder.is_input() && INPUT_METHODS.contains(&name) {
+            return self.input_part(owner, name, arguments, &holder, kind, frame);
+        }
+        if self.types.is_context(&holder) {
+            self.expression(owner, frame)?;
+            if name == "getHeader" {
+                self.assume_unknown("the header of the workflow", at);
+                return Ok(OPAQUE.into());
+            }
+            if name == "isReplaying" {
+                self.assume_first_run(expression);
+            }
+            return self.workflow_method(name, arguments, kind, frame, at);
         }
         if holder.is_opaque() {
             if self.types.is_unknown(&holder)? || holder.class.as_deref() == Some("mixed") {
@@ -3347,16 +4837,26 @@ impl<'a> Compiler<'a> {
             {
                 return unsupported(at, format_args!("call of {class}::{name}() on an object that the model does not know"));
             }
-            return self.opaque(&call_parts(owner, arguments), frame);
+            if let Some(class) = holder.class.as_ref().filter(|class| is_php_data(class) && kind.is_untyped()) {
+                self.passed_to_unknown_code(&[owner], frame)?;
+                return self.foreign_call(&format!("{}->{name}", short_name(class)), class, arguments, frame, at);
+            }
+            if holder.class.as_ref().is_some_and(|class| !self.project.is_own(class)) {
+                self.assume_library_call(name, arguments, frame, at)?;
+            }
+            return self.passed_to_unknown_code(&call_parts(owner, arguments), frame);
         }
         if holder.is_static() {
             self.expression(owner, frame)?;
         }
         match (holder.kind, &holder.class) {
-            (Kind::Promise, _) if matches!(name, "then" | "otherwise" | "always") => {
-                let promise = format!("{}.promise", self.expression(owner, frame)?);
+            (Kind::Promise | Kind::Scope, _) if matches!(name, "then" | "catch" | "otherwise" | "finally" | "always") => {
+                let promise = self.expression(owner, frame)?;
+                let promise = self.promise(promise, &holder);
+                let keeps = matches!(name, "finally" | "always");
                 let mut success = NULL.into();
                 let mut failure = NULL.into();
+                let mut classes = None;
                 if arguments.is_empty() || arguments.len() > if name == "then" { 2 } else { 1 } {
                     return unsupported(at, "promise callback arguments");
                 }
@@ -3364,63 +4864,127 @@ impl<'a> Compiler<'a> {
                     if name == "then" && matches!(argument.value.node, Node::Null) {
                         continue;
                     }
-                    let Node::Closure(function) = &argument.value.node else { return unsupported(at, "promise callback") };
-                    let rejected = name == "otherwise" || index == 1;
+                    let Some(closure) = self.types.of(&argument.value, &frame.environment)?.closure().cloned() else {
+                        return unsupported(at, "promise callback");
+                    };
+                    let function = &closure.function;
+                    let rejected = matches!(name, "catch" | "otherwise") || index == 1;
+                    if matches!(name, "catch" | "otherwise")
+                        && let Some(class) = function.parameters.first().and_then(caught_class)
+                    {
+                        classes = Some(self.subclasses(class));
+                    }
                     if function.is_generator()
-                        || function.parameters.len() > usize::from(name != "always")
-                        || function.parameters.iter().any(|p| p.by_reference || p.variadic || rejected && p.hint.is_some())
-                        || self.types.returned(&frame.environment.child(function))?.is(&[Kind::Scope, Kind::Promise, Kind::Generator])
+                        || function.parameters.len() > usize::from(!keeps)
+                        || function.parameters.iter().any(|p| p.by_reference || p.variadic || rejected && classes.is_none() && !takes_each_error(p))
+                        || self.types.returned(&closure)?.kind == Kind::Generator
                     {
                         return unsupported(at, "promise callback");
                     }
-                    let callback = self.pure_closure(&argument.value, frame, true)?;
-                    if rejected {
+                    let (callback, runs) = self.promise_callback(&argument.value, function, &holder.element_or_mixed(), rejected, frame)?;
+                    if keeps && runs {
+                        success = callback.clone();
                         failure = callback;
-                    } else if name != "always" {
+                    } else if rejected {
+                        failure = callback;
+                    } else if !keeps {
                         success = callback;
                     }
                 }
-                self.call("then", vec![("promise", promise), ("success", success), ("failure", failure)], frame, at)
+                let mut operation = vec![("promise", promise), ("success", success), ("failure", failure), ("keeps", tla::boolean(keeps).into())];
+                operation.extend(classes.map(|classes| ("classes", classes)));
+                self.call("then", operation, frame, at)
             }
-            (Kind::Activity, Some(class)) => {
-                let (activity, _, local) = self.project.activity(at, class, name)?;
-                if local && !holder.options.local {
-                    return unsupported(at, format_args!("local activity {class} with options that are not LocalActivityOptions"));
-                }
-                if !local && holder.options.local {
-                    return unsupported(at, format_args!("activity {class} without #[LocalActivityInterface] with LocalActivityOptions"));
-                }
-                let Some(payload) = self.argument_payload(class, name, arguments, frame, at)? else { return Ok(NULL.into()) };
-                for argument in arguments {
-                    let origin = self.origin(&argument.value, &self.types.of(&argument.value, &frame.environment)?);
-                    self.record_origin(format!("{OPERATION_ORIGIN}{activity}"), origin);
-                }
-                self.start_activity(&activity, payload, holder.options, kind, frame, at)
+            (Kind::Activity, None) if !holder.classes.is_empty() => {
+                let stub = self.slot(frame, "stub");
+                let value = self.expression(owner, frame)?;
+                self.store(&stub, &value, at)?;
+                self.call_one_of(&holder.classes, &stub, (name, arguments), &holder.options, frame, at)
             }
+            (Kind::Activity, Some(class)) => self.call_activity(class, name, arguments, &holder.options, frame, at),
             (Kind::Activity, None) if name == "execute" && holder.options.local => unsupported(at, "untyped activity stub with LocalActivityOptions"),
             (Kind::Activity, None) if name == "execute" => self.execute_activity(arguments, holder.options, kind, frame, at),
             (Kind::Child, None) => {
                 let stub = format!("{}.object", self.expression(owner, frame)?);
-                if name == "signal" {
-                    let signal = self.name_argument(arguments, "name", frame, at)?;
-                    let payload = self.array_payload(argument(arguments, 1, "args"), frame)?;
-                    return self.call("signalChild", vec![("stub", stub), ("name", tla::string(&signal)), ("args", payload)], frame, at);
-                }
                 let workflow = holder.options.workflow.clone().unwrap_or_default();
-                let payload = self.array_payload(argument(arguments, 0, "args"), frame)?;
-                self.start_child(&workflow, vec![("args", payload), ("stub", stub)], holder.options.clone(), kind, frame, at)
+                match name {
+                    "signal" => {
+                        let signal = self.name_argument(arguments, "name", frame, at)?;
+                        let payload = self.array_payload(argument(arguments, 1, "args"), frame)?;
+                        self.signal_child(stub, &signal, payload, NULL.into(), frame, at)
+                    }
+                    "getExecution" => Ok(format!("[promise |-> {}.heap[{stub}].execution]", self.state())),
+                    "getChildWorkflowType" => Ok(tla::string(&workflow)),
+                    "getOptions" => Ok(OPAQUE.into()),
+                    "getResult" => {
+                        self.record_results(&workflow, kind, at)?;
+                        self.throwable("TypeError")?;
+                        self.types.learn_message("TypeError");
+                        self.call("childResult", vec![("stub", stub)], frame, at)
+                    }
+                    "start" => {
+                        let payload = self.payload(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame)?;
+                        self.start_child(&workflow, vec![("args", payload), ("stub", stub), ("result", "FALSE".into())], holder.options.clone(), frame, at)
+                    }
+                    _ => {
+                        let payload = self.array_payload(argument(arguments, 0, "args"), frame)?;
+                        self.record_results(&workflow, kind, at)?;
+                        self.start_child(&workflow, vec![("args", payload), ("stub", stub), ("result", "TRUE".into())], holder.options.clone(), frame, at)
+                    }
+                }
             }
             (Kind::Child, Some(class)) => {
                 let stub = format!("{}.object", self.expression(owner, frame)?);
                 let Some(payload) = self.argument_payload(class, name, arguments, frame, at)? else { return Ok(NULL.into()) };
                 let workflow = self.project.workflow(class)?;
                 if workflow.handler == name {
-                    return self.start_child(&workflow.name, vec![("args", payload), ("stub", stub)], holder.options, kind, frame, at);
+                    self.record_results(&workflow.name, kind, at)?;
+                    return self.start_child(&workflow.name, vec![("args", payload), ("stub", stub), ("result", "TRUE".into())], holder.options, frame, at);
                 }
                 let Some((signal, _)) = workflow.signals.iter().find(|(_, method)| method == name) else {
                     return Err(Error::at(at, format!("The signal {class}::{name}() does not exist")));
                 };
-                self.call("signalChild", vec![("stub", stub), ("name", tla::string(signal)), ("args", payload)], frame, at)
+                let missing = format!("The given stub class \"{class}\" does not contain a workflow method named \"{name}\"");
+                self.signal_child(stub, signal, payload, tla::string(&missing), frame, at)
+            }
+            (Kind::External, Some(class)) => {
+                let workflow = self.project.workflow(class)?;
+                let Some((signal, _)) = workflow.signals.iter().find(|(_, method)| method == name) else {
+                    return Err(Error::at(at, format!("The signal {class}::{name}() does not exist")));
+                };
+                let target = self.expression(owner, frame)?;
+                let place = self.slot(frame, "stub");
+                self.store(&place, &target, at)?;
+                let Some(payload) = self.argument_payload(class, name, arguments, frame, at)? else { return Ok(NULL.into()) };
+                self.reach_external(
+                    "signalExternal",
+                    signal,
+                    vec![("workflow", self.load(&place)), ("name", tla::string(signal)), ("args", payload)],
+                    frame,
+                    at,
+                )
+            }
+            (Kind::External, None) => {
+                let target = self.expression(owner, frame)?;
+                if name == "getExecution" {
+                    return Ok(OPAQUE.into());
+                }
+                let place = self.slot(frame, "stub");
+                self.store(&place, &target, at)?;
+                if name == "cancel" {
+                    self.values(arguments, frame)?;
+                    self.replay_errors.push(Error::refused(at, "Unsupported comparison of the cancel of an external workflow", &CANNOT_CHECK));
+                    return self.reach_external("cancelExternal", CANCEL_EXTERNAL, vec![("workflow", self.load(&place))], frame, at);
+                }
+                let signal = self.name_argument(arguments, "name", frame, at)?;
+                let payload = self.array_payload(argument(arguments, 1, "args"), frame)?;
+                self.reach_external(
+                    "signalExternal",
+                    &signal,
+                    vec![("workflow", self.load(&place)), ("name", tla::string(&signal)), ("args", payload)],
+                    frame,
+                    at,
+                )
             }
             (Kind::Nexus, Some(class)) => {
                 let operation = self.project.nexus_operation(at, class, name)?.0;
@@ -3461,6 +5025,9 @@ impl<'a> Compiler<'a> {
                 let values = self.operands(&[owner, &arguments[0].value], frame)?;
                 self.call("resolve", vec![("promise", format!("{}.deferred", values[0])), ("value", values[1].clone())], frame, at)
             }
+            (Kind::Promise, _) if name == "cancel" => api::promises::cancel(self, owner, &holder, frame, at),
+            (Kind::Scope, _) if name == "isDetached" => api::scopes::is_detached(self, owner, frame),
+            (Kind::Scope, _) if name == "onCancel" => api::scopes::on_cancel(self, owner, arguments, frame, at),
             (Kind::Scope, _) if name == "isCancelled" => {
                 let scope = self.expression(owner, frame)?;
                 Ok(format!("{}.scopes[{scope}.scope].cancelled", self.state()))
@@ -3470,7 +5037,7 @@ impl<'a> Compiler<'a> {
                 let reason = argument(arguments, 0, "reason").map_or_else(|| Ok(NULL.into()), |reason| self.expression(reason, frame))?;
                 self.call("cancel", vec![("scope", format!("{scope}.scope")), ("reason", reason)], frame, at)
             }
-            (Kind::Throwable, _) if kind.is_opaque() => {
+            (Kind::Throwable, _) if kind.is_opaque() && !matches!(name, "getOriginalMessage" | "getType" | "isNonRetryable") => {
                 if name == "getMessage"
                     && let Node::Method { owner, name, .. } = &owner.node
                     && name == "getPrevious"
@@ -3497,9 +5064,13 @@ impl<'a> Compiler<'a> {
                     _ => "FALSE".into(),
                 };
                 let error = self.expression(owner, frame)?;
+                if kind.is_opaque() {
+                    self.assume_unknown(&format!("the result of {name}()"), at);
+                }
+                let known = if kind.is_opaque() { "failure = Null" } else { "TRUE" };
                 let unknown = |what: &str, value: &str| {
                     format!(
-                        r#"IF Assert(FALSE, "The model does not know the {what} of this exception. To check this code, give the option \"engine\": \"run\".") THEN {value} ELSE {value}"#
+                        r#"IF {known} /\ Assert(FALSE, "The model does not know the {what} of this exception. To check this code, give the option \"engine\": \"run\".") THEN {value} ELSE Opaque"#
                     )
                 };
                 let wrapped = r#"failure /= Null /\ failure.class \in {"ActivityFailure", "ChildWorkflowFailure"}"#;
@@ -3531,18 +5102,384 @@ impl<'a> Compiler<'a> {
                 })
             }
             (Kind::Object, Some(class)) if !self.project.is_own(class) && kind.is(&[Kind::Activity, Kind::Child]) => {
-                self.opaque(&call_parts(owner, arguments), frame)
+                self.passed_to_unknown_code(&call_parts(owner, arguments), frame)
+            }
+            (Kind::Enum, Some(class)) if !holder.nullable && self.project.method(class, name)?.is_some() => {
+                let owner = self.expression(owner, frame)?;
+                self.user_method(class, name, owner, arguments, frame, at)
             }
             (Kind::Object, Some(class)) => {
-                let owner = self.object(owner, frame)?;
+                let owner = self.receiver(owner, name, holder.nullable, frame, at)?;
                 self.user_method(class, name, owner, arguments, frame, at)
             }
             _ if self.types.has_unknown_result(&holder, name)? => {
                 self.assume_unknown(&format!("the result of {name}()"), at);
-                self.opaque(&call_parts(owner, arguments), frame)
+                self.passed_to_unknown_code(&call_parts(owner, arguments), frame)
             }
             _ => unsupported(at, format_args!("method {name}() of the type {}", holder.kind)),
         }
+    }
+
+    pub fn register(&mut self, kind: &'static str, is_dynamic: bool, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
+        if frame.environment.class != self.workflow {
+            return unsupported(at, "registration of a handler in an object that is not the workflow");
+        }
+        self.writable(at)?;
+        let label = if kind == "query" { "queryType" } else { "name" };
+        let name = match argument(arguments, 0, label).filter(|_| !is_dynamic) {
+            None => None,
+            Some(name) => {
+                if self.types.of(name, &frame.environment)?.kind != Kind::String {
+                    return unsupported(at, "registration of a handler with a name that the model does not know");
+                }
+                let known = self.project.text(name, &frame.environment.scope).ok();
+                if known.as_ref().is_some_and(|known| known.starts_with(RESERVED)) {
+                    return unsupported(at, format_args!("registration of a handler with a name that starts with {RESERVED}"));
+                }
+                Some((self.expression(name, frame)?, known))
+            }
+        };
+        let position = usize::from(!is_dynamic);
+        let Some(handler) = argument(arguments, position, "handler") else {
+            return unsupported(at, "registration without a handler");
+        };
+        let validator = argument(arguments, position + 1, "validator").filter(|validator| !matches!(validator.node, Node::Null));
+        let (handlers, validators) = if kind == "query" {
+            (self.query_site(name.as_ref().and_then(|(_, known)| known.clone()), is_dynamic, handler, frame)?, tla::sequence([]))
+        } else {
+            let options = self.types.options;
+            let messages = if kind == "signal" { &options.signals } else { &options.updates };
+            let known = name.as_ref().and_then(|(_, known)| known.as_ref());
+            let deliveries: Vec<_> = crate::model::variants(messages).filter(|(name, _)| known.is_none_or(|known| known == *name)).collect();
+            let mut handlers = vec![];
+            let mut validators = vec![];
+            for (name, arguments) in deliveries {
+                let delivery = Registered { kind, name, arguments, is_dynamic };
+                let entry = |closure: String| tla::record(&[("message", crate::model::message(name, arguments)), ("closure", closure)]);
+                handlers.push(entry(self.registered(handler, &delivery, frame)?));
+                if let Some(validator) = validator {
+                    validators.push(entry(self.registered(validator, &Registered { kind: VALIDATOR, ..delivery }, frame)?));
+                }
+            }
+            (tla::sequence(handlers), tla::sequence(validators))
+        };
+        let called = if is_dynamic { format!("dynamic{}{}", kind[..1].to_uppercase(), &kind[1..]) } else { kind.into() };
+        let name = name.map_or_else(|| NULL.into(), |(name, _)| name);
+        let operation = vec![("kind", tla::string(&called)), ("name", name), ("handlers", handlers), ("validators", validators)];
+        self.call("register", operation, frame, at)?;
+
+        Ok(OPAQUE.into())
+    }
+
+    fn start_registration(&mut self, function: &Rc<Function>, kind: &'static str, at: &At) -> Result<()> {
+        let active = (Rc::as_ptr(function), kind);
+        if self.registering.contains(&active) {
+            return unsupported(at, "handler that registers itself");
+        }
+        self.registering.push(active);
+
+        Ok(())
+    }
+
+    fn end_registration(&mut self) {
+        self.registering.pop();
+    }
+
+    fn add_query_site(&mut self, site: QuerySite) -> usize {
+        self.query_sites.push(site);
+
+        self.query_sites.len()
+    }
+
+    fn registered(&mut self, callback: &Expr, delivery: &Registered, frame: &Rc<Frame>) -> Result<String> {
+        let at = &callback.at;
+        match from_callable(callback) {
+            Some(Node::Closure(function)) => {
+                let mut values = vec!["c".to_string()];
+                for name in self.captures(&function, Some(frame))? {
+                    values.push(self.captured(&name, &function, frame, at)?);
+                }
+                self.registered_routine(&function, values, delivery, Some(frame), at)
+            }
+            Some(Node::MethodReference { owner, name }) => {
+                if !matches!(&owner.node, Node::Variable(this) if this == "this") {
+                    return unsupported(at, "handler that is a method of another object");
+                }
+                let method = self.project.method_at(at, &self.workflow.clone(), &name)?;
+                if self.project.scope(&self.workflow, &method)? != self.workflow {
+                    return unsupported(at, format_args!("handler {name}() of a parent class, because the SDK cannot bind it"));
+                }
+                self.registered_routine(&method, vec!["0".into()], delivery, None, at)
+            }
+            _ => {
+                let kind = self.types.of(callback, &frame.environment)?;
+                if kind.kind != Kind::Closure || kind.nullable || kind.closures.is_empty() {
+                    return unsupported(at, "handler that the model does not know");
+                }
+                let closure = self.expression(callback, frame)?;
+                let mut cases = vec![];
+                for (function, captures, entry, creator) in self.creations(&kind, at)? {
+                    let mut values = vec![if creator.is_some() { "given.up".to_string() } else { "0".into() }];
+                    values.extend(captures.iter().map(|name| format!("given.vars.{}", tla::identifier(name))));
+                    let routine = self.registered_routine(&function, values, delivery, creator.as_ref(), at)?;
+                    cases.push(format!("given.pc = {} -> {routine}", tla::string(&entry)));
+                }
+                Ok(format!("(LET given == {closure} IN CASE {})", cases.join(" [] ")))
+            }
+        }
+    }
+
+    fn creations(&self, kind: &Type, at: &At) -> Result<Vec<Creation>> {
+        let mut created = vec![];
+        for environment in &kind.closures {
+            let Some(literal) = self.literals.iter().find(|literal| Rc::ptr_eq(&literal.function, &environment.function)) else {
+                return unsupported(at, "registration of a closure before the code that creates it");
+            };
+            if literal.creators.iter().any(Option::is_none) && (!literal.captures.is_empty() || environment.scope != self.workflow) {
+                return unsupported(at, "handler that is a method of another object");
+            }
+            for (entry, creator) in literal.entries.iter().zip(&literal.creators) {
+                created.push((literal.function.clone(), literal.captures.clone(), entry.clone(), creator.clone()));
+            }
+        }
+
+        Ok(created)
+    }
+
+    fn registered_environment(&self, function: &Rc<Function>, delivery: &Registered, creator: Option<&Rc<Frame>>, at: &At) -> Result<Rc<Environment>> {
+        if function.is_static && mentions_this(function) {
+            return unsupported(at, "$this in a static closure");
+        }
+        if let Some(creator) = creator.filter(|creator| creator.environment.scope != self.workflow)
+            && self.uses_private(function, &creator.environment.scope)?
+        {
+            return unsupported(at, "handler that uses a private member of a parent class, because the SDK binds it to the class of the workflow");
+        }
+        let input = Rc::new(received(delivery.kind, function, delivery.arguments));
+        let parameters = if delivery.is_dynamic {
+            let needed = function.parameters.iter().skip(2).any(|parameter| parameter.default.is_none() && !parameter.variadic);
+            let accepts = |position: usize, names: &[&str]| {
+                function.parameters.get(position).is_none_or(|parameter| {
+                    !parameter.variadic && parameter.hint.as_ref().is_none_or(|hint| matches!(hint, Hint::Name(name) if names.contains(&name.as_str())))
+                })
+            };
+            if needed || !accepts(0, &["string", "mixed"]) || !accepts(1, &[VALUES_INTERFACE, ENCODED_VALUES, "mixed"]) {
+                return unsupported(at, "dynamic handler with parameters that are not the name and the values of the message");
+            }
+            let kinds = [Kind::String.into(), Type::input(Some(Rc::new(delivery.arguments.to_vec())))];
+            function.parameters.iter().map(|parameter| parameter.name.clone()).zip(kinds).collect()
+        } else {
+            self.entry_parameters(function, delivery.arguments)?
+        };
+        let keeps_references = creator.is_none_or(|creator| {
+            let function = &creator.environment.function;
+            function.is_generator() && self.main.as_ref().is_some_and(|main| Rc::ptr_eq(main, function))
+        });
+        if !keeps_references && function.uses.iter().any(|item| item.by_reference) {
+            return unsupported(at, "by-reference capture in a handler that the workflow method does not create, because each call gets its own copy");
+        }
+        let parent = creator.map(|creator| creator.environment.clone());
+        let environment = Environment::new(&self.workflow, self.workflow.clone(), function.clone(), parameters, parent);
+        environment.input.replace(Some(input));
+
+        Ok(environment)
+    }
+
+    fn registered_values(&mut self, function: &Function, delivery: &Registered) -> Result<Vec<String>> {
+        if !delivery.is_dynamic {
+            return self.entry_values(&self.workflow.clone(), function, delivery.arguments);
+        }
+        let mut values = vec![tla::string(delivery.name), OPAQUE.into()];
+        for parameter in function.parameters.iter().skip(2) {
+            values.push(match &parameter.default {
+                Some(default) => self.constant(default, &self.workflow)?,
+                None => tla::sequence([]),
+            });
+        }
+        values.truncate(function.parameters.len());
+
+        Ok(values)
+    }
+
+    fn registered_routine(
+        &mut self,
+        function: &Rc<Function>,
+        mut values: Vec<String>,
+        delivery: &Registered,
+        creator: Option<&Rc<Frame>>,
+        at: &At,
+    ) -> Result<String> {
+        let environment = self.registered_environment(function, delivery, creator, at)?;
+        values.extend(self.registered_values(function, delivery)?);
+        let class = self.workflow.clone();
+        let named = [Value::String(delivery.name.into())];
+        let arguments = if delivery.is_dynamic { &named } else { delivery.arguments };
+        let initialization = Initialization {
+            class: &class,
+            handler: function,
+            arguments,
+            constructs: false,
+            swallows: delivery.kind != VALIDATOR,
+            wraps: !delivery.is_dynamic,
+        };
+        self.start_registration(function, delivery.kind, at)?;
+        let library_call = self.library_call.take();
+        let is_plain = delivery.is_dynamic && delivery.kind == VALIDATOR;
+        let routine = self.routine(environment, creator, true, false, (!is_plain).then_some(&initialization));
+        self.library_call = library_call;
+        self.end_registration();
+
+        Ok(format!("{}({})", routine?, values.join(", ")))
+    }
+
+    fn uses_private(&self, function: &Function, scope: &str) -> Result<bool> {
+        let mut names = vec![];
+        for statement in &function.body {
+            statement.any(&mut |node| {
+                match node {
+                    Node::Property { name, .. } | Node::Method { name, .. } | Node::StaticMethod { name, .. } => names.push(name.clone()),
+                    Node::Closure(_) => names.push(String::new()),
+                    _ => {}
+                }
+                false
+            });
+        }
+        let Some(class) = self.project.find(scope)? else { return Ok(true) };
+        let is_private = |name: &String| {
+            name.is_empty()
+                || class.properties.iter().any(|property| property.name == *name && property.is_private)
+                || class.methods.iter().any(|method| method.name.eq_ignore_ascii_case(name) && method.is_private)
+        };
+
+        Ok(names.iter().any(is_private))
+    }
+
+    fn query_site(&mut self, name: Option<String>, is_dynamic: bool, callback: &Expr, frame: &Rc<Frame>) -> Result<String> {
+        let at = &callback.at;
+        let (up, vars, sites) = match from_callable(callback) {
+            Some(Node::Closure(function)) => {
+                let captures = self.captures(&function, Some(frame))?;
+                let mut vars = vec![];
+                for name in &captures {
+                    vars.push((name.clone(), self.captured(name, &function, frame, at)?));
+                }
+                ("c".to_string(), tla::fields(&vars), vec![(function, captures, String::new(), Some(frame.clone()))])
+            }
+            Some(Node::MethodReference { owner, name: method }) if matches!(&owner.node, Node::Variable(this) if this == "this") => {
+                let method = self.project.method_at(at, &self.workflow.clone(), &method)?;
+                ("0".into(), "<<>>".into(), vec![(method, vec![], String::new(), None)])
+            }
+            _ => {
+                let kind = self.types.of(callback, &frame.environment)?;
+                if kind.kind != Kind::Closure || kind.nullable || kind.closures.is_empty() {
+                    return unsupported(at, "handler that the model does not know");
+                }
+                let closure = self.expression(callback, frame)?;
+                (format!("{closure}.up"), format!("{closure}.vars"), self.creations(&kind, at)?)
+            }
+        };
+        let mut numbers = vec![];
+        for (function, captures, entry, creator) in sites {
+            let parent = creator.as_ref().map(|creator| creator.environment.clone());
+            let environment = Environment::new(&self.workflow, self.workflow.clone(), function, HashMap::new(), parent);
+            let number = self.add_query_site(QuerySite { name: name.clone(), is_dynamic, environment, captures, creator });
+            numbers.push((entry, number));
+        }
+        let site = match &numbers[..] {
+            [(_, number)] => number.to_string(),
+            _ => {
+                let closure = self.expression(callback, frame)?;
+                let cases: Vec<_> = numbers.iter().map(|(entry, number)| format!("{closure}.pc = {} -> {number}", tla::string(entry))).collect();
+                format!("(CASE {})", cases.join(" [] "))
+            }
+        };
+
+        Ok(tla::record(&[("site", site), ("up", up), ("vars", vars)]))
+    }
+
+    pub fn registered_query(&mut self, name: &str, arguments: &[Value], is_dynamic: bool) -> Result<String> {
+        let mut cases = vec![];
+        for number in 0..self.query_sites.len() {
+            let QuerySite { name: known, is_dynamic: takes_each, environment, captures, creator } = &self.query_sites[number];
+            if *takes_each != is_dynamic || known.as_ref().is_some_and(|known| known != name) {
+                continue;
+            }
+            let (function, captures, creator) = (environment.function.clone(), captures.clone(), creator.clone());
+            let delivery = Registered { kind: "query", name, arguments, is_dynamic };
+            let environment = self.registered_environment(&function, &delivery, creator.as_ref(), &function.at)?;
+            let values = self.registered_values(&function, &delivery)?;
+            let link = if creator.is_some() { Link::Condition } else { Link::None };
+            let frame = Frame::new(environment, creator.as_ref().map_or(0, |creator| creator.routine), link, creator);
+            let held = captures.iter().map(|name| (name.clone(), format!("closure.vars.{}", tla::identifier(name))));
+            self.bind_values(&frame, &held.collect::<Vec<_>>());
+            frame.bindings.borrow_mut().extend(function.parameters.iter().map(|parameter| parameter.name.clone()).zip(values));
+            cases.push(format!("closure.site = {} -> {}", number + 1, self.query_value(name, frame)?));
+        }
+
+        Ok(if cases.is_empty() { NULL.into() } else { format!("CASE {}", cases.join(" [] ")) })
+    }
+
+    fn input_part(&mut self, owner: &Expr, name: &str, arguments: &[Argument], input: &Type, kind: &Type, frame: &Rc<Frame>) -> Result<String> {
+        let at = &owner.at;
+        self.expression(owner, frame)?;
+        let Some(values) = &input.values else {
+            self.types.learn_unknown_input();
+            self.assume_unknown(&format!("the result of {name}()"), at);
+            return self.opaque(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame);
+        };
+        if name == "count" {
+            return Ok(values.len().to_string());
+        }
+        if name == "isEmpty" {
+            return Ok(tla::boolean(values.is_empty()).into());
+        }
+        let declared = if name == "getValues" { Kind::Mixed.into() } else { self.types.payload_type(arguments, &frame.environment)? };
+        let decodes = |value: &Value| match declared.kind {
+            Kind::Mixed => !has_object(value),
+            Kind::Null => true,
+            Kind::Array => value.is_array() || value.is_object(),
+            Kind::Int => value.is_i64(),
+            Kind::String => value.is_string(),
+            Kind::Bool => value.is_boolean() && declared.class.is_none(),
+            _ => false,
+        };
+        let check = |value: &Value| if decodes(value) { Ok(()) } else { unsupported(at, format_args!("{name}() of the value {value} with this type")) };
+        if name == "getValues" {
+            values.iter().try_for_each(check)?;
+            return Ok(tla::literal(&Value::Array(values.to_vec())));
+        }
+        let Some(index) = argument(arguments, 0, "index") else { return unsupported(at, "getValue() without an index") };
+        if let Ok(position) = self.project.evaluate(index, &frame.environment.scope) {
+            let Some(position) = position.as_u64() else { return unsupported(at, "getValue() with this index") };
+            return match values.get(position as usize) {
+                Some(_) if declared.kind == Kind::Null => Ok(NULL.into()),
+                Some(value) if declared.kind == Kind::Object && !self.pure => {
+                    let place = self.slot(frame, "object");
+                    self.source = "\"arguments\", \"signals\" or \"updates\"";
+                    self.hydrate(declared.class.as_deref().unwrap_or_default(), value, "value of getValue()", &place, at, frame)
+                }
+                Some(value) => check(value).map(|()| tla::literal(value)),
+                None if position == 0 && declared.is(&[Kind::Mixed, Kind::Null]) => Ok(NULL.into()),
+                None => self.raise("OutOfBoundsException", tla::string(&format!("Index {position} is out of bounds.")), frame, at),
+            };
+        }
+        if self.types.of(index, &frame.environment)?.kind != Kind::Int || kind.is_opaque() {
+            return unsupported(at, "getValue() with an index that the model does not know");
+        }
+        values.iter().try_for_each(check)?;
+        let index = self.expression(index, frame)?;
+        let list = tla::literal(&Value::Array(values.to_vec()));
+        if self.pure {
+            return unsupported(at, "getValue() with a variable index in a condition");
+        }
+        let place = self.slot(frame, "index");
+        self.store(&place, &index, at)?;
+        let (failed, read) = (self.next(frame, at), self.next(frame, at));
+        self.branch(&format!("{} \\in 0..{}", self.load(&place), values.len() as i64 - 1), &read, &failed, &failed, at)?;
+        self.raise("OutOfBoundsException", OPAQUE.into(), frame, at)?;
+        self.jump(&read, &read, at)?;
+
+        Ok(format!("{list}[{} + 1].value", self.load(&place)))
     }
 
     fn method_closure(&mut self, kind: &Type, owner: String, at: &At) -> Result<String> {
@@ -3555,44 +5492,101 @@ impl<'a> Compiler<'a> {
         values.extend(binds_this.then_some(owner));
         values.extend(self.defaults(&environment.function, &environment.scope)?);
         let routine = self.routine(environment.clone(), None, false, binds_this, None)?;
-        self.remember(&environment.function, binds_this.then(|| "this".to_string()).into_iter().collect(), &routine);
+        self.remember(&environment.function, binds_this.then(|| "this".to_string()).into_iter().collect(), &routine, None);
 
         Ok(format!("{routine}({})", values.join(", ")))
     }
 
-    fn remember(&mut self, function: &Rc<Function>, captures: Vec<String>, routine: &str) {
+    fn remember(&mut self, function: &Rc<Function>, captures: Vec<String>, routine: &str, creator: Option<&Rc<Frame>>) {
         let entry = routine.trim_start_matches("New_").to_string();
         match self.literals.iter_mut().find(|literal| Rc::ptr_eq(&literal.function, function)) {
-            Some(literal) => literal.entries.push(entry),
-            None => self.literals.push(Literal { function: function.clone(), captures, entries: vec![entry] }),
+            Some(literal) => {
+                literal.entries.push(entry);
+                literal.creators.push(creator.cloned());
+            }
+            None => self.literals.push(Literal { function: function.clone(), captures, entries: vec![entry], creators: vec![creator.cloned()] }),
         }
     }
 
     fn user_method(&mut self, class: &str, name: &str, owner: String, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
-        let method = self.project.method_at(at, class, name)?;
+        self.method_call(class, &self.project.method_at(at, class, name)?, owner, arguments, frame, at)
+    }
+
+    fn method_call(&mut self, class: &str, method: &Rc<Function>, owner: String, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
         if method.is_generator() {
             let binds_this = owner != WORKFLOW_OBJECT;
             let is_split = binds_this && self.splits(arguments, frame);
             let owner = self.hold(owner, is_split, frame, at)?;
-            let Some(values) = self.arguments(&self.project.scope(class, &method)?, &method, arguments, frame, at)? else { return Ok(NULL.into()) };
+            let Some(values) = self.arguments(&self.project.scope(class, method)?, method, arguments, frame, at)? else { return Ok(NULL.into()) };
             self.writable(at)?;
-            if frame.runs(&method) {
+            if method.parameters.iter().any(|parameter| parameter.by_reference) {
+                return unsupported(at, "parameter by reference of a generator that runs later");
+            }
+            if frame.runs(method) {
                 return unsupported(at, "recursion");
             }
-            let environment = self.types.call(class, &method, arguments, &frame.environment)?;
+            let environment = self.types.call(class, method, arguments, &frame.environment)?;
             let routine = self.routine(environment, None, false, binds_this, None)?;
             let owner = self.held(&owner);
             let passed = ["0".to_string()].into_iter().chain(binds_this.then_some(owner)).chain(values.into_iter().map(|(_, value)| value));
             return Ok(format!("{routine}({})", passed.collect::<Vec<_>>().join(", ")));
         }
         if self.pure {
-            return self.pure_method(class, name, &owner, arguments, frame, at);
+            return self.pure_method(class, method, &owner, arguments, frame, at);
         }
 
-        match self.attempt(frame, &mut |compiler| compiler.pure_method(class, name, &owner, arguments, frame, at)) {
+        match self.attempt(frame, &mut |compiler| compiler.pure_method(class, method, &owner, arguments, frame, at)) {
             Some(value) => Ok(value),
-            None => self.inline_method(class, name, owner, arguments, frame, at),
+            None => self.inline_method(class, method, owner, arguments, frame, at),
         }
+    }
+
+    fn call_activity(&mut self, class: &str, name: &str, arguments: &[Argument], options: &StubOptions, frame: &Rc<Frame>, at: &At) -> Result<String> {
+        if self.project.has_no_activity(at, class, name)? {
+            self.values(arguments, frame)?;
+            let message = format!("The given stub class \"{class}\" does not contain an activity method named \"{name}\"");
+            return self.raise("BadMethodCallException", tla::string(&message), frame, at);
+        }
+        let (activity, _, local) = self.project.activity(at, class, name)?;
+        if local && !options.local {
+            return unsupported(at, format_args!("local activity {class} with options that are not LocalActivityOptions"));
+        }
+        if !local && options.local {
+            return unsupported(at, format_args!("activity {class} without #[LocalActivityInterface] with LocalActivityOptions"));
+        }
+        let Some(payload) = self.argument_payload(class, name, arguments, frame, at)? else { return Ok(NULL.into()) };
+        for argument in arguments {
+            let origin = self.origin(&argument.value, &self.types.of(&argument.value, &frame.environment)?);
+            self.record_origin(format!("{OPERATION_ORIGIN}{activity}"), origin);
+        }
+
+        let kind = self.types.activity_result(at, class, name)?;
+        self.start_activity(&activity, payload, options.clone(), &kind, frame, at)
+    }
+
+    fn call_one_of(
+        &mut self,
+        classes: &[String],
+        stub: &Place,
+        call: (&str, &[Argument]),
+        options: &StubOptions,
+        frame: &Rc<Frame>,
+        at: &At,
+    ) -> Result<String> {
+        let [class, others @ ..] = classes else { return Ok(NULL.into()) };
+        let (name, arguments) = call;
+        if others.is_empty() {
+            return self.call_activity(class, name, arguments, options, frame, at);
+        }
+        let test = format!("{} = {}", self.load(stub), tla::string(class));
+
+        self.choose(
+            &test,
+            &mut |compiler| compiler.call_activity(class, name, arguments, options, frame, at),
+            &mut |compiler| compiler.call_one_of(others, stub, call, options, frame, at),
+            frame,
+            at,
+        )
     }
 
     fn execute_activity(&mut self, arguments: &[Argument], options: StubOptions, kind: &Type, frame: &Rc<Frame>, at: &At) -> Result<String> {
@@ -3604,6 +5598,11 @@ impl<'a> Compiler<'a> {
 
     fn name_argument(&self, arguments: &[Argument], name: &str, frame: &Frame, at: &At) -> Result<String> {
         match argument(arguments, 0, name) {
+            Some(Expr { node: Node::Property { owner, name, .. }, .. })
+                if let Some(name) = api::info::type_name(self, &self.types.of(owner, &frame.environment)?, name)? =>
+            {
+                Ok(name)
+            }
             Some(value) => self.project.text(value, &frame.environment.scope),
             None => Err(Error::at(at, format!("The argument ${name} has no value"))),
         }
@@ -3632,6 +5631,9 @@ impl<'a> Compiler<'a> {
     }
 
     fn start_activity(&mut self, name: &str, payload: String, options: StubOptions, kind: &Type, frame: &Frame, at: &At) -> Result<String> {
+        if options.cancellation == Some(ACTIVITY_ABANDONS) && !options.local && !options.mixes_local {
+            return api::options::refuse_cancellation(self, "Temporal\\Activity\\ActivityOptions", ACTIVITY_ABANDONS, frame, at);
+        }
         self.record_results(name, kind, at)?;
         if options.mixes_local {
             return unsupported(at, "variable that gets local and other activity stubs");
@@ -3642,7 +5644,12 @@ impl<'a> Compiler<'a> {
         if options.mixes_attempts {
             return unsupported(at, "variable that gets activity stubs with different retry limits");
         }
+        let mut limit = String::from("<<>>");
         if options.unknown_attempts && self.types.lost_attempts() > 0 {
+            self.chooses = true;
+            let missing = Missing { give: "a constant retry limit".into(), definitions: None };
+            let choice = self.choice_place(&format!("the retry limit of {name} permits another attempt"), &missing, at);
+            limit = format!("<<[event |-> \"choice\"] @@ {choice}>>");
             self.assume(format!(
                 "The tool does not know the retry limit of the activity {name} in {}. It checks every count of lost attempts that the option lostAttempts permits.",
                 place(at)
@@ -3652,46 +5659,79 @@ impl<'a> Compiler<'a> {
         if tla::outside_the_model(&attempts.into()).is_some() {
             return Err(outside_the_range(at));
         }
-        if [Some(ACTIVITY_ABANDONS), Some(MIXED_CANCELLATION)].contains(&options.cancellation) {
+        if options.cancellation == Some(MIXED_CANCELLATION) {
             return unsupported(at, "cancellation type of an activity");
         }
         let waits = tla::boolean(options.cancellation == Some(ACTIVITY_WAITS));
 
-        let mut fields = vec![("name", tla::string(name)), ("args", payload), ("wait", waits.into()), ("attempts", attempts.to_string())];
+        let mut fields = vec![("name", tla::string(name)), ("args", payload), ("wait", waits.into()), ("attempts", attempts.to_string()), ("limit", limit)];
         match options.id {
             OperationId::Generated => {}
             OperationId::Explicit(id) => fields.push(("activityId", tla::string(&id))),
-            OperationId::Unknown => return Err(Error::refused(at, "The activity ID is not constant", &CANNOT_CHECK)),
+            OperationId::Unknown => fields.push(("activityId", self.unknown_id("activity", at))),
             OperationId::Foreign => self.foreign_ids.push(at.clone()),
         }
         self.call("activity", fields, frame, at)
     }
 
-    fn start_child(
-        &mut self,
-        name: &str,
-        mut operation: Vec<(&'static str, String)>,
-        options: StubOptions,
-        kind: &Type,
-        frame: &Frame,
-        at: &At,
-    ) -> Result<String> {
-        self.record_results(name, kind, at)?;
-        self.children.insert(name.into());
+    fn unknown_id(&mut self, operation: &str, at: &At) -> String {
+        self.replay_errors.push(Error::refused(at, format!("The {operation} ID is not constant"), &CANNOT_CHECK));
+        self.assume_unknown(&format!("the {operation} ID"), at);
+
+        OPAQUE.into()
+    }
+
+    fn reach_external(&mut self, call: &str, name: &str, operation: Vec<(&'static str, String)>, frame: &Frame, at: &At) -> Result<String> {
+        self.externals.insert(name.into());
+        if !self.types.fails(name) {
+            self.assume(format!("The tool assumes that the external workflow in {} exists and is open.", place(at)));
+        }
+
+        self.call(call, operation, frame, at)
+    }
+
+    fn external_target(&mut self, execution: &Expr, frame: &Rc<Frame>) -> Result<String> {
+        let id = match &execution.node {
+            Node::New { class, arguments } if class == EXECUTION => argument(arguments, 0, "id"),
+            _ => None,
+        };
+        if id.is_none_or(|id| self.project.text(id, &frame.environment.scope).is_err()) {
+            self.replay_errors.push(Error::refused(&execution.at, "The external workflow ID is not constant", &CANNOT_CHECK));
+        }
+        if let Some(id) = id
+            && let Type { kind: Kind::String, nullable: false, .. } = self.types.of(id, &frame.environment)?
+        {
+            return self.expression(id, frame);
+        }
+        self.assume_unknown("the external workflow ID", &execution.at);
+
+        self.opaque(&[execution], frame)
+    }
+
+    fn signal_child(&mut self, stub: String, signal: &str, payload: String, missing: String, frame: &Frame, at: &At) -> Result<String> {
+        self.throwable("BadMethodCallException")?;
+        self.externals.insert(signal.into());
+
+        self.call("signalChild", vec![("stub", stub), ("name", tla::string(signal)), ("args", payload), ("missing", missing)], frame, at)
+    }
+
+    fn start_child(&mut self, name: &str, mut operation: Vec<(&'static str, String)>, options: StubOptions, frame: &Frame, at: &At) -> Result<String> {
         let cancellation = options.cancellation.unwrap_or(CHILD_TRIES);
-        if ![CHILD_WAITS, CHILD_TRIES].contains(&cancellation) {
+        if cancellation == MIXED_CANCELLATION {
             return unsupported(at, "cancellation type of a child workflow");
         }
+        if ![CHILD_WAITS, CHILD_TRIES].contains(&cancellation) {
+            return api::options::refuse_cancellation(self, "Temporal\\Workflow\\ChildWorkflowOptions", cancellation, frame, at);
+        }
+        self.results.entry(name.into()).or_default();
+        self.children.insert(name.into());
         operation.extend([("name", tla::string(name)), ("wait", tla::boolean(cancellation == CHILD_WAITS).into())]);
         self.throwable("LogicException")?;
 
         match options.id {
             OperationId::Generated => {}
             OperationId::Explicit(id) => operation.push(("workflowId", tla::string(&id))),
-            OperationId::Unknown => {
-                return Err(Error::refused(at, "The child workflow ID is not constant", &CANNOT_CHECK));
-            }
-            OperationId::Foreign => return Err(Error::refused(at, "Unsupported child workflow stub that a foreign builder makes", &CHILD_STUB)),
+            OperationId::Unknown | OperationId::Foreign => operation.push(("workflowId", self.unknown_id("child workflow", at))),
         }
         self.call("child", operation, frame, at)
     }
@@ -3757,14 +5797,37 @@ impl<'a> Compiler<'a> {
         if let Some(cases) = self.types.enum_cases(at, class, name, &frame.environment)? {
             return self.expression(&cases, frame);
         }
+        if let (Some(found), [argument]) = (self.types.enum_lookup(class, name, &frame.environment)?, arguments) {
+            return self.enum_case(&found, &argument.value, name.eq_ignore_ascii_case("tryFrom"), frame, at);
+        }
+        if (class, name) == ("DateInterval", "createFromDateString") {
+            self.assume_unknown(&format!("the result of {name}()"), at);
+            return self.opaque(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame);
+        }
+        if class == PRELUDE {
+            let outer = self.library_call.clone();
+            self.library_call.get_or_insert_with(|| at.clone());
+            let value = self.library(name, arguments, frame, at).map_err(|error| error.outside(PRELUDE_FILE, at));
+            self.library_call = outer;
+            return value;
+        }
+        if is_replaying(&expression.node) {
+            self.assume_first_run(expression);
+        }
         match class {
+            PROMISE if name == "map" => api::promises::map(self, arguments, frame, at),
+            PROMISE if name == "reduce" => api::promises::reduce(self, arguments, frame, at),
             PROMISE => self.combinator(name, arguments, frame, at),
             WORKFLOW => self.workflow_method(name, arguments, kind, frame, at),
+            _ if self.is_foreign(class, frame)? && (is_php_data(class) && kind.is_untyped() || self.project.has_no_source(class)?) => {
+                self.foreign_call(&format!("{}::{name}", short_name(class)), class, arguments, frame, at)
+            }
             _ if self.is_foreign(class, frame)? && !self.project.is_own(class) => {
                 if self.types.is_unknown(kind)? {
                     return Err(self.unknown_call(at, expression, frame)?);
                 }
-                self.opaque(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame)
+                self.assume_library_call(name, arguments, frame, at)?;
+                self.passed_to_unknown_code(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame)
             }
             _ if kind.is_opaque() && self.is_foreign(class, frame)? => {
                 self.user_method(class, name, NULL.into(), arguments, frame, at)?;
@@ -3773,23 +5836,84 @@ impl<'a> Compiler<'a> {
             _ if self.is_foreign(class, frame)? => self.user_method(class, name, NULL.into(), arguments, frame, at),
             _ => {
                 let owner = self.read("this", frame, at)?;
-                let class = match class {
-                    "parent" => self.project.parent(&frame.environment.scope)?,
-                    "self" => frame.environment.scope.clone(),
-                    "static" => frame.environment.class.clone(),
-                    named => named.to_string(),
-                };
-                self.user_method(&class, name, owner, arguments, frame, at)
+                let method = self.project.method_at(at, &self.types.static_class(class, &frame.environment)?, name)?;
+                let class = self.types.late_class(class, &method, &frame.environment)?;
+                self.method_call(&class, &method, owner, arguments, frame, at)
             }
         }
     }
 
-    fn is_foreign(&self, class: &str, frame: &Frame) -> Result<bool> {
-        Ok(!["self", "parent", "static"].contains(&class) && !self.project.is_a(&frame.environment.class, class)?)
+    fn foreign_call(&mut self, call: &str, class: &str, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
+        let (source, action) = match is_php_data(class) {
+            true => ("is a class of PHP that the model does not contain", Action::Run),
+            false => ("has no source in the project", INSTALL),
+        };
+        for argument in arguments {
+            let passed = self.types.of(&argument.value, &frame.environment)?;
+            if !self.types.is_foreign_data(&passed)? {
+                let reason = format!("Unsupported argument of {call}() that is not data: the class {class} {source}");
+                return Err(Error::refused(&argument.value.at, reason, &action));
+            }
+        }
+        let place = place(self.shown(at));
+        self.assume_no_error(
+            format!(
+                "The class {class} of the call {call}() in {place} {source}. The model takes the result of the call as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error."
+            ),
+            format!("the call of {call}() in {place} raises no PHP error"),
+        );
+
+        self.passed_to_unknown_code(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame)
     }
 
-    fn opaque(&mut self, expressions: &[&Expr], frame: &Rc<Frame>) -> Result<String> {
+    fn enum_case(&mut self, found: &Class, value: &Expr, gives_null: bool, frame: &Rc<Frame>, at: &At) -> Result<String> {
+        let given = self.types.of(value, &frame.environment)?;
+        let mut text = self.expression(value, frame)?;
+        if given.is_opaque() {
+            if !gives_null {
+                let call = format!("{}::from()", short_name(&found.name));
+                self.assume_safe(&format!("the argument of {call}"), "a case has this value", &call, at);
+            }
+            return Ok(OPAQUE.into());
+        }
+        let mut cases = vec![];
+        for constant in found.constants.iter().filter(|constant| constant.is_case) {
+            let case = Expr { at: at.clone(), node: Node::ClassConstant { class: found.name.clone(), name: constant.name.clone() } };
+            let Some(backing) = &constant.value else { continue };
+            let backing = self.project.evaluate(backing, &found.name)?;
+            if given.nullable || crate::types::of_value(&backing).kind != given.kind {
+                return unsupported(&value.at, "argument of from() or tryFrom() that does not have the type of the enum values");
+            }
+            cases.push((tla::literal(&backing), self.expression(&case, frame)?));
+        }
+        if !gives_null {
+            if self.pure {
+                return unsupported(at, "from() of an enum in a condition");
+            }
+            let place = self.slot(frame, "value");
+            self.store(&place, &text, at)?;
+            text = self.load(&place);
+            let known: Vec<String> = cases.iter().map(|(backing, _)| backing.clone()).collect();
+            let (passed, failed) = (self.next(frame, at), self.next(frame, at));
+            self.branch(&format!("{text} \\in {{{}}}", known.join(", ")), &passed, &failed, &failed, at)?;
+            self.raise("ValueError", OPAQUE.into(), frame, at)?;
+            self.types.learn_message("ValueError");
+            self.jump(&passed, &passed, at)?;
+            text = self.load(&place);
+        }
+
+        Ok(cases.iter().rfold(NULL.to_string(), |rest, (backing, case)| format!("(IF {text} = {backing} THEN {case} ELSE {rest})")))
+    }
+
+    fn is_foreign(&self, class: &str, frame: &Frame) -> Result<bool> {
+        Ok(!is_relative(class) && !self.project.is_a(&frame.environment.class, class)?)
+    }
+
+    pub(crate) fn opaque(&mut self, expressions: &[&Expr], frame: &Rc<Frame>) -> Result<String> {
         self.operands(expressions, frame)?;
+        for expression in expressions {
+            self.leaks |= self.types.of(expression, &frame.environment)?.may_hold_known_object();
+        }
 
         Ok(OPAQUE.into())
     }
@@ -3805,6 +5929,66 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    fn foreign_child(&mut self, expression: &Expr, kind: &Type, frame: &Rc<Frame>) -> Result<String> {
+        let value = match &expression.node {
+            Node::Method { owner, name, arguments } => self.method(owner, name, arguments, expression, kind, frame)?,
+            Node::StaticMethod { class, name, arguments } => self.static_method(class, name, arguments, expression, kind, frame)?,
+            _ => OPAQUE.into(),
+        };
+        if value == OPAQUE {
+            return self.call("childStub", vec![], frame, &expression.at);
+        }
+
+        Ok(value)
+    }
+
+    pub(crate) fn captured_names(&self, function: &Rc<Function>, frame: &Rc<Frame>) -> Result<Vec<String>> {
+        match self.literals.iter().find(|literal| Rc::ptr_eq(&literal.function, function)) {
+            Some(literal) => Ok(literal.captures.clone()),
+            None => self.captures(function, Some(frame)),
+        }
+    }
+
+    pub(crate) fn check_callback(&mut self, parameter: &Parameter, given: &Type, frame: &Rc<Frame>) -> Result<()> {
+        let Some(hint) = &parameter.hint else { return Ok(()) };
+        let fits = self.fits(hint, given, &frame.environment.scope)?
+            || self.assumes_fit(given, hint, &format!("the argument ${} of a promise callback", parameter.name), &parameter.at)?;
+        if given.kind == Kind::Object || !fits {
+            return unsupported(&parameter.at, format_args!("argument that can fail the type of the parameter ${}", parameter.name));
+        }
+
+        Ok(())
+    }
+
+    pub(crate) fn listed_item(&self, name: &str, list: &Type, at: &At) -> Result<(Type, bool)> {
+        let element = list.element.as_ref().map_or_else(|| Kind::Promise.into(), |element| (**element).clone());
+        let is_mixed = element.kind == Kind::Ambiguous && element.element.is_some();
+        let has_values = element.nullable || !is_mixed && !element.is(&[Kind::Promise, Kind::Scope]);
+        if list.kind != Kind::Array || list.nullable || has_values && !self.types.gives_promises_or_values(list)? {
+            return unsupported(at, format_args!("argument of Promise::{name}()"));
+        }
+
+        Ok((element, has_values))
+    }
+
+    pub(crate) fn promise_list(&mut self, name: &str, kind: &Type, value: &str, frame: &Rc<Frame>, at: &At) -> Result<(Type, String, String)> {
+        let (element, has_values) = self.listed_item(name, kind, at)?;
+        if has_values {
+            let list = self.slot(frame, "list");
+            self.store(&list, value, at)?;
+            let promises = self.call("promised", vec![("values", format!("Values({})", self.load(&list)))], frame, at)?;
+            return Ok((element, format!("{promises}.promise"), self.load(&list)));
+        }
+        let index = self.fresh("i");
+        let promise = self.promise(format!("{value}[{index}].value"), &element);
+
+        Ok((element, format!("[{index} \\in 1..Len({value}) |-> {promise}]"), value.into()))
+    }
+
+    pub(crate) fn add_field(&mut self, name: &'static str, initial: &'static str) {
+        self.extras.insert(name, initial);
+    }
+
     fn combinator(&mut self, name: &str, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
         let Some(argument) = arguments.first().map(|argument| &argument.value) else {
             return unsupported(at, "call without arguments");
@@ -3813,27 +5997,29 @@ impl<'a> Compiler<'a> {
         let values = self.values(arguments, frame)?;
         let value = &values[0];
         if name == "reject" {
-            if kind.kind != Kind::Throwable || kind.nullable {
+            if kind.kind == Kind::Throwable && !kind.nullable {
+                return self.call("rejected", vec![("value", value.clone())], frame, at);
+            }
+            if kind.is_opaque() || !self.types.is_value(&kind)? {
                 return unsupported(at, "non-throwable reason in Promise::reject()");
             }
-            return self.call("rejected", vec![("value", value.clone())], frame, at);
+            let class = self.throwable(REJECTED_VALUE)?;
+            let error = format!("([value |-> {value}] @@ Throwable({class}, \"\", Null))");
+            return self.call("rejected", vec![("value", error)], frame, at);
         }
         if name == "resolve" {
-            if kind.is_opaque() {
+            if self.types.is_unknown(&kind)? {
                 return unsupported(at, "value that the model does not know in Promise::resolve()");
             }
-            if kind.is(&[Kind::Promise, Kind::Scope]) {
-                return unsupported(at, "promise in Promise::resolve()");
+            if kind.is(&[Kind::Promise, Kind::Scope]) && !kind.nullable {
+                return Ok(value.clone());
+            }
+            if !self.types.is_value(&kind)? {
+                return unsupported(at, format_args!("argument of Promise::{name}()"));
             }
             return self.call("resolved", vec![("value", value.clone())], frame, at);
         }
-        let element = kind.element.as_ref().map_or_else(|| Kind::Promise.into(), |element| (**element).clone());
-        if kind.kind != Kind::Array || element.nullable || !element.is(&[Kind::Promise, Kind::Scope]) {
-            return unsupported(at, format_args!("argument of Promise::{name}()"));
-        }
-        let index = self.fresh("i");
-        let promise = self.promise(format!("{value}[{index}].value"), &element);
-        let promises = format!("[{index} \\in 1..Len({value}) |-> {promise}]");
+        let (element, promises, value) = self.promise_list(name, &kind, value, frame, at)?;
         let mut operation = vec![("promises", promises)];
         if name == "some" {
             let Some(count) = arguments.get(1) else { return unsupported(at, "missing count in Promise::some()") };
@@ -3863,10 +6049,12 @@ impl<'a> Compiler<'a> {
         }
         match (name, first) {
             ("now", _) => Ok(format!("[time |-> {s}.time, frame |-> Len({s}.commands)]", s = self.state())),
-            ("newChildWorkflowStub" | "newUntypedChildWorkflowStub", _) => {
-                let fields = tla::record(&[("id", "0".into()), ("started", "0".into()), ("result", "0".into())]);
-                self.call("new", vec![("fields", fields)], frame, at)
-            }
+            ("newChildWorkflowStub" | "newUntypedChildWorkflowStub", _) => self.call("childStub", vec![], frame, at),
+            ("newUntypedExternalWorkflowStub", Some(execution)) => self.external_target(execution, frame),
+            ("newExternalWorkflowStub", Some(_)) => match argument(arguments, 1, "execution") {
+                Some(execution) => self.external_target(execution, frame),
+                None => unsupported(at, "external workflow stub without an execution"),
+            },
             ("executeActivity", _) => {
                 let options = self.types.stub_options(argument(arguments, 2, "options"), &frame.environment)?;
                 self.execute_activity(arguments, options, kind, frame, at)
@@ -3879,7 +6067,8 @@ impl<'a> Compiler<'a> {
                 let options = self.types.stub_options(argument(arguments, 2, "options"), &frame.environment)?;
                 let name = self.name_argument(arguments, "type", frame, at)?;
                 let payload = self.array_payload(argument(arguments, 1, "args"), frame)?;
-                self.start_child(&name, vec![("args", payload), ("stub", "0".into())], options, kind, frame, at)
+                self.record_results(&name, kind, at)?;
+                self.start_child(&name, vec![("args", payload), ("stub", "0".into()), ("result", "TRUE".into())], options, frame, at)
             }
             ("continueAsNew", _) => {
                 let name = self.name_argument(arguments, "type", frame, at)?;
@@ -3940,27 +6129,27 @@ impl<'a> Compiler<'a> {
                 self.scopes = true;
                 self.call("async", vec![("closure", closure), ("detached", detached)], frame, at)
             }
-            ("runLocked", _) => self.inline_method(WORKFLOW, name, WORKFLOW_OBJECT.into(), arguments, frame, at),
-            ("upsertSearchAttributes" | "upsertTypedSearchAttributes" | "upsertMemo", _) => {
-                self.operands(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame)?;
-                let sends = match (name, first.map(|value| &value.node)) {
-                    ("upsertTypedSearchAttributes", first) => first.is_some(),
-                    (_, Some(Node::Array(items))) => items.iter().flatten().next().is_some(),
-                    _ => return unsupported(at, format_args!("array of Workflow::{name}() that is not a literal")),
-                };
-                if !sends {
-                    return Ok(NULL.into());
-                }
-                let command = match name {
-                    "upsertSearchAttributes" => "UpsertWorkflowSearchAttributes",
-                    "upsertTypedSearchAttributes" => "UpsertWorkflowTypedSearchAttributes",
-                    _ => "UpsertMemo",
-                };
-                self.locate(command, "", at);
-                self.call("upsert", vec![("command", tla::string(command))], frame, at)
-            }
+            ("runLocked", _) => self.inline_method(WORKFLOW, &self.project.method_at(at, WORKFLOW, name)?, WORKFLOW_OBJECT.into(), arguments, frame, at),
+            ("upsertSearchAttributes", _) => api::info::upsert_search_attributes(self, arguments, frame, at),
+            ("upsertTypedSearchAttributes", _) => api::info::upsert_typed_search_attributes(self, arguments, frame, at),
+            ("upsertMemo", _) => api::info::upsert_memo(self, arguments, frame, at),
             ("allHandlersFinished", _) => Ok(format!("HandlersFinished({})", self.state())),
             ("isReplaying", _) => Ok(format!("{}.replay", self.state())),
+            ("getInstance", _) => Ok(WORKFLOW_OBJECT.into()),
+            ("registerSignal", _) => api::register_signal::translate(self, arguments, frame, at),
+            ("registerQuery", _) => api::register_query::translate(self, arguments, frame, at),
+            ("registerUpdate", _) => api::register_update::translate(self, arguments, frame, at),
+            ("registerDynamicSignal", _) => api::register_dynamic_signal::translate(self, arguments, frame, at),
+            ("registerDynamicQuery", _) => api::register_dynamic_query::translate(self, arguments, frame, at),
+            ("registerDynamicUpdate", _) => api::register_dynamic_update::translate(self, arguments, frame, at),
+            ("setCurrentDetails", _) => api::details::set(self, arguments, frame, at),
+            ("getCurrentDetails", _) => Ok(api::details::get(self)),
+            ("getInput", _) => api::get_input::translate(self, arguments, frame, at),
+            ("getUpdateContext", _) => api::get_update_context::translate(self, arguments, frame, at),
+            (name, _) if CONTEXT_VALUES.contains(&name) => {
+                self.assume_unknown(&format!("the result of Workflow::{name}()"), at);
+                Ok(OPAQUE.into())
+            }
             _ => self.opaque(&arguments.iter().map(|argument| &argument.value).filter(|value| !is_options(value)).collect::<Vec<_>>(), frame),
         }
     }
@@ -3968,7 +6157,7 @@ impl<'a> Compiler<'a> {
     fn interval(&mut self, expression: &Expr, frame: &Rc<Frame>) -> Result<Vec<(&'static str, String)>> {
         let kind = self.types.of(expression, &frame.environment)?;
         let constant = match &expression.node {
-            Node::StaticProperty { class, name } => match self.types.static_property(&expression.at, class, name, &frame.environment)? {
+            Node::StaticProperty { class, name } if !kind.is_opaque() => match self.types.static_property(&expression.at, class, name, &frame.environment)? {
                 Value::String(text) => constant_interval(&Expr { at: expression.at.clone(), node: Node::String(text) }),
                 _ => None,
             },
@@ -3979,7 +6168,11 @@ impl<'a> Compiler<'a> {
                 Ok(seconds) if tla::outside_the_model(&seconds.into()).is_none() => (seconds.to_string(), (total % 1000).to_string()),
                 _ => return Err(outside_the_range(&expression.at)),
             },
-            None if kind.is_opaque() => (self.opaque(&[expression], frame)?, OPAQUE.into()),
+            None if kind.is_opaque() => {
+                let assumption = "the duration is not negative and that the operation raises no PHP error";
+                self.assume_safe("the duration of the timer", assumption, "the timer", &expression.at);
+                (self.opaque(&[expression], frame)?, OPAQUE.into())
+            }
             None if kind.kind == Kind::Int => (self.expression(expression, frame)?, "0".into()),
             None => return unsupported(&expression.at, "interval"),
         };
@@ -3988,6 +6181,13 @@ impl<'a> Compiler<'a> {
     }
 
     fn closures(&mut self, arguments: &[Argument], frame: &Rc<Frame>) -> Result<String> {
+        let mut last = 0;
+        for (position, argument) in arguments.iter().enumerate() {
+            if !matches!(argument.value.node, Node::Closure(_)) && self.breaks(&argument.value, frame) {
+                last = position;
+            }
+        }
+        let mut saved = vec![];
         let mut closures = vec![];
         for (position, argument) in arguments.iter().enumerate() {
             if position == 0
@@ -3996,32 +6196,41 @@ impl<'a> Compiler<'a> {
                 self.check_condition_reads(function, frame, &argument.value.at)?;
                 self.checked_conditions.push(Rc::as_ptr(function));
             }
-            if let Node::Closure(function) = &argument.value.node {
-                self.check_known_condition(function, frame)?;
+            let closure = self.await_condition(&argument.value, frame)?;
+            if position < last {
+                let place = self.slot(frame, "condition");
+                self.store(&place, &closure, &argument.value.at)?;
+                saved.push((position, place));
             }
-            closures.push(self.pure_closure(&argument.value, frame, false)?);
+            closures.push(closure);
+        }
+        for (position, place) in saved {
+            closures[position] = self.load(&place);
         }
 
         Ok(tla::sequence(closures))
     }
 
-    fn check_known_condition(&self, function: &Rc<Function>, frame: &Rc<Frame>) -> Result<()> {
-        let environment = frame.environment.child(function);
-        let mut returned = vec![];
-        for statement in &function.body {
-            statement.walk(&mut |statement| {
-                if let StatementKind::Return(Some(value)) = &statement.kind {
-                    returned.push(value);
-                }
-            });
+    pub(crate) fn await_condition(&mut self, value: &Expr, frame: &Rc<Frame>) -> Result<String> {
+        let kind = self.types.of(value, &frame.environment)?;
+        if kind.is(&[Kind::Promise, Kind::Scope]) && !kind.nullable {
+            let promise = self.expression(value, frame)?;
+            return Ok(format!("[promise |-> {}]", self.promise(promise, &kind)));
         }
-        for value in returned {
-            if self.types.of(value, &environment)?.kind == Kind::Opaque {
-                return Err(self.unknown_condition(value, &environment)?);
-            }
-        }
+        let Some(class) = kind.class.as_ref().filter(|_| is_mutex(&kind) && kind.kind == Kind::Object && !kind.nullable) else {
+            return self.pure_closure(value, frame, false);
+        };
+        let mutex = self.expression(value, frame)?;
+        let is_locked = self.project.method_at(&value.at, class, "isLocked")?;
+        let name = unique(&format!("{}_condition", self.label(&frame.environment, &value.at)), |name| self.conditions.contains_key(name));
+        let block = self.block.take();
+        self.pure = true;
+        let locked = self.pure_method(class, &is_locked, "closure.vars.mutex", &[], frame, &value.at);
+        self.pure = false;
+        self.block = block;
+        self.conditions.insert(name.clone(), format!("~{}", locked?));
 
-        Ok(())
+        Ok(tla::record(&[("pc", tla::string(&name)), ("up", "c".into()), ("vars", tla::fields(&[("mutex", mutex)]))]))
     }
 
     fn unknown_condition(&self, expression: &Expr, environment: &Rc<Environment>) -> Result<Error> {
@@ -4031,13 +6240,45 @@ impl<'a> Compiler<'a> {
         })
     }
 
+    pub(crate) fn promise_callback(
+        &mut self,
+        callback: &Expr,
+        function: &Rc<Function>,
+        element: &Type,
+        rejected: bool,
+        frame: &Rc<Frame>,
+    ) -> Result<(String, bool)> {
+        self.writable(&callback.at)?;
+        if let Some(parameter) = function.parameters.first().filter(|_| !rejected) {
+            self.types.learn_parameter(function, parameter, element.clone())?;
+        }
+        let assumed = self.assumed();
+        if matches!(callback.node, Node::Closure(_))
+            && !self.types.returned(&frame.environment.child(function))?.is(&[Kind::Scope, Kind::Promise])
+            && let Ok(test) = self.pure_closure(callback, frame, true)
+        {
+            return Ok((test, false));
+        }
+        self.forget_assumed(assumed);
+        if let Some(parameter) = function.parameters.first().filter(|_| !rejected) {
+            self.check_callback(parameter, element, frame)?;
+        }
+        let routine = match callback.node {
+            Node::Closure(_) => self.closure(function, frame, &callback.at)?,
+            _ => self.expression(callback, frame)?,
+        };
+        let captured = self.captured_names(function, frame)?;
+        let into = function.parameters.first().map_or_else(String::new, |parameter| into(parameter, &captured));
+
+        Ok((format!("([into |-> {}] @@ {routine})", tla::string(&into)), true))
+    }
+
     fn pure_closure(&mut self, expression: &Expr, frame: &Rc<Frame>, callback: bool) -> Result<String> {
         let at = &expression.at;
         let Node::Closure(function) = &expression.node else {
             return Err(Error::at(at, "The condition must be a closure literal"));
         };
         self.writable(at)?;
-        self.declare_references(function, frame);
         let environment = frame.environment.child(function);
         let label = format!("{}_condition", self.label(&environment, at));
         let name = unique(&label, |name| self.conditions.contains_key(name));
@@ -4045,8 +6286,7 @@ impl<'a> Compiler<'a> {
         let condition = Frame::new(environment, frame.routine, Link::Condition, Some(frame.clone()));
         let mut captured = vec![];
         for variable in self.captures(function, Some(frame))? {
-            let value = self.read(&variable, frame, at)?;
-            condition.bindings.borrow_mut().insert(variable.clone(), format!("closure.vars.{}", tla::identifier(&variable)));
+            let value = self.captured(&variable, function, frame, at)?;
             captured.push((variable, value));
         }
 
@@ -4056,13 +6296,34 @@ impl<'a> Compiler<'a> {
             condition.bindings.borrow_mut().insert(parameter.name.clone(), argument.into());
         }
         let block = self.block.take();
+        let given: Vec<_> = captured.iter().map(|(name, _)| (name.clone(), format!("closure.vars.{}", tla::identifier(name)))).collect();
+        self.bind_values(&condition, &given);
         self.pure = true;
+        let outer = (self.guesses.replace(vec![]), std::mem::replace(&mut self.decides, !callback));
+        let unproven = self.unproven.len();
+        let calls = self.calls.len();
+        let outer_condition = self.types.in_condition.replace(!callback);
         let test = self.pure_body(&function.body, &[], &Rc::new(condition));
+        let guesses = std::mem::replace(&mut self.guesses, outer.0).unwrap_or_default();
+        self.decides = outer.1;
+        self.types.in_condition.set(outer_condition);
         self.pure = false;
         self.block = block;
-        self.conditions.insert(name.clone(), test?);
+        for (place, _) in &mut self.unproven[unproven..] {
+            place.clone_from(&self.block);
+        }
+        self.conditions.insert(name.clone(), agreed("Decided", test?, guesses.len(), "closure.given"));
+        let mut closure = vec![("pc", tla::string(&name)), ("up", "c".into()), ("vars", tla::fields(&captured))];
+        if !guesses.is_empty() {
+            self.chooses = true;
+            closure.push(("guesses", tla::sequence(guesses.into_iter().map(|guess| guess.text))));
+            closure.push(("first", tla::boolean(false).into()));
+        }
+        if self.calls.len() > calls {
+            closure.push(("forgets", FORGOTTEN_BY_CONDITIONS.into()));
+        }
 
-        Ok(tla::record(&[("pc", tla::string(&name)), ("up", "c".into()), ("vars", tla::fields(&captured))]))
+        Ok(tla::record(&closure))
     }
 
     fn side_effect(&mut self, callback: &Expr, frame: &Rc<Frame>) -> Result<String> {
@@ -4094,7 +6355,7 @@ impl<'a> Compiler<'a> {
                 Node::Assign(target, _) | Node::Compound(_, target, _) | Node::Increment { target, .. } => !is_local(target),
                 Node::Function { arguments, .. } if is_write(&part.node) => !arguments.first().is_some_and(|argument| is_local(&argument.value)),
                 Node::Method { owner, .. } => self.types.of(owner, &closure.clone())?.kind == Kind::Object && self.changes(part, &called),
-                Node::StaticMethod { class, .. } => ["self", "static", "parent"].contains(&class.as_str()) && self.changes(part, &called),
+                Node::StaticMethod { class, .. } => is_relative(class) && self.changes(part, &called),
                 Node::Invoke { .. } | Node::Yield(_) | Node::YieldFrom(_) => self.changes(part, &called),
                 _ => false,
             };
@@ -4114,7 +6375,7 @@ impl<'a> Compiler<'a> {
         let function = environment.function.clone();
         for (parameter, given) in function.parameters.iter().zip(bind(&function.parameters, arguments).unwrap_or_default()) {
             if let Some(value) = given.map(|index| &arguments[index].value) {
-                check_type(&self.types.declared(parameter.hint.as_ref())?, &self.types.of(value, &frame.environment)?, &value.at)?;
+                check_type(&self.types.declared(parameter.hint.as_ref())?, &self.types.given(value, &frame.environment)?, &value.at)?;
             }
         }
         let is_new = matches!(callee.node, Node::Closure(_));
@@ -4122,14 +6383,14 @@ impl<'a> Compiler<'a> {
         let is_split = self.splits(arguments, frame);
         let mut captured = vec![];
         for name in self.captures(&function, Some(frame))?.into_iter().filter(|name| name != "this") {
-            let value = if is_new { self.read(&name, frame, at)? } else { format!("{closure}.vars.{}", tla::identifier(&name)) };
+            let value = if is_new { self.captured(&name, &function, frame, at)? } else { format!("{closure}.vars.{}", tla::identifier(&name)) };
             captured.push((name, self.hold(value, is_split, frame, at)?));
         }
         let Some(mut values) = self.arguments(&environment.scope, &function, arguments, frame, at)? else { return Ok(NULL.into()) };
         values.extend(captured.iter().map(|(name, value)| (name.clone(), self.held(value))));
         let pure = self.attempt(frame, &mut |compiler| {
             let called = Frame::new(environment.clone(), frame.routine, Link::Inline, Some(frame.clone()));
-            called.bindings.borrow_mut().extend(values.iter().cloned());
+            compiler.bind_values(&called, &values);
             compiler.pure_body(&function.body, &[], &Rc::new(called))
         });
 
@@ -4213,16 +6474,13 @@ impl<'a> Compiler<'a> {
 
     fn call_literal(&mut self, environment: &Rc<Environment>, closure: &Field, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
         let function = environment.function.clone();
-        if function.uses.iter().any(|item| item.by_reference) {
-            return unsupported(&function.at, "call of a closure with a by-reference capture from another function");
-        }
         let Some(literal) = self.literals.iter().find(|literal| Rc::ptr_eq(&literal.function, &function)) else {
             return unsupported(&function.at, "call of a closure before the code that creates it");
         };
         let captures = literal.captures.clone();
         for (parameter, given) in function.parameters.iter().zip(bind(&function.parameters, arguments).unwrap_or_default()) {
             if let Some(value) = given.map(|index| &arguments[index].value) {
-                check_type(&self.types.declared(parameter.hint.as_ref())?, &self.types.of(value, &frame.environment)?, &value.at)?;
+                check_type(&self.types.declared(parameter.hint.as_ref())?, &self.types.given(value, &frame.environment)?, &value.at)?;
             }
         }
         let Some(mut values) = self.arguments(&environment.scope, &function, arguments, frame, at)? else { return Ok(NULL.into()) };
@@ -4235,7 +6493,7 @@ impl<'a> Compiler<'a> {
         }
         let pure = self.attempt(frame, &mut |compiler| {
             let called = Frame::new(environment.clone(), frame.routine, Link::Inline, Some(frame.clone()));
-            called.bindings.borrow_mut().extend(values.iter().cloned());
+            compiler.bind_values(&called, &values);
             compiler.pure_body(&function.body, &[], &Rc::new(called))
         });
 
@@ -4243,6 +6501,19 @@ impl<'a> Compiler<'a> {
             Some(value) => Ok(value),
             None => self.inline(environment.clone(), &values, None, frame, at, Link::Inline),
         }
+    }
+
+    fn accepts_unknown(&mut self, passed: &Type, name: &str, at: &At) -> Result<bool> {
+        let is_data = passed.kind == Kind::Opaque && !self.types.is_unknown(passed)?;
+        if is_data {
+            self.assume_accepted(name, at);
+        }
+
+        Ok(is_data)
+    }
+
+    fn assume_accepted(&mut self, name: &str, at: &At) {
+        self.assume_safe(&format!("the value of the argument of {name}()"), &format!("{name}() accepts the value"), &format!("the call of {name}()"), at);
     }
 
     fn takes_unknown_text(&mut self, operand: &Expr, frame: &Rc<Frame>) -> Result<bool> {
@@ -4266,13 +6537,53 @@ impl<'a> Compiler<'a> {
         let Some(name) = hint_name(hint).filter(|_| passed.kind == Kind::Opaque && accepts_null && !contradicts(passed, hint)) else {
             return Ok(false);
         };
-        self.assume(format!("The tool does not know the value of {value} in {}. It assumes that the value fits the type {name}.", place(at)));
+        let and_call = if value.contains(PRELUDE) { " and that the call raises no PHP error" } else { "" };
+        let place = place(self.shown(at));
+        self.assume_no_error(
+            format!("The tool does not know the value of {value} in {place}. It assumes that the value fits the type {name}{and_call}."),
+            format!("the value of {value} in {place} fits the type {name}{and_call}"),
+        );
 
         Ok(true)
     }
 
-    fn assume_unknown(&mut self, value: &str, at: &At) {
+    pub fn assume_unknown(&mut self, value: &str, at: &At) {
         self.assume(format!("The tool does not know {value} in {}. It takes the result as a value that the model does not know.", place(at)));
+    }
+
+    fn assume_numbers(&mut self, symbol: &str, operands: &[&Expr], frame: &Rc<Frame>, at: &At) -> Result<()> {
+        if !self.has_unknown(operands.iter().copied(), frame)? {
+            return Ok(());
+        }
+        for operand in operands {
+            if !self.types.of(operand, &frame.environment)?.is_number() {
+                let operator = format!("the operator {symbol}");
+                self.assume_safe(&format!("the operands of {operator}"), "the operation raises no PHP error", &operator, at);
+            }
+        }
+
+        Ok(())
+    }
+
+    fn assume_library_call(&mut self, name: &str, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<()> {
+        if self.has_unknown(arguments.iter().map(|argument| &argument.value), frame)? {
+            self.assume_call(&format!("the operands of the call {name}()"), name, at);
+        }
+
+        Ok(())
+    }
+
+    fn assume_first_run(&mut self, call: &Expr) {
+        if self.log_guards.contains(&std::ptr::from_ref(call)) {
+            return;
+        }
+        let at = &call.at;
+        self.assume(format!(
+            "The model takes Workflow::isReplaying() in {} as false. The check does not see a replay. A branch on this value can break a replay.",
+            place(at)
+        ));
+        let reason = "Unsupported Workflow::isReplaying() that is not only for the logger, in a comparison with a replay";
+        self.replay_errors.push(Error::refused(at, reason, &CANNOT_CHECK));
     }
 
     fn assume(&mut self, assumption: String) {
@@ -4281,18 +6592,49 @@ impl<'a> Compiler<'a> {
         }
     }
 
+    fn assume_call(&mut self, unknown: &str, name: &str, at: &At) {
+        self.assume_safe(unknown, "the call raises no PHP error", &format!("the call of {name}()"), at);
+    }
+
+    fn assume_safe(&mut self, unknown: &str, assumption: &str, code: &str, at: &At) {
+        let place = place(self.shown(at));
+        self.assume_no_error(
+            format!("The tool does not know {unknown} in {place}. It assumes that {assumption}."),
+            format!("{code} in {place} raises no PHP error"),
+        );
+    }
+
+    fn assume_no_error(&mut self, assumption: String, claim: String) {
+        self.assume(assumption);
+        let unproven = (self.block.clone(), claim);
+        if !self.unproven.contains(&unproven) {
+            self.unproven.push(unproven);
+        }
+    }
+
     fn function(&mut self, name: &str, arguments: &[Argument], kind: &Type, frame: &Rc<Frame>, at: &At) -> Result<String> {
+        if self.types.chunks(name, arguments, &frame.environment)? {
+            return self.user_method(PRELUDE, name, NULL.into(), arguments, frame, at);
+        }
         if !is_built_in_function(name) {
-            self.assume(format!(
-                "The function {name}() in {} has no source in the project. The model takes its result as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error.",
-                place(at)
-            ));
-            return self.opaque(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame);
+            let place = place(self.shown(at));
+            self.assume_no_error(
+                format!(
+                    "The function {name}() in {place} has no source in the project. The model takes its result as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error."
+                ),
+                format!("the call of {name}() in {place} raises no PHP error"),
+            );
+            return self.passed_to_unknown_code(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame);
         }
         if !is_described_function(name) {
-            self.assume(format!("The tool does not know the function {name}() in {}. It assumes that the call raises no PHP error.", place(at)));
+            match arguments {
+                [] => self.assume_unknown(&format!("the result of {name}()"), at),
+                _ => self.assume_call(&format!("the function {name}()"), name, at),
+            }
+            self.note_call(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame)?;
         }
         if arguments.iter().any(|argument| matches!(argument.value.node, Node::Unpack(_))) {
+            self.assume_array(arguments, frame)?;
             let operands: Vec<&Expr> = arguments
                 .iter()
                 .map(|argument| match &argument.value.node {
@@ -4300,12 +6642,12 @@ impl<'a> Compiler<'a> {
                     _ => &argument.value,
                 })
                 .collect();
-            return self.opaque(&operands, frame);
+            return self.passed_to_unknown_code(&operands, frame);
         }
         if let ("count", [counted]) = (name, arguments)
             && self.types.has_unknown_count(&self.types.of(&counted.value, &frame.environment)?)?
         {
-            self.assume(format!("The tool does not know the value of the argument of count() in {}. It assumes that count() accepts the value.", place(at)));
+            self.assume_accepted(name, at);
             return self.opaque(&[&counted.value], frame);
         }
         let is_integer =
@@ -4315,8 +6657,16 @@ impl<'a> Compiler<'a> {
             "min" | "max" | "intdiv" => 2,
             _ => 0,
         };
+        let is_known = arguments.iter().map(|argument| self.types.of(&argument.value, &frame.environment)).all(|kind| kind.is_ok_and(|kind| !kind.is_opaque()));
         for argument in arguments.iter().take(integers) {
-            if !is_integer(&self.types.of(&argument.value, &frame.environment)?) {
+            let number = self.types.of(&argument.value, &frame.environment)?;
+            if matches!(name, "min" | "max") && number.is_plain() && kind.is_opaque() {
+                if is_known {
+                    self.assume_unknown(&format!("the value that {name}() gives"), at);
+                }
+                continue;
+            }
+            if !is_integer(&number) && !self.accepts_unknown(&number, name, &argument.value.at)? {
                 return unsupported(&argument.value.at, format_args!("argument of {name}() that is not an integer"));
             }
         }
@@ -4325,7 +6675,10 @@ impl<'a> Compiler<'a> {
         };
         for (_, argument) in arguments.iter().enumerate().filter(|(position, _)| is_described_function(name) && !accepts_any(*position)) {
             let value = self.types.of(&argument.value, &frame.environment)?;
-            if value.kind == Kind::Opaque && matches!(value.class.as_deref(), None | Some("mixed")) {
+            if value.kind == Kind::Opaque
+                && matches!(value.class.as_deref(), None | Some("mixed" | NUMBER))
+                && !self.accepts_unknown(&value, name, &argument.value.at)?
+            {
                 return unsupported(&argument.value.at, format_args!("argument of {name}() that the model does not know"));
             }
         }
@@ -4335,7 +6688,7 @@ impl<'a> Compiler<'a> {
             }
         }
         let array_argument = match name {
-            "count" | "array_sum" | "array_shift" | "array_pop" | "array_filter" | "array_values" | "array_keys" | "array_slice" | "array_fill_keys" => {
+            "count" | "array_sum" | "array_shift" | "array_pop" | "array_values" | "array_keys" | "array_slice" | "array_fill_keys" | "array_unique" => {
                 arguments.first()
             }
             "in_array" | "array_key_exists" => arguments.get(1),
@@ -4345,13 +6698,18 @@ impl<'a> Compiler<'a> {
             let array = self.types.of(&argument.value, &frame.environment)?;
             let fits = match array.kind {
                 Kind::Throwable => name == "count",
-                Kind::Array => name != "array_sum" || is_empty(&argument.value) || is_integer(&array.element_or_mixed()),
-                Kind::Opaque => kind.kind == Kind::Opaque && !matches!(name, "array_shift" | "array_pop" | "array_filter"),
+                Kind::Array => true,
+                Kind::Opaque => kind.kind == Kind::Opaque && !matches!(name, "array_shift" | "array_pop"),
                 _ => false,
             };
             if !fits || array.nullable {
-                let expected = if name == "array_sum" { "an array of integers" } else { "an array" };
-                return unsupported(&argument.value.at, format_args!("argument of {name}() that is not {expected}"));
+                return unsupported(&argument.value.at, format_args!("argument of {name}() that is not an array"));
+            }
+            if name == "array_sum" && !sums_integers(&array) {
+                self.assume_unknown("the sum of values that can be other than integers", at);
+            }
+            if name == "array_unique" && kind.kind == Kind::Opaque {
+                self.assume_unknown("the distinct values of the array", at);
             }
         }
         match name {
@@ -4360,7 +6718,7 @@ impl<'a> Compiler<'a> {
                 return Ok(NULL.into());
             }
             "random_int" => return unsupported(at, "random_int() outside a side effect"),
-            "array_filter" => return self.filter(arguments, frame, at),
+            "is_null" if kind.is_opaque() => return Ok(format!("KnownIdentical({}, Null)", self.values(arguments, frame)?[0])),
             "array_shift" | "array_pop" => {
                 let Some(array) = arguments.first() else { return unsupported(at, format_args!("arguments of {name}()")) };
                 return self.take(&array.value, name == "array_shift", frame);
@@ -4388,12 +6746,21 @@ impl<'a> Compiler<'a> {
         let values = self.values(arguments, frame)?;
         if let ("intdiv", [dividend, divisor]) = (name, &values[..]) {
             if kind.is_opaque() {
-                return unsupported(at, "argument of intdiv() that the model does not know");
+                let constant = self.project.evaluate(&arguments[1].value, &frame.environment.scope).ok().and_then(|value| value.as_i64());
+                return match constant {
+                    Some(0) | None => unsupported(at, "divisor of intdiv() that the model does not know"),
+                    Some(_) => Ok(OPAQUE.into()),
+                };
             }
             return self.intdiv(dividend, divisor, frame, at);
         }
-        if let ("sprintf", Some(Node::String(format))) = (name, arguments.first().map(|argument| &argument.value.node))
-            && let required = converted_values(format) + 1
+        let format = if name == "sprintf" { self.types.format(arguments, &frame.environment) } else { None };
+        if name == "sprintf" && format.is_none() {
+            self.assume_safe("the text of sprintf()", "the arguments fit the format", "the call of sprintf()", at);
+        }
+        if let Some(pieces) = &format
+            && let positions = pieces.iter().filter_map(|piece| if let Piece::Value { position, .. } = piece { Some(position + 2) } else { None })
+            && let required = positions.max().unwrap_or(1)
             && required > arguments.len()
         {
             let message = format!("{required} arguments are required, {} given", arguments.len());
@@ -4428,6 +6795,16 @@ impl<'a> Compiler<'a> {
                 let test = equal(&format!("{array}[{index}].value"), &element, needle, &self.types.of(&arguments[0].value, &frame.environment)?, at)?;
                 format!("(\\E {index} \\in 1..Len({array}) : {test})")
             }
+            ("in_array", [needle, array]) => {
+                let element = self.types.of(&arguments[1].value, &frame.environment)?.element_or_mixed();
+                let is_comparable =
+                    |kind: &Type| kind.is(&[Kind::Int, Kind::String, Kind::Bool, Kind::Null, Kind::Never]) || kind.kind == Kind::Mixed && kind.class.is_none();
+                if !is_comparable(&element) || !is_comparable(&self.types.of(&arguments[0].value, &frame.environment)?) {
+                    return unsupported(at, "comparison of in_array() without the argument true");
+                }
+                let index = self.fresh("index");
+                format!("(\\E {index} \\in 1..Len({array}) : LooselySame({array}[{index}].value, {needle}))")
+            }
             ("array_key_exists", [key, array]) => format!("HasKey({array}, {})", self.key(&arguments[0].value, key, frame)?),
             ("is_null", [value]) => format!("({value} = Null)"),
             ("implode", [glue, array]) => {
@@ -4437,9 +6814,10 @@ impl<'a> Compiler<'a> {
                 }
                 format!("Implode({glue}, Values({array}))")
             }
-            ("sprintf", _) => return self.sprintf(arguments, &values, frame, at),
+            ("sprintf", _) => return self.sprintf(&format.unwrap_or_default(), arguments, &values, frame),
             ("array_values", [array]) => format!("ArrayValues({array})"),
             ("array_keys", [array]) => format!("ArrayKeys({array})"),
+            ("array_unique", [array]) => format!("Unique({array})"),
             ("array_slice", [array, offset]) => format!("Slice({array}, {offset}, Len({array}))"),
             ("array_slice", [array, offset, length]) => format!("Slice({array}, {offset}, {length})"),
             ("range", [from, to]) => {
@@ -4498,38 +6876,89 @@ impl<'a> Compiler<'a> {
         Ok(format!("(IF ({dividend} < 0) = ({divisor} < 0) THEN {quotient} ELSE -{quotient})"))
     }
 
-    fn filter(&mut self, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
-        let (array, callback) = match arguments {
-            [array] if is_empty(&array.value) => return self.expression(&array.value, frame),
-            [array] => (array, Rc::new(identity(at))),
-            [array, Argument { value: Expr { node: Node::Closure(callback), .. }, .. }] => (array, callback.clone()),
-            _ => return unsupported(at, "array_filter()"),
+    fn library(&mut self, name: &str, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
+        if let Some(unknown) = self.types.unknown_array(name, arguments, &frame.environment)? {
+            let place = place(at);
+            self.assume_no_error(
+                format!("The tool does not know the value that {name}() gives in {place}. It takes the result as a value that the model does not know and assumes that the call raises no PHP error."),
+                format!("the call of {name}() in {place} raises no PHP error"),
+            );
+            let read = if matches!(name, "usort" | "uasort" | "uksort") { 1 } else { arguments.len() };
+            let values: Vec<_> = arguments.iter().take(read).map(|argument| &argument.value).collect();
+            if unknown.kind != Kind::Array {
+                return self.opaque(&values, frame);
+            }
+            let values = self.operands(&values, frame)?;
+            return Ok(format!("[position \\in DOMAIN {} |-> {}]", values[0], tla::entry("position - 1", OPAQUE)));
+        }
+        if let ("array_filter_true", [array]) = (name, arguments)
+            && let Node::Closure(same) = prelude::arrow(at, 1, |arguments| arguments[0].value.node.clone())
+            && let Some(value) = self.each("array_filter", &array.value, &same, frame, at)?
+        {
+            return Ok(value);
+        }
+        let each = match (name, arguments) {
+            ("array_map", [callback, array]) if self.pure => Some((callback, array)),
+            ("array_filter", [array, callback]) => Some((callback, array)),
+            _ => None,
         };
-        let (Shape::Arrow, [parameter]) = (callback.shape, &callback.parameters[..]) else {
-            return unsupported(at, "callback of array_filter()");
-        };
-        let element = self.types.of(&array.value, &frame.environment)?.element_or_mixed();
-        let array = self.expression(&array.value, frame)?;
+        if let Some((Argument { value: Expr { node: Node::Closure(callback), .. }, .. }, array)) = each
+            && let Some(value) = self.each(name, &array.value, callback, frame, at)?
+        {
+            return Ok(value);
+        }
+        if self.pure && each.is_some() {
+            return unsupported(at, format_args!("callback of {name}()"));
+        }
+
+        self.user_method(PRELUDE, name, NULL.into(), arguments, frame, at)
+    }
+
+    fn each(&mut self, name: &str, array: &Expr, callback: &Rc<Function>, frame: &Rc<Frame>, at: &At) -> Result<Option<String>> {
+        let kind = self.types.of(array, &frame.environment)?;
+        if callback.shape != Shape::Arrow || callback.parameters.len() != 1 || kind.kind != Kind::Array || kind.nullable {
+            return Ok(None);
+        }
         let entry = self.fresh("entry");
-        let parameters = HashMap::from([(parameter.name.clone(), element)]);
-        let environment =
-            Environment::new(&frame.environment.class, frame.environment.scope.clone(), callback.clone(), parameters, Some(frame.environment.clone()));
+        let called = self.called(item_callback(callback, kind.element_or_mixed(), &frame.environment), &format!("{entry}.value"), frame, at)?;
+        let guesses = self.guesses.take();
+        let value = self.attempt(frame, &mut |compiler| compiler.item(name, &called));
+        if value.is_none() && self.pure {
+            self.guesses = Some(vec![]);
+            self.has_unknown_items |= self.attempt(frame, &mut |compiler| compiler.item(name, &called)).is_some();
+        }
+        self.guesses = guesses;
+        let Some(value) = value else { return Ok(None) };
+        let array = self.expression(array, frame)?;
+        if name == "array_filter" {
+            return Ok(Some(format!("SelectSeq({array}, LAMBDA {entry} : {value})")));
+        }
+        let items = self.fresh("items");
+
+        Ok(Some(format!(
+            "(LET {items} == {array} IN [position \\in DOMAIN {items} |-> LET {entry} == {items}[position] IN [{entry} EXCEPT !.value = {value}]])"
+        )))
+    }
+
+    fn called(&mut self, environment: Rc<Environment>, argument: &str, frame: &Rc<Frame>, at: &At) -> Result<Rc<Frame>> {
+        let callback = environment.function.clone();
         let called = Frame::new(environment, frame.routine, Link::Inline, Some(frame.clone()));
         for name in self.captures(&callback, Some(frame))?.into_iter().filter(|name| name != "this") {
             let value = self.read(&name, frame, at)?;
             called.bindings.borrow_mut().insert(name, value);
         }
-        called.bindings.borrow_mut().insert(parameter.name.clone(), format!("{entry}.value"));
-        let called = Rc::new(called);
-        let test = match callback.body.first().map(|statement| &statement.kind) {
-            Some(StatementKind::Return(Some(value))) => self.attempt(frame, &mut |compiler| compiler.truth(value, &called)),
-            _ => None,
+        called.bindings.borrow_mut().extend(callback.parameters.iter().map(|parameter| (parameter.name.clone(), argument.to_string())));
+
+        Ok(Rc::new(called))
+    }
+
+    fn item(&mut self, name: &str, called: &Rc<Frame>) -> Result<String> {
+        let function = called.environment.function.clone();
+        let Some(StatementKind::Return(Some(body))) = function.body.first().map(|statement| &statement.kind) else {
+            return unsupported(&function.at, format_args!("callback of {name}()"));
         };
 
-        match test {
-            Some(test) => Ok(format!("SelectSeq({array}, LAMBDA {entry} : {test})")),
-            None => unsupported(at, "callback of array_filter()"),
-        }
+        if name == "array_map" { self.pure_return(Some(body), called, &body.at) } else { self.truth(body, called) }
     }
 
     fn take(&mut self, array: &Expr, is_first: bool, frame: &Rc<Frame>) -> Result<String> {
@@ -4545,51 +6974,38 @@ impl<'a> Compiler<'a> {
         Ok(format!("(IF {value} = <<>> THEN Null ELSE {taken})"))
     }
 
-    fn sprintf(&mut self, arguments: &[Argument], values: &[String], frame: &Rc<Frame>, at: &At) -> Result<String> {
-        let Some(Node::String(format)) = arguments.first().map(|argument| &argument.value.node) else {
-            return unsupported(at, "format of sprintf()");
-        };
-        let pieces: Vec<&str> = format.split('%').collect();
-        let (first, conversions) = pieces.split_first().unwrap_or((&"", &[]));
-        if conversions.iter().any(|piece| !piece.starts_with(['s', 'd'])) {
-            return unsupported(at, "format of sprintf()");
-        }
-        let mut parts: Vec<_> = Some(*first).filter(|piece| !piece.is_empty()).map(tla::string).into_iter().collect();
-        for (piece, (argument, value)) in conversions.iter().zip(arguments.iter().zip(values).skip(1)) {
-            let kind = self.types.of(&argument.value, &frame.environment)?;
-            let (converted, rest) = match (piece.strip_prefix('s'), piece.strip_prefix('d')) {
-                (Some(rest), _) => (text(value.clone(), &kind, &argument.value.at)?, rest),
-                (_, Some(rest)) => match kind.kind {
-                    _ if kind.is_opaque() => (OPAQUE.into(), rest),
-                    Kind::Int if kind.nullable => (format!("(IF {value} = Null THEN \"0\" ELSE ToString({value}))"), rest),
-                    Kind::Int => (format!("ToString({value})"), rest),
-                    Kind::Null => (tla::string("0"), rest),
-                    other => return unsupported(&argument.value.at, format_args!("conversion of the type {other} to an integer")),
-                },
-                _ => return unsupported(at, "format of sprintf()"),
+    fn sprintf(&mut self, pieces: &[Piece], arguments: &[Argument], values: &[String], frame: &Rc<Frame>) -> Result<String> {
+        let mut parts = vec![];
+        for piece in pieces {
+            let (position, conversion, width, fill, is_left) = match piece {
+                Piece::Text(text) if text.is_empty() => continue,
+                Piece::Text(text) => {
+                    parts.push(tla::string(text));
+                    continue;
+                }
+                Piece::Value { position, conversion, width, fill, is_left } => (position + 1, *conversion, *width, *fill, *is_left),
+                Piece::Unknown => return Ok(OPAQUE.into()),
             };
-            parts.push(converted);
-            parts.extend(Some(rest).filter(|rest| !rest.is_empty()).map(tla::string));
+            let (argument, value) = (&arguments[position].value, &values[position]);
+            let kind = self.types.of(argument, &frame.environment)?;
+            let converted = match kind.kind {
+                _ if conversion == 's' => text(value.clone(), &kind, &argument.at)?,
+                _ if kind.is_opaque() => OPAQUE.into(),
+                Kind::Int if kind.nullable => format!("(IF {value} = Null THEN \"0\" ELSE ToString({value}))"),
+                Kind::Int => format!("ToString({value})"),
+                Kind::Null => tla::string("0"),
+                other => return unsupported(&argument.at, format_args!("conversion of the type {other} to an integer")),
+            };
+            parts.push(match width {
+                _ if converted == OPAQUE => converted,
+                0 => converted,
+                _ if conversion == 'd' && fill == '0' => format!("ZeroPadded({converted}, {width})"),
+                _ => format!("Filled({converted}, {width}, {}, {})", tla::string(&fill.to_string()), tla::boolean(is_left)),
+            });
         }
 
         Ok(concatenate(&parts))
     }
-}
-
-fn is_empty(array: &Expr) -> bool {
-    matches!(&array.node, Node::Array(items) if items.is_empty())
-}
-
-fn converted_values(format: &str) -> usize {
-    let mut next = 0;
-    let mut most = 0;
-    for piece in format.replace("%%", "").split('%').skip(1) {
-        let given = piece.split_once('$').and_then(|(position, _)| position.parse().ok());
-        next += usize::from(given.is_none());
-        most = most.max(given.unwrap_or(next));
-    }
-
-    most
 }
 
 fn unique(label: &str, is_used: impl Fn(&str) -> bool) -> String {
@@ -4618,10 +7034,18 @@ fn text(value: String, kind: &Type, at: &At) -> Result<String> {
         Kind::String if kind.nullable => format!("(IF {value} = Null THEN \"\" ELSE {value})"),
         Kind::String => value,
         Kind::Int if !kind.nullable => format!("ToString({value})"),
+        Kind::Bool => format!("(IF {value} = TRUE THEN \"1\" ELSE \"\")"),
         Kind::Null => tla::string(""),
-        Kind::Mixed => format!("Text({value})"),
+        Kind::Mixed | Kind::Never => format!("Text({value})"),
         other => return unsupported(at, format_args!("conversion of the type {other} to a string")),
     })
+}
+
+fn is_only_filled(array: &Expr, function: &Function) -> bool {
+    let Node::Variable(name) = &array.node else { return false };
+    let is_assigned = |node: &Node| matches!(node, Node::Assign(target, _) if matches!(&target.node, Node::Variable(other) if other == name));
+
+    !function.body.iter().any(|statement| statement.any(&mut |node| is_assigned(node)))
 }
 
 fn holds_object(kind: &Type) -> bool {
@@ -4630,6 +7054,21 @@ fn holds_object(kind: &Type) -> bool {
 
 fn call_parts<'e>(owner: &'e Expr, arguments: &'e [Argument]) -> Vec<&'e Expr> {
     std::iter::once(owner).chain(arguments.iter().map(|argument| &argument.value)).collect()
+}
+
+pub(crate) fn into(parameter: &Parameter, captured: &[String]) -> String {
+    if captured.contains(&parameter.name) { format!("{}_2", parameter.name) } else { parameter.name.clone() }
+}
+
+fn caught_class(parameter: &Parameter) -> Option<&str> {
+    match &parameter.hint {
+        Some(Hint::Name(name)) if name != "Throwable" && !parameter.by_reference && !parameter.variadic => Some(name),
+        _ => None,
+    }
+}
+
+fn takes_each_error(parameter: &Parameter) -> bool {
+    parameter.hint.as_ref().is_none_or(|hint| matches!(hint, Hint::Name(name) if name == "Throwable"))
 }
 
 fn is_options(expression: &Expr) -> bool {
@@ -4653,6 +7092,8 @@ fn handle_class(kind: &Type) -> Option<&'static str> {
         (Kind::Activity, None) => Some(UNTYPED_ACTIVITY),
         (Kind::Child, Some(_)) => Some(CHILD_PROXY),
         (Kind::Child, None) => Some(UNTYPED_CHILD),
+        (Kind::External, Some(_)) => Some(EXTERNAL_PROXY),
+        (Kind::External, None) => Some(UNTYPED_EXTERNAL),
         (Kind::Nexus, Some(_)) => Some(NEXUS_PROXY),
         (Kind::Nexus, None) => Some(UNTYPED_NEXUS),
         (Kind::NexusHandle, _) => Some(NEXUS_HANDLE),
@@ -4684,12 +7125,12 @@ fn contradicts(passed: &Type, hint: &Hint) -> bool {
         (true, true) => false,
         (true, false) => name != "object",
         (false, true) => true,
-        (false, false) => class != name && (class, name) != ("int", "float"),
+        (false, false) => class != name && !matches!((class, name), ("int" | NUMBER, "float") | (NUMBER, "int")),
     }
 }
 
 fn is_class_name(name: &str) -> bool {
-    !["mixed", "object", "array", "iterable", "int", "string", "bool", "float", "null", "true", "false"].contains(&name)
+    !["mixed", NUMBER, "object", "array", "iterable", "int", "string", "bool", "float", "null", "true", "false"].contains(&name)
 }
 
 fn hint_name(hint: &Hint) -> Option<String> {
@@ -4726,14 +7167,41 @@ fn is_plain_text(expression: &Expr) -> bool {
     matches!(&expression.node, Node::String(text) if !text.starts_with(|symbol: char| symbol.is_ascii_digit() || symbol.is_whitespace() || "+-.".contains(symbol)))
 }
 
-fn check_loose(left: &Expr, left_kind: &Type, right: &Expr, right_kind: &Type, at: &At) -> Result<()> {
+pub fn is_loosely_equal(left: &Expr, left_kind: &Type, right: &Expr, right_kind: &Type) -> bool {
     let is_same = left_kind.kind == right_kind.kind && !left_kind.nullable && !right_kind.nullable;
     let is_safe = left_kind.is(&[Kind::Int, Kind::Bool, Kind::Enum]) || left_kind.kind == Kind::String && (is_plain_text(left) || is_plain_text(right));
 
-    if is_same && is_safe { Ok(()) } else { unsupported(at, "loose comparison") }
+    is_same && is_safe
+}
+
+fn mirrored(operator: Operator) -> Operator {
+    match operator {
+        Operator::Less => Operator::Greater,
+        Operator::LessOrEqual => Operator::GreaterOrEqual,
+        Operator::Greater => Operator::Less,
+        Operator::GreaterOrEqual => Operator::LessOrEqual,
+        other => other,
+    }
+}
+
+fn comparison(operator: Operator, value: &str, constant: &str) -> Option<String> {
+    Some(match operator {
+        Operator::Identical => format!("KnownIdentical({value}, {constant})"),
+        Operator::NotIdentical => format!("KnownNegation(KnownIdentical({value}, {constant}))"),
+        Operator::Equal => format!("KnownEqual({value}, {constant})"),
+        Operator::NotEqual => format!("KnownNegation(KnownEqual({value}, {constant}))"),
+        Operator::Less => format!("KnownLess({value}, {constant})"),
+        Operator::GreaterOrEqual => format!("KnownNegation(KnownLess({value}, {constant}))"),
+        Operator::Greater => format!("KnownLess({constant}, {value})"),
+        Operator::LessOrEqual => format!("KnownNegation(KnownLess({constant}, {value}))"),
+        _ => return None,
+    })
 }
 
 fn equal(left: &str, left_kind: &Type, right: &str, right_kind: &Type, at: &At) -> Result<String> {
+    if is_null_test(left_kind, right_kind) {
+        return Ok(format!("({left} = {right})"));
+    }
     if left_kind.is_opaque() || right_kind.is_opaque() {
         return Err(Error::at(at, "The compared value is not known"));
     }
@@ -4757,6 +7225,12 @@ fn equal(left: &str, left_kind: &Type, right: &str, right_kind: &Type, at: &At) 
     })
 }
 
+fn is_arithmetic(operator: Operator) -> bool {
+    use Operator::{Add, BitAnd, BitOr, BitXor, Divide, Modulo, Multiply, Power, ShiftLeft, ShiftRight, Subtract};
+
+    matches!(operator, Add | Subtract | Multiply | Divide | Modulo | Power | BitAnd | BitOr | BitXor | ShiftLeft | ShiftRight)
+}
+
 fn constant_interval(expression: &Expr) -> Option<i128> {
     match &expression.node {
         Node::Int(seconds) => Some(seconds_interval(*seconds)),
@@ -4771,6 +7245,9 @@ fn constant_interval(expression: &Expr) -> Option<i128> {
                 _ => None,
             });
             pairs.try_fold(0, |total: i128, pair| total.checked_add(pair?)).filter(|_| !words.is_empty())
+        }
+        Node::StaticMethod { class, name, arguments } if class == "DateInterval" && name == "createFromDateString" => {
+            arguments.first().and_then(|argument| constant_interval(&argument.value))
         }
         Node::StaticMethod { class, name, arguments } if class == "Carbon\\CarbonInterval" => match &arguments[..] {
             [Argument { value: Expr { node: Node::Int(number), .. }, .. }] => Some(i128::from(*number) * milliseconds(name)?),
@@ -4808,8 +7285,112 @@ fn outside_the_range(at: &At) -> Error {
     Error::at(at, format!("The value of the expression is outside the integer range of the model, from -{0} to {0}", tla::LARGEST_INTEGER))
 }
 
+fn agreed(operator: &str, value: String, guesses: usize, given: &str) -> String {
+    if guesses == 0 { value } else { format!("{operator}(LAMBDA guess : {value}, {given})") }
+}
+
+fn tests(answers: &[(String, String)]) -> String {
+    match answers {
+        [] => tla::boolean(false).into(),
+        answers => answers.iter().map(|(test, _)| test.as_str()).collect::<Vec<_>>().join(" \\/ "),
+    }
+}
+
+fn more_rounds(at: &At) -> String {
+    format!("more than {MOST_ROUNDS} rounds of the loop in {}", place(at))
+}
+
+fn is_constant(expression: &Expr) -> bool {
+    match &expression.node {
+        Node::Negate(value) => matches!(value.node, Node::Int(_)),
+        node => is_literal(expression) || matches!(node, Node::ClassConstant { .. }),
+    }
+}
+
+fn without_line_breaks(source: &str) -> String {
+    if ["/*", "//", "#", "<<<"].iter().any(|start| source.contains(start)) {
+        return source.into();
+    }
+    let mut text = String::new();
+    let mut quote = None;
+    let mut symbols = source.chars();
+    while let Some(symbol) = symbols.next() {
+        match quote {
+            None if symbol.is_whitespace() => {
+                if !text.ends_with(' ') {
+                    text.push(' ');
+                }
+                continue;
+            }
+            None if matches!(symbol, '\'' | '"') => quote = Some(symbol),
+            Some(end) if symbol == end => quote = None,
+            _ => {}
+        }
+        text.push(symbol);
+        if quote.is_some() && symbol == '\\' {
+            text.extend(symbols.next());
+        }
+    }
+
+    text
+}
+
+fn suspends_each_round(body: &[Statement]) -> bool {
+    for statement in body {
+        let ends_round = match &statement.kind {
+            StatementKind::Expression(Expr { node: Node::Assign(_, value), .. }) => matches!(value.node, Node::Yield(_)),
+            StatementKind::Expression(expression) => matches!(expression.node, Node::Yield(_)),
+            StatementKind::Return(_) | StatementKind::Break(_) => true,
+            StatementKind::Block(inner) => suspends_each_round(inner),
+            StatementKind::If { clauses, otherwise } => clauses.iter().all(|(_, inner)| suspends_each_round(inner)) && suspends_each_round(otherwise),
+            _ => false,
+        };
+        if ends_round {
+            return true;
+        }
+        let mut continues = false;
+        statement.walk(&mut |inner| continues |= matches!(inner.kind, StatementKind::Continue(_)));
+        if continues {
+            return false;
+        }
+    }
+
+    false
+}
+
 fn range_message(at: &At) -> String {
     tla::string(&outside_the_range(at).to_string())
+}
+
+fn symbol(operator: Operator) -> &'static str {
+    match operator {
+        Operator::Add => "+",
+        Operator::Subtract => "-",
+        Operator::Multiply => "*",
+        Operator::Divide => "/",
+        Operator::Modulo => "%",
+        Operator::Power => "**",
+        Operator::BitAnd => "&",
+        Operator::BitOr => "|",
+        Operator::BitXor => "^",
+        Operator::ShiftLeft => "<<",
+        Operator::ShiftRight => ">>",
+        Operator::Spaceship => "<=>",
+        Operator::InstanceOf => "instanceof",
+        Operator::Xor => "xor",
+        Operator::Concat => ".",
+        Operator::Coalesce => "??",
+        Operator::Equal => "==",
+        Operator::NotEqual => "!=",
+        Operator::Identical => "===",
+        Operator::NotIdentical => "!==",
+        Operator::Less => "<",
+        Operator::LessOrEqual => "<=",
+        Operator::Greater => ">",
+        Operator::GreaterOrEqual => ">=",
+        Operator::And => "&&",
+        Operator::Or => "||",
+    }
 }
 
 fn is_this(expression: &Expr) -> bool {

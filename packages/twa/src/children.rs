@@ -1,16 +1,20 @@
+use crate::error::catches;
+use std::cell::Cell;
 use std::fs::DirBuilder;
 use std::io::{self, Read};
 use std::os::fd::IntoRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf, absolute};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const STOP_TIME: Duration = Duration::from_secs(2);
+pub(crate) const START_TIME: Duration = Duration::from_secs(30);
+const WALL_TIME_OF_CPU_TIME: u32 = 200;
 const POLL: Duration = Duration::from_millis(5);
 const STOP_SIGNALS: [i32; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];
 const SIGNAL_EXIT_BASE: i32 = 128;
@@ -26,6 +30,10 @@ static OWNED: Mutex<Owned> = Mutex::new(Owned { groups: Vec::new(), directories:
 static SIGNAL_PIPE: AtomicI32 = AtomicI32::new(-1);
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
+thread_local! {
+    static CHARGED: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
 fn owned() -> MutexGuard<'static, Owned> {
     OWNED.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -40,6 +48,36 @@ pub(crate) fn spawn(command: &mut Command) -> io::Result<Child> {
 
 pub(crate) fn output(command: &mut Command) -> io::Result<Output> {
     spawn(command.stdout(Stdio::piped()).stderr(Stdio::piped()))?.wait_with_output()
+}
+
+pub(crate) fn spent() -> Duration {
+    let mut time: libc::timespec = unsafe { std::mem::zeroed() };
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut time) };
+
+    CHARGED.get() + Duration::new(u64::try_from(time.tv_sec).unwrap_or_default(), u32::try_from(time.tv_nsec).unwrap_or_default())
+}
+
+pub(crate) fn charge(time: Duration) {
+    CHARGED.set(CHARGED.get() + time);
+}
+
+pub(crate) fn reap(child: &Child) -> io::Result<Option<(ExitStatus, Duration)>> {
+    let pid = i32::try_from(child.id()).map_err(io::Error::other)?;
+    let mut status = 0;
+    let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+    match unsafe { libc::wait4(pid, &raw mut status, libc::WNOHANG, &raw mut usage) } {
+        0 => Ok(None),
+        -1 => Err(io::Error::last_os_error()),
+        _ => Ok(Some((ExitStatus::from_raw(status), duration(usage.ru_utime) + duration(usage.ru_stime)))),
+    }
+}
+
+fn duration(time: libc::timeval) -> Duration {
+    Duration::from_secs(u64::try_from(time.tv_sec).unwrap_or_default()) + Duration::from_micros(u64::try_from(time.tv_usec).unwrap_or_default())
+}
+
+pub(crate) fn makes_no_progress(started: Instant, used: Duration) -> bool {
+    started.elapsed() >= START_TIME + used * WALL_TIME_OF_CPU_TIME
 }
 
 pub(crate) fn kill(child: &mut Child) {
@@ -115,6 +153,9 @@ pub fn guard() {
     let report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
         report(panic);
+        if catches() {
+            return;
+        }
         let _owned = stop_all();
         std::process::exit(PANIC_EXIT);
     }));
@@ -190,4 +231,34 @@ fn exited_pid(pid: u32) -> Option<i32> {
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
     let found = unsafe { libc::waitid(libc::P_PID, pid, &raw mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) } == 0;
     found.then(|| unsafe { info.si_pid() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::{Error, Result, caught};
+
+    const GUARDED: &str = "TWA_TEST_GUARDED";
+
+    #[test]
+    fn panic_of_one_job_does_not_end_the_other_jobs() {
+        if std::env::var_os(GUARDED).is_some() {
+            guard();
+            let first: Result<()> = caught(|| panic!("first"));
+            println!("{first:?} {:?}", caught(|| Ok("second")));
+            return;
+        }
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture", "children::tests::panic_of_one_job_does_not_end_the_other_jobs"])
+            .env(GUARDED, "1")
+            .output()
+            .unwrap();
+        let text = "The tool stops with an internal error: first. Report this error together with the input that causes it.";
+        let expected = format!("{:?} {:?}", Err::<(), _>(Error::Project(text.into())), Ok::<_, Error>("second"));
+
+        assert_eq!(
+            (output.status.code(), String::from_utf8(output.stdout).unwrap().lines().find(|line| line.starts_with("Err("))),
+            (Some(0), Some(expected.as_str()))
+        );
+    }
 }

@@ -87,7 +87,7 @@ fn command() -> ExitCode {
                     ExitCode::from(2)
                 } else if verdicts().any(|verdict| verdict == "error") {
                     ExitCode::from(2)
-                } else if verdicts().any(|verdict| verdict == "undetermined") {
+                } else if verdicts().any(|verdict| verdict == "undetermined" || verdict == "possible") {
                     ExitCode::from(3)
                 } else {
                     ExitCode::SUCCESS
@@ -417,7 +417,7 @@ fn run(project: &str, workflow: &str, mut options: ModelOptions, output: &str, t
         ExitCode::FAILURE
     } else if outcomes.iter().any(|outcome| outcome.verdict == Verdict::Error) {
         ExitCode::from(2)
-    } else if outcomes.iter().any(|outcome| outcome.verdict == Verdict::Undetermined) {
+    } else if outcomes.iter().any(|outcome| matches!(outcome.verdict, Verdict::Undetermined | Verdict::Possible)) {
         ExitCode::from(3)
     } else {
         ExitCode::SUCCESS

@@ -1,5 +1,7 @@
 Runtime == INSTANCE WorkflowRuntime
 
+Prepared(s) == s
+
 Init ==
     /\ state = Runtime!Initial
     /\ batch = <<>>
@@ -9,12 +11,9 @@ Deliver(events) ==
     /\ batch' = events
 
 Lose(id) ==
-    /\ state' = Runtime!Lose(state, id)
-    /\ batch' = <<[event |-> "lost", id |-> id]>>
-
-Delivery == \E events \in Runtime!Batches(state) : ~Runtime!Holds(events, {"cancel"}) /\ Deliver(events)
-
-Service == \E events \in Runtime!Batches(state) : Runtime!Holds(events, {"start", "reply"}) /\ Deliver(events)
+    \E permits \in Runtime!Permissions(state, id) :
+        /\ state' = Runtime!Lose(state, id, permits)
+        /\ batch' = Runtime!Lost(state, id, permits)
 
 Idle == UNCHANGED <<state, batch>>
 
@@ -23,15 +22,31 @@ Next ==
     \/ \E id \in Runtime!Losable(state) : Lose(id)
     \/ Idle
 
-Spec == Init /\ [][Next]_<<state, batch>> /\ WF_<<state, batch>>(Service)
+DeliveryProgress(s) == <<s.status, s.messages, s.cancelRequested, s.lost, s.live>>
+
+CanDeliver == \E events \in Runtime!Batches(state) : ~Runtime!Holds(events, {"cancel"})
+
+HasDelivered == ~Runtime!Holds(batch', {"cancel", "lost"})
+
+CanServe == \E events \in Runtime!Batches(state) : Runtime!Holds(events, {"start", "reply"})
+
+HasServed == Runtime!Holds(batch', {"start", "reply"})
+
+Spec == Init /\ [][Next]_<<state, batch>> /\ ([]<>~CanServe \/ []<><<HasServed>>_(DeliveryProgress(state)))
 
 BeforeTheBound == ~Cut(state)
+
+NoErrorIsAssumed == state.assumed = ""
 
 StateKey == state
 
 Workflow == state.heap[1]
 
 Status == state.status
+
+WaitsForAMessage == Status = "running" /\ state.messages = MaxMessages /\ Signals \cup Updates /= {}
+
+BeforeTheLastMessage == ~(WaitsForAMessage /\ ~CanDeliver)
 
 Result == state.result
 

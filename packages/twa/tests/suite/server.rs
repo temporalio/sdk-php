@@ -39,6 +39,17 @@ fn signal() {
 }
 
 #[test]
+fn signals_of_registered_handlers() {
+    let settings = json!({ "signals": { "addName": [["Ann"], ["Bob"]], "exit": [[]] }, "maxMessages": 3, "batchSize": 4 });
+
+    check("App\\Messages\\RegisteredSignalWorkflow", "Signal", settings, |server| {
+        server.signal("addName", &[json!("Ann")]);
+        server.signal("addName", &[json!("Bob")]);
+        server.signal("exit", &[]);
+    });
+}
+
+#[test]
 fn update() {
     let settings = json!({ "updates": { "add": [[2], [0]] }, "maxMessages": 2, "results": { "price": [3, 4] }, "batchSize": 2 });
 

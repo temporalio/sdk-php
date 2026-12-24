@@ -47,7 +47,8 @@ The checker compares explicit child workflow IDs. Use a constant string for `wit
 If you omit the ID, the PHP SDK uses the parent run ID and a child counter. The checker compares the generated numbers. A start in a cancelled scope takes a number even if it sends no command.
 
 The new version uses the recorded side effect values of the old version in order.
-A recorded value can have a different type from the result of the new callback.
+A recorded value can have a different type from the result of the new callback. The command refuses a new version that needs
+the type of this value, for example for `++` or for a typed property. This also applies to a class that did not change.
 If a value is missing, the new version uses its own callback.
 Both versions process the same batch. The checker compares the commands in order in each workflow task.
 It compares the command kind and the text after the last dot in each activity and child workflow type. For example, `Greeting.greet` matches `Hello.greet`.
@@ -78,9 +79,17 @@ The comparison ignores version markers and their search attribute updates.
 
 - Exit code 0 means that the versions match. The output gives the number of distinct product states,
   for example `{"compatible":true,"states":3}`.
+  Two [choices](model.md#unknown-conditions) of one workflow task with the same condition text have the same answer in both
+  versions when the condition reads the same data. The data are the values of the constants, the assignments to the
+  variables and the properties, the conditions around these assignments, and the methods that the condition calls. If one
+  of them is different, each version takes its own answer. A condition that reads a static variable, or a static property
+  that the code changes, also takes its own answer in each version, because a new worker process starts with the first
+  value. The line of the condition has no effect. If the comparison uses this rule, the output names it in `assumptions`.
 - Exit code 1 means that the commands differ or the new code does not support a version. The output gives the tasks up to the first difference.
 - Exit code 2 means that the converter or the checker stopped with an error.
-- Exit code 3 means that the operation bound, time limit or memory limit stopped the search before it found a difference.
+- Exit code 3 also means that the versions send the same commands only for some answers of a
+  [choice](model.md#unknown-conditions). The message names each choice.
+- Exit code 3 means that the operation bound, the [bound of a loop on unknown data](model.md#unknown-conditions), the time limit or the memory limit stopped the search before it found a difference.
   The output gives the verdict `undetermined` and a message that names the limit. Without the option `seconds`, the time
   limit is 60 seconds. `compatible --snapshot` takes `seconds` from the options of the snapshot.
 

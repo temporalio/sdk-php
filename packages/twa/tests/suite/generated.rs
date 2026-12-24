@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use twa::{Cases, Error, Outcome, Project, Verdict};
 
 const SUITE_SEEDS: Range<u64> = 0..200;
-const COUNT_VARIABLE: &str = "TWA_GENERATED";
+pub const COUNT_VARIABLE: &str = "TWA_GENERATED";
 const WORKERS: usize = 4;
 const CLASS: &str = "Generated\\Program";
 const TEXTS: [&str; 9] = ["", "a", "ab", "Zed", "12", "3x", " 4 ", "0", "x y"];
@@ -91,15 +91,15 @@ impl Kind {
     }
 }
 
-struct Random(u64);
+pub struct Random(pub u64);
 
 impl Random {
-    fn below(&mut self, bound: usize) -> usize {
+    pub fn below(&mut self, bound: usize) -> usize {
         self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 33) as usize % bound
     }
 
-    fn chance(&mut self, percent: usize) -> bool {
+    pub fn chance(&mut self, percent: usize) -> bool {
         self.below(100) < percent
     }
 }
@@ -393,6 +393,7 @@ impl Generator {
         match self.random.below(11) {
             0 => format!("[{}]", (0..1 + self.random.below(3)).map(|_| self.expression(Kind::Int, depth)).collect::<Vec<_>>().join(", ")),
             1 => format!("range({}, {})", self.random.below(8) as i64 - 2, self.random.below(8) as i64 - 2),
+            2 if self.random.chance(30) => format!("array_values(array_unique({}))", self.expression(Kind::Ints, depth)),
             2 => format!("array_values({})", self.expression(Kind::Map, depth)),
             3 if self.random.chance(50) => format!("array_slice({}, {})", self.expression(Kind::Ints, depth), self.random.below(7) as i64 - 3),
             3 => format!("array_slice({}, {}, {})", self.expression(Kind::Ints, depth), self.random.below(7) as i64 - 3, self.random.below(7) as i64 - 3),
@@ -801,12 +802,16 @@ fn classified(php: &Answer, checked: Result<Vec<Outcome>, Error>) -> Class {
         let message = || outcome.message.clone().unwrap_or_default();
         match outcome.verdict {
             Verdict::Error => return stopped(message()),
-            Verdict::Undetermined | Verdict::Vacuous => return Class::Refused(message()),
+            Verdict::Undetermined | Verdict::Possible | Verdict::Vacuous => return Class::Refused(message()),
             Verdict::Holds | Verdict::Violated => {}
         }
     }
     let model = model_answer(settles);
-    if model != *php {
+    let has_unknown_message = |model: &Answer| match (model, php) {
+        (Answer::Error(class, message), Answer::Error(thrown, text)) => class == thrown && message.is_empty() && text.contains(" given, called in "),
+        _ => false,
+    };
+    if model != *php && !has_unknown_message(&model) {
         return Class::Disagree(model);
     }
     match agrees.verdict {

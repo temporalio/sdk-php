@@ -18,12 +18,13 @@ The tool does not need a Temporal server, a worker or a history. The default eng
 - A PHP `\Error` in the workflow code, in a signal handler, in an update handler or in a query.
 - A state that your own rule forbids, for example "the money left account A and never reached account B".
 - Code that gives different results on replay, for example `time()`, `rand()` or a database call.
+- A write that erases the data of a signal or an update before the workflow reads it.
 - A new version of a workflow that sends other commands than the old version for the same history.
 
 ## Install
 
 1. Install Rust 1.100 or later from [rustup.rs](https://rustup.rs).
-2. Install the model checker:
+2. Install the model checker, version 0.4.14 or later:
 
    ```bash
    brew install mattzcarey/tap/everystate
@@ -61,6 +62,7 @@ Example\Pending   src/Pending.php   engine: model
   World: start(); send returns 0 or 1 or fails
   Not covered: other int values
   finding: Workflow code uses time() (wall clock) in src/Pending.php:18.
+  finding: Workflow code uses Workflow::executeActivity() (dropped promise) in src/Pending.php:24.
   violated      StandardNoOpenOperationAtTheEnd: A run finishes with an open operation.
       In the last state of the trace: finished = true, open operation = true
       1. start()
@@ -80,6 +82,7 @@ Example\Pending   src/Pending.php   engine: model
 |---|---|---|
 | `holds` | No order of events in the world breaks the check | Nothing |
 | `violated` | The trace shows an order of events that breaks the check | Read the trace. Correct the code, or decide that the check does not apply to this workflow |
+| `possible` | An order of events breaks the check, but only when data that the tool does not know has a certain value | Read the trace. It names the data. Decide whether that value can occur |
 | `undetermined` | A limit stopped the search, or the world is too small | Do what the message says. Usually it names an option for `check` |
 | `vacuous` | The condition of your rule never occurs, so the rule examines nothing | Correct the rule or make the world larger |
 | `error` | The tool cannot calculate the check | Read the message. It names the value or the line |
@@ -92,6 +95,10 @@ Example\Pending   src/Pending.php   engine: model
 | `StandardHandlersFinishAtTheEnd` | Is each signal handler and update handler done at the end? |
 | `StandardNoPhpError` | Is the code free of a PHP `\Error`? |
 | `StandardStarts_<name>` | Does some run start the operation `<name>`? |
+| `StandardAwaitsAreYielded` | Does some code wait for each `Workflow::await()`? |
+| `StandardCompensationsAllStart` | Does each compensation of a `Saga` start when one of them fails? |
+| `StandardFinishesAfterCancel` | Does each run finish after a cancellation request? |
+| `StandardCleanupRunsAfterCancel` | Can the cleanup after a cancellation start its operations? |
 
 Without `--text` each command prints JSON. The exit codes are the same for all commands: 0 when all checks hold, 1 for a
 problem in the code, 2 for an error, 3 for an undetermined check. [docs/usage.md](docs/usage.md#exit-codes) gives the details.
@@ -169,7 +176,7 @@ This section shows each command on the test project of this package, with its ou
 Run the commands from the directory of this package. `tests/php` is the test project of this package: give the path
 of your own Composer project in its place. The tool reads each relative path from the current directory.
 Each command exits with 0 when all checks hold, 1 when a check is violated or a finding exists, 2 for an error, and 3
-when a check is undetermined. [docs/usage.md](docs/usage.md#exit-codes) gives all exit codes.
+when a check is undetermined or possible. [docs/usage.md](docs/usage.md#exit-codes) gives all exit codes.
 
 1. Look for code that is not deterministic. The output is a JSON list of findings. An empty list means no finding.
 
@@ -203,12 +210,14 @@ when a check is undetermined. [docs/usage.md](docs/usage.md#exit-codes) gives al
      holds         StandardStarts_bookFlight
      undetermined  StandardStarts_cancelFlight: No run starts cancelFlight in a world without failures. Give the option "failures", for example {"failures": {"reserveCar": ["failed"], "bookHotel": ["failed"], "bookFlight": ["failed"]}}, or run `twa audit`, which gives a failure to each operation.
          Within the bounds of this run, this part of the rule never becomes true: {"started":"cancelFlight"}
+     holds         StandardCompensationsAllStart
 
-   11 checks: 8 hold, 0 violated, 3 undetermined, 0 vacuous, 0 errors
+   12 checks: 9 hold, 0 violated, 3 undetermined, 0 vacuous, 0 errors
    ```
 
-   Each line is one check with its verdict. `holds` means that no order of events breaks the check in the world that
-   you gave. `violated` shows the order of events that breaks it. A `StandardStarts_<name>` check asks whether some
+   Each line is one check with its verdict. `holds` means that the tool found no order of events that breaks the
+   check in the world that you gave, with the bounds and the assumptions that the report names. See
+   [What a verdict claims](docs/rules.md#what-a-verdict-claims). `violated` shows the order of events that breaks it. A `StandardStarts_<name>` check asks whether some
    run starts the operation: it holds when one run starts it. When it is violated (`No run starts <name>.`), it has no
    order of events to show, because no run starts the operation. `undetermined` means
    that a limit stopped the check or that the world is too small to tell. Here no operation fails, so no compensation
@@ -242,8 +251,9 @@ when a check is undetermined. [docs/usage.md](docs/usage.md#exit-codes) gives al
      holds         StandardStarts_bookFlight
      violated      StandardStarts_cancelFlight: No run starts cancelFlight.
          This part of the rule never becomes true: {"started":"cancelFlight"}
+     holds         StandardCompensationsAllStart
 
-   11 checks: 10 hold, 1 violated, 0 undetermined, 0 vacuous, 0 errors
+   12 checks: 11 hold, 1 violated, 0 undetermined, 0 vacuous, 0 errors
    ```
 
    The command exits with 1. The violated line means that no run of this world executes the code that starts
@@ -330,6 +340,7 @@ when a check is undetermined. [docs/usage.md](docs/usage.md#exit-codes) gives al
      World: start(); send returns 0 or 1 or fails
      Not covered: other int values
      finding: Workflow code uses time() (wall clock) in src/Pending.php:18.
+     finding: Workflow code uses Workflow::executeActivity() (dropped promise) in src/Pending.php:24.
      violated      StandardNoOpenOperationAtTheEnd: A run finishes with an open operation.
          In the last state of the trace: finished = true, open operation = true
          1. start()
@@ -339,7 +350,7 @@ when a check is undetermined. [docs/usage.md](docs/usage.md#exit-codes) gives al
    Example\Refused   src/Refused.php   engine: model
      refused: Unsupported variable argument of the built-in function similar_text(), which the model does not know in Refused.php:18. To check this code, give the option "engine": "run".
 
-   3 classes: 2 checked, 1 refused, 1 findings, 1 violated, 0 undetermined
+   3 classes: 2 checked, 1 refused, 2 findings, 1 violated, 0 undetermined
    ```
 
 7. Keep the rules in the project. A rule file is a PHP class with one method for each rule. The tool reads it and does
@@ -384,7 +395,7 @@ when a check is undetermined. [docs/usage.md](docs/usage.md#exit-codes) gives al
 - The tool uses at most 1024 MB of memory, the tool process and its model checker processes together. The option
   `memory` changes the budget.
 - The model has only integers from -2147483647 to 2147483647 and no floats.
-- The model engine refuses floats and conditions on the wall clock.
+- The model engine takes a float as an unknown value and refuses conditions on the wall clock.
 - A verdict is true for the world that the options describe. A failure, a signal or an argument that the world does
   not hold is not examined.
 

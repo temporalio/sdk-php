@@ -16,6 +16,7 @@ pub(crate) const DIRECTORY: &str = "cache";
 pub const LOCK: &str = ".lock";
 const ANSWER_EXITS: [i32; 8] = [0, 10, 11, 12, 13, 14, 75, 76];
 const EXIT_SHIFT: i32 = 8;
+const STOP: &str = ".stop";
 const POLL: Duration = Duration::from_millis(5);
 const NO_VERSION: &str = "The command everystate -version ended with an error.";
 
@@ -35,9 +36,9 @@ pub fn holds(path: &Path) -> bool {
     }
 }
 
-pub(crate) fn key(directory: &Path, seconds: Option<u64>, module: &str, parts: &[&[u8]]) -> io::Result<String> {
+pub(crate) fn key(directory: &Path, module: &str, parts: &[&[u8]]) -> io::Result<String> {
     let mut hasher = Sha256::new();
-    let identity = IDENTITY.get_or_init(|| identity(directory, seconds).map_err(|error| (error.kind(), error.to_string())));
+    let identity = IDENTITY.get_or_init(|| identity(directory).map_err(|error| (error.kind(), error.to_string())));
     hasher.update(identity.clone().map_err(|(kind, text)| io::Error::new(kind, text))?);
     for part in parts {
         add(&mut hasher, part);
@@ -61,27 +62,50 @@ pub(crate) fn key(directory: &Path, seconds: Option<u64>, module: &str, parts: &
     Ok(hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-pub(crate) fn read(cache: &Path, key: &str) -> Option<Output> {
-    let path = cache.join(key);
-    if !std::fs::symlink_metadata(&path).ok()?.is_file() {
-        return None;
-    }
-    let mut stdout = std::fs::read(path).ok()?;
+pub(crate) struct Stop {
+    pub(crate) status: String,
+    pub(crate) time: Duration,
+    pub(crate) memory: u64,
+}
+
+fn file(path: &Path) -> Option<Vec<u8>> {
+    std::fs::symlink_metadata(path).ok()?.is_file().then(|| std::fs::read(path).ok())?
+}
+
+pub(crate) fn read_stop(cache: &Path, key: &str) -> Option<Stop> {
+    let text = String::from_utf8(file(&cache.join(format!("{key}{STOP}")))?).ok()?;
+    let [status, time, memory] = <[&str; 3]>::try_from(text.split(' ').collect::<Vec<_>>()).ok()?;
+
+    Some(Stop { status: status.into(), time: Duration::from_millis(time.parse().ok()?), memory: memory.parse().ok()? })
+}
+
+pub(crate) fn store_stop(cache: &Path, key: &str, stop: &Stop) {
+    let _ = put(cache, &format!("{key}{STOP}"), &[format!("{} {} {}", stop.status, stop.time.as_millis(), stop.memory).as_bytes()]);
+}
+
+pub(crate) fn read(cache: &Path, key: &str) -> Option<(Output, Duration)> {
+    let mut stdout = file(&cache.join(key))?;
     let end = stdout.iter().position(|byte| *byte == b'\n')?;
     let header = String::from_utf8(stdout.drain(..=end).collect()).ok()?;
-    let [stored, code, length, rest] = <[&str; 4]>::try_from(header.trim_end().split(' ').collect::<Vec<_>>()).ok()?;
+    let [stored, code, time, length, rest] = <[&str; 5]>::try_from(header.trim_end().split(' ').collect::<Vec<_>>()).ok()?;
     let length: usize = length.parse().ok()?;
     if stored != key || length.checked_add(rest.parse().ok()?)? != stdout.len() {
         return None;
     }
     let stderr = stdout.split_off(length);
 
-    Some(Output { status: ExitStatus::from_raw(code.parse::<i32>().ok()? << EXIT_SHIFT), stdout, stderr })
+    let time = Duration::from_millis(time.parse().ok()?);
+
+    Some((Output { status: ExitStatus::from_raw(code.parse::<i32>().ok()? << EXIT_SHIFT), stdout, stderr }, time))
 }
 
-pub(crate) fn store(cache: &Path, key: &str, output: &Output) {
+pub(crate) fn store(cache: &Path, key: &str, output: &Output, time: Duration) {
     if let Some(code) = output.status.code().filter(|code| ANSWER_EXITS.contains(code)) {
-        let _ = put(cache, key, &[format!("{key} {code} {} {}\n", output.stdout.len(), output.stderr.len()).as_bytes(), &output.stdout, &output.stderr]);
+        let _ = put(
+            cache,
+            key,
+            &[format!("{key} {code} {} {} {}\n", time.as_millis(), output.stdout.len(), output.stderr.len()).as_bytes(), &output.stdout, &output.stderr],
+        );
     }
 }
 
@@ -100,13 +124,12 @@ pub(crate) fn put(cache: &Path, name: &str, parts: &[&[u8]]) -> io::Result<()> {
     std::fs::rename(partial, cache.join(name))
 }
 
-fn identity(directory: &Path, seconds: Option<u64>) -> io::Result<Vec<u8>> {
+fn identity(directory: &Path) -> io::Result<Vec<u8>> {
     let mut hasher = Sha256::new();
-    hasher.update(std::fs::read(std::env::current_exe()?)?);
     let mut child = children::spawn(Command::new("everystate").arg("-version").current_dir(directory).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
-    let deadline = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds));
+    let deadline = Instant::now() + children::START_TIME;
     while child.try_wait()?.is_none() {
-        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        if Instant::now() >= deadline {
             children::kill(&mut child);
             return Err(io::ErrorKind::TimedOut.into());
         }
@@ -154,7 +177,7 @@ mod tests {
             .map(|&(code, signal)| {
                 let key = format!("{code}-{signal}");
                 let output = Output { status: ExitStatus::from_raw((code << EXIT_SHIFT) | signal), stdout: b"{}".to_vec(), stderr: vec![] };
-                store(&cache, &key, &output);
+                store(&cache, &key, &output, Duration::ZERO);
                 read(&cache, &key).is_some()
             })
             .collect();
@@ -167,7 +190,7 @@ mod tests {
     fn a_store_does_not_make_an_output_directory_that_went_away() {
         let temp = children::directory("cache").unwrap();
         let output = temp.join("output");
-        store(&output.join(DIRECTORY), "entry", &Output { status: ExitStatus::from_raw(0), stdout: b"{}".to_vec(), stderr: vec![] });
+        store(&output.join(DIRECTORY), "entry", &Output { status: ExitStatus::from_raw(0), stdout: b"{}".to_vec(), stderr: vec![] }, Duration::ZERO);
         let made = output.exists();
         children::remove(&temp);
 
@@ -176,9 +199,9 @@ mod tests {
 
     fn after(stored: &str, change: impl FnOnce(&Path)) -> Option<Output> {
         let cache = children::directory("cache").unwrap();
-        store(&cache, stored, &Output { status: ExitStatus::from_raw(0), stdout: b"{}".to_vec(), stderr: vec![] });
+        store(&cache, stored, &Output { status: ExitStatus::from_raw(0), stdout: b"{}".to_vec(), stderr: vec![] }, Duration::ZERO);
         change(&cache);
-        let found = read(&cache, "asked");
+        let found = read(&cache, "asked").map(|(output, _)| output);
         children::remove(&cache);
 
         found

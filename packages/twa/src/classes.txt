@@ -1,0 +1,159 @@
+__php_incomplete_class
+allowdynamicproperties
+appenditerator
+argumentcounterror throwable
+arithmeticerror throwable
+arrayiterator
+arrayobject
+assertionerror throwable
+attribute
+badfunctioncallexception throwable
+badmethodcallexception throwable
+bcmath\number
+cachingiterator
+callbackfilteriterator
+closedgeneratorexception throwable
+closure commands
+collator
+compileerror throwable
+dateerror throwable
+dateexception throwable
+dateinterval
+dateinvalidoperationexception throwable
+dateinvalidtimezoneexception throwable
+datemalformedintervalstringexception throwable
+datemalformedperiodstringexception throwable
+datemalformedstringexception throwable
+dateobjecterror throwable
+dateperiod
+daterangeerror throwable
+datetime
+datetimeimmutable
+datetimezone
+delayedtargetvalidation
+deprecated
+directory
+directoryiterator
+divisionbyzeroerror throwable
+domainexception throwable
+emptyiterator
+error throwable
+errorexception throwable
+exception throwable
+fiber commands
+fibererror throwable
+filesystemiterator
+filteriterator
+generator commands
+globiterator
+hashcontext
+infiniteiterator
+internaliterator
+intlbreakiterator
+intlcalendar
+intlchar
+intlcodepointbreakiterator
+intldateformatter
+intldatepatterngenerator
+intlexception throwable
+intlgregoriancalendar
+intliterator
+intllistformatter
+intlnumberrangeformatter
+intlpartsiterator
+intlrulebasedbreakiterator
+intltimezone
+invalidargumentexception throwable
+iteratoriterator
+jsonexception throwable
+lengthexception throwable
+limititerator
+locale
+logicexception throwable
+messageformatter
+multipleiterator
+nodiscard
+norewinditerator
+normalizer
+numberformatter
+outofboundsexception throwable
+outofrangeexception throwable
+overflowexception throwable
+override
+parentiterator
+parseerror throwable
+php_user_filter
+random\brokenrandomengineerror throwable
+random\engine\mt19937
+random\engine\pcgoneseq128xslrr64
+random\engine\secure
+random\engine\xoshiro256starstar
+random\randomerror throwable
+random\randomexception throwable
+random\randomizer
+rangeexception throwable
+recursivearrayiterator
+recursivecachingiterator
+recursivecallbackfilteriterator
+recursivedirectoryiterator
+recursivefilteriterator
+recursiveiteratoriterator
+recursiveregexiterator
+recursivetreeiterator
+reflection
+reflectionattribute
+reflectionclass
+reflectionclassconstant
+reflectionconstant
+reflectionenum
+reflectionenumbackedcase
+reflectionenumunitcase
+reflectionexception throwable
+reflectionextension
+reflectionfiber
+reflectionfunction
+reflectionfunctionabstract
+reflectiongenerator
+reflectionintersectiontype
+reflectionmethod
+reflectionnamedtype
+reflectionobject
+reflectionparameter
+reflectionproperty
+reflectionreference
+reflectiontype
+reflectionuniontype
+reflectionzendextension
+regexiterator
+requestparsebodyexception throwable
+resourcebundle
+returntypewillchange
+runtimeexception throwable
+sensitiveparameter
+sensitiveparametervalue
+spldoublylinkedlist
+splfileinfo
+splfileobject
+splfixedarray
+splheap
+splmaxheap
+splminheap
+splobjectstorage
+splpriorityqueue
+splqueue
+splstack
+spltempfileobject
+spoofchecker
+stdclass
+streambucket
+streamerror
+streamexception throwable
+transliterator
+typeerror throwable
+uconverter
+underflowexception throwable
+unexpectedvalueexception throwable
+unhandledmatcherror throwable
+valueerror throwable
+weakmap
+weakreference

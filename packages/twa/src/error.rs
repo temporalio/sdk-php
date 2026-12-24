@@ -9,6 +9,7 @@ const JSON_NESTING_ERROR: &str = "recursion limit exceeded";
 
 thread_local! {
     static NESTING: Cell<usize> = const { Cell::new(0) };
+    static CATCHES: Cell<bool> = const { Cell::new(false) };
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,7 +36,6 @@ pub const CANNOT_CHECK: Action = Action::Do("The tool cannot check this construc
 pub const SHORTER_NESTING: Action = Action::Change("a variable or a method for a part of the code");
 pub const NO_RESULT: Action = Action::Do("Give the option \"results\" for the operation");
 pub const UNTYPED_RESULT: Action = Action::Do("Declare the return type of the operation, or give the option \"results\" for it");
-pub const CHILD_STUB: Action = Action::Change("a child workflow from Workflow::newChildWorkflowStub()");
 
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -51,6 +51,13 @@ impl Action<'_> {
 }
 
 impl Error {
+    pub fn outside(self, inner: &str, at: &At) -> Self {
+        match self {
+            Self::Unsupported { reason, file, action, .. } if file == inner => Self::refused(at, reason, &Action::Do(action.trim_end_matches('.'))),
+            other => other,
+        }
+    }
+
     pub(crate) fn missing(source: &str, kind: &str, name: &str, mut names: Vec<&str>) -> Self {
         names.sort_unstable();
         names.dedup();
@@ -148,8 +155,15 @@ impl Drop for Nesting {
     }
 }
 
+pub(crate) fn catches() -> bool {
+    CATCHES.get()
+}
+
 pub fn caught<T>(job: impl FnOnce() -> Result<T>) -> Result<T> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).unwrap_or_else(|panic| {
+    let outer = CATCHES.replace(true);
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+    CATCHES.set(outer);
+    result.unwrap_or_else(|panic| {
         let text = panic.downcast_ref::<&str>().map(|text| text.to_string()).or_else(|| panic.downcast_ref::<String>().cloned()).unwrap_or_default();
         Err(Error::Project(format!("The tool stops with an internal error: {text}. Report this error together with the input that causes it.")))
     })

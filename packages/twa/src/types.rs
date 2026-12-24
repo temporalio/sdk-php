@@ -1,9 +1,13 @@
-use crate::ast::{Argument, At, ClassKind, Expr, Function, Hint, Item, Kind as StatementKind, Node, Operator, Parameter, Shape, Statement};
-use crate::compiler::{base, falls_through, is_write};
+use crate::api;
+use crate::ast::{Argument, At, Class, ClassKind, Expr, Function, Hint, Item, Kind as StatementKind, Node, Operator, Parameter, Shape, Statement};
+use crate::compiler::{CONSTRUCTOR, base, falls_through, is_loosely_equal, is_write};
 use crate::error::{Action, DECLARE_RETURN, Error, INSTALL, INSTALL_SDK, NO_RESULT, Result, UNTYPED_RESULT};
+use crate::format::{Piece, pieces};
 use crate::options::{Alternatives, ModelOptions};
+use crate::prelude::{NAMED, PRELUDE};
 use crate::project::{
-    NOT_CONSTANT, Project, attribute, built_in_result, has_reference_parameter, is_built_in, is_built_in_function, is_reference_parameter, short_name,
+    NOT_CONSTANT, Project, attribute, built_in_result, has_reference_parameter, is_built_in, is_built_in_function, is_php_class, is_php_data,
+    is_reference_parameter, short_name,
 };
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -23,9 +27,19 @@ const RETRY_OPTIONS: &str = "Temporal\\Common\\RetryOptions";
 const SCOPE: &str = "Temporal\\Workflow\\CancellationScopeInterface";
 const LOGGER: &str = "Psr\\Log\\LoggerInterface";
 const FAILURE: &str = "Temporal\\Exception\\Failure\\TemporalFailure";
+pub const VALUES_INTERFACE: &str = "Temporal\\DataConverter\\ValuesInterface";
 pub const ENCODED_VALUES: &str = "Temporal\\DataConverter\\EncodedValues";
-const UNTYPED: &str = "mixed";
-const VALUES: [&str; 10] = ["int", "string", "bool", "float", "null", "void", "array", "true", "false", "mixed"];
+const HEADER: &str = "Temporal\\Interceptor\\HeaderInterface";
+pub const CONTEXT: &str = "Temporal\\Workflow\\WorkflowContextInterface";
+pub const CONTEXT_VALUES: [&str; 3] = ["getLastCompletionResult", "getStackTrace", "getCurrentDetails"];
+pub const UNTYPED: &str = "mixed";
+pub const INPUT_METHODS: [&str; 4] = ["count", "isEmpty", "getValue", "getValues"];
+const READ_BACK: &str = "read back ";
+const DETAILS: &str = "current details";
+pub const NUMBER: &str = "int|float";
+pub const VALUES: [&str; 11] = ["int", "string", "bool", "float", "null", "void", "array", "true", "false", "mixed", NUMBER];
+const NUMBERS: [&str; 6] = ["int", "float", "bool", "true", "false", NUMBER];
+const INTEGER_SORTS: [&str; 4] = ["sort", "rsort", "asort", "arsort"];
 const COMMANDS: [&str; 11] = [
     "Temporal\\Internal\\Workflow\\Proxy",
     "Temporal\\Workflow\\ActivityStubInterface",
@@ -39,12 +53,21 @@ const COMMANDS: [&str; 11] = [
     "Generator",
     "Traversable",
 ];
-const TIME_CLASSES: [&str; 4] = ["DateTimeInterface", "DateTimeImmutable", "DateTimeZone", "DateInterval"];
+pub const TIME_CLASSES: [&str; 4] = ["DateTimeInterface", "DateTimeImmutable", "DateTimeZone", "DateInterval"];
 pub const ACTIVITY_PROXY: &str = "Temporal\\Internal\\Workflow\\ActivityProxy";
+pub const EXECUTION: &str = "Temporal\\Workflow\\WorkflowExecution";
 pub const CHILD_PROXY: &str = "Temporal\\Internal\\Workflow\\ChildWorkflowProxy";
 pub const NEXUS_PROXY: &str = "Temporal\\Internal\\Workflow\\NexusServiceProxy";
 pub const NEXUS_HANDLE: &str = "Temporal\\Workflow\\NexusOperationHandle";
+pub const REJECTED_VALUE: &str = "Temporal\\Internal\\Promise\\RejectedValue";
 pub const NEXUS_FAILURE: &str = "Temporal\\Exception\\Failure\\NexusOperationFailure";
+pub const APPLICATION_FAILURE: &str = "Temporal\\Exception\\Failure\\ApplicationFailure";
+const SDK_MESSAGES: [&str; 4] = [
+    "Temporal\\Exception\\Failure\\ActivityFailure",
+    "Temporal\\Exception\\Failure\\ChildWorkflowFailure",
+    "Temporal\\Exception\\Failure\\CanceledFailure",
+    NEXUS_FAILURE,
+];
 pub const STANDARD_OBJECT: &str = "stdClass";
 const STUBS: [&str; 2] = ["Temporal\\Activity\\ActivityInterface", "Temporal\\Workflow\\WorkflowInterface"];
 
@@ -65,6 +88,7 @@ pub enum Kind {
     Scope,
     Activity,
     Child,
+    External,
     Nexus,
     NexusHandle,
     ContinueAsNew,
@@ -75,7 +99,7 @@ pub enum Kind {
     Ambiguous,
 }
 
-const HANDLES: [Kind; 14] = [
+const HANDLES: [Kind; 15] = [
     Kind::Object,
     Kind::Enum,
     Kind::Closure,
@@ -85,6 +109,7 @@ const HANDLES: [Kind; 14] = [
     Kind::Scope,
     Kind::Activity,
     Kind::Child,
+    Kind::External,
     Kind::Nexus,
     Kind::NexusHandle,
     Kind::ContinueAsNew,
@@ -110,6 +135,7 @@ impl fmt::Display for Kind {
             Self::Scope => "scope",
             Self::Activity => "activity stub",
             Self::Child => "child workflow stub",
+            Self::External => "external workflow stub",
             Self::Nexus => "Nexus service stub",
             Self::NexusHandle => "Nexus operation handle",
             Self::ContinueAsNew => "continue as new stub",
@@ -164,8 +190,11 @@ pub struct Type {
     pub options: StubOptions,
     pub closures: Vec<Rc<Environment>>,
     pub nullable: bool,
+    hides_null: bool,
     pub classes: Vec<String>,
     pub keys: Option<Rc<Vec<(String, Type)>>>,
+    pub decoded: bool,
+    pub values: Option<Rc<Vec<Value>>>,
 }
 
 impl From<Kind> for Type {
@@ -178,8 +207,11 @@ impl From<Kind> for Type {
             options: StubOptions::default(),
             closures: vec![],
             nullable: false,
+            hides_null: false,
             classes: vec![],
             keys: None,
+            decoded: false,
+            values: None,
         }
     }
 }
@@ -199,6 +231,14 @@ impl Type {
         Self::of_class(Kind::Opaque, class)
     }
 
+    pub fn input(values: Option<Rc<Vec<Value>>>) -> Self {
+        Self { values, ..Self::opaque(VALUES_INTERFACE) }
+    }
+
+    pub fn is_input(&self) -> bool {
+        self.kind == Kind::Opaque && matches!(self.class.as_deref(), Some(VALUES_INTERFACE | ENCODED_VALUES))
+    }
+
     pub fn promise(element: impl Into<Self>) -> Self {
         Self::containing(Kind::Promise, Some(element.into()))
     }
@@ -213,7 +253,17 @@ impl Type {
     }
 
     pub fn or_null(self) -> Self {
-        Self { nullable: true, ..self }
+        Self { nullable: true, hides_null: true, ..self }
+    }
+
+    pub fn tells_null(&self) -> bool {
+        self.kind == Kind::Opaque && matches!(self.class.as_deref(), Some("int" | "string" | "bool" | "float" | "array")) && !self.hides_null
+    }
+
+    fn join_written(self, other: Self) -> Self {
+        let hides_null = [&self, &other].iter().any(|side| side.kind == Kind::Opaque && side.hides_null);
+
+        Self { hides_null, ..self.join(other) }
     }
 
     pub fn closure(&self) -> Option<&Rc<Environment>> {
@@ -228,13 +278,17 @@ impl Type {
     }
 
     pub fn is_static(&self) -> bool {
-        self.is(&[Kind::Activity, Kind::Nexus, Kind::ContinueAsNew, Kind::Logger])
+        self.is(&[Kind::Activity, Kind::Nexus, Kind::ContinueAsNew, Kind::Logger]) && self.classes.is_empty()
     }
 
     pub fn unknown(declared: &Self) -> Self {
         let class = declared.class.clone().unwrap_or_else(|| declared.kind.to_string());
 
-        Self { nullable: declared.nullable, ..Self::opaque(class) }
+        Self { nullable: declared.nullable, hides_null: declared.nullable, ..Self::opaque(class) }
+    }
+
+    pub fn is_bool(&self) -> bool {
+        self.kind == Kind::Bool || self.kind == Kind::Opaque && matches!(self.class.as_deref(), Some("bool" | "true" | "false"))
     }
 
     pub fn is_untyped(&self) -> bool {
@@ -245,7 +299,61 @@ impl Type {
         self.kind == Kind::Opaque || self.kind == Kind::Array && self.element.as_ref().is_some_and(|element| element.is_opaque())
     }
 
-    fn is_plain(&self) -> bool {
+    pub fn is_text_or_unknown(&self) -> bool {
+        self.kind == Kind::String || self.kind == Kind::Opaque && self.class.as_deref() == Some(UNTYPED)
+    }
+
+    pub fn is_known_text(&self) -> bool {
+        self.kind == Kind::String && !self.nullable
+    }
+
+    fn holds_data(&self) -> bool {
+        match (self.kind, self.class.as_deref()) {
+            (Kind::Opaque, class) => class.is_some_and(|class| VALUES.contains(&class) || class == ENCODED_VALUES),
+            (Kind::Array, _) => match (&self.keys, &self.element) {
+                (Some(keys), _) => keys.iter().all(|(_, value)| value.holds_data()),
+                (None, element) => element.as_ref().is_none_or(|element| element.holds_data()),
+            },
+            (kind, _) => matches!(kind, Kind::Int | Kind::String | Kind::Bool | Kind::Null),
+        }
+    }
+
+    fn is_int_or_float(&self) -> bool {
+        self.kind == Kind::Int || self.kind == Kind::Opaque && matches!(self.class.as_deref(), Some("int" | "float" | NUMBER))
+    }
+
+    pub fn is_number(&self) -> bool {
+        match (self.kind, self.class.as_deref()) {
+            (Kind::Int | Kind::Bool | Kind::Null, _) => true,
+            (Kind::Opaque, Some(class)) => NUMBERS.contains(&class),
+            _ => false,
+        }
+    }
+
+    pub fn decoded(self) -> Self {
+        Self { decoded: true, ..self }
+    }
+
+    pub fn is_scalar(&self) -> bool {
+        match (self.kind, self.class.as_deref()) {
+            (Kind::Null | Kind::Bool | Kind::Int | Kind::String | Kind::Enum, _) => true,
+            (Kind::Opaque, Some(class)) => matches!(class, "int" | NUMBER | "string" | "bool" | "float" | "null" | "true" | "false"),
+            _ => false,
+        }
+    }
+
+    pub fn may_hold_known_object(&self) -> bool {
+        self.objects != Objects::None || self.is(&[Kind::Object, Kind::Closure, Kind::Mixed, Kind::Ambiguous])
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.is_scalar()
+            || self.kind == Kind::Opaque && self.decoded
+            || self.kind == Kind::Mixed && self.objects == Objects::None
+            || self.kind == Kind::Array && self.element.as_ref().is_none_or(|element| element.is_held())
+    }
+
+    pub fn is_plain(&self) -> bool {
         match (self.kind, &self.element, self.class.as_deref()) {
             (Kind::Int | Kind::String | Kind::Bool | Kind::Null, ..) => true,
             (Kind::Array, Some(element), _) => element.is_plain(),
@@ -254,13 +362,21 @@ impl Type {
         }
     }
 
+    pub fn holds_handle(&self) -> bool {
+        self.is(&[Kind::Promise, Kind::Deferred, Kind::Scope, Kind::Activity, Kind::Child, Kind::External, Kind::Nexus, Kind::NexusHandle, Kind::ContinueAsNew])
+            || self.element.as_ref().is_some_and(|element| element.holds_handle())
+            || self.keys.iter().flat_map(|keys| keys.iter()).any(|(_, kind)| kind.kind == Kind::Ambiguous || kind.holds_handle())
+    }
+
     fn is_as_known_as(&self, other: &Self) -> bool {
         let is_same_element = match (&self.element, &other.element) {
             (Some(left), Some(right)) => left.is_as_known_as(right),
             (left, right) => left.is_none() && right.is_none(),
         };
 
-        is_same_element && (self.kind, &self.class, self.nullable) == (other.kind, &other.class, other.nullable)
+        is_same_element
+            && (self.kind, &self.class, self.nullable, self.hides_null, self.decoded)
+                == (other.kind, &other.class, other.nullable, other.hides_null, other.decoded)
     }
 
     pub fn without_keys(self) -> Self {
@@ -288,7 +404,7 @@ impl Type {
             return known;
         }
         let element = self.element_or_mixed();
-        let has_null = element.is(&[Kind::Null, Kind::Mixed, Kind::Never, Kind::Opaque]);
+        let has_null = element.is(&[Kind::Null, Kind::Mixed, Kind::Never]) || element.kind == Kind::Opaque && !element.is_plain();
 
         if has_null { element } else { element.or_null() }
     }
@@ -302,20 +418,42 @@ impl Type {
         } else {
             Objects::Unknown
         };
+        let is_decoded = self.is_held() && other.is_held();
         match (self.kind, other.kind) {
             (Kind::Never, _) => return other,
             (_, Kind::Never) | (Kind::Null, Kind::Null) => return self,
             (Kind::Null, _) => return other.or_null(),
             (_, Kind::Null) => return self.or_null(),
-            (Kind::Opaque, Kind::Opaque) if self.class == other.class => return Self { objects, ..self },
+            (Kind::Opaque, Kind::Opaque) if self.class == other.class => {
+                return Self {
+                    objects,
+                    values: self.values.filter(|values| Some(values) == other.values.as_ref()),
+                    nullable: self.nullable || other.nullable,
+                    decoded: is_decoded,
+                    hides_null: self.hides_null || other.hides_null,
+                    ..self
+                };
+            }
             (Kind::Opaque, kind) | (kind, Kind::Opaque) => {
-                let class = if self.kind == Kind::Opaque { &self.class } else { &other.class };
+                let (class, known) = if self.kind == Kind::Opaque { (&self.class, &other) } else { (&other.class, &self) };
                 let is_same = class.as_deref() == Some(kind.to_string().as_str());
+                let is_float = kind == Kind::Mixed && class.as_deref() == Some("float") && known.class == *class;
                 let nullable = self.nullable || other.nullable;
-                return Self { objects, nullable, ..if is_same { Type::opaque(kind.to_string()) } else { Kind::Opaque.into() } };
+                let joined = match () {
+                    _ if is_same => Type::opaque(kind.to_string()),
+                    _ if self.is_int_or_float() && other.is_int_or_float() => Type::opaque(NUMBER),
+                    _ if is_float => Type::opaque("float"),
+                    _ if self.holds_data() && other.holds_data() => Type::opaque(UNTYPED),
+                    _ => Kind::Opaque.into(),
+                };
+                return Self { objects, nullable, hides_null: self.hides_null || other.hides_null, decoded: is_decoded, ..joined };
             }
             (left, right) if left != right && (self.is_opaque() || other.is_opaque()) => {
-                return Self { objects, nullable: self.nullable || other.nullable, ..Kind::Opaque.into() };
+                return Self { objects, nullable: self.nullable || other.nullable, decoded: is_decoded, ..Kind::Opaque.into() };
+            }
+            (Kind::Promise, Kind::Scope) | (Kind::Scope, Kind::Promise) => {
+                let element = self.element_or_mixed().join(other.element_or_mixed());
+                return Self { objects, nullable: self.nullable || other.nullable, ..Type::containing(Kind::Ambiguous, Some(element)) };
             }
             (left, right) if left != right => {
                 let kind = if self.is(&HANDLES) || other.is(&HANDLES) { Kind::Ambiguous } else { Kind::Mixed };
@@ -344,11 +482,16 @@ impl Type {
             _ => None,
         };
         let mut classes = object_classes(&[&self, &other]);
-        if self.kind != Kind::Object || classes.len() < 2 {
+        let is_activity = self.kind == Kind::Activity;
+        if is_activity && [&self, &other].iter().any(|side| side.class.is_none() && side.classes.is_empty()) && !classes.is_empty() {
+            classes.push(String::new());
+        }
+        if !is_activity && self.kind != Kind::Object || classes.len() < 2 {
             classes.clear();
         }
 
         Self {
+            decoded: is_decoded,
             objects,
             kind: self.kind,
             class: self.class.filter(|class| Some(class) == other.class.as_ref()),
@@ -367,10 +510,17 @@ impl Type {
             },
             closures,
             nullable: self.nullable || other.nullable,
+            hides_null: self.hides_null || other.hides_null,
             classes,
             keys,
+            values: None,
         }
     }
+}
+
+pub struct Input {
+    pub kind: &'static str,
+    pub values: Option<Rc<Vec<Value>>>,
 }
 
 pub struct Environment {
@@ -379,13 +529,20 @@ pub struct Environment {
     pub function: Rc<Function>,
     pub parameters: HashMap<String, Type>,
     pub parent: Option<Rc<Environment>>,
+    pub input: RefCell<Option<Rc<Input>>>,
     resolved: RefCell<HashMap<String, Type>>,
     children: RefCell<HashMap<*const Function, Rc<Environment>>>,
 }
 
 impl Environment {
+    fn lineage(&self) -> impl Iterator<Item = &Self> {
+        std::iter::successors(Some(self), |environment| environment.parent.as_deref())
+    }
+
     pub fn new(class: &str, scope: String, function: Rc<Function>, parameters: HashMap<String, Type>, parent: Option<Rc<Self>>) -> Rc<Self> {
-        Rc::new(Self { class: class.into(), scope, function, parameters, parent, resolved: RefCell::default(), children: RefCell::default() })
+        let nested = |input: &Rc<Input>| Rc::new(Input { kind: if input.kind == "update" { "scope" } else { input.kind }, values: input.values.clone() });
+        let input = RefCell::new(parent.as_ref().and_then(|parent| parent.input.borrow().as_ref().map(nested)));
+        Rc::new(Self { class: class.into(), scope, function, parameters, parent, input, resolved: RefCell::default(), children: RefCell::default() })
     }
 
     pub fn constant_scope(&self, expression: &Expr) -> &str {
@@ -423,13 +580,36 @@ impl Target<'_> {
 pub struct Types<'a> {
     pub project: &'a Project,
     pub hidden_object: Cell<bool>,
+    pub in_condition: Cell<bool>,
+    pub instance: RefCell<String>,
     pub unvalued: RefCell<HashSet<String>>,
     pub untyped: RefCell<HashSet<String>>,
     unknown: RefCell<HashMap<String, Type>>,
     found_unknown: Cell<bool>,
-    options: &'a ModelOptions,
+    has_unknown_input: Cell<bool>,
+    pub options: &'a ModelOptions,
     active: RefCell<HashSet<String>>,
     properties: RefCell<HashMap<String, Type>>,
+}
+
+pub fn is_relative(class: &str) -> bool {
+    ["self", "static", "parent"].contains(&class.trim_end_matches(NAMED))
+}
+
+pub fn is_replaying(node: &Node) -> bool {
+    matches!(node, Node::StaticMethod { class, name, .. } if class == WORKFLOW && name == "isReplaying")
+}
+
+fn repeats(condition: &Expr, then: &Expr) -> bool {
+    match (&condition.node, &then.node) {
+        (Node::Assign(target, _), Node::Variable(_)) => repeats(target, then),
+        (Node::Variable(tested), Node::Variable(read)) => tested == read,
+        (Node::String(tested), Node::String(read)) => tested == read,
+        (Node::Int(tested), Node::Int(read)) => tested == read,
+        (Node::Property { owner: tested, name, .. }, Node::Property { owner: read, name: other, .. }) => name == other && repeats(tested, read),
+        (Node::Index { array: tested, key: Some(key) }, Node::Index { array: read, key: Some(other) }) => repeats(tested, read) && repeats(key, other),
+        _ => false,
+    }
 }
 
 pub fn is_unknown_array(kind: &Type) -> bool {
@@ -479,10 +659,44 @@ pub enum Misbinding {
     Refused(At, &'static str),
 }
 
+fn callback_position(name: &str, count: usize) -> Option<usize> {
+    match name {
+        "call_user_func" | "call_user_func_array" | "forward_static_call" | "forward_static_call_array" | "array_map" | "register_shutdown_function" => Some(0),
+        "array_filter"
+        | "array_reduce"
+        | "array_walk"
+        | "array_walk_recursive"
+        | "usort"
+        | "uasort"
+        | "uksort"
+        | "preg_replace_callback"
+        | "iterator_apply" => Some(1),
+        "array_find" | "array_find_key" | "array_any" | "array_all" => Some(1),
+        "array_udiff" | "array_udiff_assoc" | "array_udiff_uassoc" | "array_diff_ukey" | "array_diff_uassoc" => Some(count.saturating_sub(1)),
+        "array_uintersect" | "array_uintersect_assoc" | "array_uintersect_uassoc" | "array_intersect_ukey" | "array_intersect_uassoc" => {
+            Some(count.saturating_sub(1))
+        }
+        _ => None,
+    }
+}
+
+fn is_built_in_callback(callback: &Expr) -> bool {
+    match &callback.node {
+        Node::Null => true,
+        Node::String(name) => is_built_in_function(name) && callback_position(name, 0).is_none(),
+        _ => false,
+    }
+}
+
+pub fn is_unpacked(argument: &Argument) -> bool {
+    matches!(argument.value.node, Node::Unpack(_))
+}
+
 pub fn bind(parameters: &[Parameter], arguments: &[Argument]) -> std::result::Result<Vec<Option<usize>>, Misbinding> {
     let positional = arguments.iter().take_while(|argument| argument.name.is_none()).count();
-    let mut bound: Vec<Option<usize>> =
-        parameters.iter().enumerate().map(|(index, parameter)| (index < positional && !parameter.variadic).then_some(index)).collect();
+    let unpacked = arguments.iter().position(is_unpacked).unwrap_or(usize::MAX);
+    let given = |index: usize| (index < positional || index >= unpacked).then_some(index.min(unpacked));
+    let mut bound: Vec<Option<usize>> = parameters.iter().enumerate().map(|(index, parameter)| given(index).filter(|_| !parameter.variadic)).collect();
     let mut named = HashSet::new();
     for (offset, argument) in arguments[positional..].iter().enumerate() {
         let at = argument.value.at.clone();
@@ -516,10 +730,13 @@ impl<'a> Types<'a> {
             project,
             options,
             hidden_object: Cell::new(false),
+            in_condition: Cell::default(),
+            instance: RefCell::default(),
             unvalued: RefCell::default(),
             untyped: RefCell::default(),
             unknown: RefCell::default(),
             found_unknown: Cell::new(false),
+            has_unknown_input: Cell::new(false),
             active: RefCell::default(),
             properties: RefCell::default(),
         }
@@ -532,11 +749,17 @@ impl<'a> Types<'a> {
 
         Ok(match &expression.node {
             Node::Int(_) => Kind::Int.into(),
+            Node::Float(_) => Type::opaque("float"),
             Node::String(_) => Kind::String.into(),
             Node::Interpolated(_) => operation(Kind::String, &expression.children())?,
+            Node::InstanceOf(value, _) if of(value)?.kind == Kind::Mixed => Type::opaque("bool"),
             Node::Bool(_) | Node::InstanceOf(..) => Kind::Bool.into(),
             Node::Null => Kind::Null.into(),
-            Node::StaticProperty { class, name } => constant_type(self.static_property(at, class, name, environment))?,
+            Node::StaticVariable(name) => self.static_variable(name, environment)?,
+            Node::StaticProperty { class, name } => match self.shared_property(at, class, name, environment)? {
+                Some((kind, _)) => kind,
+                None => constant_type(self.static_property(at, class, name, environment))?,
+            },
             Node::ClassConstant { class, name } => {
                 let owner = if ["self", "static"].contains(&class.as_str()) { environment.constant_scope(expression) } else { class };
                 if self.project.is_case(owner, name)? {
@@ -549,7 +772,13 @@ impl<'a> Types<'a> {
             Node::Clone(value) => {
                 let kind = of(value)?;
                 match &kind.class {
-                    Some(class) if !kind.nullable && kind.kind == Kind::Object && self.project.method(class, "__clone")?.is_none() => Type::opaque(class),
+                    Some(class) if !kind.nullable && kind.kind == Kind::Object => {
+                        if self.project.is_own(class) {
+                            Type { nullable: false, ..kind.clone() }
+                        } else {
+                            Type::opaque(class)
+                        }
+                    }
                     _ => return Err(Error::at(at, "Unsupported expression")),
                 }
             }
@@ -562,7 +791,7 @@ impl<'a> Types<'a> {
                     is_data = is_data && self.is_value(&self.of(&item.value, environment)?)?;
                 }
                 let mixed_objects = element.objects == Objects::Unknown;
-                let mut array = Type::list(Some(if is_data { Type::opaque("mixed") } else { element }));
+                let mut array = Type::list(Some(if is_data { Type::opaque(UNTYPED) } else { element }));
                 let mut keys = vec![];
                 for (position, item) in items.iter().flatten().enumerate() {
                     if let Some(key) = item.key.as_ref().map_or_else(|| Some(position.to_string()), |key| literal_key(&key.node)) {
@@ -592,38 +821,103 @@ impl<'a> Types<'a> {
             Node::Assign(_, value) => of(value)?,
             Node::Compound(Operator::Coalesce, left, right) => of(left)?.join(of(right)?),
             Node::Compound(Operator::Concat, left, right) => operation(Kind::String, &[left, right])?,
-            Node::Compound(_, left, right) => operation(Kind::Int, &[left, right])?,
-            Node::Increment { target, .. } => operation(Kind::Int, &[target])?,
+            Node::Compound(_, target, _) | Node::Increment { target, .. } if of(target)?.kind == Kind::Never => Kind::Never.into(),
+            Node::Compound(operator, left, right) => self.arithmetic(*operator, left, right, environment)?,
+            Node::Increment { target, .. } if of(target)?.is_text_or_unknown() => Type::opaque(UNTYPED),
+            Node::Increment { target, step, prefix } => {
+                let kind = operation(Kind::Int, &[target])?;
+                Type { nullable: kind.nullable || (!prefix || *step < 0) && of(target)?.nullable, ..kind }
+            }
             Node::Property { owner, nullsafe: true, .. } if of(owner)?.kind == Kind::Null => Kind::Null.into(),
             Node::Property { owner, name, nullsafe } => {
                 let kind = self.fetch(at, owner, name, environment)?;
-                Type { nullable: kind.nullable || *nullsafe, ..kind }
+                if *nullsafe { kind.or_null() } else { kind }
             }
             Node::Index { array, key } => {
                 let array = of(array)?;
+                if array.kind == Kind::Opaque && array.class.as_deref() == Some(UNTYPED) {
+                    return Ok(Type { decoded: array.decoded, ..Type::opaque(UNTYPED) });
+                }
                 match array.is_opaque() || self.has_unknown_key(key.as_deref().into_iter(), environment)? {
-                    true => Kind::Opaque.into(),
+                    true if array.is_plain() && !array.is_opaque() => Type { decoded: array.is_held(), ..Type::opaque(UNTYPED) },
+                    true => Type { decoded: array.is_held(), ..Kind::Opaque.into() },
                     false => array.at_key(key.as_deref(), usize::MAX),
                 }
             }
             Node::Yield(None) => Kind::Null.into(),
             Node::Yield(Some(value)) => yielded(of(value)?),
+            Node::YieldFrom(value) if of(value)?.kind == Kind::Array => Kind::Null.into(),
             Node::YieldFrom(value) => of(value)?.element_or_mixed(),
             Node::Binary(Operator::Coalesce, left, right) => {
                 let (left, right) = (of(left)?, of(right)?);
                 if left.kind == Kind::Null { right } else { Type { nullable: false, ..left }.join(right) }
             }
             Node::Binary(Operator::Concat, left, right) => operation(Kind::String, &[left, right])?,
-            Node::Binary(Operator::Add | Operator::Subtract | Operator::Multiply, left, right) => operation(Kind::Int, &[left, right])?,
+            Node::Binary(Operator::Divide, ..) if self.project.evaluate(expression, environment.constant_scope(expression)).is_ok() => Kind::Int.into(),
+            Node::Binary(
+                operator @ (Operator::Add
+                | Operator::Subtract
+                | Operator::Multiply
+                | Operator::Divide
+                | Operator::Modulo
+                | Operator::Power
+                | Operator::BitAnd
+                | Operator::BitOr
+                | Operator::BitXor
+                | Operator::ShiftLeft
+                | Operator::ShiftRight
+                | Operator::Spaceship),
+                left,
+                right,
+            ) => self.arithmetic(*operator, left, right, environment)?,
             Node::Binary(Operator::And, left, _) if self.absent_test(left, environment)? == Some(false) => Kind::Bool.into(),
+            Node::Binary(_, left, right) if self.class_test(expression, environment)?.is_some() => {
+                operation(Kind::Bool, &[left, right]).map(|_| Kind::Bool.into())?
+            }
+            Node::Binary(Operator::And | Operator::Or, left, right) => {
+                of(left)?;
+                of(right)?;
+                Kind::Bool.into()
+            }
+            Node::Binary(Operator::Identical | Operator::NotIdentical, left, right) if is_null_test(&of(left)?, &of(right)?) => Kind::Bool.into(),
+            Node::Binary(operator, left, right) if !self.knows(*operator, left, right, environment)? => Type::opaque("bool"),
             Node::Binary(_, left, right) => operation(Kind::Bool, &[left, right])?,
-            Node::Negate(value) | Node::Cast(crate::ast::Cast::Int, value) => operation(Kind::Int, &[value])?,
-            Node::Not(value) | Node::Empty(value) | Node::Cast(crate::ast::Cast::Bool, value) => operation(Kind::Bool, &[value])?,
+            Node::Negate(value) => self.arithmetic(Operator::Multiply, value, value, environment)?,
+            Node::Cast(crate::ast::Cast::Object, value) => match of(value)? {
+                kind if kind.kind == Kind::Object && !kind.nullable => kind,
+                kind if kind.is_plain() || self.is_data(&kind)? || kind.kind == Kind::Array && kind.element.is_none() => Type::opaque(STANDARD_OBJECT),
+                kind => return Err(Error::at(at, format!("Unsupported conversion of the type {} to an object", kind.kind))),
+            },
+            Node::Cast(crate::ast::Cast::Int, value) => {
+                let is_known = of(value)?.kind != Kind::String || self.converts_to_integer(value, environment);
+                if is_known { operation(Kind::Int, &[value])? } else { Type::opaque("int") }
+            }
+            Node::Cast(crate::ast::Cast::Float, value) => {
+                of(value)?;
+                Type::opaque("float")
+            }
+            Node::Cast(crate::ast::Cast::Array, value) => {
+                let kind = of(value)?;
+                match kind.kind {
+                    Kind::Array => Type { nullable: false, ..kind },
+                    Kind::Opaque => Type::opaque("array"),
+                    Kind::Null => Type::list(None),
+                    _ => Type::list(Some(Type { nullable: false, ..kind })),
+                }
+            }
+            Node::Not(value) | Node::Empty(value) | Node::Cast(crate::ast::Cast::Bool, value) => {
+                of(value)?;
+                Kind::Bool.into()
+            }
             Node::Cast(crate::ast::Cast::String, value) => operation(Kind::String, &[value])?,
-            Node::Isset(values) => operation(Kind::Bool, &values.iter().collect::<Vec<_>>())?,
+            Node::Isset(values) => {
+                values.iter().try_for_each(|value| of(value).map(drop))?;
+                Kind::Bool.into()
+            }
             Node::Ternary { condition, then, otherwise } => match self.absent_test(condition, environment)? {
                 Some(true) => of(then)?,
                 Some(false) => of(otherwise)?,
+                None if repeats(condition, then) => Type { nullable: false, ..of(then)? }.join(of(otherwise)?),
                 None => of(then)?.join(of(otherwise)?),
             },
             Node::Match { subject, arms, default } => {
@@ -637,7 +931,10 @@ impl<'a> Types<'a> {
             }
             Node::Throw(_) => Kind::Never.into(),
             Node::Closure(function) => Type { closures: vec![environment.child(function)], ..Kind::Closure.into() },
-            Node::New { class, .. } => self.created(at, class, environment)?,
+            Node::New { class, arguments } => {
+                self.learn_promoted(class, arguments, environment)?;
+                self.created(at, class, environment)?
+            }
             Node::Method { owner, name, arguments } => self.method(at, owner, name, arguments, environment)?,
             Node::MethodReference { owner, name } => {
                 let owner = of(owner)?;
@@ -647,8 +944,13 @@ impl<'a> Types<'a> {
                 let method = self.project.method_at(at, class, name)?;
                 Type { closures: vec![Environment::new(class, self.project.scope(class, &method)?, method, HashMap::new(), None)], ..Kind::Closure.into() }
             }
-            Node::StaticMethod { class, name, arguments } => self.static_method(at, class, name, arguments, environment)?,
-            Node::Function { name, fallback, arguments } => self.function(&self.project.function(at, name, fallback.as_deref())?, arguments, environment)?,
+            node if is_replaying(node) => Kind::Bool.into(),
+            Node::StaticMethod { class, name, arguments } => {
+                self.built(expression, self.static_method(at, class, name, arguments, environment)?, environment)?
+            }
+            Node::Function { name, fallback, arguments } => {
+                self.function(at, &self.project.function(at, name, fallback.as_deref())?, arguments, environment)?
+            }
             Node::Invoke { callee, arguments } => {
                 let callee = of(callee)?;
                 if let (Kind::Object, Some(class)) = (callee.kind, &callee.class) {
@@ -669,6 +971,15 @@ impl<'a> Types<'a> {
             }
             Node::Unsupported(reason) => return Err(Error::at(at, format!("Unsupported {reason}"))),
             Node::Unpack(_) => return Err(Error::at(at, "Unsupported argument unpacking")),
+            Node::Reference { variable, method, parameter } => {
+                let class = &environment.class;
+                let (written, _) = self.guarded(format!("reference {class}::{method}${parameter}"), || {
+                    let method = self.project.method_at(at, class, method)?;
+                    let given = Argument { name: Some(parameter.clone()), value: (**variable).clone() };
+                    self.variable(parameter, &self.call(class, &method, &[given], environment)?)
+                })?;
+                self.of(variable, environment)?.join(written)
+            }
         })
     }
 
@@ -682,6 +993,7 @@ impl<'a> Types<'a> {
             "void" | "null" => Kind::Null.into(),
             "array" | "iterable" => Type::list(None),
             "callable" | "Closure" => Kind::Closure.into(),
+            VALUES_INTERFACE | ENCODED_VALUES => Type::opaque(name),
             ACTIVITY_PROXY | CHILD_PROXY | NEXUS_PROXY | NEXUS_HANDLE => Kind::Mixed.into(),
             _ if self.project.is_a(name, LOGGER)? && !self.project.is_own(name) => Kind::Logger.into(),
             _ if self.project.is_throwable(name)? => Type::of_class(Kind::Throwable, name),
@@ -699,7 +1011,7 @@ impl<'a> Types<'a> {
             Some(Hint::Name(name)) => self.named(name),
             Some(Hint::Nullable(hint)) => {
                 let result = self.declared(Some(hint))?;
-                Ok(if result.is(&[Kind::Null, Kind::Mixed]) { result } else { result.or_null() })
+                Ok(if result.kind == Kind::Null || result.kind == Kind::Mixed && result.class.is_none() { result } else { result.or_null() })
             }
             _ => Ok(Kind::Mixed.into()),
         }
@@ -707,7 +1019,8 @@ impl<'a> Types<'a> {
 
     pub fn variable(&self, name: &str, environment: &Rc<Environment>) -> Result<Type> {
         if name == "this" {
-            return Ok(Type::of_class(Kind::Object, &environment.class));
+            let is_enum = self.project.find(&environment.class)?.is_some_and(|class| class.kind == ClassKind::Enum);
+            return Ok(Type::of_class(if is_enum { Kind::Enum } else { Kind::Object }, &environment.class));
         }
         if let Some(parent) = &environment.parent
             && environment.function.uses.iter().any(|item| item.name == name && item.by_reference)
@@ -723,6 +1036,30 @@ impl<'a> Types<'a> {
         }
 
         Ok(result)
+    }
+
+    fn static_variable(&self, name: &str, environment: &Rc<Environment>) -> Result<Type> {
+        let key = format!("static {:p}${name}", Rc::as_ptr(&environment.function));
+        let (is_data, _) = self.guarded(key, || {
+            for expression in statements(&environment.function.body).into_iter().flat_map(expressions) {
+                if let Node::Assign(target, value) = &expression.node
+                    && matches!(&base(target).node, Node::StaticVariable(other) if other == name)
+                {
+                    let assigned = self.of(value, environment)?;
+                    if !assigned.is_plain() && !assigned.is(&[Kind::Never]) && !(assigned.kind == Kind::Array && assigned.element.is_none()) {
+                        return Ok(Kind::Opaque.into());
+                    }
+                }
+            }
+
+            Ok(Type::opaque(UNTYPED))
+        })?;
+
+        Ok(is_data)
+    }
+
+    fn gets_no_arguments(&self, class: &str, constructor: &Function) -> bool {
+        self.project.workflow(class).is_ok() && attribute([&constructor.attributes], "Temporal\\Workflow\\WorkflowInit").is_none()
     }
 
     pub fn property(&self, class: &str, name: &str) -> Result<Type> {
@@ -752,15 +1089,22 @@ impl<'a> Types<'a> {
         let (result, is_final) = self.guarded(key.clone(), || {
             let mut result = if declared.kind == Kind::Array { declared.clone() } else { Kind::Never.into() };
             if let Some(unknown) = unknown {
-                result = result.join(unknown);
+                result = result.join_written(unknown);
             }
             if let Some(default) = &property.default {
-                result = result.join(constant_type(self.project.evaluate(default, &property.scope))?);
+                let kind = constant_type(self.project.evaluate(default, &property.scope))?;
+                result = result.join_written(if kind.is_opaque() { Type::unknown(&declared) } else { kind });
             }
             let methods = self.project.methods(class)?;
             for method in methods.iter().filter(|method| is_called(method, &methods)) {
-                let environment = Environment::new(class, self.project.scope(class, method)?, method.clone(), HashMap::new(), None);
-                result = result.join(self.assigned(&method.body, &environment, Target::Property(name))?);
+                let environment = match method.name == CONSTRUCTOR && self.gets_no_arguments(class, method) {
+                    true => {
+                        let caller = Environment::new(class, class.into(), method.clone(), HashMap::new(), None);
+                        self.call(class, method, &[], &caller)?
+                    }
+                    false => Environment::new(class, self.project.scope(class, method)?, method.clone(), HashMap::new(), None),
+                };
+                result = result.join_written(self.assigned(&method.body, &environment, Target::Property(name))?);
             }
 
             let documented = property.doc.as_ref().map(|doc| self.stub(doc, &HashMap::new())).transpose()?.flatten();
@@ -801,10 +1145,18 @@ impl<'a> Types<'a> {
         let mut parameters = HashMap::new();
         for (position, parameter) in method.parameters.iter().enumerate() {
             let declared = self.declared(parameter.hint.as_ref())?;
+            if parameter.variadic && self.has_unknown_rest(arguments, position, caller)? {
+                parameters.insert(parameter.name.clone(), Type::opaque("array"));
+                continue;
+            }
             if parameter.variadic {
                 let mut passed = vec![];
                 for value in arguments.iter().skip(position).filter(|argument| argument.name.is_none()).map(|argument| &argument.value) {
-                    let kind = if is_recursive { declared.clone() } else { self.of(value, caller)? };
+                    let kind = match &value.node {
+                        _ if is_recursive => declared.clone(),
+                        Node::Unpack(list) => self.of(list, caller)?.element_or_mixed(),
+                        _ => self.of(value, caller)?,
+                    };
                     check_type(&declared, &kind, &value.at)?;
                     passed.push(kind);
                 }
@@ -812,8 +1164,11 @@ impl<'a> Types<'a> {
                 continue;
             }
             if let Some(value) = bound.get(position).copied().flatten().map(|index| &arguments[index].value) {
-                let passed = if is_recursive { declared.clone() } else { self.of(value, caller)? };
+                let passed = if is_recursive { declared.clone() } else { self.given(value, caller)? };
                 check_type(&declared, &passed, &value.at)?;
+                if declared.kind == Kind::Closure && !passed.closures.is_empty() {
+                    self.learn_parameter(method, parameter, passed.clone())?;
+                }
                 let is_refined = declared.is(&[Kind::Mixed, Kind::Array, Kind::Promise, Kind::Closure]) || passed.is_opaque();
                 let class = if is_recursive || passed.kind != Kind::String { None } else { self.class_text(value, caller).ok() };
                 let kind = match class {
@@ -822,10 +1177,42 @@ impl<'a> Types<'a> {
                     None => declared,
                 };
                 parameters.insert(parameter.name.clone(), kind);
+            } else if matches!(parameter.default.as_ref().map(|default| &default.node), Some(Node::Null)) {
+                parameters.insert(parameter.name.clone(), Kind::Null.into());
             }
         }
 
-        Ok(Environment::new(class, self.project.scope(class, method)?, method.clone(), parameters, None))
+        let environment = Environment::new(class, self.project.scope(class, method)?, method.clone(), parameters, None);
+        environment.input.replace(caller.input.borrow().clone());
+
+        Ok(environment)
+    }
+
+    pub fn given(&self, argument: &Expr, environment: &Rc<Environment>) -> Result<Type> {
+        let Node::Unpack(list) = &argument.node else { return self.of(argument, environment) };
+        let kind = self.of(list, environment)?;
+        let is_list = match (&kind.element, kind.kind) {
+            (Some(element), Kind::Array) => element.objects == Objects::None && element.kind != Kind::Object && self.is_value(element)?,
+            (None, Kind::Array) => true,
+            _ => self.is_data(&kind)?,
+        };
+        if kind.nullable || !is_list || kind.objects != Objects::None {
+            return Err(Error::at(&argument.at, "Unsupported argument unpacking of a value that is not an array of data"));
+        }
+
+        Ok(Type::opaque(UNTYPED))
+    }
+
+    pub fn has_unknown_rest(&self, arguments: &[Argument], position: usize, environment: &Rc<Environment>) -> Result<bool> {
+        for (index, argument) in arguments.iter().enumerate() {
+            if let Node::Unpack(list) = &argument.value.node
+                && (index < position || self.of(list, environment)?.is_opaque())
+            {
+                return Ok(true);
+            }
+        }
+
+        Ok(false)
     }
 
     fn guarded(&self, key: String, resolve: impl FnOnce() -> Result<Type>) -> Result<(Type, bool)> {
@@ -858,13 +1245,27 @@ impl<'a> Types<'a> {
             return Ok(assigned);
         }
 
-        Ok(result.join(assigned))
+        let result = result.join(assigned);
+        let is_sorted = |expression: &Expr| {
+            matches!(&expression.node, Node::Assign(target, value) if matches!(&target.node, Node::Variable(other) if other == name)
+                && matches!(&value.node, Node::StaticMethod { class, name, .. } if class == PRELUDE && INTEGER_SORTS.contains(&name.as_str())))
+        };
+        let is_exact = result.kind != Kind::Array || sums_integers(&result);
+
+        Ok(if !is_exact && statements(&function.body).into_iter().flat_map(expressions).any(is_sorted) { Type::opaque("array") } else { result })
     }
 
     fn passed(&self, parameter: &Parameter, position: usize, environment: &Rc<Environment>) -> Result<Type> {
         let function = &environment.function;
         if let Some(unknown) = self.unknown.borrow().get(&parameter_key(function, parameter)) {
             return Ok(unknown.clone());
+        }
+        if let (Some(array), Some(parent)) = (&parameter.element_of, &environment.parent) {
+            let array = self.of(array, parent)?;
+            return Ok(if array.kind == Kind::Opaque && self.is_data(&array)? { Type::opaque(UNTYPED) } else { array.element_or_mixed() });
+        }
+        if function.reference.is_some() {
+            return Ok(Type::list(None));
         }
         let declared = self.parameter(parameter)?;
         if declared.kind != Kind::Closure || parameter.variadic || function.is_public || function.shape != Shape::Method {
@@ -937,8 +1338,34 @@ impl<'a> Types<'a> {
         Ok(())
     }
 
+    pub fn learn_elements(&self, property: &crate::ast::Property, passed: Type) {
+        let place = property_key(&property.scope, &property.name);
+        let known = self.unknown.borrow().get(&place).cloned();
+        let kind = known.iter().cloned().fold(passed, |passed, known| known.join(passed));
+        if !known.is_some_and(|known| known.is_as_known_as(&kind)) {
+            self.unknown.borrow_mut().insert(place, kind);
+            self.found_unknown.set(true);
+        }
+    }
+
     pub fn learn_message(&self, class: &str) {
         self.learn(format!("{MESSAGE_OF}{class}"), Kind::String.into(), Type::opaque("string"));
+    }
+
+    pub fn read_back(&self, field: &str) {
+        self.learn(format!("{READ_BACK}{field}"), Kind::Bool.into(), Type::opaque("bool"));
+    }
+
+    pub fn is_read_back(&self, field: &str) -> bool {
+        self.unknown.borrow().contains_key(&format!("{READ_BACK}{field}"))
+    }
+
+    pub fn details(&self) -> Type {
+        self.unknown.borrow().get(DETAILS).cloned().unwrap_or_else(|| Kind::String.into())
+    }
+
+    pub fn learn_details(&self, details: Type) {
+        self.learn(DETAILS.into(), Kind::String.into(), details);
     }
 
     fn has_unknown_message(&self, caught: &str) -> Result<bool> {
@@ -954,12 +1381,26 @@ impl<'a> Types<'a> {
     }
 
     fn learn(&self, place: String, declared: Type, passed: Type) {
+        if declared.kind == Kind::Closure && !passed.closures.is_empty() {
+            let known = self.unknown.borrow().get(&place).cloned();
+            let count = known.as_ref().map_or(0, |known| known.closures.len());
+            let joined = known.into_iter().fold(passed, |passed, known| known.join(passed));
+            if joined.closures.len() > count {
+                self.unknown.borrow_mut().insert(place, joined);
+                self.found_unknown.set(true);
+            }
+            return;
+        }
         if !passed.is_opaque() {
             return;
         }
-        let kind = if declared.is(&[Kind::Mixed, Kind::Array]) { passed.without_keys() } else { Type::unknown(&declared) };
+        let kind = match declared.is(&[Kind::Mixed, Kind::Array]) {
+            true => passed.without_keys(),
+            false if passed.tells_null() => Type { nullable: passed.nullable, hides_null: false, decoded: passed.decoded, ..Type::unknown(&declared) },
+            false => Type { decoded: passed.decoded, ..Type::unknown(&declared) },
+        };
         let known = self.unknown.borrow().get(&place).cloned();
-        let kind = known.iter().cloned().fold(kind, Type::join);
+        let kind = known.iter().cloned().fold(kind, Type::join_written);
         if !known.is_some_and(|known| known.is_as_known_as(&kind)) {
             self.unknown.borrow_mut().insert(place, kind);
             self.found_unknown.set(true);
@@ -970,33 +1411,39 @@ impl<'a> Types<'a> {
         let mut result = Type::from(Kind::Never);
         for statement in self.live(body, environment)? {
             match &statement.kind {
+                StatementKind::Foreach { array, key, value, .. } if let Some(called) = self.listed(array, environment)? => {
+                    let pair = crate::prelude::pair(key.as_ref(), value);
+                    result = result.join(self.stored(&pair, target, environment, &|| Ok(self.returned(&called)?.element_or_mixed()))?);
+                }
                 StatementKind::Foreach { array, key, value, .. } => {
                     if key.as_ref().is_some_and(|key| target.matches(key)) {
-                        result = result.join(Kind::Mixed.into());
+                        let unknown = self.unknown_element(&self.of(array, environment)?)?;
+                        result = result.join_written(unknown.map_or_else(|| Kind::Mixed.into(), |_| Type::opaque(UNTYPED)));
                     }
-                    result = result.join(self.stored(value, target, environment, &|| {
+                    result = result.join_written(self.stored(value, target, environment, &|| {
                         let array = self.of(array, environment)?;
                         Ok(match array.kind {
-                            _ if array.is_opaque() => Kind::Opaque.into(),
+                            _ if let Some(element) = self.unknown_element(&array)? => element,
+                            Kind::Opaque => Type { decoded: array.is_held(), ..Kind::Opaque.into() },
                             Kind::Never => array,
                             Kind::Array if array.element.is_none() => Kind::Never.into(),
                             _ => array.element_or_mixed(),
                         })
                     })?);
                 }
-                StatementKind::Unset(values) => result = result.join(self.shortened(values.iter(), target)?),
+                StatementKind::Unset(values) => result = result.join_written(self.shortened(values.iter(), target)?),
                 StatementKind::Try { catches, .. } => {
                     for catch in catches {
                         if matches!(target, Target::Variable(name) if catch.variable.as_deref() == Some(name)) {
                             let class = catch.classes.first().filter(|_| catch.classes.len() == 1).cloned();
-                            result = result.join(Type { class, ..Kind::Throwable.into() });
+                            result = result.join_written(Type { class, ..Kind::Throwable.into() });
                         }
                     }
                 }
                 _ => {}
             }
             for expression in expressions(statement) {
-                result = result.join(self.assigned_in(expression, environment, target)?);
+                result = result.join_written(self.assigned_in(expression, environment, target)?);
             }
         }
 
@@ -1064,7 +1511,7 @@ impl<'a> Types<'a> {
         })
     }
 
-    pub fn static_property(&self, at: &At, class: &str, name: &str, environment: &Environment) -> Result<Value> {
+    fn declared_static(&self, at: &At, class: &str, name: &str, environment: &Environment) -> Result<(String, crate::ast::Property)> {
         let owner = match class {
             "self" => environment.scope.clone(),
             "static" => environment.class.clone(),
@@ -1073,20 +1520,37 @@ impl<'a> Types<'a> {
         };
         let lineage = self.project.lineage(&owner)?;
         let declared = lineage.iter().find_map(|class| Some((class, class.properties.iter().find(|property| property.is_static && property.name == name)?)));
-        let Some((declaring, property)) = declared else {
-            return Err(Error::at(at, format!("Unsupported read of the undeclared static property {owner}::${name}")));
+        match declared {
+            Some((declaring, property)) => Ok((declaring.name.clone(), property.clone())),
+            None => Err(Error::at(at, format!("Unsupported read of the undeclared static property {owner}::${name}"))),
+        }
+    }
+
+    pub fn shared_property(&self, at: &At, class: &str, name: &str, environment: &Environment) -> Result<Option<(Type, String)>> {
+        let (declaring, property) = self.declared_static(at, class, name, environment)?;
+        let reason = match self.project.static_write(&declaring, name)? {
+            _ if !self.project.is_own(&declaring) => "its class is outside the project".to_string(),
+            Some(write) => format!("{} changes it", crate::compiler::place(&write)),
+            None => return Ok(None),
         };
-        if !self.project.is_own(&declaring.name) {
-            return Err(Error::at(at, format!("Unsupported read of the static property {owner}::${name} of a class outside the project")));
+
+        Ok(Some((declared_class(property.hint.as_ref().or(property.doc.as_ref()), &declaring), reason)))
+    }
+
+    pub fn static_hint(&self, at: &At, class: &str, name: &str, environment: &Environment) -> Result<Option<Hint>> {
+        let (declaring, property) = self.declared_static(at, class, name, environment)?;
+        match self.project.is_own(&declaring) {
+            true => Ok(property.hint),
+            false => Err(Error::at(at, format!("Unsupported assignment to the static property {declaring}::${name} of a class outside the project"))),
         }
-        if let Some(write) = self.project.static_write(&declaring.name, name)? {
-            let file = write.file.rsplit('/').next().unwrap_or_default();
-            return Err(Error::at(at, format!("Unsupported read of the static property {owner}::${name}, which {file}:{} changes", write.line)));
-        }
+    }
+
+    pub fn static_property(&self, at: &At, class: &str, name: &str, environment: &Environment) -> Result<Value> {
+        let (declaring, property) = self.declared_static(at, class, name, environment)?;
         match (&property.default, &property.hint) {
-            (Some(default), _) => self.project.evaluate(default, &declaring.name),
+            (Some(default), _) => self.project.evaluate(default, &declaring),
             (None, None) => Ok(Value::Null),
-            (None, Some(_)) => Err(Error::at(at, format!("Unsupported read of the typed static property {owner}::${name} without a default value"))),
+            (None, Some(_)) => Err(Error::at(at, format!("Unsupported read of the typed static property {declaring}::${name} without a default value"))),
         }
     }
 
@@ -1178,6 +1642,69 @@ impl<'a> Types<'a> {
         Ok(result)
     }
 
+    fn arithmetic(&self, operator: Operator, left: &Expr, right: &Expr, environment: &Rc<Environment>) -> Result<Type> {
+        let kind = self.operation(Kind::Int, &[left, right], environment)?;
+        if !self.knows(operator, left, right, environment)? {
+            let is_union = self.of(left, environment)?.kind == Kind::Array;
+            return Ok(Type::opaque(if is_union { "array" } else { UNTYPED }));
+        }
+        let can_fail = matches!(operator, Operator::Modulo | Operator::ShiftLeft | Operator::ShiftRight);
+        if self.in_condition.get() && environment.parent.is_some() && can_fail && self.project.evaluate(right, environment.constant_scope(right)).is_err() {
+            return Ok(Type::opaque("int"));
+        }
+        let is_float = |operand: &Type| operand.kind == Kind::Opaque && operand.class.as_deref() == Some("float");
+        let gives_float = matches!(operator, Operator::Add | Operator::Subtract | Operator::Multiply | Operator::Divide | Operator::Power);
+        if gives_float && (is_float(&self.of(left, environment)?) || is_float(&self.of(right, environment)?)) {
+            return Ok(Type::opaque("float"));
+        }
+
+        let is_number = self.of(left, environment)?.is_number() || self.of(right, environment)?.is_number();
+        let can_be_array = operator == Operator::Add && kind.is_opaque() && !is_number;
+
+        Ok(match operator {
+            Operator::Divide => Type::opaque(NUMBER),
+            _ if can_be_array => Type::opaque(UNTYPED),
+            _ => kind,
+        })
+    }
+
+    pub fn knows(&self, operator: Operator, left: &Expr, right: &Expr, environment: &Rc<Environment>) -> Result<bool> {
+        let kinds = [self.of(left, environment)?, self.of(right, environment)?];
+        if kinds.iter().any(Type::is_opaque) {
+            return Ok(true);
+        }
+        let are_numbers = kinds.iter().all(|kind| kind.is(&[Kind::Int, Kind::Mixed]));
+        let is_known = match operator {
+            Operator::Equal | Operator::NotEqual => is_loosely_equal(left, &kinds[0], right, &kinds[1]),
+            Operator::Less | Operator::LessOrEqual | Operator::Greater | Operator::GreaterOrEqual | Operator::Spaceship => are_numbers,
+            Operator::Add if kinds.iter().all(|kind| kind.kind == Kind::Array && !kind.nullable) => return Ok(false),
+            Operator::Add
+            | Operator::Subtract
+            | Operator::Multiply
+            | Operator::Divide
+            | Operator::Modulo
+            | Operator::Power
+            | Operator::BitAnd
+            | Operator::BitOr
+            | Operator::BitXor
+            | Operator::ShiftLeft
+            | Operator::ShiftRight => {
+                return Ok(are_numbers || !kinds.iter().all(|kind| kind.is(&[Kind::Int, Kind::Mixed, Kind::String, Kind::Bool, Kind::Null])));
+            }
+            _ => return Ok(true),
+        };
+        for (value, kind) in [left, right].into_iter().zip(&kinds).filter(|_| !is_known) {
+            if let Some(class) = kind.class.as_ref().filter(|_| kind.kind == Kind::Object)
+                && self.project.method(class, "__toString")?.is_some()
+                && !self.has_unknown_text(kind)?
+            {
+                return Err(Error::at(&value.at, format!("Unsupported comparison of an object with the method {class}::__toString()")));
+            }
+        }
+
+        Ok(is_known)
+    }
+
     fn operation(&self, kind: Kind, operands: &[&Expr], environment: &Rc<Environment>) -> Result<Type> {
         for operand in operands {
             let operand = self.of(operand, environment)?;
@@ -1191,12 +1718,17 @@ impl<'a> Types<'a> {
 
     fn fetch(&self, at: &At, owner: &Expr, name: &str, environment: &Rc<Environment>) -> Result<Type> {
         let owner = self.of(owner, environment)?;
+        if let Some(kind) = api::info::field(&owner, name) {
+            return Ok(kind);
+        }
         match &owner.class {
+            Some(class) if owner.kind == Kind::Opaque && class == STANDARD_OBJECT => Ok(Type::opaque(UNTYPED)),
             Some(class) if owner.kind == Kind::Opaque && self.is_data(&owner)? => {
                 let property = self.project.properties(class)?.into_iter().find(|property| property.name == name);
-                Ok(property.map_or_else(|| Kind::Opaque.into(), |property| declared_class(property.hint.as_ref(), class)))
+                let kind = property.map_or_else(|| Kind::Opaque.into(), |property| declared_class(property.hint.as_ref(), class));
+                Ok(Type { decoded: owner.decoded, ..kind })
             }
-            _ if owner.is_opaque() => Ok(Kind::Opaque.into()),
+            _ if owner.is_opaque() => Ok(Type { decoded: owner.decoded, ..Kind::Opaque.into() }),
             Some(_) if owner.kind == Kind::Enum && name == "name" => Ok(Kind::String.into()),
             Some(class) if owner.kind == Kind::Enum && name == "value" => match self.project.cases(class)?.first().and_then(|case| case.get("value")) {
                 Some(value) => Ok(of_value(value)),
@@ -1207,8 +1739,24 @@ impl<'a> Types<'a> {
                 owner.classes.iter().try_fold(Kind::Never.into(), |result: Type, class| Ok(result.join(self.property(class, name)?)))
             }
             _ if owner.kind == Kind::Promise => Ok(Kind::Opaque.into()),
+            Some(class) if owner.kind == Kind::Throwable && class == REJECTED_VALUE && name == "value" => Ok(Kind::Mixed.into()),
             _ => Err(Error::at(at, format!("Unsupported property of the type {}", owner.kind))),
         }
+    }
+
+    fn learn_promoted(&self, class: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<()> {
+        let Some(constructor) = self.project.method(class, CONSTRUCTOR)?.filter(|_| self.project.is_own(class)) else { return Ok(()) };
+        if constructor.parameters.iter().all(|parameter| self.declared(parameter.hint.as_ref()).is_ok_and(|kind| kind.kind != Kind::Closure)) {
+            return Ok(());
+        }
+        let called = self.call(class, &constructor, arguments, environment)?;
+        for parameter in constructor.parameters.iter().filter(|parameter| parameter.promoted) {
+            if let (Some(passed), Some(property)) = (called.parameters.get(&parameter.name), self.project.property(class, &parameter.name)?) {
+                self.learn_property(&property, passed.clone())?;
+            }
+        }
+
+        Ok(())
     }
 
     fn created(&self, at: &At, class: &str, environment: &Rc<Environment>) -> Result<Type> {
@@ -1221,30 +1769,57 @@ impl<'a> Types<'a> {
             _ if self.project.lacks_the_sdk_for(class)? => {
                 Err(Error::refused(at, format!("The project has no Temporal PHP SDK, so the class {class} does not exist"), &INSTALL_SDK))
             }
-            _ => Err(Error::refused(at, format!("The class {class} does not exist"), &INSTALL)),
+            _ if is_php_data(class) => Ok(Type::opaque(class)),
+            _ if is_php_class(class) => Err(Error::at(at, format!("Unsupported object of the PHP class {class}"))),
+            _ => Ok(Type::opaque(UNTYPED)),
         }
     }
 
     fn method(&self, at: &At, builder: &Expr, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
         let owner = self.of(builder, environment)?;
         let unsupported = || Err(Error::at(at, format!("Unsupported method {name}() of the type {}", owner.kind)));
+        if api::info::is_attribute_getter(&owner, name) {
+            return Ok(Type::opaque(UNTYPED).or_null());
+        }
+        if api::stubs::child_id(&owner, name).is_some() || api::stubs::known_external(self, builder, name, environment)?.is_some() {
+            return Ok(Kind::String.into());
+        }
 
         Ok(match (owner.kind, &owner.class) {
+            _ if self.is_context(&owner) => match name {
+                "getHeader" => Type::opaque(HEADER),
+                "getCurrentContext" => return Err(Error::at(at, format!("Unsupported call of {name}() on the workflow context"))),
+                _ => self.context_method(at, builder, name, arguments, environment)?,
+            },
+            (Kind::Null, _) => Kind::Never.into(),
+            _ if owner.is_input() && INPUT_METHODS.contains(&name) => self.input_part(&owner, name, arguments, environment)?,
             (Kind::Opaque, Some(class)) if self.is_data(&owner)? => {
                 self.built(builder, self.declared_result_class(class, name, arguments, environment)?, environment)?
             }
             _ if owner.is_opaque() => Kind::Opaque.into(),
             (Kind::Logger, _) => Kind::Null.into(),
             (Kind::Never, _) => owner,
-            (Kind::Activity, None) => self.declared_result(arguments, 2, environment)?,
-            (Kind::Activity, Some(class)) => {
-                let (name, method, _) = self.project.activity(at, class, name)?;
-                operation(&name, self.refined(&name, method.result.as_ref())?)
+            (Kind::Activity, None) if api::stubs::is_options_getter(name, arguments) && owner.classes.is_empty() => api::stubs::options_of(owner.kind),
+            (Kind::Activity, None) if owner.classes.iter().any(String::is_empty) => {
+                return Err(Error::at(at, format!("Unsupported method {name}() of a typed or an untyped activity stub")));
             }
+            (Kind::Activity, None) if !owner.classes.is_empty() => {
+                let mut result = Type::from(Kind::Never);
+                for class in &owner.classes {
+                    result = result.join(self.activity_result(at, class, name)?);
+                }
+                result
+            }
+            (Kind::Activity, None) => self.declared_result(arguments, 2, environment)?,
+            (Kind::Activity, Some(class)) => self.activity_result(at, class, name)?,
             (Kind::ContinueAsNew, _) => Type::promise(Kind::Mixed),
             (Kind::Child, None) => match (name, &owner.options.workflow) {
                 ("execute", Some(workflow)) => self.named_result(workflow, arguments, 1, environment)?,
-                ("signal", _) => Type::promise(Kind::Null),
+                ("getResult", Some(workflow)) => self.named_result(workflow, arguments, 0, environment)?,
+                ("start", Some(_)) | ("getExecution", _) => Type::promise(api::stubs::child_execution(&owner)),
+                ("getChildWorkflowType", Some(_)) => Kind::String.into(),
+                ("getOptions", _) => api::stubs::options_of(owner.kind),
+                ("signal", _) => Type::promise(Type::opaque(ENCODED_VALUES)),
                 _ => return unsupported(),
             },
             (Kind::Child, Some(class)) => {
@@ -1252,9 +1827,15 @@ impl<'a> Types<'a> {
                 if workflow.handler == name {
                     operation(&workflow.name, self.refined(&workflow.name, workflow.result.as_ref())?)
                 } else {
-                    Type::promise(Kind::Null)
+                    Type::promise(Type::opaque(ENCODED_VALUES))
                 }
             }
+            (Kind::External, Some(_)) => Type::promise(Type::opaque(ENCODED_VALUES)),
+            (Kind::External, None) if owner.options.workflow.is_some() => match name {
+                "signal" | "cancel" => Type::promise(Type::opaque(ENCODED_VALUES)),
+                "getExecution" => Type::opaque(EXECUTION),
+                _ => return unsupported(),
+            },
             (Kind::Nexus, class) => {
                 let (operation_name, result) = match (class, name) {
                     (Some(class), _) => {
@@ -1283,9 +1864,29 @@ impl<'a> Types<'a> {
                     Kind::Null.into()
                 }
             }
+            (Kind::Promise, _) if name == "cancel" => api::promises::cancel_type(),
+            (Kind::Scope, _) if name == "isDetached" => api::scopes::is_detached_type(),
+            (Kind::Scope, _) if name == "onCancel" => api::scopes::on_cancel_type(&owner),
             (Kind::Promise | Kind::Scope, _) => match name {
                 "cancel" => Kind::Null.into(),
-                "isCancelled" => Kind::Bool.into(),
+                "isCancelled" if owner.kind == Kind::Scope => Kind::Bool.into(),
+                "then" | "catch" | "otherwise" | "finally" | "always" => {
+                    let mut handled = vec![];
+                    for (index, argument) in arguments.iter().enumerate() {
+                        for closure in &self.of(&argument.value, environment)?.closures {
+                            let is_success = name == "then" && index == 0 && closure.function.parameters.len() == 1;
+                            let returned = match &argument.value.node {
+                                Node::Closure(function) if is_success => self.returned(&item_callback(function, owner.element_or_mixed(), environment))?,
+                                _ => self.returned(closure)?,
+                            };
+                            handled.push(if returned.is(&[Kind::Promise, Kind::Scope]) { returned.element_or_mixed() } else { returned });
+                        }
+                    }
+                    let replaces = name == "then" && arguments.first().is_some_and(|argument| !matches!(argument.value.node, Node::Null));
+                    let kept = if replaces { Kind::Never.into() } else { owner.element_or_mixed() };
+                    let handled = if matches!(name, "finally" | "always") { vec![] } else { handled };
+                    Type::promise(handled.into_iter().fold(kept, Type::join))
+                }
                 _ => return unsupported(),
             },
             (Kind::Throwable, class) => match name {
@@ -1296,6 +1897,9 @@ impl<'a> Types<'a> {
                     _ => Kind::String.into(),
                 },
                 "getCode" => Type::opaque("int"),
+                "getOriginalMessage" | "getType" | "isNonRetryable" if !keeps_details(builder, class.as_deref(), name, &environment.function) => {
+                    Type::opaque(if name == "isNonRetryable" { "bool" } else { "string" })
+                }
                 "getOriginalMessage" | "getType" => Kind::String.into(),
                 "getEndpoint" | "getService" | "getOperation" | "getOperationToken" if class.as_deref() == Some(NEXUS_FAILURE) => Kind::String.into(),
                 "getScheduledEventId" if class.as_deref() == Some(NEXUS_FAILURE) => Type::opaque("int"),
@@ -1305,9 +1909,102 @@ impl<'a> Types<'a> {
             },
             _ if self.has_unknown_result(&owner, name)? => Kind::Opaque.into(),
             (Kind::Object, Some(class)) if self.is_setter(class, name)? => owner,
+            (Kind::Enum, Some(class)) if !owner.nullable && self.project.method(class, name)?.is_some() => {
+                self.user_method(at, class, name, arguments, environment)?
+            }
             (Kind::Object, Some(class)) => self.built(builder, self.user_method(at, class, name, arguments, environment)?, environment)?,
             _ => return unsupported(),
         })
+    }
+
+    fn input_part(&self, input: &Type, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
+        let unknown = |declared: Type| if self.has_unknown_input.get() || declared.kind == Kind::Mixed { Type::unknown(&declared) } else { declared };
+        Ok(match (name, &input.values) {
+            ("count", _) => unknown(Kind::Int.into()),
+            ("isEmpty", _) => unknown(Kind::Bool.into()),
+            ("getValues", Some(values)) => of_value(&Value::Array(values.to_vec())),
+            ("getValues", None) => Type::opaque("array"),
+            (_, values) => {
+                let declared = self.payload_type(arguments, environment)?;
+                let index = argument(arguments, 0, "index").map(|index| self.project.evaluate(index, &environment.scope));
+                match (values, index) {
+                    (None, Some(Ok(index))) if declared.kind == Kind::Mixed && !self.has_unknown_input.get() => {
+                        let position = index.as_u64().map_or(usize::MAX, |index| index as usize);
+                        let messages =
+                            [&self.options.signals, &self.options.updates].into_iter().flat_map(crate::model::variants).map(|(_, values)| &values[..]);
+                        let given = self.options.arguments.tuples().into_iter().map(|(_, values)| values).chain(messages);
+                        given.filter_map(|values| values.get(position)).map(of_value).fold(Kind::Never.into(), Type::join)
+                    }
+                    (None, _) => Type { hides_null: true, ..unknown(declared) },
+                    (Some(values), Some(Ok(index))) => match index.as_u64().and_then(|index| values.get(index as usize)) {
+                        Some(value) if declared.kind == Kind::Mixed || value.is_null() => of_value(value),
+                        Some(_) => declared,
+                        None => Kind::Null.into(),
+                    },
+                    (Some(values), _) if declared.kind == Kind::Mixed => values.iter().map(of_value).fold(Kind::Never.into(), Type::join),
+                    _ => declared,
+                }
+            }
+        })
+    }
+
+    pub fn payload_type(&self, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
+        match argument(arguments, 1, "type") {
+            None | Some(Expr { node: Node::Null, .. }) => Ok(Kind::Mixed.into()),
+            Some(name) => self.named(&self.class_text(name, environment)?),
+        }
+    }
+
+    pub fn learn_unknown_input(&self) {
+        if !self.has_unknown_input.replace(true) {
+            self.found_unknown.set(true);
+        }
+    }
+
+    pub fn activity_result(&self, at: &At, class: &str, name: &str) -> Result<Type> {
+        if self.project.has_no_activity(at, class, name)? {
+            return Ok(Type::promise(Kind::Null));
+        }
+        let (name, method, _) = self.project.activity(at, class, name)?;
+
+        Ok(operation(&name, self.refined(&name, method.result.as_ref())?))
+    }
+
+    pub fn class_test<'e>(&self, expression: &'e Expr, environment: &Rc<Environment>) -> Result<Option<(&'e Expr, String)>> {
+        let Node::Binary(Operator::Identical | Operator::NotIdentical | Operator::Equal | Operator::NotEqual, left, right) = &expression.node else {
+            return Ok(None);
+        };
+        for (tested, other) in [(left, right), (right, left)] {
+            if let Node::ClassOf(value) = &tested.node
+                && let Ok(class) = self.project.text(other, environment.constant_scope(other))
+                && self.of(value, environment)?.kind == Kind::Throwable
+            {
+                return Ok(Some((value, class)));
+            }
+        }
+
+        Ok(None)
+    }
+
+    pub fn converts_to_integer(&self, text: &Expr, environment: &Rc<Environment>) -> bool {
+        match self.project.text(constant(text, &environment.function), environment.constant_scope(text)) {
+            Ok(text) => is_small_number(&text),
+            Err(_) => self.options.values().all(has_small_numbers),
+        }
+    }
+
+    pub fn is_context(&self, kind: &Type) -> bool {
+        kind.kind == Kind::Opaque && kind.class.as_deref() == Some(CONTEXT)
+    }
+
+    fn context_method(&self, at: &At, context: &Expr, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
+        let result = self.workflow_method(at, name, arguments, environment)?;
+        let is_current = matches!(&constant(context, &environment.function).node, Node::StaticMethod { class, name, .. } if class == WORKFLOW && name == "getCurrentContext");
+        if !is_current && !self.is_value(&result)? {
+            return Err(Error::at(at, format!("Unsupported call of {name}() on a workflow context of another function")));
+        }
+
+        Ok(result)
     }
 
     pub fn is_unknown_constant(&self, expression: &Expr, scope: &str) -> bool {
@@ -1338,17 +2035,27 @@ impl<'a> Types<'a> {
     }
 
     fn is_passive(&self, class: &str, name: &str, seen: &mut Vec<String>) -> Result<bool> {
-        if seen.iter().any(|other| other.eq_ignore_ascii_case(name)) {
+        let key = format!("{class}::{}", name.to_ascii_lowercase());
+        if seen.contains(&key) {
             return Ok(true);
         }
-        seen.push(name.into());
+        seen.push(key);
         let Some(method) = self.project.method(class, name)?.filter(|method| !method.is_abstract) else {
             return Ok(false);
         };
         let environment = Environment::new(class, self.project.scope(class, &method)?, method.clone(), HashMap::new(), None);
-        let is_local = |target: &Expr| matches!(target.node, Node::Variable(_));
-        let is_plain = |value: &Expr| self.of(value, &environment).is_ok_and(|kind| kind.is_plain());
-        let is_array = |value: &Expr| self.of(value, &environment).is_ok_and(|kind| kind.kind == Kind::Array);
+
+        self.is_passive_body(&environment, seen)
+    }
+
+    fn is_passive_body(&self, environment: &Rc<Environment>, seen: &mut Vec<String>) -> Result<bool> {
+        let (class, method) = (&environment.class, &environment.function);
+        let is_local = |target: &Expr| matches!(&target.node, Node::Variable(name) if !method.refers(name));
+        let is_closure = method.shape != Shape::Method;
+        let is_untyped = |kind: &Type| is_closure && (kind.kind == Kind::Mixed || kind.kind == Kind::Opaque && kind.class.as_deref() == Some(UNTYPED));
+        let is_plain = |value: &Expr| self.of(value, environment).is_ok_and(|kind| kind.is_plain() || is_untyped(&kind));
+        let is_comparable = |value: &Expr| self.of(value, environment).is_ok_and(|kind| kind.is_plain() || kind.is_opaque() || is_untyped(&kind));
+        let is_array = |value: &Expr| self.of(value, environment).is_ok_and(|kind| kind.kind == Kind::Array || is_unknown_array(&kind) || is_untyped(&kind));
         let mut called = vec![];
         for statement in statements(&method.body) {
             let is_simple = match &statement.kind {
@@ -1369,6 +2076,7 @@ impl<'a> Types<'a> {
                     Node::Function { name, fallback, arguments } => {
                         let name = fallback.as_deref().unwrap_or(name);
                         is_described_function(name)
+                            && name != "intdiv"
                             && arguments.iter().enumerate().all(|(position, argument)| {
                                 let is_read = is_plain(&argument.value) || name == "count" && is_array(&argument.value);
                                 is_read && (!is_reference_parameter(name, position) || is_local(&argument.value))
@@ -1377,10 +2085,21 @@ impl<'a> Types<'a> {
                     Node::Assign(target, _) | Node::Increment { target, .. } => is_local(target),
                     Node::Compound(_, target, value) => is_local(target) && is_plain(target) && is_plain(value),
                     Node::Binary(Operator::And | Operator::Or | Operator::Coalesce | Operator::Identical | Operator::NotIdentical, ..) => true,
-                    Node::Binary(_, left, right) => is_plain(left) && is_plain(right),
-                    Node::Interpolated(_) | Node::Cast(..) => expression.children().into_iter().all(is_plain),
+                    Node::Binary(Operator::Concat, left, right) => is_plain(left) && is_plain(right),
+                    Node::Binary(Operator::Divide | Operator::Modulo, _, right) if !matches!(right.node, Node::Int(1..)) => false,
+                    Node::Binary(_, left, right) => is_comparable(left) && is_comparable(right),
+                    Node::Interpolated(_) | Node::Cast(crate::ast::Cast::String, _) => {
+                        for value in expression.children().into_iter().filter(|value| !is_plain(value)) {
+                            let Some(class) = self.of(value, environment)?.class.filter(|class| self.project.is_own(class)) else { return Ok(false) };
+                            if !self.is_passive(&class, "__toString", seen)? {
+                                return Ok(false);
+                            }
+                        }
+                        true
+                    }
+                    Node::Cast(..) => expression.children().into_iter().all(is_plain),
                     Node::Index { array, .. } => is_array(array),
-                    Node::Property { .. } => self.of(expression, &environment).is_ok(),
+                    Node::Property { .. } => self.of(expression, environment).is_ok(),
                     Node::Null
                     | Node::Bool(_)
                     | Node::Int(_)
@@ -1393,7 +2112,7 @@ impl<'a> Types<'a> {
                     | Node::Not(_)
                     | Node::Negate(_)
                     | Node::Ternary { .. }
-                    | Node::Match { .. } => true,
+                    | Node::Match { default: Some(_), .. } => true,
                     _ => false,
                 };
                 if !is_passive {
@@ -1410,6 +2129,12 @@ impl<'a> Types<'a> {
         Ok(true)
     }
 
+    pub fn is_awaitable(&self, kind: &Type) -> Result<bool> {
+        let Some(class) = kind.class.as_deref().filter(|class| *class != UNTYPED) else { return Ok(true) };
+
+        Ok(!VALUES.contains(&class) && !TIME_CLASSES.contains(&class) && !self.project.is_a(class, "DateTimeInterface")?)
+    }
+
     pub fn has_unknown_count(&self, kind: &Type) -> Result<bool> {
         Ok(match (kind.kind, kind.class.as_deref()) {
             _ if kind.nullable => false,
@@ -1421,7 +2146,7 @@ impl<'a> Types<'a> {
         })
     }
 
-    fn is_value(&self, kind: &Type) -> Result<bool> {
+    pub fn is_value(&self, kind: &Type) -> Result<bool> {
         match (kind.kind, &kind.element) {
             (Kind::Int | Kind::String | Kind::Bool | Kind::Null | Kind::Object, _) | (Kind::Array, None) => Ok(true),
             (Kind::Array, Some(element)) => self.is_value(element),
@@ -1434,6 +2159,35 @@ impl<'a> Types<'a> {
         Ok(kind.is_opaque() && !self.is_data(kind)?)
     }
 
+    pub fn listed(&self, array: &Expr, environment: &Rc<Environment>) -> Result<Option<Rc<Environment>>> {
+        let Node::Method { owner, name, arguments } = &array.node else { return Ok(None) };
+        let holder = self.of(owner, environment)?;
+        let Some(class) = holder.class.filter(|_| holder.kind == Kind::Object) else { return Ok(None) };
+        let pairs = self.project.method(&class, name)?.and_then(|method| method.pairs.clone());
+
+        pairs.map(|pairs| self.call(&class, &pairs, arguments, environment)).transpose()
+    }
+
+    pub fn unknown_element(&self, list: &Type) -> Result<Option<Type>> {
+        if list.kind != Kind::Opaque {
+            return Ok(None);
+        }
+        if let Some(class) = list.class.as_ref().filter(|class| self.project.is_own(class))
+            && !self.is_passive(class, "getIterator", &mut vec![])?
+        {
+            return Ok(None);
+        }
+
+        Ok(Some(Type { decoded: list.decoded, ..if self.is_data(list)? { Type::opaque(UNTYPED) } else { Kind::Opaque.into() } }))
+    }
+
+    fn is_sortable(&self, kind: &Type) -> Result<bool> {
+        match &kind.element {
+            Some(element) if kind.kind == Kind::Array && !kind.holds_data() => self.is_sortable(element),
+            _ => Ok(kind.holds_data() || self.is_data(kind)?),
+        }
+    }
+
     fn is_data(&self, kind: &Type) -> Result<bool> {
         if let (Kind::Array, Some(element)) = (kind.kind, &kind.element) {
             return self.is_data(element);
@@ -1441,7 +2195,7 @@ impl<'a> Types<'a> {
         let Some(class) = kind.class.as_deref().filter(|_| kind.kind == Kind::Opaque) else {
             return Ok(false);
         };
-        if VALUES.contains(&class) {
+        if VALUES.contains(&class) || [HEADER, CONTEXT, VALUES_INTERFACE, api::info::TYPED_ATTRIBUTES].contains(&class) {
             return Ok(true);
         }
         for command in COMMANDS {
@@ -1452,7 +2206,23 @@ impl<'a> Types<'a> {
         let lineage = self.project.lineage(class)?;
         let is_stub = STUBS.iter().any(|name| attribute(lineage.iter().map(|class| &class.attributes), name).is_some());
 
-        Ok(!is_stub && (self.project.exists(class)? || TIME_CLASSES.contains(&class)))
+        Ok(!is_stub && (self.project.exists(class)? || TIME_CLASSES.contains(&class) || is_php_data(class)))
+    }
+
+    pub fn is_foreign_data(&self, kind: &Type) -> Result<bool> {
+        Ok(match (kind.kind, &kind.element, kind.class.as_deref()) {
+            (Kind::Int | Kind::String | Kind::Bool | Kind::Null | Kind::Enum | Kind::Throwable | Kind::Never, ..) | (Kind::Array, None, _) => true,
+            (Kind::Mixed, _, class) => class == Some("float"),
+            (Kind::Array, Some(element), _) => {
+                for (_, item) in kind.keys.iter().flat_map(|keys| keys.iter()) {
+                    if !self.is_foreign_data(item)? {
+                        return Ok(false);
+                    }
+                }
+                kind.keys.is_some() || self.is_foreign_data(element)?
+            }
+            _ => self.is_data(kind)?,
+        })
     }
 
     fn declared_result_class(&self, class: &str, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
@@ -1463,6 +2233,12 @@ impl<'a> Types<'a> {
                 "settimezone" | "modify" | "add" | "sub" | "settime" | "setdate" => Type::opaque("DateTimeImmutable"),
                 _ => Kind::Opaque.into(),
             });
+        }
+        if is_php_data(class) {
+            return Ok(Type::opaque(UNTYPED));
+        }
+        if class == HEADER && name == "getValue" {
+            return Ok(Type::opaque(UNTYPED).or_null());
         }
         let Some(method) = self.project.method(class, name)? else {
             let lineage = self.project.lineage(class)?;
@@ -1479,11 +2255,16 @@ impl<'a> Types<'a> {
         if let Some(stub) = self.documented_stub(&method, arguments, environment)? {
             return Ok(stub);
         }
+        let documented = method.doc_result.as_ref().filter(|hint| matches!(hint, Hint::Name(_)));
 
-        Ok(declared_class(method.result.as_ref(), class))
+        Ok(match &method.result {
+            Some(_) => declared_class(method.result.as_ref(), class),
+            None => Type { hides_null: true, ..declared_class(documented, class) },
+        })
     }
 
-    fn class_text(&self, expression: &Expr, environment: &Rc<Environment>) -> Result<String> {
+    pub fn class_text(&self, expression: &Expr, environment: &Rc<Environment>) -> Result<String> {
+        let expression = constant(expression, &environment.function);
         let text = self.project.text(expression, &environment.scope);
         if text.is_err()
             && let Node::Variable(_) = expression.node
@@ -1509,14 +2290,13 @@ impl<'a> Types<'a> {
         Ok(method.doc_result.as_ref().map(|doc| self.stub(doc, &bound)).transpose()?.flatten())
     }
 
-    pub fn documented_elements(&self, hint: &Hint) -> Result<Objects> {
+    pub fn documented_list(&self, hint: &Hint) -> Result<Type> {
         match hint {
-            Hint::Nullable(inner) => self.documented_elements(inner),
-            Hint::Generic(name, arguments) if DOCUMENTED_LISTS.contains(&name.as_str()) => match arguments.last() {
-                Some(element) => Ok(Type::list(Some(self.declared(Some(element))?)).objects),
-                None => Ok(Objects::None),
-            },
-            _ => Ok(Objects::None),
+            Hint::Nullable(inner) => self.documented_list(inner),
+            Hint::Generic(name, arguments) if DOCUMENTED_LISTS.contains(&name.as_str()) => {
+                Ok(Type::list(arguments.last().map(|element| self.declared(Some(element))).transpose()?))
+            }
+            _ => Ok(Type::list(None)),
         }
     }
 
@@ -1562,12 +2342,12 @@ impl<'a> Types<'a> {
         Ok(match self.options.operation(&self.options.results, name) {
             Some(values) if values.iter().any(has_object) && decodes_objects(hint, &declared) => Type::of_class(Kind::Object, STANDARD_OBJECT),
             Some(values) if declared.is(&[Kind::Mixed, Kind::Array]) => values.iter().map(of_value).fold(Kind::Never.into(), Type::join),
-            None if hint.is_none() => Type::opaque(UNTYPED),
+            None if hint.is_none() => Type::opaque(UNTYPED).decoded(),
             None if !crate::model::has_value(self.project, name, &declared, self.options)? => {
                 self.unvalued.borrow_mut().insert(name.into());
                 match declared.is(&[Kind::Mixed, Kind::Generator]) && declared.class.is_none() {
-                    true => Type::opaque(UNTYPED),
-                    false => Type::unknown(&declared),
+                    true => Type::opaque(UNTYPED).decoded(),
+                    false => Type::unknown(&declared).decoded(),
                 }
             }
             _ => declared,
@@ -1594,17 +2374,20 @@ impl<'a> Types<'a> {
     }
 
     fn user_method(&self, at: &At, class: &str, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
-        let method = self.project.method_at(at, class, name)?;
-        if !self.project.is_own(class) {
-            if let Some(stub) = self.documented_stub(&method, arguments, environment)? {
+        self.method_result(class, class, &self.project.method_at(at, class, name)?, arguments, environment)
+    }
+
+    fn method_result(&self, source: &str, class: &str, method: &Rc<Function>, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
+        if !self.project.is_own(source) {
+            if let Some(stub) = self.documented_stub(method, arguments, environment)? {
                 return Ok(stub);
             }
             if matches!(&method.doc_result, Some(Hint::Generic(proxy, _)) if [ACTIVITY_PROXY, CHILD_PROXY].contains(&proxy.as_str())) {
                 return Ok(declared_class(method.result.as_ref(), class));
             }
         }
-        let called = self.call(class, &method, arguments, environment)?;
-        let (returned, _) = self.guarded(call_key(class, &method), || self.returned(&called))?;
+        let called = self.call(class, method, arguments, environment)?;
+        let (returned, _) = self.guarded(call_key(class, method), || self.returned(&called))?;
         if method.is_generator() {
             return Ok(Type::containing(Kind::Generator, Some(returned)));
         }
@@ -1622,7 +2405,19 @@ impl<'a> Types<'a> {
         })
     }
 
-    fn result(&self, callback: Option<&Expr>, environment: &Rc<Environment>) -> Result<Type> {
+    pub fn returned_value(&self, closure: &Rc<Environment>) -> Result<Type> {
+        Ok(settled(self.returned(closure)?))
+    }
+
+    pub fn gives_promises_or_values(&self, list: &Type) -> Result<bool> {
+        let gives = |item: &Type| Ok(item.is(&[Kind::Promise, Kind::Scope]) || self.is_value(item)?);
+        match &list.keys {
+            Some(items) => items.iter().try_fold(true, |known, (_, item)| Ok(known && gives(item)?)),
+            None => gives(&list.element_or_mixed()),
+        }
+    }
+
+    pub fn result(&self, callback: Option<&Expr>, environment: &Rc<Environment>) -> Result<Type> {
         let callback = callback.map(|callback| self.of(callback, environment)).transpose()?;
 
         Ok(match callback.as_ref().and_then(Type::closure) {
@@ -1643,28 +2438,122 @@ impl<'a> Types<'a> {
         Ok(Some(Expr { at: at.clone(), node: Node::Array(cases.map(|constant| Some(Item { key: None, value: case(&constant.name) })).collect()) }))
     }
 
+    pub fn format(&self, arguments: &[Argument], environment: &Rc<Environment>) -> Option<Vec<Piece>> {
+        let format = constant(&arguments.first()?.value, &environment.function);
+        let text = self.project.text(format, environment.constant_scope(format)).ok()?;
+
+        pieces(&text).filter(|pieces| !pieces.contains(&Piece::Unknown))
+    }
+
+    pub fn enum_lookup(&self, class: &str, name: &str, environment: &Rc<Environment>) -> Result<Option<Rc<Class>>> {
+        if !["from", "tryfrom"].contains(&name.to_ascii_lowercase().as_str()) {
+            return Ok(None);
+        }
+        let found = self.project.find(&self.static_class(class, environment)?)?;
+
+        Ok(found.filter(|found| found.kind == ClassKind::Enum && found.constants.iter().any(|constant| constant.is_case && constant.value.is_some())))
+    }
+
+    pub fn unknown_array(&self, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Option<Type>> {
+        let mut kinds = vec![];
+        for argument in arguments {
+            kinds.push(self.of(&argument.value, environment)?);
+        }
+        let array = &kinds[usize::from(name == "array_map")];
+        if array.kind == Kind::Never {
+            return Ok(Some(match name {
+                "usort" => Type::list(Some(Type::opaque(UNTYPED))),
+                "ksort" | "krsort" | "uasort" | "uksort" | "shuffle" | "natsort" | "array_splice" => Type::opaque("array"),
+                _ if INTEGER_SORTS.contains(&name) && arguments.len() > 1 => Type::opaque("array"),
+                _ => array.clone(),
+            }));
+        }
+        let mut is_passive = true;
+        for closure in kinds.iter().flat_map(|kind| &kind.closures) {
+            let returned = self.returned(closure)?;
+            let gives_data = name != "array_map" || returned.is(&[Kind::Mixed]) || returned.is_plain() || self.is_data(&returned)?;
+            is_passive &= gives_data && self.is_passive_body(closure, &mut vec![])?;
+        }
+        let has_closure = kinds.iter().any(|kind| !kind.closures.is_empty());
+        let is_unknown = match name {
+            "ksort" | "krsort" | "shuffle" | "natsort" | "array_splice" if array.kind == Kind::Array && array.element.is_some() && !array.is_plain() => {
+                return Err(Error::at(&arguments[0].value.at, format!("Unsupported {name}() of an array with values that are not data")));
+            }
+            "usort" | "uasort" | "uksort" if !self.is_sortable(array)? => {
+                return Err(Error::at(&arguments[0].value.at, format!("Unsupported {name}() of an array with values that are not data")));
+            }
+            "usort" | "uasort" | "uksort" if !is_passive || !has_closure => {
+                return Err(Error::at(&arguments[1].value.at, format!("Unsupported callback of {name}() that can have an effect or throw an exception")));
+            }
+            "usort" if array.kind == Kind::Array && !array.nullable => {
+                return Ok(Some(Type::list(array.element.as_deref().map(Type::unknown))));
+            }
+            "ksort" | "krsort" | "usort" | "uasort" | "uksort" | "shuffle" | "natsort" | "array_splice" | "preg_match" | "preg_match_all" => true,
+            _ if INTEGER_SORTS.contains(&name) => (arguments.len() > 1 || !sums_integers(array)) && (array.is_plain() || array.is_opaque()),
+            _ if array.kind == Kind::Opaque => is_passive && (has_closure || matches!(name, "end" | "reset" | "array_filter_true")),
+            _ => false,
+        };
+        let result = match name {
+            "array_reduce" => Kind::Opaque.into(),
+            _ if array.kind == Kind::Opaque && !self.is_data(array)? => Kind::Opaque.into(),
+            "end" | "reset" => Type::opaque(UNTYPED),
+            _ => Type::opaque("array"),
+        };
+
+        Ok(is_unknown.then_some(result))
+    }
+
+    pub fn chunks(&self, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<bool> {
+        let ("array_chunk", [array, length]) = (name, arguments) else { return Ok(false) };
+        if array.name.is_some() || length.name.is_some() || [array, length].iter().any(|argument| matches!(argument.value.node, Node::Unpack(_))) {
+            return Ok(false);
+        }
+        let (array, length) = (self.of(&array.value, environment)?, self.of(&length.value, environment)?);
+
+        Ok(array.kind == Kind::Array && !array.nullable && length.kind == Kind::Int && !length.nullable)
+    }
+
     fn static_method(&self, at: &At, class: &str, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
         if let Some(cases) = self.enum_cases(at, class, name, environment)? {
             return self.of(&cases, environment);
+        }
+        if let (Some(found), Some(argument)) = (self.enum_lookup(class, name, environment)?, arguments.first()) {
+            let case = Type::of_class(Kind::Enum, &found.name);
+            let case = if self.of(&argument.value, environment)?.is_opaque() { Type::unknown(&case) } else { case };
+            return Ok(if name.eq_ignore_ascii_case("tryFrom") { case.or_null() } else { case });
+        }
+        if (class, name) == ("DateInterval", "createFromDateString") {
+            return Ok(Type::opaque(class));
+        }
+        if class == PRELUDE
+            && let Some(unknown) = self.unknown_array(name, arguments, environment)?
+        {
+            return Ok(unknown);
         }
         let argument = arguments.first().map(|argument| &argument.value);
         match class {
             PROMISE => {
                 let values = argument.map_or_else(|| Ok(Kind::Mixed.into()), |argument| self.of(argument, environment))?;
                 let started = values.element.as_ref().filter(|element| element.kind == Kind::Promise).and_then(|element| element.class.clone());
-                let element = settled(values.element_or_mixed());
+                let element = settled_item(&values);
                 Ok(match name {
-                    "all" => Type::promise(Type::list(Some(element))),
+                    "all" | "some" => Type::promise(Type::list(Some(element))),
                     "any" | "race" => Type { class: started, ..Type::promise(element) },
+                    "resolve" if values.is(&[Kind::Promise, Kind::Scope]) && !values.nullable => values,
                     "resolve" => Type::promise(settled(values)),
+                    "reject" => Kind::Promise.into(),
+                    "map" => api::promises::map_type(self, arguments, environment)?,
+                    "reduce" => api::promises::reduce_type(self, arguments, environment)?,
                     _ => return Err(Error::at(at, format!("Unsupported call Promise::{name}()"))),
                 })
             }
             WORKFLOW => self.workflow_method(at, name, arguments, environment),
-            "parent" => self.user_method(at, &self.project.parent(&environment.scope)?, name, arguments, environment),
-            "self" => self.user_method(at, &environment.scope, name, arguments, environment),
-            "static" => self.user_method(at, &environment.class, name, arguments, environment),
-            _ if self.project.is_a(&environment.class, class)? || self.project.is_own(class) => self.user_method(at, class, name, arguments, environment),
+            _ if is_relative(class) || self.project.is_a(&environment.class, class)? || self.project.is_own(class) => {
+                let source = self.static_class(class, environment)?;
+                let method = self.project.method_at(at, &source, name)?;
+                self.method_result(&source, &self.late_class(class, &method, environment)?, &method, arguments, environment)
+            }
+            _ if is_php_data(class) && !TIME_CLASSES.contains(&class) || self.project.has_no_source(class)? => Ok(Type::opaque(UNTYPED)),
             _ => self.declared_result_class(class, name, arguments, environment),
         }
     }
@@ -1679,25 +2568,51 @@ impl<'a> Types<'a> {
             "newUntypedActivityStub" => Type { options: options(0)?, ..Kind::Activity.into() },
             "newChildWorkflowStub" => Type { class: class()?, options: options(1)?, ..Kind::Child.into() },
             "newUntypedChildWorkflowStub" => Type { options: StubOptions { workflow: class()?, ..options(1)? }, ..Kind::Child.into() },
+            "newExternalWorkflowStub" => Type { class: class()?, ..Kind::External.into() },
+            "newUntypedExternalWorkflowStub" => Type { options: api::stubs::external(self, first, environment)?, ..Kind::External.into() },
             "newContinueAsNewStub" => Type { class: class()?, ..Kind::ContinueAsNew.into() },
             "newNexusServiceStub" => Type { class: class()?, options: options(1)?, ..Kind::Nexus.into() },
             "newUntypedNexusServiceStub" => Type { options: options(0)?, ..Kind::Nexus.into() },
             "executeActivity" | "executeChildWorkflow" | "executeNexusOperation" => self.declared_result(arguments, 3, environment)?,
             "continueAsNew" => Type::promise(Kind::Mixed),
             "timer" => Type::promise(Type::opaque(ENCODED_VALUES)),
-            "await" => Type::promise(Kind::Null),
+            "await" => {
+                let mut result = Type::from(Kind::Bool).or_null();
+                for argument in arguments {
+                    let kind = self.of(&argument.value, environment)?;
+                    if kind.is(&[Kind::Promise, Kind::Scope]) {
+                        result = result.join(kind.element_or_mixed());
+                    }
+                }
+                Type::promise(result)
+            }
             "awaitWithTimeout" => Type::promise(Kind::Bool),
             "getVersion" => Type::promise(Kind::Int),
             "sideEffect" => Type::promise(self.result(first, environment)?),
             "uuid" | "uuid4" | "uuid7" => Type::promise(Type::opaque("Ramsey\\Uuid\\UuidInterface")),
             "async" | "asyncDetached" => Type::containing(Kind::Scope, Some(self.result(first, environment)?)),
             "runLocked" => Type::containing(Kind::Scope, Some(self.result(argument(arguments, 1, "callable"), environment)?)),
-            "allHandlersFinished" => Kind::Bool.into(),
+            "allHandlersFinished" | "isReplaying" => Kind::Bool.into(),
             "getInfo" => Type::opaque("Temporal\\Workflow\\WorkflowInfo"),
+            "getCurrentContext" => Type::opaque(CONTEXT),
+            "getInput" => api::get_input::result(self, environment),
+            "getLastCompletionResult" => Type::opaque(UNTYPED).or_null(),
+            "getStackTrace" => Type::opaque("string"),
+            "getCurrentDetails" => api::details::get_type(self),
+            "getUpdateContext" => api::get_update_context::result(self, environment),
+            "setCurrentDetails" => api::details::set_type(),
             "now" => Type::opaque("DateTimeInterface"),
-            "isReplaying" => Kind::Bool.into(),
-            "upsertSearchAttributes" | "upsertTypedSearchAttributes" | "upsertMemo" => Kind::Null.into(),
+            "upsertSearchAttributes" => api::info::upsert_search_attributes_type(),
+            "upsertTypedSearchAttributes" => api::info::upsert_typed_search_attributes_type(),
+            "upsertMemo" => api::info::upsert_memo_type(),
             "getLogger" => Kind::Logger.into(),
+            "registerSignal" => api::register_signal::result(),
+            "registerQuery" => api::register_query::result(),
+            "registerUpdate" => api::register_update::result(),
+            "registerDynamicSignal" => api::register_dynamic_signal::result(),
+            "registerDynamicQuery" => api::register_dynamic_query::result(),
+            "registerDynamicUpdate" => api::register_dynamic_update::result(),
+            "getInstance" if !self.instance.borrow().is_empty() => Type::of_class(Kind::Object, self.instance.borrow().clone()),
             _ => return Err(Error::at(at, format!("Unsupported call Workflow::{name}()"))),
         })
     }
@@ -1730,14 +2645,15 @@ impl<'a> Types<'a> {
                 Ok(StubOptions::default())
             }
             Node::Method { owner, name, arguments } if matches!(&owner.node, Node::Variable(this) if this == "this") && !name.starts_with("with") => {
-                self.helper_options(&environment.class, name, arguments, expression, environment)
+                self.helper_options("static", name, arguments, expression, environment)
             }
-            Node::StaticMethod { class, name, arguments } => {
-                self.helper_options(&self.static_class(class, environment)?, name, arguments, expression, environment)
-            }
+            Node::StaticMethod { class, name, arguments } => self.helper_options(class, name, arguments, expression, environment),
             Node::Method { owner, name, arguments } => {
                 let options = self.stub_options(Some(owner), environment)?;
                 self.set_option(options, name, arguments, environment)
+            }
+            Node::Property { owner, name, .. } if matches!(&owner.node, Node::Variable(this) if this == "this") => {
+                api::options::of_property(self, name, environment)?.ok_or_else(|| Error::at(&expression.at, "The options are not constant"))
             }
             Node::Variable(name) => match single_assignment(&environment.function, name) {
                 Some(value) => self.stub_options(Some(value), environment),
@@ -1748,13 +2664,13 @@ impl<'a> Types<'a> {
     }
 
     fn helper_options(&self, class: &str, name: &str, arguments: &[Argument], call: &Expr, environment: &Rc<Environment>) -> Result<StubOptions> {
-        let Some(method) = self.project.method(class, name)? else {
+        let Some(method) = self.project.method(&self.static_class(class, environment)?, name)? else {
             return Err(Error::at(&call.at, "The options are not constant"));
         };
         let Some(returned) = single_return(&method) else {
             return Err(Error::at(&call.at, "The options are not constant"));
         };
-        let called = self.call(class, &method, arguments, environment)?;
+        let called = self.call(&self.late_class(class, &method, environment)?, &method, arguments, environment)?;
 
         self.stub_options(Some(returned), &called)
     }
@@ -1777,16 +2693,33 @@ impl<'a> Types<'a> {
         }
         if let Node::StaticMethod { class, name, arguments } = &expression.node
             && let Some((method, called)) = self.static_call(class, name, arguments, environment)?
-            && let Some(returned) = single_return(&method)
         {
-            return self.builder_options(returned, built, &called);
+            let position = method.parameters.iter().position(|parameter| parameter.name.to_ascii_lowercase().ends_with("cancellationtype"));
+            let built = match position.and_then(|position| argument(arguments, position, &method.parameters[position].name)) {
+                Some(value) => self.set_option(built, "withCancellationType", &[Argument { name: None, value: value.clone() }], environment)?,
+                None => built,
+            };
+            return match single_return(&method) {
+                Some(returned) => self.builder_options(returned, built, &called),
+                None => Ok(built),
+            };
         }
 
         Ok(built)
     }
 
-    fn static_class(&self, class: &str, environment: &Rc<Environment>) -> Result<String> {
-        Ok(match class {
+    pub fn late_class(&self, class: &str, method: &Function, environment: &Rc<Environment>) -> Result<String> {
+        let keeps_class = match class {
+            "self" | "parent" | "static" => true,
+            _ if is_relative(class) => !environment.lineage().any(|environment| environment.function.is_static),
+            named => !method.is_static && self.project.is_a(&environment.class, named)?,
+        };
+
+        if keeps_class { Ok(environment.class.clone()) } else { self.static_class(class, environment) }
+    }
+
+    pub fn static_class(&self, class: &str, environment: &Rc<Environment>) -> Result<String> {
+        Ok(match class.trim_end_matches(NAMED) {
             "self" => environment.scope.clone(),
             "static" => environment.class.clone(),
             "parent" => self.project.parent(&environment.scope)?,
@@ -1795,11 +2728,10 @@ impl<'a> Types<'a> {
     }
 
     fn static_call(&self, class: &str, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Option<(Rc<Function>, Rc<Environment>)>> {
-        let class = self.static_class(class, environment)?;
-        let Some(method) = self.project.method(&class, name)? else {
+        let Some(method) = self.project.method(&self.static_class(class, environment)?, name)? else {
             return Ok(None);
         };
-        let called = self.call(&class, &method, arguments, environment)?;
+        let called = self.call(&self.late_class(class, &method, environment)?, &method, arguments, environment)?;
 
         Ok(Some((method, called)))
     }
@@ -1816,7 +2748,7 @@ impl<'a> Types<'a> {
             "withService" => options.service = text(),
             _ => {}
         }
-        if name == "withCancellationType" {
+        if matches!(name, "withCancellationType" | "withChildWorkflowCancellationType") {
             let value = arguments.first().map(|argument| self.project.evaluate(&argument.value, &environment.scope)).transpose()?;
             options.cancellation = value.and_then(|value| value.get("value").cloned().unwrap_or(value).as_i64());
         }
@@ -1875,6 +2807,13 @@ impl<'a> Types<'a> {
             Node::Method { owner, name, arguments } => {
                 let holder = self.of(owner, environment)?;
                 match holder.class.as_deref().filter(|_| !self.is_unknown(&holder).unwrap_or(true)) {
+                    Some(UNTYPED) => self.origin(owner, environment, depth - 1)?.or_else(|| {
+                        let reason = format!("{UNTYPED}->{name}(): the model does not know the class of the object");
+                        Some((reason, Action::Run))
+                    }),
+                    Some(class) if is_php_data(class) => {
+                        Some((format!("{}->{name}(): a method of PHP with a result that the model does not know", short_name(class)), Action::Run))
+                    }
                     Some(class) if self.project.find(class)?.is_none() && !TIME_CLASSES.contains(&class) && !is_built_in(class) => {
                         Some((format!("{}->{name}(): the class {class} {source}", short_name(class)), INSTALL))
                     }
@@ -1884,6 +2823,10 @@ impl<'a> Types<'a> {
             }
             Node::StaticMethod { class, name, arguments } => {
                 let class = self.static_class(class, environment)?;
+                if is_php_data(&class) && !TIME_CLASSES.contains(&class.as_str()) {
+                    let reason = format!("{}::{name}(): a method of PHP with a result that the model does not know", short_name(&class));
+                    return Ok(Some((reason, Action::Run)));
+                }
                 if self.project.find(&class)?.is_none() {
                     return Ok(Some((format!("{}::{name}(): the class {class} {source}", short_name(&class)), INSTALL)));
                 }
@@ -1980,11 +2923,18 @@ impl<'a> Types<'a> {
         }
     }
 
+    pub fn fails(&self, name: &str) -> bool {
+        self.options.failures.contains_key(name)
+    }
+
     pub fn lost_attempts(&self) -> usize {
         self.options.lost_attempts
     }
 
-    fn function(&self, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
+    fn function(&self, at: &At, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
+        if self.chunks(name, arguments, environment)? {
+            return self.user_method(at, PRELUDE, name, arguments, environment);
+        }
         if let Some(argument) = arguments.iter().find(|argument| matches!(argument.value.node, Node::Unpack(_))) {
             return self.unpacked_function(&argument.value.at, name, arguments, environment);
         }
@@ -1998,14 +2948,24 @@ impl<'a> Types<'a> {
         {
             return Ok(Type::opaque("int"));
         }
+        if name == "sprintf" && self.format(arguments, environment).is_none() {
+            return Ok(Type::opaque("string"));
+        }
         if let Some(described) = described_function(name, &types) {
             return Ok(described);
         }
 
+        self.unknown_function(name, arguments, &types)
+    }
+
+    fn unknown_function(&self, name: &str, arguments: &[Argument], types: &[Type]) -> Result<Type> {
         Ok(match name {
-            _ if !is_built_in_function(name) => Type::opaque("mixed"),
+            _ if !is_built_in_function(name) => Type::opaque(UNTYPED),
             _ => {
-                let shared = |kind: &Type| kind.objects != Objects::None || kind.is(&[Kind::Object, Kind::Closure, Kind::Mixed]);
+                let shared = |kind: &Type| {
+                    let is_mixed = kind.kind == Kind::Mixed && kind.class.as_deref() != Some("float");
+                    is_mixed || kind.objects != Objects::None || kind.is(&[Kind::Object, Kind::Closure])
+                };
                 let changes = |position: usize, argument: &Argument| {
                     let reference = match argument.name {
                         Some(_) => has_reference_parameter(name),
@@ -2013,15 +2973,19 @@ impl<'a> Types<'a> {
                     };
                     reference && is_place(&argument.value)
                 };
-                let mut passed = arguments.iter().zip(&types).enumerate();
+                let mut passed = arguments.iter().zip(types).enumerate();
                 if let Some((_, (argument, _))) = passed.find(|(position, (argument, kind))| changes(*position, argument) || shared(kind)) {
                     let reason = format!("Unsupported variable argument of the built-in function {name}(), which the model does not know");
                     return Err(Error::at(&argument.value.at, reason));
                 }
+                let callback = callback_position(name, arguments.len()).and_then(|position| arguments.get(position)).map(|argument| &argument.value);
+                if let Some(callback) = callback.filter(|callback| !is_built_in_callback(callback)) {
+                    return Err(Error::at(&callback.at, format!("Unsupported callback of {name}() that the model does not know")));
+                }
                 match built_in_result(name) {
                     Some(result @ ("int" | "string" | "bool" | "float" | "array")) => Type::opaque(result),
                     Some("true" | "false") => Type::opaque("bool"),
-                    _ => Type::opaque("mixed"),
+                    _ => Type::opaque(UNTYPED),
                 }
             }
         })
@@ -2034,7 +2998,16 @@ impl Types<'_> {
             "count" | "array_sum" | "abs" | "min" | "max" | "strlen" | "mb_strlen" => Kind::Int,
             "in_array" | "array_key_exists" | "is_null" | "str_contains" | "str_starts_with" | "is_array" | "is_string" | "is_int" | "is_bool" => Kind::Bool,
             "sprintf" | "implode" | "trim" | "strtolower" | "strtoupper" => Kind::String,
-            _ => return Err(Error::at(at, "Unsupported argument unpacking")),
+            _ if callback_position(name, 0).is_some() || has_reference_parameter(name) => {
+                return Err(Error::at(
+                    at,
+                    format!("Unsupported argument unpacking for the function {name}(), which can call a function or change an argument"),
+                ));
+            }
+            _ => {
+                let types = arguments.iter().map(|argument| self.given(&argument.value, environment)).collect::<Result<Vec<_>>>()?;
+                return self.unknown_function(name, arguments, &types);
+            }
         };
         for argument in arguments {
             let Node::Unpack(value) = &argument.value.node else {
@@ -2042,8 +3015,8 @@ impl Types<'_> {
                 continue;
             };
             let unpacked = self.of(value, environment)?;
-            if unpacked.nullable || !(unpacked.kind == Kind::Array || unpacked.kind == Kind::Opaque && unpacked.class.as_deref() == Some("array")) {
-                return Err(Error::at(&argument.value.at, "Unsupported argument unpacking of a value that is not an array"));
+            if unpacked.kind != Kind::Array || unpacked.nullable {
+                self.given(&argument.value, environment)?;
             }
         }
 
@@ -2051,9 +3024,10 @@ impl Types<'_> {
     }
 }
 
+const SMALL_NUMBERS: f64 = 1_000_000_000.0;
 const ORIGIN_DEPTH: usize = 8;
 
-fn single_return(method: &Function) -> Option<&Expr> {
+pub fn single_return(method: &Function) -> Option<&Expr> {
     let returns: Vec<&Expr> = statements(&method.body)
         .into_iter()
         .filter_map(|statement| match &statement.kind {
@@ -2065,6 +3039,12 @@ fn single_return(method: &Function) -> Option<&Expr> {
         [value] => Some(value),
         _ => None,
     }
+}
+
+pub fn item_callback(callback: &Rc<Function>, item: Type, environment: &Rc<Environment>) -> Rc<Environment> {
+    let parameters = HashMap::from([(callback.parameters[0].name.clone(), item)]);
+
+    Environment::new(&environment.class, environment.scope.clone(), callback.clone(), parameters, Some(environment.clone()))
 }
 
 fn same(id: OperationId, other: OperationId) -> OperationId {
@@ -2079,13 +3059,32 @@ pub fn is_described_function(name: &str) -> bool {
     described_function(name, &[]).is_some()
 }
 
+fn has_distinct_texts(array: &Type) -> bool {
+    array.kind == Kind::Array && array.element.as_ref().is_none_or(|element| element.is(&[Kind::Int, Kind::String, Kind::Bool, Kind::Null, Kind::Never]))
+}
+
+pub fn sums_integers(array: &Type) -> bool {
+    let is_integer = |element: &Type| match element.kind {
+        Kind::Opaque => element.class.as_deref() == Some("int"),
+        kind => kind == Kind::Int || kind == Kind::Never,
+    };
+
+    array.kind == Kind::Array && array.element.as_ref().is_none_or(|element| !element.nullable && is_integer(element))
+}
+
 fn described_function(name: &str, types: &[Type]) -> Option<Type> {
     let first = || types.first().cloned().unwrap_or_else(|| Kind::Mixed.into());
     let computed = |kind: Kind| if types.iter().any(Type::is_opaque) { Type::opaque(kind.to_string()) } else { Type::from(kind) };
 
     Some(match name {
         "count" => Kind::Int.into(),
+        "abs" | "min" | "max" if types.iter().any(|kind| kind.is_opaque() && kind.class.as_deref() != Some("int")) => Type::opaque(UNTYPED),
+        "array_sum" if types.first().is_some_and(|array| !sums_integers(array)) => Type::opaque(UNTYPED),
+        "min" | "max" if types.iter().any(|kind| kind.is(&[Kind::String, Kind::Bool, Kind::Null, Kind::Array])) => Type::opaque(UNTYPED),
         "array_sum" | "abs" | "min" | "max" | "intdiv" => computed(Kind::Int),
+        "is_null" if types.first().is_some_and(Type::tells_null) => Kind::Bool.into(),
+        "array_unique" if types.len() > 1 || !types.iter().all(has_distinct_texts) => Type::opaque("array"),
+        "array_unique" => first().without_keys(),
         "in_array" | "array_key_exists" | "is_null" => computed(Kind::Bool),
         "sprintf" | "implode" | "trim" | "strtolower" | "strtoupper" => computed(Kind::String),
         "strlen" | "mb_strlen" => computed(Kind::Int),
@@ -2100,12 +3099,11 @@ fn described_function(name: &str, types: &[Type]) -> Option<Type> {
             if is_renumbered { merged.without_keys() } else { merged }
         }
         "array_keys" if types.first().is_some_and(is_unknown_array) => Type::opaque("array"),
-        "array_filter" | "array_fill_keys" if types.first().is_some_and(Type::is_opaque) => Type::opaque("array"),
+        "array_fill_keys" if types.first().is_some_and(Type::is_opaque) => Type::opaque("array"),
         "array_slice" if types.iter().skip(1).any(Type::is_opaque) => Type::opaque("array"),
-        "random_int" => Type::opaque("int"),
         "usleep" | "error_log" => Kind::Null.into(),
         "array_shift" | "array_pop" => first().without_keys().at_key(None, 0),
-        "array_values" | "array_filter" | "array_slice" => first().without_keys(),
+        "array_values" | "array_slice" => first().without_keys(),
         "array_keys" => Type::list(Some(Kind::Mixed.into())),
         "range" => Type::list(Some(Kind::Int.into())),
         "array_fill_keys" => Type::list(types.get(1).cloned()),
@@ -2120,15 +3118,111 @@ fn constant_type(value: Result<Value>) -> Result<Type> {
     }
 }
 
+fn keeps_details(error: &Expr, class: Option<&str>, name: &str, function: &Function) -> bool {
+    let is_previous = matches!(&error.node, Node::Method { name, .. } if name == "getPrevious");
+    let is_sdk_message = class.is_some_and(|class| SDK_MESSAGES.contains(&class));
+
+    is_previous || name == "getOriginalMessage" && (is_sdk_message || class != Some(APPLICATION_FAILURE) && is_caught(error, function))
+}
+
+fn is_caught(error: &Expr, function: &Function) -> bool {
+    let mut is_caught = false;
+    for statement in &function.body {
+        statement.walk(&mut |statement| {
+            if let (StatementKind::Try { catches, .. }, Node::Variable(name)) = (&statement.kind, &error.node) {
+                is_caught |= catches.iter().any(|catch| catch.variable.as_ref() == Some(name));
+            }
+        });
+    }
+
+    is_caught
+}
+
+fn is_small_number(text: &str) -> bool {
+    let number = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0c']);
+    let end = |from: usize| number[from..].find(|symbol: char| !symbol.is_ascii_digit()).map_or(number.len(), |count| from + count);
+    let sign = usize::from(number.starts_with(['-', '+']));
+    let whole = end(sign);
+    let fraction = if number[whole..].starts_with('.') { end(whole + 1) } else { whole };
+    let marked = usize::from(number[fraction..].starts_with(['e', 'E']));
+    let signed = usize::from(marked == 1 && number[fraction + marked..].starts_with(['-', '+']));
+    let exponent = end(fraction + marked + signed);
+    let has_exponent = exponent > fraction + marked + signed;
+    let digits = number[sign..fraction].trim_start_matches(['0', '.']).len();
+    let value = number[..if has_exponent { exponent } else { fraction }].parse::<f64>().unwrap_or_default();
+
+    !number.starts_with('\x0b') && digits <= 15 && value.abs() < SMALL_NUMBERS && exponent - fraction <= 6
+}
+
+fn has_small_numbers(value: &Value) -> bool {
+    match value {
+        Value::String(text) => is_small_number(text),
+        Value::Array(items) => items.iter().all(has_small_numbers),
+        Value::Object(fields) => fields.iter().all(|(name, item)| is_small_number(name) && has_small_numbers(item)),
+        _ => true,
+    }
+}
+
+pub fn is_null_test(left: &Type, right: &Type) -> bool {
+    left.kind == Kind::Null && right.tells_null() || right.kind == Kind::Null && left.tells_null()
+}
+
 fn is_place(expression: &Expr) -> bool {
     matches!(expression.node, Node::Variable(_) | Node::Property { .. } | Node::Index { .. })
 }
 
-fn constant<'e>(expression: &'e Expr, function: &'e Function) -> &'e Expr {
+pub fn constant<'e>(expression: &'e Expr, function: &'e Function) -> &'e Expr {
     match &expression.node {
         Node::Variable(name) => single_assignment(function, name).map_or(expression, |value| constant(value, function)),
         _ => expression,
     }
+}
+
+pub fn holds_generator(kind: &Type) -> bool {
+    let mut items = kind.element.as_deref().into_iter().chain(kind.keys.iter().flat_map(|keys| keys.iter().map(|(_, item)| item)));
+
+    kind.kind == Kind::Generator || kind.kind == Kind::Array && items.any(holds_generator)
+}
+
+pub fn is_read_once(function: &Function, name: &str) -> bool {
+    let is_variable = |expression: &Expr| matches!(&expression.node, Node::Variable(other) if other == name);
+    let reads = |expression: &Expr| {
+        let mut count = 0;
+        expression.walk(&mut |part| match &part.node {
+            Node::Variable(other) if other == name => count += 1,
+            Node::Assign(target, _) if is_variable(base(target)) && (!is_variable(target) || std::ptr::eq(part, expression)) => count -= 1,
+            _ => {}
+        });
+        count
+    };
+    let reads_in = |body: &[Statement]| statements(body).into_iter().flat_map(Statement::expressions).map(reads).sum::<i32>();
+    let is_captured = function.shape != Shape::Method && !function.parameters.iter().any(|parameter| parameter.name == name) && {
+        function.shape == Shape::Arrow || function.uses.iter().any(|item| item.name == name)
+    };
+    let gives_new_value = |statement: &Statement| match &statement.kind {
+        StatementKind::Foreach { value, body, .. } if is_variable(value) => reads_in(body) > 0,
+        StatementKind::For { body, .. } | StatementKind::Foreach { body, .. } | StatementKind::DoWhile { body, .. } => {
+            let body = match &body[..] {
+                [Statement { kind: StatementKind::Block(body), .. }] => body,
+                body => body,
+            };
+            let assigned = body
+                .iter()
+                .position(|statement| matches!(&statement.kind, StatementKind::Expression(Expr { node: Node::Assign(target, _), .. }) if is_variable(target)));
+            assigned.is_some_and(|position| reads_in(&body[..position]) == 0)
+        }
+        _ => true,
+    };
+    let is_repeated = |statement: &&Statement| match &statement.kind {
+        StatementKind::For { conditions, advance, .. } => conditions.iter().chain(advance).map(reads).sum::<i32>() > 0,
+        StatementKind::DoWhile { condition, .. } => reads(condition) > 0,
+        StatementKind::Label(_) => true,
+        _ => false,
+    };
+    let all = statements(&function.body);
+    let is_in_a_loop = |statement: &&Statement| statement.bodies().into_iter().map(reads_in).sum::<i32>() > 0 && !gives_new_value(statement);
+
+    !is_captured && reads_in(&function.body) == 1 && !all.iter().any(is_repeated) && !all.iter().any(is_in_a_loop)
 }
 
 fn single_assignment<'e>(function: &'e Function, name: &str) -> Option<&'e Expr> {
@@ -2151,6 +3245,7 @@ fn single_assignment<'e>(function: &'e Function, name: &str) -> Option<&'e Expr>
                 Node::Assign(left, right) if is_variable(left) => values.push(&**right),
                 Node::Assign(left, _) | Node::Compound(_, left, _) | Node::Increment { target: left, .. } => is_changed |= mentions(left),
                 Node::Closure(closure) => is_changed |= closure.uses.iter().any(|item| item.name == name && item.by_reference),
+                Node::Function { .. } if is_write(&expression.node) => is_changed |= mentions(expression),
                 _ => {}
             }
         }
@@ -2218,6 +3313,7 @@ pub fn of_value(value: &Value) -> Type {
     match value {
         Value::Null => Kind::Null.into(),
         Value::Bool(_) => Kind::Bool.into(),
+        Value::Number(number) if number.is_f64() => Type::opaque("float"),
         Value::Number(_) => Kind::Int.into(),
         Value::String(_) => Kind::String.into(),
         Value::Array(items) => list(items.iter()),
@@ -2225,14 +3321,28 @@ pub fn of_value(value: &Value) -> Type {
     }
 }
 
-fn settled(value: Type) -> Type {
-    if value.is(&[Kind::Promise, Kind::Scope]) { value.element_or_mixed() } else { value }
+pub fn settled(value: Type) -> Type {
+    if value.is(&[Kind::Promise, Kind::Scope]) || value.kind == Kind::Ambiguous && value.element.is_some() { value.element_or_mixed() } else { value }
+}
+
+pub fn settled_item(list: &Type) -> Type {
+    let element = list.element_or_mixed();
+    match &list.keys {
+        Some(items) if element.kind == Kind::Ambiguous && element.element.is_none() || element.is_opaque() || element.nullable => {
+            items.iter().fold(Kind::Never.into(), |joined: Type, (_, item)| {
+                let value = settled(item.clone());
+                joined.join(if item.nullable { value.or_null() } else { value })
+            })
+        }
+        _ => settled(element),
+    }
 }
 
 fn yielded(value: Type) -> Type {
     match value.kind {
+        Kind::Promise | Kind::Scope | Kind::Generator | Kind::Deferred if value.nullable => value.element_or_mixed().or_null(),
         Kind::Promise | Kind::Scope | Kind::Generator | Kind::Deferred => value.element_or_mixed(),
-        Kind::Object if value.class.as_deref() == Some(MUTEX) => Kind::Null.into(),
+        Kind::Object if is_mutex(&value) => Type::from(Kind::Bool).or_null(),
         _ => value,
     }
 }
@@ -2261,7 +3371,7 @@ fn mentions(body: &[Statement], method: &str) -> bool {
     })
 }
 
-fn statements(body: &[Statement]) -> Vec<&Statement> {
+pub fn statements(body: &[Statement]) -> Vec<&Statement> {
     let mut result = vec![];
     for statement in body {
         statement.walk(&mut |statement| result.push(statement));
@@ -2270,7 +3380,7 @@ fn statements(body: &[Statement]) -> Vec<&Statement> {
     result
 }
 
-fn expressions(statement: &Statement) -> Vec<&Expr> {
+pub fn expressions(statement: &Statement) -> Vec<&Expr> {
     let mut result = vec![];
     for expression in statement.expressions() {
         expression.walk(&mut |expression| result.push(expression));

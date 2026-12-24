@@ -58,13 +58,17 @@ fn replay_path(path: &[&State], host: &mut Host) {
     let mut history = vec![];
     for state in path {
         history.push(&state.batch);
+        if let Some(lost) = state.batch.iter().find(|event| event["event"] == "lost") {
+            host.lose(lost["id"].as_u64().unwrap());
+            continue;
+        }
         let expected: Value = state.commands.iter().map(|frame| frame.as_array().unwrap().iter().map(command).collect::<Value>()).collect();
         let actual = mask(json!(host.deliver(&plain_events(&state.batch)).unwrap()), &expected);
         assert_eq!(actual, expected, "The SDK sent other commands after {}", json!(history));
     }
 }
 
-fn command(command: &Value) -> Value {
+pub fn command(command: &Value) -> Value {
     let mut result = command.clone();
     let fields = result.as_object_mut().unwrap();
     for name in ["result", "value"] {
@@ -75,15 +79,16 @@ fn command(command: &Value) -> Value {
     if let Some(args) = fields.get_mut("args") {
         *args = args.as_array().unwrap().iter().map(plain).collect();
     }
-    if fields["command"] == json!("SignalExternalWorkflow") {
-        let child = fields.remove("child").unwrap();
+    if fields["command"] == json!("SignalExternalWorkflow")
+        && let Some(child) = fields.remove("child")
+    {
         fields.insert("workflow".into(), json!(format!("child-{child}")));
     }
 
     result
 }
 
-fn mask(actual: Value, expected: &Value) -> Value {
+pub fn mask(actual: Value, expected: &Value) -> Value {
     if *expected == json!({ "constant": "Opaque" }) {
         return expected.clone();
     }
@@ -91,7 +96,8 @@ fn mask(actual: Value, expected: &Value) -> Value {
         (Value::Array(items), Value::Array(others)) => {
             items.into_iter().enumerate().map(|(index, item)| mask(item, others.get(index).unwrap_or(&Value::Null))).collect()
         }
-        (Value::Object(fields), Value::Object(others)) => {
+        (Value::Object(mut fields), Value::Object(others)) => {
+            fields.retain(|name, _| others.contains_key(name) || !["searchAttributes", "memo"].contains(&name.as_str()));
             Value::Object(fields.into_iter().map(|(name, item)| (name.clone(), mask(item, others.get(&name).unwrap_or(&Value::Null)))).collect())
         }
         (other, _) => other,

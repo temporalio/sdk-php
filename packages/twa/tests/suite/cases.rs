@@ -56,6 +56,13 @@ fn rules_with_different_cases_in_one_check() {
 }
 
 #[test]
+fn case_keeps_the_failure_of_an_operation_with_an_unknown_result() {
+    let world = json!({ "failures": { "load": ["closed"] }, "lostAttempts": 1 });
+
+    assert_eq!(refusal("App\\Compatible\\UnknownResult", world, json!({ "lostAttempts": 0 })), None);
+}
+
+#[test]
 fn case_with_one_tuple_does_not_reach_the_outcome_of_the_other() {
     let rules = json!({ "Continues": { "given": { "arguments": ["last"] }, "reachable": { "status": "continued" } } });
 

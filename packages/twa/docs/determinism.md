@@ -60,7 +60,7 @@ The check also examines workflows that the converter refuses.
 
 | Reason | Constructs |
 |---|---|
-| Replay can change the workflow result or its actions. | `Workflow::isReplaying()` selects a branch that sends a request, yields a promise, writes a property, returns or throws. |
+| Replay can change the workflow result or its actions. | `Workflow::isReplaying()` selects a branch that sends a request, yields a promise, writes a property, returns or throws. The value is an argument, a property, a result or the condition of a loop. |
 | `random value` | PHP random functions, random engines without a seed, `password_hash`, `uniqid`, Sodium and OpenSSL random generation, UUID and ULID generators |
 | `wall clock`, `blocking sleep` | Current time, dates without fixed input, partial date formats, Carbon makers, `IntlCalendar` and PHP sleep functions |
 | `process`, `environment`, `shared state` | Process control, POSIX calls, worker memory, resource usage, host information, environment variables, locale and configuration |
@@ -69,6 +69,28 @@ The check also examines workflows that the converter refuses.
 | `output` | `echo`, `print`, `printf`, `vprintf`, `print_r` and `var_export` with a missing or false second argument, `var_dump`, `error_log` |
 | `shared state` | `gc_collect_cycles`, `gc_enable`, `gc_disable`, a write to a static property, including a write through a local reference, a function that changes its first argument, array destructuring and `unset` on an element, a `static` variable, a `global` statement, `$GLOBALS`, `ini_set`, `date_default_timezone_set` |
 | `object identity` | `spl_object_id`, `spl_object_hash` |
+| `dropped promise` | A call of an activity stub or a child workflow stub, `Workflow::await()`, `awaitWithTimeout()`, `timer()`, `executeActivity()` and `executeChildWorkflow()` whose promise no code reads |
+
+### Data of a message that the workflow erases
+
+`lint` also finds a write that erases the data of a signal or an update before the workflow reads it. The reason is
+`This write erases the data of a signal or an update that arrived before the wait.`
+
+```php
+yield $this->mail->ask($person);
+$this->answer = null;
+yield Workflow::await(fn(): bool => $this->answer !== null);
+```
+
+An answer that arrives while `ask` runs is lost, and the workflow waits for ever. Put the write before the `yield` that asks.
+
+- The check starts at the workflow method and follows the methods of the class. It reports the write of a constant or an
+  empty array to a property of `$this` when all of these are true: a signal method or an update method also writes the
+  property, no code read the property after the last `yield`, and the next `yield` waits for the property with
+  `Workflow::await()` or `Workflow::awaitWithTimeout()`.
+- It gives no finding when the message methods read a different property that the workflow writes after the last `yield`,
+  because such a property can close the workflow for messages during that `yield`.
+- It does not examine a class that the converter cannot read.
 
 ### Keep replay deterministic
 
@@ -77,6 +99,20 @@ The check also examines workflows that the converter refuses.
 - Worker state can change between tasks, so pass configuration as input or read host state in an activity.
 - Local files and streams can change or receive duplicate writes, so access them in an activity.
 - Network responses can change and replay can repeat a request, so send requests in an activity.
+
+### Dropped promise
+
+A call without `yield` starts the operation and goes on at once. The workflow does not see a failure of the operation, and
+`Workflow::await()` does not stop the workflow. The check reports a call that is a full statement, and a promise in a
+local variable or a list that no code of the method reads. Put `yield` before the call, or collect the promises and
+yield `Promise::all()`.
+
+- `Workflow::async()`, `Workflow::asyncDetached()` and `Workflow::continueAsNew()` are permitted. Use
+  `Workflow::async()` for an operation that runs beside the workflow.
+- The check does not find a promise that a second assignment to the same variable replaces.
+- It does not find a promise that a method returns to a caller that ignores it.
+- It assumes that a workflow method is a generator. A fork of the SDK where a call waits without `yield` gets findings
+  that do not apply.
 
 The check matches all global functions with the prefixes `posix_`, `pcntl_`, `memory_get_`, `file_`,
 `curl_`, `socket_`, `stream_socket_`, `dns_` and `gethostby`.
@@ -89,6 +125,9 @@ A name-based UUID, a seeded engine and a hash of data already in memory do not r
   The format check accepts a complete timestamp, a Unix timestamp field, or a reset with `!` or `|`.
 - The replay check follows local variables and project methods in conditions and branches.
   It reports the condition line. It checks `if`, ternary expressions, `match`, `&&` and `||`.
+  Outside a condition it reports each use of the value: an argument, an assignment to a property or an array item, the
+  result of the workflow or of a closure, a `switch` and the condition of a loop. It does not report an argument of the
+  logger of `Workflow::getLogger()`, an argument of a built-in PHP function and an assignment to a local variable.
   Use `if (!Workflow::isReplaying())` for logging only. A call to `error_log` still has its own `output` finding.
 - The date check reports unknown text and nonconstant values. It accepts a constant Unix timestamp such as `@0`,
   or a date and time such as `2024-01-01T12:00:00Z`. Use `YYYY-MM-DD`, a space or `T`, hours and minutes,

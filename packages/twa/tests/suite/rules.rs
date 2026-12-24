@@ -515,17 +515,17 @@ fn retries(rule: Value) -> Vec<Outcome> {
 
 #[test]
 fn retry_limit_of_a_stub_stops_lost_attempts() {
-    let first_call_lost =
-        json!({ "and": [{ "equals": [{ "calls": "withdraw" }, { "value": 1 }] }, { "greater": [{ "executed": "withdraw" }, { "value": 0 }] }] });
+    let first_call_twice =
+        json!({ "and": [{ "equals": [{ "calls": "withdraw" }, { "value": 1 }] }, { "greater": [{ "executed": "withdraw" }, { "value": 1 }] }] });
 
-    assert_eq!(verdicts(&retries(json!({ "never": first_call_lost }))), [("Retries", Verdict::Holds, true, None)]);
+    assert_eq!(verdicts(&retries(json!({ "never": first_call_twice }))), [("Retries", Verdict::Holds, true, None)]);
 }
 
 #[test]
 fn retry_limit_in_variables_stops_lost_attempts() {
-    let first_call_lost =
-        json!({ "and": [{ "equals": [{ "calls": "withdraw" }, { "value": 1 }] }, { "greater": [{ "executed": "withdraw" }, { "value": 0 }] }] });
-    let rules = json!({ "Retries": { "never": first_call_lost } });
+    let first_call_twice =
+        json!({ "and": [{ "equals": [{ "calls": "withdraw" }, { "value": 1 }] }, { "greater": [{ "executed": "withdraw" }, { "value": 1 }] }] });
+    let rules = json!({ "Retries": { "never": first_call_twice } });
 
     let outcomes = outcomes("App\\Semantics\\VariableRetryLimitWorkflow", json!({ "lostAttempts": 1, "rules": rules }));
 
@@ -1478,13 +1478,12 @@ fn single_run_at_the_memory_limit_after_the_group_starts_no_other_full_search() 
 #[test]
 fn group_at_the_time_limit_starts_no_single_run() {
     let settings = json!({
-        "arguments": ["A", "B", "ref", 10],
         "seconds": 1,
         "rules": { "NoPanic": { "never": { "status": "stuck" } }, "NeverFails": { "never": { "status": "failed" } } }
     });
-    let action = format!("exec sleep 3600; elif [ \"$7\" = -simulate ]; then exec sleep 3600; else {OUT_OF_MEMORY}");
+    let action = format!("true; elif [ \"$7\" = -simulate ]; then exec sleep 3600; else {OUT_OF_MEMORY}");
 
-    let outcomes = command(&project(), "App\\MoneyTransferWorkflow", settings, "checks-that-hold.cfg", &action);
+    let outcomes = command(&project(), "App\\Defects\\EndlessTimerWorkflow", settings, "checks-that-hold.cfg", &action);
 
     let time = json!("The check stopped at the time limit of 1 seconds. Give the option maxOperations or a smaller world.");
     assert_eq!(outcomes, [verdict("NoPanic", "undetermined", time.clone()), verdict("NeverFails", "undetermined", time)]);
@@ -1622,7 +1621,7 @@ fn checker_limit_is_under_the_budget_by_more_than_the_reserve() {
 }
 
 #[test]
-fn check_at_the_memory_limit_with_more_workers_runs_again_with_one_worker() {
+fn search_runs_with_one_worker() {
     let settings = json!({ "arguments": ["A", "B", "ref", 10], "rules": { "NoPanic": { "never": { "status": "stuck" } } } });
 
     let action = format!("if [ \"$3\" = auto ]; then {OUT_OF_MEMORY}; fi");

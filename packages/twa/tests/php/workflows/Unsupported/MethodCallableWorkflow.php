@@ -19,6 +19,6 @@ final class MethodCallableWorkflow
 
     public function refund()
     {
-        return Workflow::getInfo()->searchAttributes['refund'];
+        return explode(',', Workflow::getStackTrace())[0];
     }
 }

@@ -566,13 +566,13 @@ fn replay_names_the_key_of_a_value_of_a_wrong_type() {
                 refused("The key rule of the outcome is not valid: invalid type: integer `7`, expected a string."),
                 refused("The key passed of the outcome is not valid: invalid type: string \"xx\", expected a boolean."),
                 refused(
-                    "The key verdict of the outcome is not valid: unknown variant `xx`, expected one of `holds`, `violated`, `vacuous`, `undetermined`, `error`."
+                    "The key verdict of the outcome is not valid: unknown variant `xx`, expected one of `holds`, `violated`, `vacuous`, `undetermined`, `possible`, `error`."
                 ),
                 refused("The key message of the outcome is not valid: invalid type: boolean `true`, expected a string."),
                 refused("The key values[0] of the outcome is not valid: invalid type: integer `1`, expected a string."),
                 refused("The key engine of the outcome is not valid: unknown variant `xx`, expected `model` or `run`."),
                 refused(
-                    "The key trace[1].events[0].event of the outcome is not valid: unknown variant `fire`, expected one of `start`, `signal`, `update`, `cancel`, `reply`, `lost`."
+                    "The key trace[1].events[0].event of the outcome is not valid: unknown variant `fire`, expected one of `start`, `signal`, `update`, `cancel`, `reply`, `lost`, `choice`."
                 ),
                 refused("The key trace[1].commands[0].command of the outcome is not valid: invalid type: integer `3`, expected string or map."),
                 refused("The outcome is not valid: missing field `check`."),
@@ -681,8 +681,9 @@ fn options_without_checks_give_the_standard_checks() {
   holds         StandardNoOpenOperationAtTheEnd
   holds         StandardNoPhpError
   holds         StandardHandlersFinishAtTheEnd
+  holds         StandardAwaitsAreYielded
 
-5 checks: 3 hold, 2 violated, 0 undetermined, 0 vacuous, 0 errors
+6 checks: 4 hold, 2 violated, 0 undetermined, 0 vacuous, 0 errors
 "#
             .to_string()
         )
@@ -1027,7 +1028,7 @@ fn trip_booking_starts(starts: &str, verdict: &str, part: &str, summary: &str) -
             expected.push_str(&format!("  holds         StandardStarts_{booking}\n"));
         }
     }
-    expected.push_str(&format!("\n11 checks: {summary}\n"));
+    expected.push_str(&format!("  holds         StandardCompensationsAllStart\n\n12 checks: {summary}\n"));
     expected
 }
 
@@ -1043,7 +1044,7 @@ fn compensation_that_no_run_starts_without_failures_is_undetermined() {
                 "No run starts <name> in a world without failures. Give the option \"failures\", for example {\"failures\": {\"reserveCar\": [\"failed\"], \"bookHotel\": [\"failed\"], \"bookFlight\": [\"failed\"]}}, or run `twa audit`, which gives a failure to each operation.",
                 "undetermined",
                 "Within the bounds of this run, this part of the rule never becomes true",
-                "8 hold, 0 violated, 3 undetermined, 0 vacuous, 0 errors"
+                "9 hold, 0 violated, 3 undetermined, 0 vacuous, 0 errors"
             )
         )
     );
@@ -1061,7 +1062,7 @@ fn compensation_that_no_run_starts_with_given_failures_is_violated() {
                 "No run starts <name>.",
                 "violated",
                 "This part of the rule never becomes true",
-                "8 hold, 3 violated, 0 undetermined, 0 vacuous, 0 errors"
+                "9 hold, 3 violated, 0 undetermined, 0 vacuous, 0 errors"
             )
         )
     );

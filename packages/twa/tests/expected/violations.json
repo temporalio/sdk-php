@@ -1513,6 +1513,15 @@
           "message": null,
           "engine": "model",
           "trace": []
+        },
+        {
+          "class": "App\\Semantics\\RunningHandlerWorkflow",
+          "line": 47,
+          "check": "StandardAwaitsAreYielded",
+          "verdict": "holds",
+          "message": null,
+          "engine": "model",
+          "trace": []
         }
       ],
       "failure": "  violations/StandardChecksViolationsTest.php:47\n  violated      StandardNoOpenOperationAtTheEnd: A run finishes with an open operation.\n      In the last state of the trace: finished = true, open operation = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  violated      StandardHandlersFinishAtTheEnd: A run finishes while a handler is still running.\n      In the last state of the trace: finished = true, running handler = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  Repeat the check: twa check --text '.' 'App\\Semantics\\RunningHandlerWorkflow' '<output>/test-29' '<output>/test-29.json'"

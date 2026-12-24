@@ -13,13 +13,13 @@ const SUBSCRIPTION: &str = "App\\SubscriptionWorkflow";
 const PARENT: &str = "App\\ParentWorkflow";
 const SCOPE: &str = "App\\CancellationScopeWorkflow";
 
-fn fixture(name: &str) -> Value {
+pub fn fixture(name: &str) -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/histories").join(format!("{name}.json"));
 
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-fn conform(class: &str, world: Value, history: &Value) -> Result<Value, String> {
+pub fn conform(class: &str, world: Value, history: &Value) -> Result<Value, String> {
     let directory = twa::temp_directory("history").unwrap();
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("options.json"), world.to_string()).unwrap();
@@ -98,6 +98,13 @@ fn retried() -> Value {
 #[test]
 fn money_transfer_conforms() {
     assert_eq!(conform(MONEY, money(), &fixture("money-transfer")), Ok(json!({ "conforms": true, "tasks": 3 })));
+}
+
+#[test]
+fn activity_id_that_is_not_constant() {
+    let refusal = "The activity ID is not constant in UnknownActivityIdWorkflow.php:18. The tool cannot check this construct yet.";
+
+    assert_eq!(conform("App\\Unsupported\\UnknownActivityIdWorkflow", json!({}), &fixture("parent")), Err(refusal.into()));
 }
 
 #[test]
@@ -238,6 +245,11 @@ fn trip_booking_with_a_failure_conforms() {
 #[test]
 fn signals_conform() {
     assert_eq!(conform(SIGNAL, signals(), &fixture("signal")), Ok(json!({ "conforms": true, "tasks": 1 })));
+}
+
+#[test]
+fn signals_of_registered_handlers_conform() {
+    assert_eq!(conform("App\\Messages\\RegisteredSignalWorkflow", signals(), &fixture("signal")), Ok(json!({ "conforms": true, "tasks": 1 })));
 }
 
 #[test]
@@ -467,6 +479,24 @@ fn child_completion_refers_to_an_activity() {
     });
 
     assert_eq!(conform(MONEY, money(), &history), Ok(verdict));
+}
+
+#[test]
+fn timer_order_of_changed_durations() {
+    let started = |id: &str| json!({ "eventId": id, "eventType": "EVENT_TYPE_TIMER_STARTED", "timerStartedEventAttributes": { "timerId": id } });
+    let fired = |id: &str, timer: &str| json!({ "eventId": id, "eventType": "EVENT_TYPE_TIMER_FIRED", "timerFiredEventAttributes": { "timerId": timer, "startedEventId": timer } });
+    let task = |id: u64| {
+        [
+            json!({ "eventId": id.to_string(), "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED", "workflowTaskStartedEventAttributes": {} }),
+            json!({ "eventId": (id + 1).to_string(), "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED", "workflowTaskCompletedEventAttributes": { "startedEventId": id.to_string() } }),
+        ]
+    };
+    let start = json!({ "eventId": "1", "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED", "workflowExecutionStartedEventAttributes": { "workflowType": { "name": "Flow" } } });
+    let activity = json!({ "eventId": "12", "eventType": "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED", "activityTaskScheduledEventAttributes": { "activityId": "12", "activityType": { "name": "a" } } });
+    let first = [vec![start], task(2).to_vec(), vec![started("4"), started("5"), fired("6", "4")]].concat();
+    let events = [first, task(7).to_vec(), vec![fired("9", "5")], task(10).to_vec(), vec![activity]].concat();
+
+    assert_eq!(conform("App\\Compatible\\LongTimerFirst", json!({}), &json!({ "events": events })), Ok(json!({ "conforms": true, "tasks": 3 })));
 }
 
 #[test]

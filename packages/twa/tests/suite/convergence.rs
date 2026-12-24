@@ -111,7 +111,7 @@ fn update() {
 fn child_workflow() {
     let settings = json!({ "arguments": ["Ann"], "results": { "Child": ["done"] }, "failures": { "Child": ["down"] }, "cancellable": true });
 
-    check("App\\ParentWorkflow", settings, 15, 9);
+    check("App\\ParentWorkflow", settings, 36, 23);
 }
 
 #[test]
@@ -212,12 +212,12 @@ fn await_result() {
 
 #[test]
 fn abandoned_child() {
-    check("App\\Semantics\\AbandonedChildWorkflow", json!({ "results": { "Child": ["ok"] }, "cancellable": true }), 6, 3);
+    check("App\\Semantics\\AbandonedChildWorkflow", json!({ "results": { "Child": ["ok"] }, "cancellable": true }), 14, 8);
 }
 
 #[test]
 fn repeated_child() {
-    check("App\\Semantics\\RepeatedChildWorkflow", json!({ "results": { "Child": ["ok"] } }), 4, 1);
+    check("App\\Semantics\\RepeatedChildWorkflow", json!({ "results": { "Child": ["ok"] } }), 5, 2);
 }
 
 #[test]
@@ -300,6 +300,11 @@ fn pure_functions() {
 }
 
 #[test]
+fn object_argument_with_a_list_of_texts() {
+    check("App\\Dto\\RouteWorkflow", json!({ "arguments": { "none": [{ "id": "r", "stops": [] }], "two": [{ "id": "r", "stops": ["a", "b"] }] } }), 5, 2);
+}
+
+#[test]
 fn object_argument_with_a_mixed_property() {
     check("App\\Dto\\DtoMixedWorkflow", json!({ "arguments": { "text": [{ "value": "x" }], "list": [{ "value": [1, 2] }] } }), 5, 2);
 }
@@ -336,7 +341,7 @@ fn logger_of_the_project() {
 
 #[test]
 fn constant_expression_as_a_retry_limit() {
-    check("App\\Semantics\\ConstantRetryLimitWorkflow", json!({ "lostAttempts": 1 }), 3, 1);
+    check("App\\Semantics\\ConstantRetryLimitWorkflow", json!({ "lostAttempts": 1 }), 5, 2);
 }
 
 #[test]
@@ -397,7 +402,7 @@ fn cases_of_an_enum() {
 fn untyped_child_workflow_stub() {
     let settings = json!({ "arguments": ["Ann"], "results": { "Child": ["done"] }, "failures": { "Child": ["down"] }, "cancellable": true });
 
-    check("App\\UntypedParentWorkflow", settings, 15, 9);
+    check("App\\UntypedParentWorkflow", settings, 36, 23);
 }
 
 #[test]
@@ -415,4 +420,64 @@ fn query_result() {
     let rules = json!({ "Two": { "reachable": { "equals": [{ "query": "count" }, { "value": 2 }] } } });
 
     check("App\\Query\\CounterWorkflow", json!({ "signals": { "add": [[]] }, "maxMessages": 2, "rules": rules }), 4, 1);
+}
+
+#[test]
+fn write_in_an_argument_of_an_own_method() {
+    check("App\\Semantics\\ChangedArgumentWorkflow", json!({}), 2, 1);
+}
+
+#[test]
+fn write_in_an_argument_in_a_branch() {
+    check("App\\Semantics\\ChangedArgumentInBranchWorkflow", json!({}), 2, 1);
+}
+
+#[test]
+fn write_in_an_argument_in_a_loop() {
+    check("App\\Semantics\\ChangedArgumentInLoopWorkflow", json!({}), 7, 1);
+}
+
+#[test]
+fn write_in_an_argument_in_a_condition() {
+    check("App\\Semantics\\ChangedArgumentInConditionWorkflow", json!({ "signals": { "receive": [[]] }, "maxMessages": 2 }), 4, 1);
+}
+
+#[test]
+fn write_in_an_argument_beside_an_operation() {
+    check("App\\Semantics\\ChangedArgumentAroundOperationWorkflow", json!({}), 4, 1);
+}
+
+#[test]
+fn write_in_an_argument_in_other_places() {
+    check("App\\Semantics\\ChangedArgumentInPlacesWorkflow", json!({}), 3, 1);
+}
+
+#[test]
+fn try_in_a_closure_in_a_try() {
+    check("App\\Semantics\\TryInClosureWorkflow", json!({}), 2, 1);
+}
+
+#[test]
+fn try_in_a_delegated_generator() {
+    check("App\\Semantics\\TryInDelegateWorkflow", json!({ "failures": { "pay": ["declined"] } }), 4, 2);
+}
+
+#[test]
+fn call_on_null() {
+    check("App\\Semantics\\CallOnNullWorkflow", json!({}), 3, 1);
+}
+
+#[test]
+fn generator_that_a_function_returns() {
+    check("App\\Semantics\\ReturnedGeneratorWorkflow", json!({ "arguments": [2], "failures": { "pay": ["declined"] } }), 8, 2);
+}
+
+#[test]
+fn type_error_in_a_generator_that_the_workflow_method_returns() {
+    check("App\\Semantics\\ReturnedGeneratorErrorWorkflow", json!({ "arguments": { "first": [true], "later": [false] } }), 4, 2);
+}
+
+#[test]
+fn foreach_over_a_generator() {
+    check("App\\Semantics\\ListedGeneratorWorkflow", json!({}), 4, 1);
 }

@@ -2,7 +2,7 @@ use crate::support::project;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::process::{Command, Output};
-use twa::{Finding, lint};
+use twa::{Finding, Model, ModelOptions, Project, lint};
 
 fn findings(workflow: &str) -> Vec<Finding> {
     lint(&project(), &format!("App\\Lint\\{workflow}")).unwrap()
@@ -67,6 +67,45 @@ fn blocking_sleep() {
         findings(workflow),
         vec![found(workflow, "sleep()", "blocking sleep", [17, 9, 268, 273]), found(workflow, "usleep()", "blocking sleep", [18, 9, 286, 293])]
     );
+}
+
+#[test]
+fn dropped_promise() {
+    let workflow = "DroppedPromiseWorkflow";
+
+    assert_eq!(
+        findings(workflow),
+        vec![
+            found(workflow, "$this->activities->bookHotel()", "dropped promise", [29, 9, 664, 699]),
+            found(workflow, "$child->run()", "dropped promise", [30, 9, 709, 727]),
+            found(workflow, "Workflow::await()", "dropped promise", [31, 9, 737, 776]),
+            found(workflow, "Workflow::awaitWithTimeout()", "dropped promise", [32, 9, 786, 839]),
+            found(workflow, "Workflow::timer()", "dropped promise", [33, 9, 849, 867]),
+            found(workflow, "Workflow::executeActivity()", "dropped promise", [34, 9, 877, 924]),
+            found(workflow, "Workflow::executeChildWorkflow()", "dropped promise", [35, 9, 934, 973]),
+            found(workflow, "$this->activities->bookHotel()", "dropped promise", [36, 18, 992, 1027]),
+            found(workflow, "$this->activities->reserveCar()", "dropped promise", [37, 19, 1047, 1083]),
+            found(workflow, "$this->activities->bookFlight()", "dropped promise", [38, 30, 1114, 1150]),
+            found(workflow, "$this->activities->bookHotel()", "dropped promise", [41, 13, 1210, 1245]),
+        ]
+    );
+}
+
+#[test]
+fn model_refuses_the_workflow_with_the_dropped_promises() {
+    let project = Project::open(&project()).unwrap();
+
+    let error = Model::convert(&project, "App\\Lint\\DroppedPromiseWorkflow", &ModelOptions::default()).err();
+
+    assert_eq!(
+        error.map(|error| error.to_string()),
+        Some("Unsupported variable argument of the built-in function similar_text(), which the model does not know in DroppedPromiseWorkflow.php:44. To check this code, give the option \"engine\": \"run\".".into())
+    );
+}
+
+#[test]
+fn used_promise_is_no_finding() {
+    assert_eq!(findings("UsedPromiseWorkflow"), vec![]);
 }
 
 #[test]
@@ -1003,7 +1042,10 @@ fn replay_request() {
     let workflow = "ReplayRequest";
     assert_eq!(
         findings(workflow),
-        vec![found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [17, 13, 272, 296])]
+        vec![
+            found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [17, 13, 272, 296]),
+            found(workflow, "Workflow::timer()", "dropped promise", [18, 13, 312, 330])
+        ]
     );
 }
 
@@ -1039,7 +1081,10 @@ fn replay_helper() {
     let workflow = "ReplayHelper";
     assert_eq!(
         findings(workflow),
-        vec![found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [17, 13, 271, 289])]
+        vec![
+            found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [17, 13, 271, 289]),
+            found_in(workflow, "Workflow::executeActivity()", "dropped promise", [29, 9, 477, 514], &["App\\Lint\\ReplayHelper::send"])
+        ]
     );
 }
 
@@ -1111,7 +1156,10 @@ fn replay_stub() {
     let workflow = "ReplayStub";
     assert_eq!(
         findings(workflow),
-        vec![found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [24, 13, 416, 439])]
+        vec![
+            found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [24, 13, 416, 439]),
+            found(workflow, "$this->activity->send()", "dropped promise", [25, 13, 455, 478])
+        ]
     );
 }
 
@@ -1302,7 +1350,21 @@ fn project_lint_exits_with_one_for_a_finding() {
 
     assert_eq!(
         (code, serde_json::from_str::<Value>(&stdout).unwrap(), stderr.as_str()),
-        (Some(1), json!([class_finding("Example\\Pending", "time()", "wall clock", "src/Pending.php", [18, 16, 315, 319], &["Example\\Pending::clock"])]), "")
+        (
+            Some(1),
+            json!([
+                class_finding("Example\\Pending", "time()", "wall clock", "src/Pending.php", [18, 16, 315, 319], &["Example\\Pending::clock"]),
+                class_finding(
+                    "Example\\Pending",
+                    "Workflow::executeActivity()",
+                    "dropped promise",
+                    "src/Pending.php",
+                    [24, 20, 403, 500],
+                    &["Example\\Pending::run"]
+                )
+            ]),
+            ""
+        )
     );
 }
 
@@ -1331,4 +1393,100 @@ fn vendor_class_cycle_stops_lint() {
         (output.status.code(), String::from_utf8(output.stderr).unwrap()),
         (Some(2), "The class Acme\\First extends itself. Remove the cycle from the parents of the class.\n".to_string())
     );
+}
+
+#[test]
+fn replay_argument() {
+    let workflow = "ReplayArgument";
+    assert_eq!(
+        findings(workflow),
+        vec![found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [17, 49, 309, 338])]
+    );
+}
+
+#[test]
+fn replay_argument_variable() {
+    let workflow = "ReplayArgumentVariable";
+    assert_eq!(
+        findings(workflow),
+        vec![found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [18, 31, 351, 359])]
+    );
+}
+
+#[test]
+fn replay_argument_helper() {
+    let workflow = "ReplayArgumentHelper";
+    assert_eq!(
+        findings(workflow),
+        vec![found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [17, 31, 297, 319])]
+    );
+}
+
+#[test]
+fn replay_stored_value() {
+    let workflow = "ReplayStoredValue";
+    assert_eq!(
+        findings(workflow),
+        vec![found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [19, 26, 325, 348])]
+    );
+}
+
+#[test]
+fn replay_result() {
+    let workflow = "ReplayResult";
+    assert_eq!(
+        findings(workflow),
+        vec![found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [17, 16, 274, 297])]
+    );
+}
+
+#[test]
+fn replay_loop() {
+    let workflow = "ReplayLoop";
+    assert_eq!(
+        findings(workflow),
+        vec![found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [17, 16, 272, 296])]
+    );
+}
+
+#[test]
+fn replay_switch() {
+    let workflow = "ReplaySwitch";
+    assert_eq!(
+        findings(workflow),
+        vec![found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [17, 17, 275, 298])]
+    );
+}
+
+#[test]
+fn replay_callback() {
+    let workflow = "ReplayCallback";
+    assert_eq!(
+        findings(workflow),
+        vec![found(workflow, "Workflow::isReplaying()", "Replay can change the workflow result or its actions.", [17, 52, 312, 336])]
+    );
+}
+
+#[test]
+fn replay_log_context() {
+    assert_eq!(findings("ReplayLogContext"), vec![]);
+}
+
+#[test]
+fn write_that_erases_the_data_of_a_message() {
+    let workflow = "LostMessageWorkflow";
+    let reason = "This write erases the data of a signal or an update that arrived before the wait.";
+
+    assert_eq!(
+        findings(workflow),
+        vec![
+            found_in(workflow, "$this->answer before the wait", reason, [54, 9, 1122, 1142], &["App\\Lint\\LostMessageWorkflow::ask"]),
+            found(workflow, "$this->orders before the wait", reason, [23, 13, 449, 467]),
+        ]
+    );
+}
+
+#[test]
+fn write_that_erases_no_data_of_a_message() {
+    assert_eq!(findings("KeptMessageWorkflow"), vec![]);
 }

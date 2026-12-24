@@ -73,12 +73,12 @@ This invariant fails. A failed compensation replaces the original failure of the
 |---|---|---|
 | `arguments` | The arguments of the workflow method: a list, or an object of named lists | the default of each parameter, or one value of its declared type, or a value that the model does not know |
 | `results` | Possible results of each activity or child workflow. An empty list prevents success and requires at least one failure | The model uses `null` for `void` or `null`, both values for `bool`, `1` for `int` and the operation name for `string`. An operation with no return type and no `#[ReturnType]` gives a value that the model does not know, and the run engine gives `null` to such an activity. The model does not know the value of a result of another type. Set `results` for other types, and in the run engine also for a child workflow with no declared type |
-| `failures` | The failure messages of each activity or child workflow | none |
+| `failures` | The failure messages of each activity, child workflow or signal to another workflow | none |
 | `signals`, `updates` | The possible arguments of each signal or update: a list of deliveries, and each delivery is a list of arguments. For example `"signals": {"exit": [[]]}` permits one delivery of `exit` with no arguments, and `"signals": {"addName": [["Anna"]]}` one delivery with the argument `"Anna"`. An empty list `[]` permits no delivery | none |
 | `maxMessages` | The maximum number of signals and updates in one run | `1` |
 | `cancellable` | The workflow can get a cancellation request | `false` |
 | `flags` | An object with boolean values. Set `workflowDeferredHandlerStart` to start the main method after the first signal and update handlers start. Set `propagateCancellationToNewScopes` to pass cancellation to new nested scopes and awaits. | Both are `false` |
-| `batchSize` | The maximum number of events in one workflow task. It must be 1 or more | `1` |
+| `batchSize` | The maximum number of events in one workflow task. It must be 1 or more. `check` keeps the default. `audit` starts with 2, see [Audit](audit.md) | `1` |
 | `lostAttempts` | The number of activity attempts that run, but do not report a result | `0` |
 | `maxOperations` | The maximum number of operations in one run: activities, timers, child workflows and signals to other workflows. An open run that starts more operations stops | no limit |
 | `invariants` | The model checks each named TLA+ formula in every state. Each formula gets its own verdict. | none |
@@ -86,7 +86,7 @@ This invariant fails. A failed compensation replaces the original failure of the
 | `rules` | The rules that `twa check` examines, see [Rules](rules.md#rules) | none |
 | `standard` | Add the standard checks: `true`, `false` or `{"given": {...}}`, see [Standard checks](rule-files.md#standard-checks) | `true` in `check` when the options have no `rules`, no `invariants` and no `properties`, else `false` |
 | `engine` | The engine of `twa check`: `"model"` or `"run"`, see [Engines](engines.md#engines) | `"model"` |
-| `seconds` | The maximum wall time of all runs of the model checker in one check, in seconds, see [Limits of a run](#limits-of-a-run) | 60 in the commands `check`, `test`, `compatible` and `conform`, 20 in `audit` |
+| `seconds` | The maximum processor time of one check, in seconds, see [Limits of a run](#limits-of-a-run) | 60 in the commands `check`, `test`, `compatible` and `conform`, 20 in `audit` |
 | `memory` | The memory budget of the whole tool in megabytes: the tool process and its model checker processes together. Set at least 2 MB, see [Limits of a run](#limits-of-a-run) | 1024 |
 | `alternatives` | `"types"`: an activity or child workflow without `results` gets the results of its declared return type. `bool` gives `true` and `false`. `int` gives `0` and `1`. An enum gives each case. `array` and `iterable` give an empty array. A nullable type also gives `null`. For other types the model uses the defaults in `results` above. If the type gives no value, the model stops with `Set the results of <name>. Give the option "results": {"<name>": [<result>]}.` | the defaults in `results` above |
 | `matcherKeys` | The model looks up `results` and `failures` by exact name first. If that fails and this option is `true`, it uses the first key with the same text after the last dot. For example, `Old.pay` matches `New.pay`. | `false`. `snapshot` and `compatible` set it to `true` |
@@ -99,8 +99,10 @@ A key that occurs twice in one object of the options, at any depth, stops the co
 An `arguments` list, or one tuple of it, with more values than the workflow method has parameters stops the command
 with exit code 2. The message names the first extra value. A method with a variadic parameter takes any number of values.
 
-The model has only integers from -2147483647 to 2147483647. A float or a larger integer in `arguments`, `results`, `signals`,
-`updates` or `rules` stops the model engine with exit code 2. Give the option `"engine": "run"` for such a value.
+The model has only integers from -2147483647 to 2147483647. A larger integer in `arguments`, `results`, `signals`,
+`updates` or `rules` stops the model engine with exit code 2. A float in `results` or `rules` does the same. Give the
+option `"engine": "run"` for such a value. A float in `arguments`, `signals` or `updates` is a value that the model does
+not know.
 A constant expression in the workflow code with a value outside this range stops the conversion. An addition, a
 subtraction, a multiplication, `++`, `--`, `+=`, `-=`, `*=` or `array_sum()` with a result outside this range stops the
 check with the verdict `error`. The message names the file and the line of the expression. PHP gives a larger integer or
@@ -128,7 +130,7 @@ A formula can use these names:
     `Temporal\Exception\InvalidArgumentException` with the `TypeError` as the previous error. The status is `"failed"`.
     Another `\Error` stops the workflow task, thus the status is `"stuck"`.
   - A signal or update handler that is not a generator: the SDK ignores a `TypeError`. The signal ends and the update
-    completes with `null`. Another `\Error` stops the workflow task.
+    completes with `null`. Another `\Error` stops the workflow task. A `TypeError` of a dynamic handler stops it too.
   - A generator, before or after a yield: each `\Error` stops the workflow task.
   - A query: the query has no result.
 
@@ -143,18 +145,21 @@ The commands `check`, `test`, `compatible` and `conform` use 60 seconds when you
 time gets `undetermined`, never `holds`. `compatible` and `conform` also give `undetermined` with exit code 3. Give a larger
 `seconds` for a long search.
 
-The time `seconds` starts when the runs of the model checker of a check start. When the time ends or a run passes
-`memory`, the tool stops the run, and the checks without an answer give `undetermined`. The full search of the other checks
-of the model does not start, because it examines the same states. Two exceptions apply to `memory`, see [Engines](engines.md#engines):
-a run with more than one thread runs again with one thread, and each invariant of the group of invariants that must hold
-gets its own run. A run that passes `seconds` does not run again.
+The limit `seconds` is processor time, not wall time. It counts the tool and the runs of the model checker of a check. Thus a
+slow or loaded computer gives the same verdicts. When the time ends or a run passes `memory`, the tool stops the run, and the checks without an answer give `undetermined`. The full search of the other checks
+of the model does not start, because it examines the same states. One exception applies to `memory`, see [Engines](engines.md#engines):
+each invariant of the group of invariants that must hold gets its own run. A run that passes `seconds` does not run again.
 
-The option `memory` is the budget of the sum of the memory of the tool and its model checker processes. Before each
-run, the tool reads its own memory. The share of the checker is the budget minus the memory of the tool. The checker
+A wall time limit stops a run that uses almost no processor time: 30 seconds plus 200 times its processor time. The check
+gets the verdict `undetermined` with the message
+`The check stopped at the wall time limit, because the model checker used almost no processor time. Stop other programs on this computer, then run the command again.`
+
+The option `memory` is the budget of the sum of the memory of the tool and its model checker processes. The
+tool keeps 64 MB for itself, and the checkers that run at one time share the rest. The checker
 gets `-Xmx` of the share minus a reserve of 128 MB, because the checker process uses more memory than its heap. When
 less than 2 MB is left, no checker starts. The check gets the verdict `undetermined` with the message
 `The check stopped at the memory limit of <n> MB before the model checker started. Give a memory limit of at least <m> MB.`
-`<m>` is the memory of the tool plus 130 MB for each parallel checker, rounded up to the next power of two. A smaller
+`<m>` is 64 MB plus 130 MB for each parallel checker, rounded up to the next power of two. A smaller
 bound or world does not help here: give the larger memory limit first. While the checker runs, the tool reads
 the memory of the checker process: the physical footprint on macOS and the resident memory on Linux. When it passes the
 share, the tool stops the checker as at the memory limit. This also applies to `everystate conform`, which has no `-Xmx`,
@@ -170,7 +175,6 @@ sentence of the checker as an error. Only a checker output with `java.lang.OutOf
   `The check stopped at the memory limit of <n> MB. Give the option maxOperations or a smaller world.`.
 - For each other check, the tool samples runs: `everystate -simulate num=10 -depth <d> -seed 1` with the depths 128, 256,
   512, 1024 and 2048. Each sample has the same limits. The seed is fixed, thus each run of the tool samples the same runs.
-  On a slower machine the time limit can stop the sampling at a smaller depth.
 - `everystate conform` replays the trace of a sampled finding on the model. A replayed violation of an invariant gets the
   verdict `violated` with the trace. A replayed state of a `reachable` rule, of `<rule>Applies`, of `<rule>Reaches`, of
   `StandardCanFinish` or of `StandardStarts_<name>` gets the verdict `holds`.
@@ -200,13 +204,13 @@ The key of a run is the SHA-256 hash of these items:
 
 - the text of the model module and of each module that it extends or instantiates,
 - the configuration of the run and the arguments of the checker, except `-workers` and `-Xmx`,
-- the options `seconds` and `memory` and the number of parallel checks,
-- the output of `everystate -version`,
-- the bytes of the `twa` binary. Thus each new build of the tool, also a development build, gets new keys.
+- the output of `everystate -version`.
 
 The cache keeps a run that ends with an answer of the model: a verdict, or an evaluation error of the model, for example a
-failed `Assert` of the runtime (exit codes 75 and 76). It does not keep a run that a limit or a signal stopped, a run with
-exit code 255 (an out-of-memory stop or another error of the checker) or a run with a setup error. The run engine has no
+failed `Assert` of the runtime (exit codes 75 and 76). For a run that `seconds` or `memory` stopped, it keeps the limit in
+`<key>.stop`. The same run starts again only with a different `memory`, or with more time than the stopped run had. Each entry has the processor time of its run, and
+the tool counts it again in `seconds`. Thus a warm cache does not change the verdicts at the same limits. The cache does not keep a run that
+a signal or the wall time limit stopped, another run with exit code 255 or a run with a setup error. The run engine has no
 cache. You can remove the directory `<output>/cache` at any time. The tool never removes an entry.
 
 After the run, the tool keeps the answer only when the lock file of the output directory is still its own file and the
@@ -227,9 +231,9 @@ Use these codes for all commands, with JSON or text output.
 | 0 | The command succeeded. All checks hold. |
 | 1 | A check is violated or vacuous, a test failed, lint or audit found a problem, the versions are incompatible, or the history does not conform. |
 | 2 | Incorrect arguments, invalid options, a missing file or a conversion error prevented an answer, or a check has the verdict `error`. |
-| 3 | At least one check is undetermined and no check failed, or a limit stopped `compatible` or `conform` before an answer. A check without a violation is undetermined when `maxOperations` stopped a run. |
+| 3 | At least one check is undetermined and no check failed, or a limit stopped `compatible` or `conform` before an answer. A check is `possible` and no check failed, or `compatible` depends on a [choice](model.md#unknown-conditions). A check without a violation is undetermined when `maxOperations` or the bound of a loop on unknown data stopped a run. |
 
-A violation, a vacuous check or a finding takes priority over an error, and an error takes priority over an undetermined check.
+A violation, a vacuous check or a finding takes priority over an error, and an error takes priority over an undetermined or possible check.
 An error that belongs to one check, for example a rule that compares a value that the model does not know, is the outcome
 of that check with the verdict `error` and the error as its message. The other checks keep their outcomes. An error of the
 whole model, for example a refusal of the converter or a model checker that does not start, stops the command with code 2.

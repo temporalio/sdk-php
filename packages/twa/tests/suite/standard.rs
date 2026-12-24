@@ -234,10 +234,20 @@ fn operations_with_similar_names_have_their_own_checks() {
 }
 
 #[test]
-fn run_that_gets_each_allowed_message_passes_standard_finishes() {
+fn run_that_gets_each_allowed_message_leaves_standard_finishes_undetermined() {
     let outcomes = standard("App\\SignalWorkflow", json!({ "signals": { "addName": [["Ann"]], "exit": [[]] }, "maxMessages": 2 }));
 
-    assert_eq!(verdicts(&outcomes)[1], ("StandardFinishes", Verdict::Holds, true, None));
+    assert_eq!(
+        verdicts(&outcomes)[1],
+        (
+            "StandardFinishes",
+            Verdict::Undetermined,
+            false,
+            Some(
+                "A run is still open after the bound maxMessages = 2 stopped the messages. A larger maxMessages helps only when a fixed number of messages ends the run."
+            )
+        )
+    );
 }
 
 #[test]

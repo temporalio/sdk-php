@@ -1,11 +1,12 @@
 use crate::cache;
+use crate::compiler::CANCEL_EXTERNAL;
 use crate::error::{Action, Error, Result};
-use crate::host::{Host, Operation, State, both, canceled};
+use crate::host::{Host, Operation, State, both, canceled, is_answered};
 use crate::model::{self, Cases, Model, Outcome, Step, sorted};
 use crate::options::{Arguments, Engine, ModelOptions, Standard};
 use crate::project::Project;
 use crate::report;
-use crate::rules::{self, Call, Check, Expression, Names, Returned, Test, Verdict, is_any};
+use crate::rules::{self, Call, Check, Expression, Failure, Names, Returned, Test, Verdict, is_any};
 use crate::tla;
 use crate::types::Types;
 use indexmap::{IndexMap, IndexSet};
@@ -17,6 +18,7 @@ use std::path::Path;
 
 pub const PATHS: usize = 20000;
 const SENT_SIGNAL: &str = "childSignal";
+const CHILD_EXISTS: &str = "child workflow execution already started";
 const FINISHED: [&str; 4] = ["completed", "failed", "cancelled", "continued"];
 
 pub struct Exploration {
@@ -134,7 +136,13 @@ fn search(project: &Project, class: &str, options: &ModelOptions, world: &ModelO
     let arguments = model::workflow_arguments(project, class, options, Engine::Run)?;
     let host = Host::start_with_flags(&project.directory, class, arguments.clone(), &options.flags)?;
     let description = &host.description;
-    for (kind, names) in [("signal", &description.signals), ("update", &description.updates)] {
+    let workflow = project.workflow(class)?;
+    let registrations = project.registrations(class)?;
+    let named = |kind, given: Vec<&String>| workflow.messages(&registrations, kind, given).into_iter().map(String::from).collect::<Vec<String>>();
+    let signals = named("signal", options.signals.keys().collect());
+    let updates = named("update", options.updates.keys().collect());
+    let queries = named("query", model::asked_queries(&json!(options.rules.values().map(|rule| &rule.kind).collect::<Vec<_>>())).iter().collect());
+    for (kind, names) in [("signal", &signals), ("update", &updates)] {
         let messages = if kind == "signal" { &options.signals } else { &options.updates };
         for name in messages.keys() {
             if description.queries.contains(name) || !names.contains(name) {
@@ -143,21 +151,19 @@ fn search(project: &Project, class: &str, options: &ModelOptions, world: &ModelO
         }
     }
     let fields: Vec<String> = description.properties.as_object().map_or(vec![], |fields| fields.keys().cloned().collect());
-    let messages: Vec<String> = description.signals.iter().chain(&description.updates).cloned().collect();
-    let updates = description.updates.clone();
-    let queries = description.queries.clone();
+    let messages: Vec<String> = signals.iter().chain(&updates).cloned().collect();
     let bounded = options.max_operations.is_some();
     let standard = options.standard == Standard::Switch(true);
     let types = Types::new(project, options);
     let names_with = |operations| names(class, operations, &types, &fields, &messages, &updates, &queries);
-    let signal_names: Vec<&str> = description.signals.iter().map(String::as_str).collect();
+    let signal_names: Vec<&str> = signals.iter().map(String::as_str).collect();
     let update_names: Vec<&str> = updates.iter().map(String::as_str).collect();
     let compiled = Names { undelivered: rules::undelivered(&signal_names, &update_names, options), ..names_with(None) };
     let mut checks = rules::compile(&rules, &compiled, bounded)?;
     let queried = rules::queried(&checks).into_iter().cloned().collect();
     let first = checks.len();
     let standard_checks = |operations| {
-        let checks = rules::standard(&names_with(Some(operations)), bounded);
+        let checks = rules::standard(&names_with(Some(operations)), bounded, options.cancellable);
         if let Some(error) = model::standard_in_use(world.rules.keys(), checks.iter().map(|check| (&check.name, &check.definition))) {
             return Err(error);
         }
@@ -183,7 +189,7 @@ fn search(project: &Project, class: &str, options: &ModelOptions, world: &ModelO
     let mut signals = IndexSet::new();
     let mut defaults: IndexMap<String, Vec<Value>> = IndexMap::new();
     let mut stack = vec![vec![]];
-    let (mut paths, mut cut, mut stop, mut repeats) = (0, None, None, None);
+    let (mut paths, mut cut, mut stop, mut repeats, mut waits) = (0, None, None, None, None);
     let endless = model::endless(project, class)?;
     while let Some(prefix) = stack.pop() {
         if paths == limit {
@@ -230,6 +236,9 @@ fn search(project: &Project, class: &str, options: &ModelOptions, world: &ModelO
             break;
         }
         paths += 1;
+        if path.iter().any(|node| node.quiet && node.waits && !node.cut) {
+            waits = Some(options.max_messages);
+        }
         if path.last().is_some_and(|node| node.cut) {
             cut = options.max_operations;
             if endless && repeats.is_none() {
@@ -273,10 +282,15 @@ fn search(project: &Project, class: &str, options: &ModelOptions, world: &ModelO
         let mut plain = ModelOptions { rules: IndexMap::new(), ..world.clone() };
         plain.results.retain(|name, _| seen.contains(name));
         plain.failures.retain(|name, _| seen.contains(name));
-        let model = Model::convert(project, class, &plain).ok().map(|model| model.operations());
+        let model = Model::convert(project, class, &plain).ok();
+        let externals = model.as_ref().map(|model| model.externals.clone()).unwrap_or_default();
+        let model = model.map(|model| model.operations());
         let mut known = seen.clone();
         known.extend(model.iter().flat_map(|model| model.keys().cloned()));
-        let absent = |name: &&String| sent(name) || model.as_ref().is_some_and(|model| !seen.contains(*name) && options.operation(model, name).is_none());
+        let is_external = |name: &String| (signals.contains(name) || externals.contains(name)) && !options.results.contains_key(name);
+        let absent = |name: &&String| {
+            !is_external(name) && (sent(name) || model.as_ref().is_some_and(|model| !seen.contains(*name) && options.operation(model, name).is_none()))
+        };
         if let Some(name) = supplied.clone().find(absent) {
             let source = if options.results.contains_key(name) { "the option results" } else { "the option failures" };
             let names = model.as_ref().map_or_else(|| known.iter().map(String::as_str).collect(), |model| model.keys().map(String::as_str).collect());
@@ -290,7 +304,7 @@ fn search(project: &Project, class: &str, options: &ModelOptions, world: &ModelO
         }
     }
     let mut outcomes: Vec<Outcome> =
-        checks[..first].iter().zip(&progress).map(|(check, progress)| outcome(check, progress, cut, stop.as_deref(), repeats.as_deref())).collect();
+        checks[..first].iter().zip(&progress).map(|(check, progress)| outcome(check, progress, cut, stop.as_deref(), repeats.as_deref(), waits)).collect();
     if standard {
         let listed: Vec<String> = model::Model::convert(project, class, options).map(|model| model.operations().into_keys().collect()).unwrap_or_default();
         let operations: IndexSet<&str> = seen.iter().chain(options.results.keys().chain(options.failures.keys())).chain(&listed).map(String::as_str).collect();
@@ -301,7 +315,7 @@ fn search(project: &Project, class: &str, options: &ModelOptions, world: &ModelO
                 ..Progress::default()
             };
             let (check, progress) = evaluated.unwrap_or((&check, &started));
-            outcomes.push(outcome(check, progress, cut, stop.as_deref(), repeats.as_deref()));
+            outcomes.push(outcome(check, progress, cut, stop.as_deref(), repeats.as_deref(), waits));
         }
     }
     if model::has_start_values(options, &arguments) {
@@ -347,12 +361,14 @@ fn messages_of(kind: &str, messages: &IndexMap<String, Vec<Vec<Value>>>) -> Vec<
     variants.map(|(name, arguments)| json!({ "event": kind, "message": { name: arguments } })).collect()
 }
 
-fn outcome(check: &Check, progress: &Progress, cut: Option<usize>, stop: Option<&str>, repeats: Option<&str>) -> Outcome {
+fn outcome(check: &Check, progress: &Progress, cut: Option<usize>, stop: Option<&str>, repeats: Option<&str>, waits: Option<usize>) -> Outcome {
     let decided = if check.holds { progress.failure.is_some() } else { progress.witnessed };
     let (verdict, message) = if let Some(reason) = stop.filter(|_| !decided) {
         (Verdict::Undetermined, Some(reason.to_string()))
     } else if let Some(bound) = cut.filter(|_| check.holds && !decided) {
         (Verdict::Undetermined, Some(model::looped(rules::unviolated(&check.name, bound), repeats)))
+    } else if let Some(messages) = waits.filter(|_| !decided && matches!((&check.failure, &check.test), (Failure::CanFinish, _) | (_, Test::Finishes))) {
+        (Verdict::Undetermined, Some(rules::unfinished(&check.failure, messages)))
     } else if check.holds != decided {
         (Verdict::Holds, None)
     } else if !check.holds && cut.is_some() {
@@ -546,6 +562,7 @@ fn value(test: &Expression, state: &State) -> Value {
         Expression::OpenOperation => Value::Bool(state.operations.values().any(|operation| operation.status == "open")),
         Expression::HandlerRunning => Value::Bool(!state.handlers),
         Expression::PhpError => Value::Bool(!state.php_error.is_null()),
+        Expression::CancelRequested => Value::Bool(state.cancel_requested),
     }
 }
 
@@ -637,15 +654,14 @@ impl Explorer<'_> {
                     .collect();
                 enabled.extend(frontier.iter().cloned());
             }
+            enabled = unique(enabled);
             if !state.due.is_empty() {
                 enabled.push(vec![]);
                 enabled = enabled.into_iter().map(|events| placed(state, events)).collect();
             }
             if state.lost < self.options.lost_attempts {
                 let losable = state.operations.iter().filter(|(_, operation)| {
-                    operation.kind == "activity"
-                        && operation.status == "open"
-                        && (operation.attempts == 0 || operation.executed as u64 + 1 < operation.attempts)
+                    matches!(operation.kind.as_str(), "activity" | "localActivity") && operation.status == "open" && has_attempt(operation)
                 });
                 enabled.extend(losable.map(|(id, _)| vec![json!({ "event": "lost", "id": id })]));
             }
@@ -671,6 +687,13 @@ impl Explorer<'_> {
     }
 
     fn candidates(&self, state: &State, events: &[Value], replies: &[Value]) -> Vec<Value> {
+        let is_local = |event: &Value| {
+            event["event"] == "reply"
+                && event["id"].as_u64().and_then(|id| state.operations.get(&id)).is_some_and(|operation| operation.kind == "localActivity")
+        };
+        if events.iter().any(is_local) {
+            return vec![];
+        }
         let has = |kind: &str| events.iter().any(|event| event["event"] == kind);
         let number = state.messages + events.iter().filter(|event| event["event"] == "signal" || event["event"] == "update").count() + 1;
         let early = !has("reply") && !has("update");
@@ -683,11 +706,11 @@ impl Explorer<'_> {
             result.push(json!({ "event": "cancel" }));
         }
         if !has("update") {
-            let answered = |reply: &Value| events.iter().any(|event| event["event"] == "reply" && event["id"] == reply["id"]);
-            result.extend(replies.iter().filter(|reply| !answered(reply)).cloned());
+            let is_possible = |id: u64| !is_answered(events, id) && !state.is_too_early(events, id);
+            result.extend(replies.iter().filter(|reply| reply["id"].as_u64().is_some_and(is_possible) && (events.is_empty() || !is_local(reply))).cloned());
         }
         if allowed {
-            result.extend(self.updates.iter().map(|update| {
+            result.extend(self.updates.iter().filter(|update| keeps_names_together(events, update)).map(|update| {
                 let mut update = update.clone();
                 update["update"] = json!(format!("update-{number}"));
                 update
@@ -706,11 +729,41 @@ impl Explorer<'_> {
     fn replies(&self, state: &State) -> Result<Vec<Value>> {
         let mut result = vec![];
         for (id, operation) in state.operations.iter().filter(|(_, operation)| operation.status == "open") {
-            let started =
-                |id: u64, kind: &str| state.operations.values().any(|other| other.kind == kind && other.args == json!([id]) && other.status == "completed");
+            let accepted = json!({ "event": "reply", "id": id, "ok": true, "value": null });
+            let refused = |name: &str| {
+                let messages = self.options.failures.get(name).map_or(&[][..], Vec::as_slice);
+                messages
+                    .iter()
+                    .map(|message| json!({ "event": "reply", "id": id, "ok": false, "error": throwable("ApplicationFailure", message, Value::Null) }))
+            };
             match operation.kind.as_str() {
-                "activity" | "localActivity" => result.extend(self.outcomes(*id, operation, "ActivityFailure")?),
-                "child" if started(*id, "childStart") => result.extend(self.outcomes(*id, operation, "ChildWorkflowFailure")?),
+                "activity" if !has_attempt(operation) => {
+                    let error = throwable("ActivityFailure", "", throwable("TimeoutFailure", "activity StartToClose timeout", Value::Null));
+                    result.push(json!({ "event": "reply", "id": id, "ok": false, "error": error }));
+                }
+                "activity" => result.extend(self.outcomes(*id, operation, "ActivityFailure")?),
+                "localActivity" => result.extend(self.outcomes(*id, operation, "")?),
+                "child" => result.extend(self.outcomes(*id, operation, "ChildWorkflowFailure")?),
+                "childStart" => {
+                    result.push(accepted);
+                    if self
+                        .options
+                        .failures
+                        .get(&state.operations[&(id - 1)].name)
+                        .is_some_and(|messages| messages.iter().any(|message| message == CHILD_EXISTS))
+                    {
+                        let error = throwable("ChildWorkflowFailure", "", throwable("ApplicationFailure", CHILD_EXISTS, Value::Null));
+                        result.push(json!({ "event": "reply", "id": id, "ok": false, "error": error }));
+                    }
+                }
+                "childSignal" => {
+                    result.push(accepted);
+                    result.extend(refused(&operation.name));
+                }
+                "externalCancel" => {
+                    result.push(accepted);
+                    result.extend(refused(CANCEL_EXTERNAL));
+                }
                 "nexus" if !state.due.contains(id) => {
                     result.extend(self.outcomes(*id, operation, "NexusOperationFailure")?);
                     if operation.cancelled && operation.cancellation == "WaitRequested" {
@@ -720,9 +773,8 @@ impl Explorer<'_> {
                 "nexusStart" if !state.due.contains(&(id - 1)) => {
                     result.push(json!({ "event": "reply", "id": id, "ok": true, "value": { "async": true, "token": format!("token-{}", id - 1) } }));
                 }
-                "child" | "nexus" | "nexusStart" => {}
-                "timer" => result.push(json!({ "event": "reply", "id": id, "ok": true, "value": [] })),
-                _ => result.push(json!({ "event": "reply", "id": id, "ok": true, "value": null })),
+                "nexus" | "nexusStart" => {}
+                _ => result.push(json!({ "event": "reply", "id": id, "ok": true, "value": [] })),
             }
         }
 
@@ -769,18 +821,44 @@ impl Explorer<'_> {
             let shape = format!("\"results\": {{\"{name}\": [<result>]}} or \"failures\": {{\"{name}\": [\"<message>\"]}}");
             return Err(Error::Project(format!("The operation {name} has no result and no failure. {}", Action::Give(&shape).text())));
         }
-        let throwable = |class: &str, message: &str, previous: Value| json!({ "class": class, "message": message, "previous": previous });
-        let mut errors: Vec<Value> = failures.iter().map(|message| throwable("ApplicationFailure", message, Value::Null)).collect();
+        let failures = failures.iter().filter(|message| operation.kind != "child" || *message != CHILD_EXISTS);
+        let mut errors: Vec<Value> = failures.map(|message| throwable("ApplicationFailure", message, Value::Null)).collect();
         if operation.cancelled {
             errors.push(throwable("CanceledFailure", "", Value::Null));
         }
         let mut replies: Vec<Value> = results.into_iter().map(|value| json!({ "event": "reply", "id": id, "ok": true, "value": value })).collect();
         let message = if operation.kind == "nexus" { "nexus operation completed unsuccessfully" } else { "" };
-        let wrapped = |error: Value| throwable(wrapper, message, error);
+        let wrapped = |error: Value| if wrapper.is_empty() { error } else { throwable(wrapper, message, error) };
         replies.extend(errors.into_iter().map(|error| json!({ "event": "reply", "id": id, "ok": false, "error": wrapped(error) })));
 
         Ok(replies)
     }
+}
+
+fn keeps_names_together(events: &[Value], update: &Value) -> bool {
+    let name = |event: &Value| event["message"].as_object().and_then(|message| message.keys().next().cloned());
+    let is_same = |event: &Value| event["event"] == "update" && name(event) == name(update);
+
+    !events.iter().any(is_same) || events.last().is_some_and(is_same)
+}
+
+fn has_attempt(operation: &Operation) -> bool {
+    operation.attempts == 0 || (operation.executed as u64) < operation.attempts
+}
+
+fn throwable(class: &str, message: &str, previous: Value) -> Value {
+    json!({ "class": class, "message": message, "previous": previous })
+}
+
+fn unique(batches: Vec<Vec<Value>>) -> Vec<Vec<Value>> {
+    let mut result: Vec<Vec<Value>> = vec![];
+    for batch in batches {
+        if !result.iter().any(|other| other.len() == batch.len() && other.iter().zip(&batch).all(|(left, right)| equal(left, right))) {
+            result.push(batch);
+        }
+    }
+
+    result
 }
 
 fn occurred(state: &State, events: &[Value], event: Value) -> Vec<Value> {
@@ -857,6 +935,10 @@ pub fn replay(project: &Project, class: &str, options: &ModelOptions, file: &Val
         return Err(Error::Project(format!("The outcome {} has no trace{reason}. Give an outcome that has a trace.", outcome.check)));
     }
     let (steps, engine) = (outcome.trace, outcome.engine);
+    let choices = model::choices(&steps);
+    if !choices.is_empty() {
+        return Err(Error::Project(rules::guessed(&choices)));
+    }
     for (index, step) in steps.iter().enumerate() {
         for event in step.events.as_array().into_iter().flatten() {
             if let Some(kind @ ("signal" | "update")) = event["event"].as_str()

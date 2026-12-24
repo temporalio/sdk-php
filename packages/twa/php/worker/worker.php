@@ -16,6 +16,7 @@ use Temporal\Api\Failure\V1\CanceledFailureInfo;
 use Temporal\Api\Failure\V1\ChildWorkflowExecutionFailureInfo;
 use Temporal\Api\Failure\V1\Failure;
 use Temporal\Api\Failure\V1\NexusOperationFailureInfo;
+use Temporal\Api\Failure\V1\TimeoutFailureInfo;
 use Google\Protobuf\Internal\Message as ProtobufMessage;
 use Temporal\DataConverter\Bytes;
 use Temporal\DataConverter\DataConverter;
@@ -52,6 +53,7 @@ use Temporal\Worker\Transport\HostConnectionInterface;
 use Temporal\Worker\Transport\RPCConnectionInterface;
 use Temporal\WorkerFactory;
 use Temporal\Workflow;
+use Temporal\Workflow\HandlerUnfinishedPolicy;
 use Temporal\Workflow\WorkflowContextInterface;
 use Temporal\Workflow\WorkflowExecution;
 
@@ -197,7 +199,7 @@ final class Observer implements WorkflowInboundCallsInterceptor, WorkflowOutboun
         return [
             'commands' => $commands,
             'workflow' => $this->context === null ? null : properties($this->context->getInstance()),
-            'handlers' => $this->context?->allHandlersFinished() ?? true,
+            'handlers' => $this->context === null || !interruptsHandlers($this->context),
             'error' => $this->error,
             'results' => (object) $this->results,
             'types' => (object) $this->returnTypes,
@@ -293,12 +295,12 @@ final class ModelHost implements HostConnectionInterface, RPCConnectionInterface
             'signal' => $this->request(
                 'InvokeSignal',
                 ['name' => $message['name']],
-                typed($message['args'], $this->prototype->getSignalHandlers()[$message['name']]->method),
+                typed($message['args'], ($this->prototype->getSignalHandlers()[$message['name']] ?? null)?->method),
             ),
             'update' => $this->request(
                 'InvokeUpdate',
                 ['name' => $message['name'], 'updateId' => $message['update']],
-                typed($message['args'], $this->prototype->getUpdateHandlers()[$message['name']]->method),
+                typed($message['args'], ($this->prototype->getUpdateHandlers()[$message['name']] ?? null)?->method),
             ),
             'value' => new Message([
                 'id' => $message['id'],
@@ -341,7 +343,7 @@ final class ModelHost implements HostConnectionInterface, RPCConnectionInterface
             return $this->waitBatch();
         }
         $this->querying = true;
-        $method = $this->prototype->getQueryHandlers()[$query['name']]->method;
+        $method = ($this->prototype->getQueryHandlers()[$query['name']] ?? null)?->method;
         $message = $this->request('InvokeQuery', ['name' => $query['name']], typed($query['args'], $method));
 
         return $this->batch(new Frame(['messages' => [$message]]), false);
@@ -387,6 +389,7 @@ final class ModelHost implements HostConnectionInterface, RPCConnectionInterface
                 new NexusOperationFailureInfo($this->observer->nexus[$id] ?? $this->observer->nexus[$id - 1]),
             ),
             'CanceledFailure' => $failure->setCanceledFailureInfo(new CanceledFailureInfo()),
+            'TimeoutFailure' => $failure->setTimeoutFailureInfo(new TimeoutFailureInfo()),
             'ApplicationFailure' => $failure->setApplicationFailureInfo(new ApplicationFailureInfo()),
         };
 
@@ -455,6 +458,25 @@ function defaultResults(string $name, mixed $type): ?array
         $type === 'array' => [[]],
         default => null,
     };
+}
+
+function interruptsHandlers(WorkflowContextInterface $context): bool
+{
+    $prototype = $context->getWorkflowInstance()->getPrototype();
+    $running = $context->getHandlerState();
+    $isReported = static fn(?object $definition): bool => $definition?->policy !== HandlerUnfinishedPolicy::Abandon;
+    foreach ($running->getRunningSignals() as $name => $_) {
+        if ($isReported($prototype->getSignalHandlers()[$name] ?? null)) {
+            return true;
+        }
+    }
+    foreach ($running->getRunningUpdates() as $update) {
+        if ($isReported($prototype->getUpdateHandlers()[$update['name']] ?? null)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 function typed(array $arguments, ?\ReflectionFunctionAbstract $handler): array

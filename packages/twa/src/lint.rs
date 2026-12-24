@@ -1,6 +1,7 @@
 use crate::ast::{At, Expr, Node, Operator};
 use crate::error::{Error, Result, caught};
-use crate::project::{Project, ProjectIndex, extends_itself};
+use crate::lost::lost_messages;
+use crate::project::{Project, ProjectIndex, extends_itself, is_built_in_function};
 use mago_allocator::LocalArena;
 use mago_database::file::File;
 use mago_names::ResolvedNames;
@@ -37,6 +38,13 @@ const ENVIRONMENT: &str = "environment";
 const OUTPUT: &str = "output";
 const SHARED_STATE: &str = "shared state";
 const IDENTITY: &str = "object identity";
+const DROPPED: &str = "dropped promise";
+const PROMISES: [&str; 5] = ["await", "awaitwithtimeout", "timer", "executeactivity", "executechildworkflow"];
+const AWAITED_STUBS: [&str; 4] = ["newactivitystub", "newuntypedactivitystub", "newchildworkflowstub", "newuntypedchildworkflowstub"];
+const STUBS: [&str; 5] =
+    ["newnexusservicestub", "newuntypednexusservicestub", "newexternalworkflowstub", "newuntypedexternalworkflowstub", "newcontinueasnewstub"];
+const VARIABLE_READERS: [&str; 3] = ["compact", "extract", "get_defined_vars"];
+const EACH_VARIABLE: &str = "";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Finding {
@@ -662,11 +670,13 @@ enum Search {
 #[derive(Clone)]
 enum Call {
     Effect,
-    Return(Vec<Call>),
+    Return(Vec<Call>, Option<Hit>),
+    Replayed(Vec<Call>, Hit),
     Guard { test: Vec<Call>, branches: Vec<Call>, hit: Hit },
     Branch { condition: Condition, hits: Vec<Hit>, calls: Vec<Call> },
     Function { given: Supplied, name: String, fallback: Option<String>, callbacks: Vec<Call>, writes: Vec<Hit>, reason: Option<&'static str>, place: Place },
     External { class: String, hit: Hit },
+    Promise { stub: Option<String>, hit: Hit },
     Method { given: Supplied, receiver: Receiver, name: MethodName },
 }
 
@@ -693,7 +703,7 @@ struct Unit {
     methods: Vec<Rc<Body>>,
     concrete: HashMap<String, Rc<Body>>,
     properties: HashMap<String, Option<String>>,
-    stubs: HashSet<String>,
+    stubs: HashMap<String, bool>,
 }
 
 #[derive(Default)]
@@ -709,7 +719,8 @@ enum Callback<'arena> {
 
 #[derive(Default)]
 struct Found<'arena> {
-    stubs: HashSet<String>,
+    stubs: HashMap<String, bool>,
+    promises: Vec<(String, Call)>,
     result: Option<u32>,
     values: HashMap<String, &'arena cst::Expression<'arena>>,
     callbacks: HashMap<String, Callback<'arena>>,
@@ -727,6 +738,7 @@ struct Scan<'a> {
     path: &'a str,
     owner: Option<&'a str>,
     parameters: Option<&'a cst::FunctionLikeParameterList<'a>>,
+    is_callback: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -805,7 +817,13 @@ pub fn lint(directory: &Path, workflow: &str) -> Result<Vec<Finding>> {
         let mut calls: VecDeque<_> = defaults.iter().flat_map(|d| &d.calls).chain(&body.calls).collect();
         while let Some(call) = calls.pop_front() {
             match call {
-                Call::Effect | Call::Return(_) => {}
+                Call::Effect | Call::Return(_, None) => {}
+                Call::Return(_, Some(_)) if chain.len() > 1 => {}
+                Call::Return(sources, Some(hit)) | Call::Replayed(sources, hit) => {
+                    if index.has(receiver.as_deref(), body.owner.as_deref(), sources, Search::Replay, &mut HashSet::new())? {
+                        hits.push((hit.place, hit.construct.clone(), hit.reason));
+                    }
+                }
                 Call::Guard { test, branches, hit } => {
                     if index.has(receiver.as_deref(), body.owner.as_deref(), test, Search::Replay, &mut HashSet::new())?
                         && index.has(receiver.as_deref(), body.owner.as_deref(), branches, Search::Effect, &mut HashSet::new())?
@@ -843,6 +861,16 @@ pub fn lint(directory: &Path, workflow: &str) -> Result<Vec<Finding>> {
                 },
                 Call::External { class, hit } => {
                     if index.unit(class)?.is_none() {
+                        hits.push((hit.place, hit.construct.clone(), hit.reason));
+                    }
+                }
+                Call::Promise { stub, hit } => {
+                    let is_promise = match (stub, &receiver) {
+                        (None, _) => true,
+                        (Some(stub), Some(class)) => index.lineage(class)?.iter().any(|unit| unit.stubs.get(stub) == Some(&true)),
+                        (Some(_), None) => false,
+                    };
+                    if is_promise {
                         hits.push((hit.place, hit.construct.clone(), hit.reason));
                     }
                 }
@@ -891,6 +919,8 @@ pub fn lint(directory: &Path, workflow: &str) -> Result<Vec<Finding>> {
             queue.push_back((receiver, target, next, given.clone()));
         }
     }
+    findings.extend(caught(|| lost_messages(&project, directory, workflow)).unwrap_or_default());
+
     Ok(findings)
 }
 
@@ -1066,7 +1096,8 @@ impl Index<'_> {
         for call in calls {
             let target = match call {
                 Call::Effect if search == Search::Effect => return Ok(true),
-                Call::Return(inputs) => {
+                Call::Replayed(..) => continue,
+                Call::Return(inputs, _) => {
                     if search == Search::Effect || (search == Search::Returned && self.has(receiver, owner, inputs, Search::Replay, seen)?) {
                         return Ok(true);
                     }
@@ -1110,7 +1141,7 @@ impl Index<'_> {
                     }
                     if search == Search::Effect
                         && let (Receiver::Property(key), Some(class)) = (kind, receiver)
-                        && self.lineage(class)?.iter().any(|unit| unit.stubs.contains(key))
+                        && self.lineage(class)?.iter().any(|unit| unit.stubs.contains_key(key))
                     {
                         return Ok(true);
                     }
@@ -1185,7 +1216,11 @@ fn parse(index: &Arc<ProjectIndex>, path: &Path, shown: &str) -> Result<Parsed> 
     crate::parser::readable(program, &file, shown)?;
     let names = NameResolver::new(&arena).resolve(program);
     let mut parsed = Parsed::default();
-    Walker::<Parsed>::walk_program(&Scan { index, file: &file, names: &names, path: shown, owner: None, parameters: None }, program, &mut parsed);
+    Walker::<Parsed>::walk_program(
+        &Scan { index, file: &file, names: &names, path: shown, owner: None, parameters: None, is_callback: false },
+        program,
+        &mut parsed,
+    );
 
     Ok(parsed)
 }
@@ -1225,7 +1260,7 @@ impl<'a> Scan<'a> {
         if name.value == b"class" {
             return Some(class.into());
         }
-        let at = At { file: self.path.into(), line: self.line(access) };
+        let at = At { file: self.path.into(), line: self.line(access), span: 0..0 };
         let node = Node::ClassConstant { class, name: text(name.value) };
         evaluate(&Project::from_index(Arc::clone(self.index)), &Expr { at, node }, self.owner.unwrap_or_default(), 0)
     }
@@ -1369,7 +1404,7 @@ impl<'a> Scan<'a> {
             methods: vec![],
             concrete: HashMap::new(),
             properties: HashMap::new(),
-            stubs: HashSet::new(),
+            stubs: HashMap::new(),
         };
         for member in members.iter() {
             match member {
@@ -1384,6 +1419,7 @@ impl<'a> Scan<'a> {
                     }
                     if let cst::MethodBody::Concrete(block) = &method.body {
                         scan.walk_block(block, &mut found);
+                        scan.report_unread(&method.parameter_list, block, &mut found);
                     }
                     unit.stubs.extend(found.stubs.drain());
                     for (property, callback) in found.stored.drain(..) {
@@ -1668,7 +1704,37 @@ impl<'a> Scan<'a> {
                 inputs.extend(self.inputs(binary.rhs, found, seen));
                 inputs
             }
-            cst::Expression::Conditional(item) => self.inputs(item.condition, found, seen),
+            cst::Expression::Conditional(item) => {
+                let mut inputs = self.inputs(item.condition, found, seen);
+                for value in item.then.into_iter().chain([item.r#else]) {
+                    inputs.extend(self.inputs(value, found, seen));
+                }
+                inputs
+            }
+            cst::Expression::Match(item) => {
+                let mut inputs = self.inputs(item.expression, found, seen);
+                for arm in item.arms.iter() {
+                    if let cst::MatchArm::Expression(arm) = arm {
+                        inputs.extend(arm.conditions.iter().flat_map(|condition| self.inputs(condition, found, seen)));
+                    }
+                    inputs.extend(self.inputs(arm.expression(), found, seen));
+                }
+                inputs
+            }
+            array @ (cst::Expression::Array(_) | cst::Expression::LegacyArray(_)) => {
+                let mut inputs = vec![];
+                for element in array.get_array_like_elements().unwrap_or_default() {
+                    if let cst::ArrayElement::KeyValue(cst::KeyValueArrayElement { value, .. })
+                    | cst::ArrayElement::Value(cst::ValueArrayElement { value, .. }) = element
+                    {
+                        inputs.extend(self.inputs(value, found, seen));
+                    }
+                }
+                inputs
+            }
+            cst::Expression::Call(cst::Call::Function(call)) if is_described_call(call) => {
+                call.argument_list.arguments.iter().flat_map(|argument| self.inputs(argument.value(), found, seen)).collect()
+            }
             cst::Expression::Call(call) => {
                 let mut source = Found { values: found.values.clone(), ..Found::default() };
                 match call {
@@ -1683,6 +1749,29 @@ impl<'a> Scan<'a> {
         }
     }
 
+    fn replayed(&self, value: &cst::Expression, found: &mut Found) {
+        let sources = self.inputs(value, found, &mut HashSet::new());
+        if !sources.is_empty() {
+            found.calls.push(Call::Replayed(sources, self.replay_hit(value)));
+        }
+    }
+
+    fn replayed_arguments(&self, list: &cst::ArgumentList, found: &mut Found) {
+        for argument in list.arguments.iter() {
+            self.replayed(argument.value(), found);
+        }
+    }
+
+    fn replay_hit(&self, value: &cst::Expression) -> Hit {
+        Hit { construct: "Workflow::isReplaying()".into(), reason: REPLAY, place: self.place(value) }
+    }
+
+    fn is_logger(&self, value: &cst::Expression, found: &Found) -> bool {
+        matches!(assigned(value, found), cst::Expression::Call(cst::Call::StaticMethod(call))
+            if self.class_receiver(call.class).is_some_and(|(_, class)| class.eq_ignore_ascii_case(WORKFLOW))
+                && matches!(self.method_name(&call.method, found), MethodName::Known(name) if name.eq_ignore_ascii_case("getLogger")))
+    }
+
     fn guard<'arena>(&self, condition: &'arena cst::Expression<'arena>, found: &mut Found<'arena>, result: bool, walk: impl FnOnce(&mut Found<'arena>)) {
         let test = self.inputs(condition, found, &mut HashSet::new());
         self.walk_expression(condition, found);
@@ -1693,16 +1782,68 @@ impl<'a> Scan<'a> {
             if result {
                 branches.push(Call::Effect)
             }
-            let hit = Hit { construct: "Workflow::isReplaying()".into(), reason: REPLAY, place: self.place(condition) };
-            found.calls.push(Call::Guard { test, branches, hit });
+            found.calls.push(Call::Guard { test, branches, hit: self.replay_hit(condition) });
         }
     }
 
-    fn stub(&self, value: &cst::Expression, found: &Found) -> bool {
-        matches!(assigned(value,found),cst::Expression::Call(cst::Call::StaticMethod(call))
-            if self.class_receiver(call.class).is_some_and(|(_,class)|class.eq_ignore_ascii_case(WORKFLOW))
-            && matches!(self.method_name(&call.method,found),MethodName::Known(name) if matches!(name.to_ascii_lowercase().as_str(),
-            "newactivitystub"|"newuntypedactivitystub"|"newchildworkflowstub"|"newuntypedchildworkflowstub"|"newnexusservicestub"|"newuntypednexusservicestub"|"newexternalworkflowstub"|"newuntypedexternalworkflowstub"|"newcontinueasnewstub")))
+    fn stub(&self, value: &cst::Expression, found: &Found) -> Option<bool> {
+        let cst::Expression::Call(cst::Call::StaticMethod(call)) = assigned(value, found) else { return None };
+        let maker = self.workflow_method(call, found)?;
+
+        if AWAITED_STUBS.contains(&maker.as_str()) { Some(true) } else { STUBS.contains(&maker.as_str()).then_some(false) }
+    }
+
+    fn workflow_method(&self, call: &cst::StaticMethodCall, found: &Found) -> Option<String> {
+        self.class_receiver(call.class).filter(|(_, class)| class.eq_ignore_ascii_case(WORKFLOW))?;
+        match self.method_name(&call.method, found) {
+            MethodName::Known(name) => Some(name.to_ascii_lowercase()),
+            MethodName::Late(_) => None,
+        }
+    }
+
+    fn promise(&self, value: &cst::Expression, found: &Found) -> Option<Call> {
+        let value = value.unparenthesized();
+        let (stub, callee) = match value {
+            cst::Expression::Call(cst::Call::StaticMethod(call)) if self.workflow_method(call, found).is_some_and(|name| PROMISES.contains(&name.as_str())) => {
+                (None, format!("{}::{}", self.source(call.class), self.source(&call.method)))
+            }
+            cst::Expression::Call(cst::Call::Method(call)) => {
+                let stub = match (self.stub(call.object, found), self.receiver(call.object, found)) {
+                    (Some(true), _) => None,
+                    (None, Some(Receiver::Property(name))) => Some(name),
+                    _ => return None,
+                };
+                (stub, format!("{}->{}", self.source(call.object), self.source(&call.method)))
+            }
+            _ => return None,
+        };
+
+        Some(Call::Promise { stub, hit: Hit { construct: format!("{callee}()"), reason: DROPPED, place: self.place(value) } })
+    }
+
+    fn promises(&self, value: &cst::Expression, found: &Found) -> Vec<Call> {
+        match value.unparenthesized().get_array_like_elements() {
+            Some(items) => items
+                .iter()
+                .filter_map(|item| match item {
+                    cst::ArrayElement::Value(item) => self.promise(item.value, found),
+                    cst::ArrayElement::KeyValue(item) => self.promise(item.value, found),
+                    _ => None,
+                })
+                .collect(),
+            None => self.promise(value, found).into_iter().collect(),
+        }
+    }
+
+    fn report_unread(&self, parameters: &cst::FunctionLikeParameterList, block: &cst::Block, found: &mut Found) {
+        let mut read = HashSet::new();
+        Reads.walk_function_like_parameter_list(parameters, &mut read);
+        Reads.walk_block(block, &mut read);
+        for (variable, promise) in found.promises.drain(..) {
+            if !read.contains(&variable) && !read.contains(EACH_VARIABLE) {
+                found.calls.push(promise);
+            }
+        }
     }
 
     fn method_name(&self, method: &cst::ClassLikeMemberSelector, found: &Found) -> MethodName {
@@ -1716,7 +1857,7 @@ impl<'a> Scan<'a> {
             && matches!(access.class, cst::Expression::Static(_))
             && let cst::ClassLikeConstantSelector::Identifier(name) = &access.constant
         {
-            let at = At { file: self.path.into(), line: self.line(access) };
+            let at = At { file: self.path.into(), line: self.line(access), span: 0..0 };
             let node = Node::ClassConstant { class: "static".into(), name: text(name.value) };
             return MethodName::Late(Expr { at, node });
         }
@@ -1733,7 +1874,7 @@ impl<'a> Scan<'a> {
         {
             self.hit(object, format!("Random\\Randomizer::{}()", text(name.value)), RANDOM, found);
         }
-        if self.stub(object, found) {
+        if self.stub(object, found).is_some() {
             found.calls.push(Call::Effect)
         }
         if let Some(receiver) = self.receiver(object, found) {
@@ -1776,6 +1917,61 @@ impl<'a> Scan<'a> {
     }
 }
 
+struct Reads;
+
+impl Reads {
+    fn written(&self, target: &cst::Expression, read: &mut HashSet<String>) {
+        match target {
+            cst::Expression::Variable(cst::Variable::Direct(_)) => {}
+            cst::Expression::ArrayAppend(append) => self.written(append.array, read),
+            cst::Expression::ArrayAccess(access) => {
+                self.written(access.array, read);
+                self.walk_expression(access.index, read);
+            }
+            target => self.walk_expression(target, read),
+        }
+    }
+}
+
+impl<'ast, 'arena> Walker<'ast, 'arena, HashSet<String>> for Reads {
+    fn walk_assignment(&self, assignment: &'ast cst::Assignment<'arena>, read: &mut HashSet<String>) {
+        match assignment.operator {
+            cst::AssignmentOperator::Assign(_) => self.written(assignment.lhs, read),
+            _ => self.walk_expression(assignment.lhs, read),
+        }
+        self.walk_expression(assignment.rhs, read);
+    }
+
+    fn walk_in_direct_variable(&self, variable: &'ast cst::DirectVariable<'arena>, read: &mut HashSet<String>) {
+        read.insert(text(variable.name));
+    }
+
+    fn walk_in_indirect_variable(&self, _variable: &'ast cst::IndirectVariable<'arena>, read: &mut HashSet<String>) {
+        read.insert(EACH_VARIABLE.into());
+    }
+
+    fn walk_in_nested_variable(&self, _variable: &'ast cst::NestedVariable<'arena>, read: &mut HashSet<String>) {
+        read.insert(EACH_VARIABLE.into());
+    }
+
+    fn walk_in_function_call(&self, call: &'ast cst::FunctionCall<'arena>, read: &mut HashSet<String>) {
+        if let cst::Expression::Identifier(name) = call.function
+            && VARIABLE_READERS.contains(&text(name.value()).to_ascii_lowercase().as_str())
+        {
+            read.insert(EACH_VARIABLE.into());
+        }
+    }
+}
+
+fn list_variable(target: &cst::Expression) -> Option<String> {
+    match target {
+        cst::Expression::Variable(cst::Variable::Direct(variable)) => Some(text(variable.name)),
+        cst::Expression::ArrayAppend(append) => list_variable(append.array),
+        cst::Expression::ArrayAccess(access) => list_variable(access.array),
+        _ => None,
+    }
+}
+
 fn switch_equal(left: &serde_json::Value, right: &serde_json::Value) -> bool {
     use serde_json::Value;
     fn truth(value: &Value) -> bool {
@@ -1796,6 +1992,20 @@ fn switch_equal(left: &serde_json::Value, right: &serde_json::Value) -> bool {
         (Value::Number(a), Value::Number(b)) if a.is_i64() && b.is_i64() => a == b,
         _ => left == right || number(left).zip(number(right)).is_some_and(|(a, b)| a == b),
     }
+}
+
+fn is_choice(value: &cst::Expression) -> bool {
+    match value.unparenthesized() {
+        cst::Expression::Conditional(_) | cst::Expression::Match(_) => true,
+        cst::Expression::Binary(binary) => {
+            matches!(binary.operator, cst::BinaryOperator::And(_) | cst::BinaryOperator::Or(_) | cst::BinaryOperator::LowAnd(_) | cst::BinaryOperator::LowOr(_))
+        }
+        _ => false,
+    }
+}
+
+fn is_described_call(call: &cst::FunctionCall) -> bool {
+    matches!(call.function, cst::Expression::Identifier(identifier) if is_built_in_function(&text(identifier.last_segment()).to_ascii_lowercase()))
 }
 
 fn is_side_effect(scan: &Scan, call: &cst::StaticMethodCall) -> bool {
@@ -1833,6 +2043,7 @@ impl<'ast, 'arena> Walker<'ast, 'arena, Parsed> for Scan<'_> {
         let name = text(self.names.get(&function.name));
         let mut found = Found::default();
         self.walk_block(&function.body, &mut found);
+        self.report_unread(&function.parameter_list, &function.body, &mut found);
         let mut body = self.body(&name, vec![], found, false);
         body.defaults = self.defaults(&function.parameter_list);
         parsed.functions.push(body);
@@ -1848,6 +2059,19 @@ impl<'ast, 'arena> Walker<'ast, 'arena, Found<'arena>> for Scan<'_> {
             {
                 break;
             }
+        }
+    }
+
+    fn walk_in_statement_expression(&self, statement: &'ast cst::ExpressionStatement<'arena>, found: &mut Found<'arena>) {
+        if let cst::Expression::Assignment(assignment) = statement.expression.unparenthesized() {
+            if matches!(assignment.operator, cst::AssignmentOperator::Assign(_))
+                && let Some(variable) = list_variable(assignment.lhs)
+            {
+                let promises = self.promises(assignment.rhs, found);
+                found.promises.extend(promises.into_iter().map(|promise| (variable.clone(), promise)));
+            }
+        } else if let Some(promise) = self.promise(statement.expression, found) {
+            found.calls.push(promise);
         }
     }
 
@@ -1962,7 +2186,37 @@ impl<'ast, 'arena> Walker<'ast, 'arena, Found<'arena>> for Scan<'_> {
         }
     }
 
+    fn walk_while(&self, item: &'ast cst::While<'arena>, found: &mut Found<'arena>) {
+        self.replayed(item.condition, found);
+        walker::walk_while(self, item, found);
+    }
+
+    fn walk_do_while(&self, item: &'ast cst::DoWhile<'arena>, found: &mut Found<'arena>) {
+        walker::walk_do_while(self, item, found);
+        self.replayed(item.condition, found);
+    }
+
+    fn walk_for(&self, item: &'ast cst::For<'arena>, found: &mut Found<'arena>) {
+        for initialization in item.initializations.iter() {
+            self.walk_expression(initialization, found);
+        }
+        for condition in item.conditions.iter() {
+            self.replayed(condition, found);
+            self.walk_expression(condition, found);
+        }
+        for increment in item.increments.iter() {
+            self.walk_expression(increment, found);
+        }
+        self.walk_for_body(&item.body, found);
+    }
+
     fn walk_switch(&self, item: &'ast cst::Switch<'arena>, found: &mut Found<'arena>) {
+        self.replayed(item.expression, found);
+        for case in item.body.cases() {
+            if let Some(expression) = case.expression() {
+                self.replayed(expression, found);
+            }
+        }
         let Some(subject) = self.scalar(assigned(item.expression, found)) else { return walker::walk_switch(self, item, found) };
         let cases = item.body.cases();
         let mut start = cases.len();
@@ -1990,20 +2244,51 @@ impl<'ast, 'arena> Walker<'ast, 'arena, Found<'arena>> for Scan<'_> {
     }
 
     fn walk_arrow_function(&self, arrow: &'ast cst::ArrowFunction<'arena>, found: &mut Found<'arena>) {
-        let scan = Scan { parameters: Some(&arrow.parameter_list), ..*self };
+        let scan = Scan { parameters: Some(&arrow.parameter_list), is_callback: true, ..*self };
         let values = found.values.clone();
         for param in arrow.parameter_list.parameters.iter() {
             found.values.remove(&text(param.variable.name));
         }
+        scan.replayed(arrow.expression, found);
         walker::walk_arrow_function(&scan, arrow, found);
         found.values = values;
+    }
+
+    fn walk_closure(&self, closure: &'ast cst::Closure<'arena>, found: &mut Found<'arena>) {
+        walker::walk_closure(&Scan { is_callback: true, ..*self }, closure, found);
+    }
+
+    fn walk_function_call(&self, call: &'ast cst::FunctionCall<'arena>, found: &mut Found<'arena>) {
+        if !is_described_call(call) {
+            self.replayed_arguments(&call.argument_list, found);
+        }
+        walker::walk_function_call(self, call, found);
+    }
+
+    fn walk_method_call(&self, call: &'ast cst::MethodCall<'arena>, found: &mut Found<'arena>) {
+        if !self.is_logger(call.object, found) {
+            self.replayed_arguments(&call.argument_list, found);
+        }
+        walker::walk_method_call(self, call, found);
+    }
+
+    fn walk_null_safe_method_call(&self, call: &'ast cst::NullSafeMethodCall<'arena>, found: &mut Found<'arena>) {
+        self.replayed_arguments(&call.argument_list, found);
+        walker::walk_null_safe_method_call(self, call, found);
+    }
+
+    fn walk_instantiation(&self, item: &'ast cst::Instantiation<'arena>, found: &mut Found<'arena>) {
+        if let Some(list) = &item.argument_list {
+            self.replayed_arguments(list, found);
+        }
+        walker::walk_instantiation(self, item, found);
     }
 
     fn walk_anonymous_class(&self, class: &'ast cst::AnonymousClass<'arena>, found: &mut Found<'arena>) {
         if let Some(arguments) = &class.argument_list {
             self.walk_partial_argument_list(arguments, found);
         }
-        let scan = Scan { owner: None, parameters: None, ..*self };
+        let scan = Scan { owner: None, parameters: None, is_callback: false, ..*self };
         for member in class.members.iter() {
             scan.walk_class_like_member(member, found);
         }
@@ -2023,7 +2308,11 @@ impl<'ast, 'arena> Walker<'ast, 'arena, Found<'arena>> for Scan<'_> {
 
     fn walk_return(&self, item: &'ast cst::Return<'arena>, found: &mut Found<'arena>) {
         let sources = item.value.map_or_else(Vec::new, |value| self.inputs(value, found, &mut HashSet::new()));
-        found.calls.push(Call::Return(sources));
+        let hit = item.value.filter(|value| !is_choice(value)).map(|value| self.replay_hit(value));
+        found.calls.push(Call::Return(sources, hit));
+        if let Some(value) = item.value.filter(|_| self.is_callback) {
+            self.replayed(value, found);
+        }
         if let Some(value) = item.value
             && matches!(value.unparenthesized(), cst::Expression::Closure(_) | cst::Expression::ArrowFunction(_))
         {
@@ -2040,6 +2329,7 @@ impl<'ast, 'arena> Walker<'ast, 'arena, Found<'arena>> for Scan<'_> {
 
     fn walk_static_method_call(&self, call: &'ast cst::StaticMethodCall<'arena>, found: &mut Found<'arena>) {
         if !is_side_effect(self, call) {
+            self.replayed_arguments(&call.argument_list, found);
             return walker::walk_static_method_call(self, call, found);
         }
         found.calls.push(Call::Effect);
@@ -2120,6 +2410,12 @@ impl<'ast, 'arena> Walker<'ast, 'arena, Found<'arena>> for Scan<'_> {
     }
 
     fn walk_assignment(&self, assignment: &'ast cst::Assignment<'arena>, found: &mut Found<'arena>) {
+        let is_simple =
+            matches!((assignment.lhs, &assignment.operator), (cst::Expression::Variable(cst::Variable::Direct(_)), cst::AssignmentOperator::Assign(_)));
+        let is_guarded = matches!(assignment.lhs, cst::Expression::Access(cst::Access::Property(_))) && is_choice(assignment.rhs);
+        if !is_simple && !is_guarded {
+            self.replayed(assignment.rhs, found);
+        }
         if matches!(assignment.operator, cst::AssignmentOperator::Concat(_)) {
             self.as_string(assignment.rhs, found);
         }
@@ -2128,10 +2424,10 @@ impl<'ast, 'arena> Walker<'ast, 'arena, Found<'arena>> for Scan<'_> {
             && matches!(assignment.operator, cst::AssignmentOperator::Assign(_))
         {
             found.calls.push(Call::Effect);
-            if self.stub(assignment.rhs, found)
+            if let Some(is_awaited) = self.stub(assignment.rhs, found)
                 && let cst::ClassLikeMemberSelector::Identifier(name) = &access.property
             {
-                found.stubs.insert(text(name.value));
+                found.stubs.insert(text(name.value), is_awaited);
             }
             self.walk_expression(access.object, found);
             if matches!(assignment.rhs.unparenthesized(), cst::Expression::Closure(_) | cst::Expression::ArrowFunction(_))

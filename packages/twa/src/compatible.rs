@@ -1,9 +1,11 @@
+use crate::api;
 use crate::ast::At;
 use crate::children;
 use crate::error::{ACTIVITY_STUB, Error, Result, read_file};
-use crate::model::{BEFORE_THE_BOUND, Positions, is_limit, senders};
+use crate::model::{BEFORE_THE_BOUND, Positions, cut_loops, is_limit, senders};
 use crate::options::Standard;
-use crate::{Arguments, Model, ModelOptions, Project, parse_value};
+use crate::tla;
+use crate::{Arguments, Model, ModelOptions, Project, parse_value, rules};
 use indexmap::IndexMap;
 use serde_json::{Value, json};
 use std::fs;
@@ -24,14 +26,14 @@ LastPart(name) ==
        ELSE LET last == CHOOSE i \in dots : \A j \in dots : j <= i
             IN SubSeq(name, last + 1, Len(name))
 
-Position(s, id) == Cardinality({i \in DOMAIN s.operations : i < id})
+OperationPosition(s, id) == Cardinality({i \in DOMAIN s.operations : i < id})
 Target(s, id) ==
     LET op == s.operations[id]
-    IN <<Position(s, id), op.kind, IF op.kind \in {"activity", "child"} THEN LastPart(op.name) ELSE op.name>>
+    IN <<OperationPosition(s, id), op.kind, IF op.kind \in {"activity", "child"} THEN LastPart(op.name) ELSE op.name>>
 
-Key(s, c) ==
+CommandKey(s, c) ==
     <<c.command, IF c.command = "Cancel" THEN [i \in DOMAIN c.ids |-> Target(s, c.ids[i])]
-                 ELSE IF c.command = "SignalExternalWorkflow" THEN <<c.name, Position(s, c.child)>>
+                 ELSE IF c.command = "SignalExternalWorkflow" THEN <<c.name, IF "child" \in DOMAIN c THEN <<"child", OperationPosition(s, c.child)>> ELSE <<"external", c.workflow>>>>
                  ELSE IF c.command = "ExecuteActivity" THEN <<LastPart(c.name), IF "activityId" \in DOMAIN c THEN c.activityId ELSE "">>
                  ELSE IF c.command = "ExecuteChildWorkflow" THEN <<LastPart(c.name), IF "workflowId" \in DOMAIN c THEN <<"explicit", c.workflowId>> ELSE <<"generated", c.childNumber>>>>
                  ELSE IF c.command = "ExecuteNexusOperation" THEN <<c.service, c.name>>
@@ -43,40 +45,133 @@ IsSent(s, c) ==
 
 RECURSIVE Flatten(_)
 Flatten(groups) == IF groups = <<>> THEN <<>> ELSE Head(groups) \o Flatten(Tail(groups))
-Keys(s) ==
+CommandKeys(s) ==
     LET Command(c) == IF c.command = "NewTimer" THEN c.id \in DOMAIN s.operations ELSE c.command \notin {"Ack", "CompleteWorkflow", "ContinueAsNew"} /\ IsSent(s, c)
         commands == SelectSeq(Flatten(s.commands), Command)
-    IN [i \in DOMAIN commands |-> Key(s, commands[i])]
+    IN [i \in DOMAIN commands |-> CommandKey(s, commands[i])]
 
-LaterId(id) == CHOOSE i \in DOMAIN b.operations : Position(b, i) = Position(a, id)
+IsCut == FALSE
+
+LaterId(id) == CHOOSE i \in DOMAIN b.operations : OperationPosition(b, i) = OperationPosition(a, id)
 Translate(event) ==
     IF event.event = "reply" THEN B!Runtime!Reply(LaterId(event.id), event.ok, A!Runtime!ReplyValue(event))
     ELSE event
 
 Init ==
-    /\ a = [childSequence |-> 0] @@ A!Runtime!Initial
-    /\ b = [childSequence |-> 0] @@ B!Runtime!Initial
+    /\ a = [childSequence |-> 0] @@ A!Prepared(A!Runtime!Initial)
+    /\ b = [childSequence |-> 0] @@ B!Prepared(B!Runtime!Initial)
     /\ batch = <<>>
 Next ==
-    \/ \E e \in A!Runtime!Batches(a) :
+    \/ \E e \in IF IsCut THEN {} ELSE A!Runtime!Batches(a) :
         LET earlier == A!Runtime!Run(a, e)
             effects == SelectSeq(Flatten(earlier.commands), SideEffect)
             replay == [b EXCEPT !.replay = TRUE, !.versions = earlier.versions, !.effects = effects]
         IN /\ a' = earlier
            /\ batch' = e
            /\ b' = B!Runtime!Run(replay, [i \in DOMAIN e |-> Translate(e[i])])
-    \/ \E id \in A!Runtime!Losable(a) : A!Lose(id) /\ b' = B!Runtime!Lose(b, LaterId(id))
+    \/ \E id \in A!Runtime!Losable(a) : A!Lose(id) /\ b' = B!Runtime!Lose(b, LaterId(id), TRUE)
     \/ UNCHANGED <<a, b, batch>>
 
 Spec == Init /\ [][Next]_<<a, b, batch>>
 StateKey == <<a, b>>
-BeforeTheBound == A!BeforeTheBound
-CommandsMatch == b.unsupportedVersion = <<>> /\ Keys(a) = Keys(b)
-EndMatch == a.status \notin {"completed", "continued"} \/ a.status = b.status
+BeforeTheBound == A!BeforeTheBound /\ ~IsCut
+CommandsMatch == IsCut \/ (b.unsupportedVersion = <<>> /\ CommandKeys(a) = CommandKeys(b))
+EndMatch == IsCut \/ a.status \notin {"completed", "continued"} \/ a.status = b.status
 Match == CommandsMatch /\ EndMatch
 OpenMatch == A!Runtime!Closed(a) \/ CommandsMatch
 ====
 "#;
+
+const INITIAL_STATES: &str = "Init ==
+    /\\ a = [childSequence |-> 0] @@ A!Prepared(A!Runtime!Initial)
+    /\\ b = [childSequence |-> 0] @@ B!Prepared(B!Runtime!Initial)
+";
+const GUESSING_STATES: &str = "Question(definitions, choice) ==
+    LET place == <<choice.file, choice.line, choice.condition>>
+    IN <<choice.condition, IF place \\in DOMAIN definitions THEN definitions[place] ELSE <<>>>>
+Occurrence(questions, i) == <<questions[i], Cardinality({k \\in 1..i : questions[k] = questions[i]})>>
+Occurrences(definitions, choices) ==
+    LET questions == [i \\in DOMAIN choices |-> Question(definitions, choices[i])]
+    IN [i \\in DOMAIN choices |-> Occurrence(questions, i)]
+IsShared(x, y) == x = y /\\ x[1][2] /= <<>>
+SharesConditions(x, y) ==
+    LET earlier == Occurrences(EarlierDefinitions, x)
+        later == Occurrences(LaterDefinitions, y)
+    IN \\E i \\in DOMAIN x, j \\in DOMAIN y : IsShared(earlier[i], later[j])
+HasEqualData(x, y) ==
+    LET earlier == Occurrences(EarlierDefinitions, x)
+        later == Occurrences(LaterDefinitions, y)
+    IN \\A i \\in DOMAIN x, j \\in DOMAIN y : IsShared(earlier[i], later[j]) => x[i].answer = y[j].answer
+
+Init ==
+    /\\ a = A!Runtime!Guessing([childSequence |-> 0] @@ A!Prepared(A!Runtime!Initial))
+    /\\ b = B!Runtime!Guessing([childSequence |-> 0, assumesEqualData |-> FALSE] @@ B!Prepared(B!Runtime!Initial))
+";
+const EARLIER_RUN: &str = "        LET earlier == A!Runtime!Run(a, e)
+";
+const EARLIER_RUNS: &str = "        LET earliers == A!Runtime!Runs(a, e) IN
+        \\E i \\in DOMAIN earliers :
+        LET earlier == [earliers[i] EXCEPT !.choices = <<>>]
+";
+const LATER_RUN: &str = "        IN /\\ a' = earlier
+           /\\ batch' = e
+           /\\ b' = B!Runtime!Run(replay, [i \\in DOMAIN e |-> Translate(e[i])])
+";
+const LATER_RUNS: &str = "            laters == B!Runtime!Runs(replay, [position \\in DOMAIN e |-> Translate(e[position])])
+        IN \\E j \\in {j \\in DOMAIN laters : HasEqualData(earliers[i].choices, laters[j].choices)} :
+           /\\ a' = [earlier EXCEPT !.cut = @ \\cup laters[j].cut]
+           /\\ batch' = e \\o earliers[i].choices \\o laters[j].choices
+           /\\ b' = [laters[j] EXCEPT !.choices = <<>>, !.assumesEqualData = @ \\/ SharesConditions(earliers[i].choices, laters[j].choices)]
+";
+const NEXT: &str = "Next ==
+";
+const EQUAL_NEXT: &str = "Step ==
+";
+const SPECIFICATION: &str = "Spec == Init";
+const EQUAL_SPECIFICATION: &str = "Next == (b.unsupportedVersion = <<>> /\\ CommandKeys(a) = CommandKeys(b) /\\ Step) \\/ UNCHANGED <<a, b, batch>>
+
+Spec == Init";
+const NEVER_CUT: &str = "IsCut == FALSE";
+const CUT_BY_A_LOOP: &str = "IsCut == a.cut /= {}";
+const LAST_CHECK: &str = "OpenMatch == A!Runtime!Closed(a) \\/ CommandsMatch
+";
+const CERTAIN_CHECKS: &str = "Guessed == a.guessed \\/ b.guessed
+CertainMatch == Guessed \\/ Match
+CertainOpenMatch == Guessed \\/ OpenMatch
+AssumesNoEqualData == ~b.assumesEqualData
+";
+
+const EQUAL_DATA: &str =
+    "The versions get equal data that the model does not know. The same condition text has the same answer in both versions of one workflow task.";
+
+fn product(chooses: bool, earlier: &Definitions, later: &Definitions) -> String {
+    if !chooses {
+        return PRODUCT.into();
+    }
+    let table = |name: &str, definitions: &Definitions| {
+        let shared = definitions
+            .iter()
+            .filter_map(|(place, texts)| Some((place, texts.iter().map(|text| text.as_deref().map(tla::string)).collect::<Option<Vec<_>>>()?)));
+        let entries = shared.map(|(place, texts)| format!("({place} :> {})", tla::sequence(texts)));
+        format!("{name} ==\n    {}\n", entries.reduce(|table, entry| format!("{table} @@\n    {entry}")).unwrap_or_else(|| "<<>>".into()))
+    };
+    let states = format!("{}{}{GUESSING_STATES}", table("EarlierDefinitions", earlier), table("LaterDefinitions", later));
+
+    let certain_checks = format!("{LAST_CHECK}{CERTAIN_CHECKS}");
+    let guesses = [
+        (NEXT, EQUAL_NEXT),
+        (SPECIFICATION, EQUAL_SPECIFICATION),
+        (INITIAL_STATES, &states),
+        (EARLIER_RUN, EARLIER_RUNS),
+        (LATER_RUN, LATER_RUNS),
+        (NEVER_CUT, CUT_BY_A_LOOP),
+        (LAST_CHECK, &certain_checks),
+    ];
+
+    guesses.iter().fold(PRODUCT.into(), |product: String, (old, new)| product.replacen(old, new, 1))
+}
+
+type Definitions = IndexMap<String, Vec<Option<String>>>;
 
 struct Archive(PathBuf);
 
@@ -149,9 +244,14 @@ struct Earlier {
     arguments: Arguments,
     results: IndexMap<String, Vec<Value>>,
     #[serde(default)]
+    unknown: Vec<String>,
+    #[serde(default)]
     positions: Positions,
+    #[serde(default)]
+    definitions: Definitions,
     module: String,
     config: String,
+    chooses: bool,
     #[serde(skip)]
     late: bool,
 }
@@ -164,9 +264,10 @@ fn remove_checks(world: &mut ModelOptions) {
 }
 
 fn check_foreign_ids(model: &Model) -> Result<()> {
+    model.check_replay()?;
     match model.foreign_ids.first() {
         Some((file, line)) => {
-            let at = At { file: file.as_str().into(), line: *line };
+            let at = At { file: file.as_str().into(), line: *line, span: 0..0 };
             Err(Error::refused(&at, "Unsupported activity ID of a stub that a foreign builder makes", &ACTIVITY_STUB))
         }
         None => Ok(()),
@@ -182,9 +283,12 @@ fn earlier_model(project: &Project, class: &str, mut options: ModelOptions) -> R
         options,
         arguments: model.arguments,
         results: model.results,
+        unknown: model.unknown,
         positions: model.positions,
+        definitions: model.definitions,
         module: model.module,
         config: model.config,
+        chooses: model.chooses,
         late: model.late,
     })
 }
@@ -204,7 +308,7 @@ impl Project {
         };
         let snapshot = json!({
             "format": FORMAT, "runtime": runtime_hash(), "class": class, "options": options,
-            "arguments": arguments, "results": earlier.results, "positions": earlier.positions, "module": earlier.module, "config": earlier.config
+            "arguments": arguments, "results": earlier.results, "unknown": earlier.unknown, "positions": earlier.positions, "definitions": earlier.definitions, "module": earlier.module, "config": earlier.config, "chooses": earlier.chooses
         });
         fs::write(file, snapshot.to_string())?;
         Ok(earlier.positions.len())
@@ -232,14 +336,18 @@ impl Project {
     }
 }
 
-fn compare(earlier: Earlier, project: &Project, new: &str, directory: &Path) -> Result<Value> {
-    let mut world = earlier.options;
-    world.arguments = earlier.arguments;
-    world.arguments_omitted = false;
-    world.matcher_keys = true;
-    let mut later =
-        Model::build(project, new, &world, Some(&earlier.results), "Later", true).map_err(|error| Error::Project(format!("Cannot convert {new}. {error}")))?;
+fn later_model(earlier: &Earlier, project: &Project, new: &str) -> Result<Model> {
+    let world = ModelOptions { arguments: earlier.arguments.clone(), matcher_keys: true, ..earlier.options.clone() };
+    let operations = earlier.results.clone().into_iter().chain(earlier.unknown.iter().map(|name| (name.clone(), vec![]))).collect();
+    let later =
+        Model::build(project, new, &world, Some(&operations), "Later", true).map_err(|error| Error::Project(format!("Cannot convert {new}. {error}")))?;
     check_foreign_ids(&later).map_err(|error| Error::Project(format!("Cannot convert {new}. {error}")))?;
+
+    Ok(later)
+}
+
+fn compare(earlier: Earlier, project: &Project, new: &str, directory: &Path) -> Result<Value> {
+    let mut later = later_model(&earlier, project, new)?;
     later.late |= earlier.late;
     later.start_deadline();
     let positions = (&earlier.positions, &later.positions);
@@ -247,17 +355,23 @@ fn compare(earlier: Earlier, project: &Project, new: &str, directory: &Path) -> 
     fs::write(directory.join("PhpValues.tla"), VALUES)?;
     fs::write(directory.join("WorkflowRuntime.tla"), RUNTIME)?;
     fs::write(directory.join("Earlier.cfg"), earlier.config)?;
+    let (earlier_start, later_start) = (api::initial("A!", &earlier.module), api::initial("B!", &later.module));
     fs::write(directory.join("Earlier.tla"), earlier.module)?;
     fs::write(directory.join("Later.tla"), &later.module)?;
-    fs::write(directory.join("Product.tla"), PRODUCT)?;
-    let first = later.invariant(directory, "Product", "Product", "Match")?;
+    let chooses = earlier.chooses || later.chooses;
+    let (matches, open_matches) = if chooses { ("CertainMatch", "CertainOpenMatch") } else { ("Match", "OpenMatch") };
+    fs::write(
+        directory.join("Product.tla"),
+        product(chooses, &earlier.definitions, &later.definitions).replace("A!Runtime!Initial", &earlier_start).replace("B!Runtime!Initial", &later_start),
+    )?;
+    let first = later.invariant(directory, "Product", "Product", matches)?;
     let mut open = None;
     if first["status"] == "invariant" {
         let last = first["trace"].as_array().and_then(|trace| trace.last()).ok_or_else(invalid_trace)?;
         let earlier = parse_value(last["state"]["a"].as_str().ok_or_else(invalid_trace)?);
         let status = earlier["status"].as_str().ok_or_else(invalid_trace)?;
         if !matches!(status, "new" | "running") {
-            open = Some(later.invariant(directory, "Product", "OpenMatch", "OpenMatch")?);
+            open = Some(later.invariant(directory, "Product", open_matches, open_matches)?);
         }
     }
     let report = open.as_ref().unwrap_or(&first);
@@ -265,21 +379,42 @@ fn compare(earlier: Earlier, project: &Project, new: &str, directory: &Path) -> 
         return difference(report, None, positions);
     }
     let mut limit = is_limit(report).then(|| later.limit_message(report, None));
-    if limit.is_none() && world.max_operations.is_some() {
+    if limit.is_none() && (earlier.options.max_operations.is_some() || chooses) {
         let bound = later.invariant(directory, "Product", BEFORE_THE_BOUND, BEFORE_THE_BOUND)?;
         if is_limit(&bound) {
             limit = Some(later.limit_message(&bound, None));
-        } else if let Some(n) = world.max_operations.filter(|_| bound["status"] == "invariant") {
+        } else if let loops @ [_, ..] = cut_loops(&bound, "a").as_slice() {
+            limit = Some(format!("The search found no difference. {}", rules::stopped(loops)));
+        } else if let Some(n) = earlier.options.max_operations.filter(|_| bound["status"] == "invariant") {
             limit = Some(format!("The bound maxOperations = {n} stopped a run. Give a larger maxOperations."));
         }
     }
     if open.is_some() {
-        return difference(&first, Some(limit.is_none()), positions);
+        let finished = limit.is_none() && (!chooses || later.invariant(directory, "Product", "OpenMatch", "OpenMatch")?["status"] == "ok");
+        return difference(&first, Some(finished), positions);
     }
     if let Some(message) = limit {
         return Ok(undetermined(message));
     }
-    Ok(json!({"compatible": true, "states": first["distinct"]}))
+    if chooses {
+        let guessed = later.invariant(directory, "Product", "Match", "Match")?;
+        if is_limit(&guessed) {
+            return Ok(undetermined(later.limit_message(&guessed, None)));
+        }
+        if guessed["status"] == "invariant" {
+            let found = difference(&guessed, None, positions)?;
+            let tasks = found["tasks"].as_array().into_iter().flatten();
+            let choices: Vec<&Value> =
+                tasks.flat_map(|task| task["batch"].as_array().into_iter().flatten()).filter(|event| event["event"] == "choice").collect();
+            return Ok(undetermined(format!("{} {}", found["message"].as_str().unwrap_or_default(), rules::guessed(&choices))));
+        }
+    }
+    let mut result = json!({"compatible": true, "states": first["distinct"]});
+    if chooses && later.invariant(directory, "Product", "AssumesNoEqualData", "AssumesNoEqualData")?["status"] != "ok" {
+        result["assumptions"] = json!([EQUAL_DATA]);
+    }
+
+    Ok(result)
 }
 
 pub(crate) fn undetermined(message: String) -> Value {
@@ -361,7 +496,8 @@ fn commands(state: &Value, positions: &Positions, show_numbers: bool) -> Vec<Val
                     keys.push(at(kind.into()));
                 }
             } else if kind == "SignalExternalWorkflow" {
-                keys.push(at(format!("{kind} {} #{}", command["name"].as_str().unwrap(), position(&command["child"]))));
+                let target = command["workflow"].as_str().map_or_else(|| format!("#{}", position(&command["child"])), Into::into);
+                keys.push(at(format!("{kind} {} {target}", command["name"].as_str().unwrap())));
             } else if kind == "ExecuteNexusOperation" {
                 keys.push(at(format!("{kind} {} {}", command["service"].as_str().unwrap(), command["name"].as_str().unwrap())));
             } else if show_numbers && let Some(number) = command["childNumber"].as_u64() {
@@ -377,4 +513,45 @@ fn commands(state: &Value, positions: &Positions, show_numbers: bool) -> Vec<Val
         }
     }
     keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::declared_messages;
+
+    fn worlds(project: &Project, class: &str) -> Vec<ModelOptions> {
+        let world = |options: Value| serde_json::from_value::<ModelOptions>(options).unwrap();
+        let mut worlds = vec![];
+        for options in [world(json!({})), world(json!({"alternatives": "types"})), world(json!({"cancellable": true, "maxOperations": 4}))] {
+            let options = declared_messages(project, class, &options).map_or(options, |(messages, ..)| messages);
+            let Ok(model) = Model::convert(project, class, &options) else { continue };
+            let failures = model.operations().keys().map(|name| (name.clone(), vec!["failure".to_string()])).collect();
+            worlds.push(ModelOptions { failures, ..options.clone() });
+            worlds.push(ModelOptions { results: model.results, ..options.clone() });
+            worlds.push(options);
+        }
+
+        worlds
+    }
+
+    #[test]
+    fn each_world_of_a_class_fits_the_same_class() {
+        let mut refused = vec![];
+        for directory in ["tests/php", "tests/php/audit", "tests/php/audit/world", "tests/php/audit/signals", "tests/php/audit/inputs"] {
+            let project = Project::open(Path::new(directory)).unwrap();
+            for class in project.workflows().unwrap().into_keys() {
+                for world in worlds(&project, &class) {
+                    let Ok(earlier) = earlier_model(&project, &class, world) else { continue };
+                    if later_model(&earlier, &project, &class).is_err() && !refused.contains(&class) {
+                        refused.push(class.clone());
+                    }
+                }
+            }
+        }
+        let reads_a_side_effect_that_can_have_another_type =
+            ["App\\Constructs\\UnknownIncrementWorkflow", "App\\Query\\StampWorkflow", "App\\Run\\UnknownValueWorkflow"];
+
+        assert_eq!(refused, reads_a_side_effect_that_can_have_another_type);
+    }
 }

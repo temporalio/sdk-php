@@ -23,6 +23,9 @@ The world of each class holds each input that the code declares:
   example `the signal deliver`. Then a `StandardCanFinish` that finds no run is `undetermined`, and also a
   `StandardFinishes` whose run waits for ever: `The world does not hold the signal deliver.`. A run that a PHP error
   stops stays a violation of `StandardFinishes`.
+- A handler that the code registers is in the world as a declared handler. A dynamic handler gets each name that it
+  compares with a constant and the name `other`. Its values have the types of its `getValue()` calls. A name that the
+  code calculates is in `uncovered`.
 - The world changes one parameter of a message at a time. The first message has the first alternative of each
   parameter. Each other message changes one parameter to one of its other alternatives. Thus the number of messages is
   the sum of the alternatives, not their product. A class with such a message gets the field `hint` in the report:
@@ -36,6 +39,8 @@ The world of each class holds each input that the code declares:
   values of the start arguments.
 - A declared `array` start argument, signal or update argument or result has two alternatives: the empty array and a list
   with one element. The element has the element type of the docblock, for example `@return int[]`, or else it is an integer.
+  A public `array` property of an object start argument or of an object result is such an input too: each other start and
+  each other object result changes one property. Its docblock is `@var` or the `@param` of the constructor.
 - An `int` input has the alternatives 0 and 1. The inputs are the start arguments, the results of activities and child
   workflows, and the public `int` properties of an object start argument or of an object result. Each other start
   changes one argument or one property, and each other object result changes one property. A loop that adds such an
@@ -48,7 +53,7 @@ The world of each class holds each input that the code declares:
   checks it again with a start in which each `getVersion()` call returns its minimum version, as for a run that started
   before the change. If a run of that start starts the operation, the check holds, and the text report of its trace shows
   `start(...) with the minimum version of each getVersion() call`. The other checks do not use this start.
-- When a limit stops the first round with these array, enum and int alternatives, the command drops them and checks the
+- When a limit also stops the round with one event in a batch and these array, enum and int alternatives, the command drops them and checks the
   class again with the empty array, the first enum case of a start argument and one `int` value of a start argument or of
   an object. An enum result and an enum argument of a message keep the cases that they had in the first round. When the
   class has nothing to drop, the report keeps the first round.
@@ -63,42 +68,70 @@ The world of each class holds each input that the code declares:
   with the double `maxMessages`, up to 8. A run that finishes gives `holds`, because more messages only add runs.
   If no run finishes, the check is `undetermined`, and the message gives the last complete `maxMessages`:
   `No run of the workflow finishes in the world of the audit with maxMessages = 8.`. It starts no new round after three times
-  `--seconds`. The other checks keep the first `maxMessages`. A class without a signal and an update stays `violated`.
+  `--seconds`. The other checks keep the first `maxMessages`: when a run is
+  still open after these messages, `StandardFinishes` is `undetermined`. A class without a signal and an update stays `violated`.
 - Each activity and each child workflow has one failure in `failures` beside its type alternatives.
-- The workflow gets no cancellation request. When an outcome is `undetermined`, or a `StandardStarts_` check is
-  violated, and the class catches `CanceledFailure` or starts a cancellation scope with `Workflow::async`, the message
+- The first world has no cancellation request. After it, a class with a `catch` that catches `CanceledFailure`, with a
+  `finally` or with a scope of `Workflow::async` or `Workflow::asyncDetached` gets a second world with a cancellation
+  request. The second world does not start when a limit stopped the first world. It does this work:
+  - It runs each `StandardStarts_<name>` check that does not hold in the first world, with the failures of the
+    operations. A run that starts the operation gives `holds`. `violated` means that no run of the two
+    worlds starts it.
+  - It runs `StandardFinishesAfterCancel` and `StandardCleanupRunsAfterCancel`. This part has no failures of the
+    operations, because the two together make a large class too expensive.
+  - Each part doubles the bound as the first world does. When the bound `maxOperations` left an outcome of the first world
+    `undetermined`, each part has one round with the bound 8.
+- In a different class the cancellation of an activity or a
+  timer ends the run, so the command does not spend time on it. Such a class can still wait for ever after a
+  cancellation, for example in a `Deferred`, or catch it in the `ActivityFailure` of an activity with
+  `WaitCancellationCompleted`. Run `check` with the option `cancellable` for this case.
+- A workflow can be endless by design, for example a subscription with `while (true)` that only a cancellation ends. When
+  `StandardFinishes` is violated and `StandardFinishesAfterCancel` holds, the command makes two more searches. The first
+  one looks for a run that stops: the code waits, no operation is open and no message of the world wakes the run, or PHP
+  raises an error. The second one looks for a run that ends without a cancellation and without a failure of an
+  operation. When neither search finds a run, `StandardFinishes` and `StandardCanFinish` hold with the message
+  `Only a cancellation request ends a run in which no operation fails. StandardFinishesAfterCancel tells whether each run ends after it.`.
+  When one of them finds a run or does not finish, the violation stays.
+- When a limit stopped the first world, the class catches `CanceledFailure` or starts a cancellation scope with
+  `Workflow::async`, and an outcome is `undetermined` or a `StandardStarts_` check is violated, the message
   ends with `The class handles a cancellation. Run check with the option cancellable.`.
 
 - `--seconds <n>` is the option `seconds` of each round of the model checker runs of a class. The default is 20.
-- `--memory <n>` is the memory budget of the whole command in megabytes. Each model checker run gets `n` minus the
-  memory of the tool process, divided by the number of threads, as in [Limits of a run](usage.md#limits-of-a-run). The command
-  plans one thread per 256 MB left after it subtracts the memory of the tool. It uses at least one thread, even if less
-  than 256 MB remains. `test` uses the same rule for its parallel checks. The default is 1024.
+- `--memory <n>` is the memory budget of the whole command in megabytes. Each model checker run gets `n` minus
+  64 MB for the tool, divided by the number of planned threads, as in [Limits of a run](usage.md#limits-of-a-run). The command
+  plans one thread per 256 MB of the rest, at most 8 and at most one for each class. It plans at least one thread. A computer
+  with fewer cores starts fewer threads, but the memory of each run stays the same. `test` uses the same rule for its parallel checks. The default is 1024.
 - The first check of a class has `maxOperations` 8. When an outcome is `undetermined` because the bound stops a run,
   also for a check that found no violation, and no limit stopped a run, the command checks the class again with the double bound: 16, 32, and so on up to 512.
   It starts no new round after the class used three times `--seconds`.
 - A class whose runs never end stays `undetermined`. The message gives the bound of the last round. When the bound 512
   still stops a run, the message ends with `Larger bounds up to 512 operations did not help.`.
+- A workflow task has at most two events (`batchSize` 2). When a limit stops the first round, the command checks the
+  class again with one event. A violation that the search with two events found stays in the report, also when the command checks a smaller world after
+  that. The line of the
+  checks that hold then ends with `with one event in a batch`.
 - The report of a class contains the outcomes of the last round that no limit stopped, and the bound of that round.
   When the limit stops the first round, the report contains its outcomes. Only the first round samples runs after a limit,
   see [Limits of a run](usage.md#limits-of-a-run).
+- An internal error of the tool in one class is the `error` of this class. The other classes finish.
 - Up to eight threads check the classes. Each class has a separate output directory under its namespace.
 
 Read the JSON report on standard output. It lists the classes in name order, the source files, the lint findings,
-the check outcomes, the bound `maxOperations` and the wall time `seconds` of each class.
+the check outcomes, the bounds `maxOperations` and `batchSize`, and the wall time `seconds` of each class.
 A checked class also has the keys `world` and `uncovered`. `world` holds the inputs of the world that gave the outcomes:
 `arguments` (a list of start arguments, or an object with one list for each start), `results` and `failures` (one list
 for each activity and child workflow), `signals` and `updates` (one list of arguments for each delivery). After a limit,
 it is the smaller world. `uncovered` lists the inputs that the world does not hold, in the words of the messages above,
-and also `other int values`, `other float values`, `other strings`, `other elements of an array input` (also for a
-signal argument or an object property), `a cancellation request` and the minimum versions of `getVersion()`. The
+and also `other int values`, `other strings`, `other elements of an array input` (also for a
+signal argument or an object property), `a cancellation request` (with the exceptions of the second world) and the minimum versions of `getVersion()`. The
 verdicts hold only for the world.
 A class that the tool cannot check has an error message. The summary counts the concrete workflow classes, the checked
-classes, the refusals, the findings, the violated checks and the undetermined checks. It also gives the total wall time `seconds`.
+classes, the refusals, the findings, the violated checks, the undetermined checks and, when there are some, the possible checks (`possible`). It also gives the total wall time `seconds`.
 
 Put `--text` after `audit` to print a text report instead of JSON. It shows the classes in the order of the JSON report.
 Each class has one block: the class name, the file and the engine, the lines `World:` and `Not covered:` of a checked
-class, a line for each lint finding, the checks that do not hold as `check --text` prints them, and the line `<n> checks hold` for the other checks. A refused class has the line
+class, a line for each lint finding, the checks that do not hold or have a message as `check --text` prints them, and the line `<n> checks hold` for the other checks. A line `assumption: <text>` for each
+assumption of the model follows, also when each check holds. A refused class has the line
 `refused: <reason>`. The last line gives the numbers of the JSON summary without the wall time. The flag keeps the same
 exit code.
 
@@ -129,5 +162,5 @@ Example\Refused   src/Refused.php   engine: model
 
 The exit code is 1 for a finding or a violation. If there is none, it is 2 for a project error, for an error of a check,
 for a project without a concrete workflow class and for a project where the tool refused each class.
-If there is none of these, it is 3 when an outcome is `undetermined`, and else 0. When the tool checked at least one class,
+If there is none of these, it is 3 when an outcome is `undetermined` or `possible`, and else 0. When the tool checked at least one class,
 the refused classes do not change the exit code. Check the refusal count even when the exit code is 0.

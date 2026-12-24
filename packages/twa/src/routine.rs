@@ -11,24 +11,34 @@ pub struct Block {
     pub state: String,
     pub exit: Vec<(&'static str, String)>,
     pub targets: Vec<String>,
+    pub forgets: Option<String>,
 }
 
 impl Block {
     pub fn new(name: String) -> Self {
-        Self { name, steps: vec![], state: "s".into(), exit: vec![], targets: vec![] }
+        Self { name, steps: vec![], state: "s".into(), exit: vec![], targets: vec![], forgets: None }
     }
 
     pub fn is_jump(&self) -> bool {
-        self.steps.is_empty() && self.targets.len() == 1 && self.exit[0].1 == tla::string("jump")
+        self.steps.is_empty() && self.forgets.is_none() && self.targets.len() == 1 && self.exit[0].1 == tla::string("jump")
+    }
+
+    pub fn append(&mut self, expression: &str) {
+        self.state = format!("s{}", self.steps.len() + 1);
+        self.steps.push(format!("{} == {expression}", self.state));
+        self.exit[1].1 = self.state.clone();
     }
 
     pub fn render(&self) -> String {
         let exit = tla::record(&self.exit);
-        if self.steps.is_empty() {
+        let forgets = self.forgets.as_ref().map(|names| format!("s == Forget(s0, {names})"));
+        let state = if forgets.is_some() { "s0" } else { "s" };
+        let steps: Vec<&str> = forgets.as_deref().into_iter().chain(self.steps.iter().map(String::as_str)).collect();
+        if steps.is_empty() {
             return format!("{}(s, c) == {exit}", self.name);
         }
 
-        format!("{}(s, c) ==\n    LET {}\n    IN {exit}", self.name, self.steps.join("\n        "))
+        format!("{}({state}, c) ==\n    LET {}\n    IN {exit}", self.name, steps.join("\n        "))
     }
 }
 
@@ -89,7 +99,7 @@ pub struct Frame {
     pub parent: Option<Rc<Frame>>,
     pub exports: bool,
     pub returns: Option<(String, Place)>,
-    pub slots: RefCell<HashMap<String, String>>,
+    pub slots: RefCell<HashMap<String, Place>>,
     pub bindings: RefCell<HashMap<String, String>>,
     pub controls: RefCell<Vec<Control>>,
 }
@@ -121,24 +131,37 @@ impl Frame {
 #[derive(Clone)]
 pub struct Place {
     pub slot: String,
-    pub depth: usize,
-    pub base: &'static str,
+    pub is_cell: bool,
 }
 
 impl Place {
     pub fn new(slot: String) -> Self {
-        Self { slot, depth: 0, base: "c" }
+        Self { slot, is_cell: false }
+    }
+
+    pub fn is_own(&self) -> bool {
+        !self.is_cell
     }
 
     pub fn read(&self, state: &str) -> String {
-        format!("{state}.scopes[{}].vars.{}", self.scope(state), tla::identifier(&self.slot))
+        match self.is_cell {
+            true => cell(state, &self.held(state)),
+            false => self.held(state),
+        }
     }
 
     pub fn write(&self, state: &str, value: &str) -> String {
-        format!("[{state} EXCEPT !.scopes[{}].vars.{} = {value}]", self.scope(state), tla::identifier(&self.slot))
+        match self.is_cell {
+            true => format!("[{state} EXCEPT !.heap[{}.object].value = {value}]", self.held(state)),
+            false => format!("[{state} EXCEPT !.scopes[c].vars.{} = {value}]", tla::identifier(&self.slot)),
+        }
     }
 
-    fn scope(&self, state: &str) -> String {
-        (0..self.depth).fold(self.base.to_string(), |scope, _| format!("{state}.scopes[{scope}].up"))
+    pub fn held(&self, state: &str) -> String {
+        format!("{state}.scopes[c].vars.{}", tla::identifier(&self.slot))
     }
+}
+
+pub fn cell(state: &str, id: &str) -> String {
+    format!("{state}.heap[{id}.object].value")
 }

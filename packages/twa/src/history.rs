@@ -1,20 +1,24 @@
+use crate::api;
 use crate::ast::Node;
 use crate::compatible::undetermined;
+use crate::compiler::OPAQUE;
 use crate::error::{Error, Result};
-use crate::model::{Model, Positions, model_message, read_json, senders};
+use crate::model::{Model, Positions, cut_of, model_message, read_json, senders};
 use crate::options::{Arguments, ModelOptions};
 use crate::project::Project;
+use crate::rules;
 use crate::tla;
 use crate::value::parse_value;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
+use std::slice;
 
 const TRACE: &str = "trace.jsonl";
 const CONFIG: &str = "conform.cfg";
 const BASE64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Line {
     lost: bool,
     task: usize,
@@ -23,7 +27,7 @@ struct Line {
     inputs: Vec<Value>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Reader {
     operations: HashMap<u64, (u64, String)>,
     names: HashMap<u64, String>,
@@ -47,8 +51,10 @@ struct Reader {
     commands: Vec<Vec<(u64, String)>>,
     versions: Vec<(usize, String)>,
     effects: Vec<String>,
+    outside_the_model: Vec<(u64, Error)>,
 }
 
+#[derive(Clone)]
 struct Cancel {
     scheduled: u64,
     task: usize,
@@ -63,6 +69,8 @@ pub fn conform(project: &Project, class: &str, options: &ModelOptions, output: &
         Err(verdict) => return Ok(verdict),
     };
     let model = Model::convert(project, class, &world)?;
+    model.check_replay()?;
+    reader.forget_unknown_results(&model.unknown)?;
     if !reader.signal_namespaces.is_empty() {
         for method in project.methods(class)? {
             for statement in &method.body {
@@ -105,7 +113,7 @@ pub fn conform(project: &Project, class: &str, options: &ModelOptions, output: &
     model.start_deadline();
     let name = format!("Replay{}", model.name);
     let effects = tla::sequence(reader.effects.drain(..));
-    let replay = |reader: &Reader| {
+    let replay = |reader: &Reader, answers: &[bool]| {
         let mut markers = reader.versions.iter().peekable();
         let versions = tla::sequence(reader.lines.iter().filter(|line| !line.lost).map_while(|line| {
             markers.peek()?;
@@ -115,22 +123,31 @@ pub fn conform(project: &Project, class: &str, options: &ModelOptions, output: &
             }
             Some(values)
         }));
+        let start = api::initial("", &model.module);
+        let mut initial = format!("[versionMarkers |-> {versions}, childSequence |-> 0] @@ [Prepared({start}) EXCEPT !.replay = TRUE, !.effects = {effects}]");
+        let mut run = "Runtime!Run(state, events)";
+        if model.chooses {
+            let answers = tla::sequence(answers.iter().map(|answer| tla::boolean(*answer).to_string()));
+            initial = format!("[Runtime!Guessing({initial}) EXCEPT !.tape = {answers}]");
+            run = "[Runtime!Run(state, events) EXCEPT !.answers = <<>>]";
+        }
         format!(
             r#"---- MODULE {name} ----
 EXTENDS {}
 ReplayInit ==
-    /\ state = [versionMarkers |-> {versions}, childSequence |-> 0] @@ [Runtime!Initial EXCEPT !.replay = TRUE, !.effects = {effects}]
+    /\ state = {initial}
     /\ batch = <<>>
 
-HistoryId(id) == 1 + Cardinality({{i \in DOMAIN state.operations : i < id}})
+IsSent(operation) == operation.kind \notin {{"child", "childStart"}} \/ operation.status /= "cancelled"
+HistoryId(id) == 1 + Cardinality({{i \in DOMAIN state.operations : i < id /\ IsSent(state.operations[i])}})
 HistoryEvent(e) == IF e.event = "reply" THEN Runtime!Reply(HistoryId(e.id), e.ok, Runtime!ReplyValue(e)) ELSE e
 
 ReplayNext ==
     \/ \E events \in Runtime!Batches(state) :
-        /\ state' = Runtime!Run(state, events)
+        /\ state' = {run}
         /\ batch' = [i \in DOMAIN events |-> HistoryEvent(events[i])]
-    \/ \E id \in Runtime!Losable(state) :
-        /\ state' = Runtime!Lose(state, id)
+    \/ \E id \in Runtime!Losable(state) : \E permits \in Runtime!Permissions(state, id) :
+        /\ state' = Runtime!Lose(state, id, permits)
         /\ batch' = <<[event |-> "lost", id |-> HistoryId(id)]>>
     \/ Idle
 ====
@@ -139,7 +156,7 @@ ReplayNext ==
         )
     };
     let path = output.join(format!("{name}.tla"));
-    let module = replay(&reader);
+    let module = replay(&reader, &[]);
     std::fs::write(&path, &module)?;
     let mut null = "PhpNull".to_string();
     for event in reader.lines.iter().flat_map(|line| &line.batch) {
@@ -158,13 +175,44 @@ ReplayNext ==
         output.join(CONFIG),
         format!("INIT ReplayInit\nNEXT ReplayNext\nCONSTANTS\n    Null = {null}\n    Opaque = Opaque\n    Uninitialized = Uninitialized\n"),
     )?;
+    let mut scripts: Vec<Vec<bool>> = vec![vec![]];
+    let mut furthest = Value::Null;
+    let mut stopped = None;
+    while let Some(script) = scripts.pop() {
+        let module = |reader: &Reader| replay(reader, &script);
+        match compared(&model, output, &name, reader.clone(), &module, options)? {
+            Compared::Cut(loops) => stopped = Some(loops),
+            Compared::NeedsAnswer => scripts.extend([false, true].map(|answer| [script.as_slice(), &[answer]].concat())),
+            Compared::Verdict(verdict) if verdict["conforms"] != false => return Ok(verdict),
+            Compared::Verdict(verdict) => {
+                if verdict["task"].as_u64() > furthest["task"].as_u64() {
+                    furthest = verdict;
+                }
+            }
+        }
+    }
+
+    Ok(stopped.map_or(furthest, |loops| undetermined(format!("The history needs a round that the model does not run. {}", rules::stopped(&loops)))))
+}
+
+enum Compared {
+    Cut(Vec<String>),
+    NeedsAnswer,
+    Verdict(Value),
+}
+
+fn compared(model: &Model, output: &Path, name: &str, mut reader: Reader, replay: &dyn Fn(&Reader) -> String, options: &ModelOptions) -> Result<Compared> {
+    let path = output.join(format!("{name}.tla"));
+    if model.chooses {
+        std::fs::write(&path, replay(&reader))?;
+    }
     for cancel in std::mem::take(&mut reader.cancels) {
         let Some(task) = reader.lines.iter().position(|line| !line.lost && line.task == cancel.task).filter(|_| !cancel.replies.is_empty()) else {
             continue;
         };
-        let report = match run(&model, output, &name, &reader.lines[..=task])? {
+        let report = match run(model, output, name, &reader.lines[..=task])? {
             Ok(report) => report,
-            Err(verdict) => return Ok(verdict),
+            Err(verdict) => return Ok(Compared::Verdict(verdict)),
         };
         let state = report["behavior"].as_array().and_then(|states| states.last()).map_or(Value::Null, model_state);
         let ids = operation_ids(&state);
@@ -176,13 +224,27 @@ ReplayNext ==
             }
         }
     }
-    let report = match run(&model, output, &name, &reader.lines)? {
+    let mut report = match run(model, output, name, &reader.lines)? {
         Ok(report) => report,
-        Err(verdict) => return Ok(verdict),
+        Err(verdict) => return Ok(Compared::Verdict(verdict)),
     };
 
+    let last = report["behavior"].as_array().and_then(|states| states.last()).map_or(Value::Null, model_state);
+    let loops = cut_of(&last);
+    if last["asked"] == true || !loops.is_empty() {
+        let matched = if report["status"] == "conforms" { reader.lines.len() } else { report["line"].as_u64().map_or(0, |line| line as usize - 1) };
+        report["behavior"].as_array_mut().map(Vec::pop);
+        let prefix = reader.finish(&report, matched - 1, reader.lines[matched - 1].task.saturating_sub(1), &model.positions)?;
+
+        return Ok(match prefix["conforms"] == false {
+            true => Compared::Verdict(prefix),
+            false if loops.is_empty() => Compared::NeedsAnswer,
+            false => Compared::Cut(loops),
+        });
+    }
+
     match report["status"].as_str() {
-        Some("conforms") => reader.finish(&report, reader.lines.len(), reader.tasks, &model.positions),
+        Some("conforms") => reader.finish(&report, reader.lines.len(), reader.tasks, &model.positions).map(Compared::Verdict),
         Some("mismatch") => {
             let index = report["line"].as_u64().map_or(0, |line| line as usize - 1);
             let line = &reader.lines[index];
@@ -190,11 +252,11 @@ ReplayNext ==
             if index > 0 {
                 let prefix = reader.finish(&report, index, line.task.saturating_sub(1), &model.positions)?;
                 if prefix["conforms"] == false {
-                    return Ok(prefix);
+                    return Ok(Compared::Verdict(prefix));
                 }
             }
             let message = reader.explain(index, task, options);
-            Ok(json!({ "conforms": false, "task": task, "events": line.events, "message": message }))
+            Ok(Compared::Verdict(json!({ "conforms": false, "task": task, "events": line.events, "message": message })))
         }
         _ => Err(Error::Project(format!("The model checker stops with an error: {}", model_message(report["message"].as_str().unwrap_or_default())))),
     }
@@ -217,15 +279,19 @@ fn model_state(step: &Value) -> Value {
 }
 
 fn operation_ids(state: &Value) -> Vec<u64> {
-    match &state["operations"] {
+    let mut ids: Vec<u64> = match &state["operations"] {
         Value::Array(items) => (1..=items.len() as u64).collect(),
-        Value::Object(items) => {
-            let mut ids: Vec<u64> = items.keys().filter_map(|id| id.parse().ok()).collect();
-            ids.sort_unstable();
-            ids
-        }
+        Value::Object(items) => items.keys().filter_map(|id| id.parse().ok()).collect(),
         _ => vec![],
-    }
+    };
+    ids.retain(|id| is_sent(operation(state, *id)));
+    ids.sort_unstable();
+
+    ids
+}
+
+fn is_sent(operation: &Value) -> bool {
+    !matches!(operation["kind"].as_str(), Some("child" | "childStart")) || operation["status"] != "cancelled"
 }
 
 fn operation(state: &Value, id: u64) -> &Value {
@@ -264,7 +330,7 @@ fn commands(
                     command_ids.push((result.len(), command["activityId"].as_str().unwrap_or_default().into()));
                     result.push(named(kind, &command["name"]));
                 }
-                "ExecuteChildWorkflow" => {
+                "ExecuteChildWorkflow" if is_sent(operation(state, command["id"].as_u64().unwrap_or_default())) => {
                     if let Some(id) = command["workflowId"].as_str() {
                         command_ids.push((result.len(), id.into()));
                     } else if let Some(number) = command["childNumber"].as_u64() {
@@ -273,7 +339,10 @@ fn commands(
                     result.push(named(kind, &command["name"]));
                 }
                 "SignalExternalWorkflow" => {
-                    targets.push((result.len(), command["child"].as_u64().unwrap_or_default()));
+                    match command["workflow"].as_str() {
+                        Some(workflow) => command_ids.push((result.len(), workflow.into())),
+                        None => targets.push((result.len(), command["child"].as_u64().unwrap_or_default())),
+                    }
                     result.push(named(kind, &command["name"]));
                 }
                 "NewTimer" | "ContinueAsNew" => result.push(kind.into()),
@@ -302,7 +371,8 @@ fn commands(
                 ),
                 "Cancel" => {
                     for id in command["ids"].as_array().into_iter().flatten().filter_map(Value::as_u64) {
-                        let kind = match operation(state, id)["kind"].as_str() {
+                        let cancelled = operation(state, id);
+                        let kind = match cancelled["kind"].as_str().filter(|_| is_sent(cancelled)) {
                             Some("activity") => "CancelActivity",
                             Some("timer") => "CancelTimer",
                             Some("child") => "RequestCancelExternalWorkflow",
@@ -427,7 +497,9 @@ impl Reader {
                     if let Some(namespace) = attributes["namespace"].as_str() {
                         reader.signal_namespaces.insert(id, namespace.into());
                     }
-                    reader.targets.insert(id, attributes["workflowExecution"]["workflowId"].as_str().unwrap_or_default().into());
+                    let workflow_id = attributes["workflowExecution"]["workflowId"].as_str().unwrap_or_default();
+                    reader.command_ids.insert(id, workflow_id.into());
+                    reader.targets.insert(id, workflow_id.into());
                     reader.command(id, named("SignalExternalWorkflow", &attributes["signalName"]));
                     reader.schedule(id, kind, 1, None);
                 }
@@ -460,13 +532,18 @@ impl Reader {
                 | "ChildWorkflowExecutionStarted"
                 | "ChildWorkflowExecutionCompleted"
                 | "ChildWorkflowExecutionFailed"
-                | "ExternalWorkflowExecutionSignaled" => {
+                | "StartChildWorkflowExecutionFailed"
+                | "ExternalWorkflowExecutionSignaled"
+                | "SignalExternalWorkflowExecutionFailed" => {
                     let (field, expected) = match kind.as_str() {
                         "TimerFired" => ("startedEventId", "TimerStarted"),
-                        "ExternalWorkflowExecutionSignaled" => ("initiatedEventId", "SignalExternalWorkflowExecutionInitiated"),
-                        "ChildWorkflowExecutionStarted" | "ChildWorkflowExecutionCompleted" | "ChildWorkflowExecutionFailed" => {
-                            ("initiatedEventId", "StartChildWorkflowExecutionInitiated")
+                        "ExternalWorkflowExecutionSignaled" | "SignalExternalWorkflowExecutionFailed" => {
+                            ("initiatedEventId", "SignalExternalWorkflowExecutionInitiated")
                         }
+                        "StartChildWorkflowExecutionFailed"
+                        | "ChildWorkflowExecutionStarted"
+                        | "ChildWorkflowExecutionCompleted"
+                        | "ChildWorkflowExecutionFailed" => ("initiatedEventId", "StartChildWorkflowExecutionInitiated"),
                         _ => ("scheduledEventId", "ActivityTaskScheduled"),
                     };
                     let scheduled = number(&attributes[field]);
@@ -488,13 +565,7 @@ impl Reader {
                             )));
                         }
                         for _ in 1..attempt.min((options.lost_attempts as u64).saturating_add(2)) {
-                            reader.lost.push(Line {
-                                lost: true,
-                                task: reader.tasks + 1,
-                                events: vec![id],
-                                batch: vec![json!({ "event": "lost", "id": operation })],
-                                inputs: vec![Value::Null],
-                            });
+                            reader.lost.push(lost(id, operation, reader.tasks + 1));
                         }
                         continue;
                     }
@@ -503,7 +574,10 @@ impl Reader {
                     }
                     match kind.as_str() {
                         "ActivityTaskCompleted" | "ChildWorkflowExecutionCompleted" => {
-                            let value = payloads(&attributes["result"])?.into_iter().next().unwrap_or(Value::Null);
+                            let value = decoded(&attributes["result"], id, &kind)?.into_iter().next().unwrap_or(Value::Null);
+                            if let Err(error) = in_the_model(slice::from_ref(&value), id, &kind) {
+                                reader.outside_the_model.push((operation, error));
+                            }
                             reader.reply(id, operation, Ok(value));
                         }
                         "ActivityTaskCanceled" => {
@@ -512,7 +586,16 @@ impl Reader {
                         "TimerFired" => reader.reply(id, operation, Ok(json!([]))),
                         "ChildWorkflowExecutionStarted" => reader.reply(id, operation + 1, Ok(Value::Null)),
                         "ExternalWorkflowExecutionSignaled" => reader.reply(id, operation, Ok(Value::Null)),
+                        "SignalExternalWorkflowExecutionFailed" => reader.reply(id, operation, Err(application("unknown external workflow execution"))),
+                        "StartChildWorkflowExecutionFailed" => {
+                            let error = wrapped("ChildWorkflowFailure", application("child workflow execution already started"));
+                            reader.reply(id, operation, Err(error.clone()));
+                            reader.reply(id, operation + 1, Err(error));
+                        }
                         _ => {
+                            if attributes["retryState"] == "RETRY_STATE_MAXIMUM_ATTEMPTS_REACHED" && kind == "ActivityTaskTimedOut" {
+                                reader.lost.push(lost(id, operation, reader.tasks + 1));
+                            }
                             let class = if kind == "ChildWorkflowExecutionFailed" { "ChildWorkflowFailure" } else { "ActivityFailure" };
                             reader.reply(id, operation, Err(wrapped(class, failure(id, &attributes["failure"])?)));
                         }
@@ -590,6 +673,21 @@ impl Reader {
             Err(error) => (json!({ "event": "reply", "id": operation, "ok": false, "error": { &key: error } }), Value::Null),
         };
         self.push(event, reply, input);
+    }
+
+    fn forget_unknown_results(&mut self, unknown: &[String]) -> Result<()> {
+        let is_unknown = |names: &HashMap<u64, String>, operation: u64| names.get(&operation).is_some_and(|name| unknown.contains(name));
+        if let Some(index) = self.outside_the_model.iter().position(|(operation, _)| !is_unknown(&self.names, *operation)) {
+            return Err(self.outside_the_model.swap_remove(index).1);
+        }
+        for event in self.lines.iter_mut().flat_map(|line| &mut line.batch).filter(|event| event["event"] == "reply" && event["ok"] == true) {
+            let operation = event["id"].as_u64().unwrap_or_default();
+            if is_unknown(&self.names, operation) {
+                event["value"] = json!({ operation.to_string(): OPAQUE });
+            }
+        }
+
+        Ok(())
     }
 
     fn start_task(&mut self) {
@@ -814,6 +912,13 @@ fn event_type(name: &str) -> String {
 }
 
 fn decode(payloads: &Value, id: u64, kind: &str) -> Result<Vec<Value>> {
+    let values = decoded(payloads, id, kind)?;
+    in_the_model(&values, id, kind)?;
+
+    Ok(values)
+}
+
+fn decoded(payloads: &Value, id: u64, kind: &str) -> Result<Vec<Value>> {
     let mut values = vec![];
     for payload in payloads["payloads"].as_array().into_iter().flatten() {
         let encoding = String::from_utf8(base64(payload["metadata"]["encoding"].as_str().unwrap_or_default())).unwrap_or_default();
@@ -828,6 +933,11 @@ fn decode(payloads: &Value, id: u64, kind: &str) -> Result<Vec<Value>> {
             }
         });
     }
+
+    Ok(values)
+}
+
+fn in_the_model(values: &[Value], id: u64, kind: &str) -> Result<()> {
     if let Some(number) = values.iter().find_map(tla::outside_the_model) {
         return Err(Error::Project(format!(
             "The history event {id} {kind} contains the number {number}. The model has only integers from -{0} to {0}.",
@@ -835,7 +945,7 @@ fn decode(payloads: &Value, id: u64, kind: &str) -> Result<Vec<Value>> {
         )));
     }
 
-    Ok(values)
+    Ok(())
 }
 
 fn base64(text: &str) -> Vec<u8> {
@@ -897,6 +1007,14 @@ fn failure(id: u64, value: &Value) -> Result<Value> {
     let previous = if value["cause"].is_null() { Value::Null } else { failure(id, &value["cause"])? };
 
     Ok(json!({ "class": class, "message": value["message"].as_str().unwrap_or_default(), "previous": previous }))
+}
+
+fn lost(event: u64, operation: u64, task: usize) -> Line {
+    Line { lost: true, task, events: vec![event], batch: vec![json!({ "event": "lost", "id": operation })], inputs: vec![Value::Null] }
+}
+
+fn application(message: &str) -> Value {
+    json!({ "class": "ApplicationFailure", "message": message, "previous": null })
 }
 
 fn wrapped(class: &str, previous: Value) -> Value {

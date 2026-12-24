@@ -20,15 +20,10 @@ final class OptionsChangeWorkflow
         yield Workflow::executeActivity(
             'job',
             [],
-            ActivityOptions::new()->withActivityId($this->nextId())->withStartToCloseTimeout(10),
+            ActivityOptions::new()->withActivityId('job-' . ++$this->count)->withStartToCloseTimeout(10),
             'int',
         );
 
         return $this->count;
-    }
-
-    private function nextId(): string
-    {
-        return 'job-' . (++$this->count);
     }
 }

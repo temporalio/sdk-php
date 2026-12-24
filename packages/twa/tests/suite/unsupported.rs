@@ -1,3 +1,4 @@
+use crate::branches::{answers_at, check_both_answers, check_both_answers_in};
 use crate::support::project;
 use twa::{Error, Model, ModelOptions, Project};
 
@@ -18,9 +19,10 @@ fn check_with(name: &str, options: &ModelOptions, reason: &str, line: u32, actio
     assert_eq!(error, Some(Error::Unsupported { reason: reason.into(), file, line, action: action.into() }));
 }
 
-#[test]
-fn class_without_source_needs_its_package() {
-    check_with("AbsentClassWorkflow", &ModelOptions::default(), "The class Vendor\\Absent\\Helper does not exist", 16, INSTALL);
+fn check_assumptions(name: &str, assumptions: &[&str]) {
+    let model = Model::convert(&Project::open(&project()).unwrap(), &format!("App\\Unsupported\\{name}"), &ModelOptions::default()).unwrap();
+
+    assert_eq!(model.assumptions, assumptions);
 }
 
 #[test]
@@ -29,14 +31,19 @@ fn random_number() {
 }
 
 #[test]
-fn promise_then_with_activity() {
-    check("ThenWorkflow", "Unsupported effect in a condition", 19);
+fn class_without_source_is_an_unknown_value() {
+    check_assumptions(
+        "AbsentClassWorkflow",
+        &[
+            "The class Vendor\\Absent\\Helper of the call new Helper() in AbsentClassWorkflow.php:16 has no source in the project. The model takes the result of the call as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error.",
+        ],
+    );
 }
 
 #[test]
 fn branch_on_a_failure_message() {
-    let reason = "The condition uses a value that the model does not know from ActivityFailure->getMessage(): the model does not know the result of the method Temporal\\Exception\\Failure\\ActivityFailure::getMessage()";
-    check("FailureMessageWorkflow", reason, 22);
+    let settings = serde_json::json!({ "failures": { "pay": ["down"] } });
+    check_both_answers_in(settings, "App\\Unsupported\\FailureMessageWorkflow", "$e->getMessage() === 'declined'", 22);
 }
 
 #[test]
@@ -51,7 +58,10 @@ fn argument_type() {
 
 #[test]
 fn loose_comparison_of_numeric_strings() {
-    check("NumericStringWorkflow", "Unsupported loose comparison", 16);
+    let assumption =
+        "The tool does not know the result of the operator == in NumericStringWorkflow.php:16. It takes the result as a value that the model does not know.";
+
+    check_assumptions("NumericStringWorkflow", &[assumption]);
 }
 
 #[test]
@@ -72,11 +82,6 @@ fn range_of_texts() {
 #[test]
 fn integer_conversion_of_a_text_in_sprintf() {
     check("TextNumberWorkflow", "Unsupported conversion of the type string to an integer", 16);
-}
-
-#[test]
-fn delegation_to_a_method_that_is_not_a_generator() {
-    check("ArrayDelegationWorkflow", "Unsupported yield from a method that is not a generator", 16);
 }
 
 #[test]
@@ -178,8 +183,12 @@ fn call_on_the_result_of_a_function_without_a_source() {
 
 #[test]
 fn static_call_with_an_unknown_result() {
-    let reason = "Unsupported call Payments::charge(): the class Acme\\Billing\\Payments has no source in the project";
-    check_with("UnknownStaticCallWorkflow", &ModelOptions::default(), reason, 16, INSTALL);
+    check_assumptions(
+        "UnknownStaticCallWorkflow",
+        &[
+            "The class Acme\\Billing\\Payments of the call Payments::charge() in UnknownStaticCallWorkflow.php:16 has no source in the project. The model takes the result of the call as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error.",
+        ],
+    );
 }
 
 #[test]
@@ -200,8 +209,8 @@ fn unknown_result_of_a_method_callable() {
 }
 
 #[test]
-fn promise_in_promise_resolve() {
-    check("PromiseResolveWorkflow", "Unsupported promise in Promise::resolve()", 18);
+fn promises_of_a_generator() {
+    check("PromiseGeneratorWorkflow", "Unsupported argument of Promise::all()", 20);
 }
 
 #[test]
@@ -361,7 +370,7 @@ fn assigned_call_on_an_unknown_value() {
 #[test]
 fn assigned_static_call_with_an_unknown_result() {
     let reason = "Unsupported call Payments::activities(): the class Acme\\Billing\\Payments has no source in the project";
-    check_with("UnknownAssignedStaticCallWorkflow", &ModelOptions::default(), reason, 17, INSTALL);
+    check_with("UnknownAssignedStaticCallWorkflow", &ModelOptions::default(), reason, 18, INSTALL);
 }
 
 #[test]
@@ -383,16 +392,6 @@ fn object_result_that_is_not_an_object() {
             line: 26,
             action: "Give the option \"results\" with a JSON object for the result of quote.".into(),
         })
-    );
-}
-
-#[test]
-fn trait_adaptation() {
-    let error = Model::convert(&Project::open(&project()).unwrap(), "App\\Unsupported\\TraitAdaptationWorkflow", &ModelOptions::default()).err();
-
-    assert_eq!(
-        error,
-        Some(Error::Unsupported { reason: "Unsupported trait adaptation".into(), file: "TraitAdaptationWorkflow.php".into(), line: 14, action: RUN.into() })
     );
 }
 
@@ -480,11 +479,6 @@ fn json_value_that_fits_no_member_of_a_union_typed_property() {
 }
 
 #[test]
-fn start_of_an_untyped_child_workflow_stub() {
-    check("UntypedChildStartWorkflow", "Unsupported method start() of the type child workflow stub", 19);
-}
-
-#[test]
 fn integer_key_in_an_array_with_unpacking() {
     check("SpreadKeyWorkflow", "Unsupported key that is not a text in an array with unpacking", 18);
 }
@@ -526,19 +520,24 @@ fn loop_that_never_ends() {
 
 #[test]
 fn request_under_is_replaying() {
-    let action = "The code under Workflow::isReplaying() must have no effect.";
-    check_with("ReplayTimerWorkflow", &ModelOptions::default(), "Unsupported effect under Workflow::isReplaying()", 20, action);
+    let assumption = "The model takes Workflow::isReplaying() in ReplayTimerWorkflow.php:17 as false. The check does not see a replay. A branch on this value can break a replay.";
+
+    check_assumptions("ReplayTimerWorkflow", &[assumption]);
 }
 
 #[test]
 fn is_replaying_in_an_assignment() {
-    let reason = "Unsupported Workflow::isReplaying() outside the condition of an if statement, in a place where its value can change what the workflow does";
-    check_with("ReplayValueWorkflow", &ModelOptions::default(), reason, 17, "The tool cannot check this construct yet.");
+    let assumption = "The model takes Workflow::isReplaying() in ReplayValueWorkflow.php:17 as false. The check does not see a replay. A branch on this value can break a replay.";
+
+    check_assumptions("ReplayValueWorkflow", &[assumption]);
 }
 
 #[test]
 fn unknown_array_unpacked_into_a_user_method() {
-    check("UnpackedHelperWorkflow", "Unsupported argument unpacking", 16);
+    let assumption =
+        "The tool does not know the items of the argument unpacking in UnpackedHelperWorkflow.php:16. It assumes that the items fit the parameters.";
+
+    check_assumptions("UnpackedHelperWorkflow", &[assumption]);
 }
 
 #[test]
@@ -569,8 +568,12 @@ fn text_interval_outside_the_range_of_milliseconds() {
 
 #[test]
 fn unknown_value_as_the_result_of_a_method() {
-    let reason = "Unsupported value that the model does not know as the result of a method";
-    check_with("UnknownPropertyValueWorkflow", &ModelOptions::default(), reason, 20, RETURN_TYPE);
+    let assumptions = [
+        "The tool does not know the function json_decode() in UnknownPropertyValueWorkflow.php:18. It assumes that the call raises no PHP error.",
+        "The tool does not know the value of the property App\\Unsupported\\UnknownPropertyValueWorkflow::$label in UnknownPropertyValueWorkflow.php:18. It assumes that the value fits the type string.",
+    ];
+
+    check_assumptions("UnknownPropertyValueWorkflow", &assumptions);
 }
 
 #[test]
@@ -601,20 +604,12 @@ fn returned_value_of_a_method_without_return_type() {
 
 #[test]
 fn foreach_over_an_untyped_activity_result() {
-    let reason = "Unsupported foreach over the result of findNodes, which has no declared type";
-    check_with(
-        "ForeachResultWorkflow",
-        &ModelOptions::default(),
-        reason,
-        20,
-        "Declare the return type of the operation, or give the option \"results\" for it.",
-    );
+    check_both_answers("App\\Unsupported\\ForeachResultWorkflow", "$nodes has one more element", 20);
 }
 
 #[test]
 fn foreach_over_an_undefined_function() {
-    let reason = "Unsupported foreach over the value of config(): the project and its installed packages do not define the function config(), so the model does not know the count of iterations";
-    check_with("ForeachConfigWorkflow", &ModelOptions::default(), reason, 17, "The tool cannot check this construct yet.");
+    check_both_answers("App\\Unsupported\\ForeachConfigWorkflow", "config('nodes') has one more element", 17);
 }
 
 #[test]
@@ -663,28 +658,21 @@ fn return_type_in_a_condition() {
 }
 
 #[test]
-fn argument_that_can_fail_the_parameter_type() {
-    check("ParameterTypeWorkflow", "Unsupported argument that can fail the type of the parameter $value", 18);
-}
-
-#[test]
 fn typed_constant_with_a_value_of_another_type() {
     check("TypedConstantWorkflow", "Unsupported value of the typed constant App\\Unsupported\\TypedConstantWorkflow::LIMIT that does not fit its type", 18);
 }
 
 #[test]
 fn increment_of_text() {
-    check("TextIncrementWorkflow", "Unsupported increment of a value that is not an int", 19);
+    let assumption =
+        "The tool does not know the value of the increment in TextIncrementWorkflow.php:19. It takes the result as a value that the model does not know.";
+
+    check_assumptions("TextIncrementWorkflow", &[assumption]);
 }
 
 #[test]
-fn search_attributes_that_are_not_a_literal() {
-    check("VariableAttributesWorkflow", "Unsupported array of Workflow::upsertSearchAttributes() that is not a literal", 17);
-}
-
-#[test]
-fn options_from_a_method_of_the_workflow() {
-    check("HelperAbandonWorkflow", "Unsupported cancellation type of an activity", 22);
+fn search_attributes_that_the_model_does_not_know() {
+    check("UnknownAttributesWorkflow", "Unsupported array of Workflow::upsertSearchAttributes() that the model does not know", 17);
 }
 
 #[test]
@@ -704,7 +692,9 @@ fn absolute_value_of_a_text() {
 
 #[test]
 fn sum_of_texts() {
-    check("SumOfTextsWorkflow", "Unsupported argument of array_sum() that is not an array of integers", 18);
+    let assumption = "The tool does not know the sum of values that can be other than integers in SumOfTextsWorkflow.php:18. It takes the result as a value that the model does not know.";
+
+    check_assumptions("SumOfTextsWorkflow", &[assumption]);
 }
 
 fn tail_check(arguments: serde_json::Value, reason: &str) {
@@ -737,7 +727,10 @@ fn this_in_a_static_closure() {
 
 #[test]
 fn unknown_argument_of_a_described_function() {
-    check("UntypedLengthWorkflow", "Unsupported argument of strlen() that the model does not know", 21);
+    let assumption =
+        "The tool does not know the value of the argument of strlen() in UntypedLengthWorkflow.php:21. It assumes that strlen() accepts the value.";
+
+    check_assumptions("UntypedLengthWorkflow", &[assumption]);
 }
 
 #[test]
@@ -762,11 +755,6 @@ fn command_in_the_text_of_an_object() {
 }
 
 #[test]
-fn command_in_a_clone_method() {
-    check("CloneHookWorkflow", "Unsupported expression", 25);
-}
-
-#[test]
 fn callable_of_a_built_in_function_with_an_outside_effect() {
     let reason = "Unsupported variable argument of the built-in function register_shutdown_function(), which the model does not know";
     check("CallableOfBuiltInWorkflow", reason, 17);
@@ -774,87 +762,94 @@ fn callable_of_a_built_in_function_with_an_outside_effect() {
 
 #[test]
 fn condition_on_an_unknown_argument() {
-    check("UnknownConditionWorkflow", "The condition uses the type opaque", 16);
+    check_both_answers("App\\Unsupported\\UnknownConditionWorkflow", "$x", 16);
 }
 
 #[test]
 fn equality_of_an_unknown_argument() {
-    check("UnknownEqualityWorkflow", "The condition uses the type opaque", 16);
+    check_both_answers("App\\Unsupported\\UnknownEqualityWorkflow", "$x === 'a'", 16);
 }
 
 #[test]
 fn await_of_an_unknown_argument() {
-    check("UnknownAwaitWorkflow", "The condition uses the type opaque", 17);
+    let answers = answers_at(serde_json::json!({}), "App\\Unsupported\\UnknownAwaitWorkflow", 17);
+
+    assert_eq!(answers, ["$x === true is false", "$x === true is true", "$x is false", "$x is true"]);
 }
 
 #[test]
 fn workflow_id_from_an_unknown_argument() {
-    let action = "The tool cannot check this construct yet.";
-    check_with("UnknownWorkflowIdWorkflow", &ModelOptions::default(), "The child workflow ID is not constant", 18, action);
+    let assumptions = [
+        "The tool does not know the child workflow ID in UnknownWorkflowIdWorkflow.php:18. It takes the result as a value that the model does not know.",
+        "The tool has no value for the argument $x of App\\Unsupported\\UnknownWorkflowIdWorkflow::run() in UnknownWorkflowIdWorkflow.php:16. It takes the argument as a value that the model does not know.",
+    ];
+
+    check_assumptions("UnknownWorkflowIdWorkflow", &assumptions);
 }
 
 #[test]
 fn activity_id_from_an_unknown_argument() {
-    let action = "The tool cannot check this construct yet.";
-    check_with("UnknownActivityIdWorkflow", &ModelOptions::default(), "The activity ID is not constant", 18, action);
+    let assumptions = [
+        "The tool does not know the activity ID in UnknownActivityIdWorkflow.php:18. It takes the result as a value that the model does not know.",
+        "The tool has no value for the argument $x of App\\Unsupported\\UnknownActivityIdWorkflow::run() in UnknownActivityIdWorkflow.php:16. It takes the argument as a value that the model does not know.",
+    ];
+
+    check_assumptions("UnknownActivityIdWorkflow", &assumptions);
 }
 
 #[test]
 fn unknown_argument_of_a_constructor() {
-    check("UnknownConstructorArgumentWorkflow", "The condition uses the type opaque", 28);
+    check_both_answers("App\\Unsupported\\UnknownConstructorArgumentWorkflow", "$count->number === 2", 28);
 }
 
 #[test]
 fn unknown_argument_of_a_promoted_constructor_parameter() {
-    check("UnknownPromotedArgumentWorkflow", "The condition uses the type opaque", 26);
+    check_both_answers("App\\Unsupported\\UnknownPromotedArgumentWorkflow", "$count->number === 2", 26);
 }
 
 #[test]
 fn unknown_argument_of_a_closure() {
-    check("UnknownClosureArgumentWorkflow", "The condition uses the type opaque", 16);
+    check_both_answers("App\\Unsupported\\UnknownClosureArgumentWorkflow", "$number === 2", 16);
 }
 
 #[test]
 fn unknown_value_in_a_property_of_an_object() {
-    check("UnknownObjectPropertyWorkflow", "The condition uses the type opaque", 24);
+    check_both_answers("App\\Unsupported\\UnknownObjectPropertyWorkflow", "$count->number === 2", 24);
 }
 
 #[test]
 fn unknown_value_in_a_property_that_a_getter_returns() {
-    let reason = "The condition uses a value that the model does not know from HiddenCount->number(): the method App\\Unsupported\\HiddenCount::number() returns a value that the model does not know";
-    check("UnknownGetterWorkflow", reason, 33);
+    check_both_answers("App\\Unsupported\\UnknownGetterWorkflow", "$count->number() === 2", 33);
 }
 
 #[test]
 fn unknown_value_in_a_property_of_the_workflow() {
-    check("UnknownOwnPropertyWorkflow", "The condition uses the type opaque", 20);
+    check_both_answers("App\\Unsupported\\UnknownOwnPropertyWorkflow", "$this->number === 2", 20);
 }
 
 #[test]
 fn unknown_value_in_a_property_that_the_code_reads_before_the_write() {
-    check("UnknownLaterWriteWorkflow", "The condition uses the type opaque", 23);
+    check_both_answers("App\\Unsupported\\UnknownLaterWriteWorkflow", "$count->number === 2", 23);
 }
 
 #[test]
 fn unknown_value_in_an_array_property() {
-    check("UnknownListElementWorkflow", "The condition uses the type opaque", 20);
+    check_both_answers("App\\Unsupported\\UnknownListElementWorkflow", "$this->numbers[0] === 2", 20);
 }
 
 #[test]
 fn property_of_an_unknown_object_that_a_method_returns() {
-    let reason = "The condition uses a value that the model does not know from UnknownReturnedObjectWorkflow->count(): the method App\\Unsupported\\UnknownReturnedObjectWorkflow::count() returns a value that the model does not know";
-    check("UnknownReturnedObjectWorkflow", reason, 21);
+    check_both_answers("App\\Unsupported\\UnknownReturnedObjectWorkflow", "$this->count($value)->number === 2", 21);
 }
 
 #[test]
 fn unknown_message_of_an_exception() {
-    let reason = "The condition uses a value that the model does not know from RuntimeException->getMessage(): the model does not know the result of the method RuntimeException::getMessage()";
-    check("UnknownExceptionMessageWorkflow", reason, 19);
+    check_both_answers("App\\Unsupported\\UnknownExceptionMessageWorkflow", "$error->getMessage() === 'two'", 19);
 }
 
 #[test]
 fn docblock_type_does_not_make_an_unknown_value_known() {
-    check("DocumentedUnknownWorkflow", "The condition uses the type opaque", 18);
+    check_both_answers("App\\Unsupported\\DocumentedUnknownWorkflow", "$value > 1", 18);
 }
 
 #[test]
@@ -884,8 +879,7 @@ fn command_in_the_count_of_an_unknown_object() {
 
 #[test]
 fn condition_on_a_result_without_a_value() {
-    let reason = "The condition uses a value that the model does not know from the result of rate, for which the tool has no value";
-    check_with("UnvaluedConditionWorkflow", &ModelOptions::default(), reason, 27, "Give the option \"results\" for the operation.");
+    check_both_answers("App\\Unsupported\\UnvaluedConditionWorkflow", "$rate > 5", 27);
 }
 
 #[test]
@@ -899,40 +893,27 @@ fn result_without_a_value_for_one_of_two_calls() {
 
 #[test]
 fn isset_of_an_array_with_an_unknown_key() {
-    check("UnknownKeyTestWorkflow", "The value is not known", 18);
+    check_both_answers("App\\Unsupported\\UnknownKeyTestWorkflow", "isset($sizes[2])", 18);
 }
 
 #[test]
 fn count_of_an_array_with_an_unknown_key() {
-    check(
-        "UnknownKeyCountWorkflow",
-        "The condition uses a value that the model does not know from count(): a PHP function with a result that the model does not know",
-        18,
-    );
+    check_both_answers("App\\Unsupported\\UnknownKeyCountWorkflow", "\\count($sizes) === 1", 18);
 }
 
 #[test]
 fn read_of_an_array_after_a_write_with_an_unknown_key() {
-    check("UnknownKeyWriteWorkflow", "The condition uses the type opaque", 19);
+    check_both_answers("App\\Unsupported\\UnknownKeyWriteWorkflow", "$sizes[2] === 1", 19);
 }
 
 #[test]
 fn read_with_an_unknown_key() {
-    check(
-        "UnknownKeyReadWorkflow",
-        "The condition uses a value that the model does not know from strlen(): a PHP function with a result that the model does not know",
-        18,
-    );
+    check_both_answers("App\\Unsupported\\UnknownKeyReadWorkflow", "($sizes[\\strlen(\\bin2hex('a'))] ?? 0) === 1", 18);
 }
 
 #[test]
 fn unset_with_an_unknown_key() {
     check("UnknownKeyUnsetWorkflow", "Unsupported unset of an array element with a key that the model does not know", 17);
-}
-
-#[test]
-fn absent_key_as_a_typed_argument() {
-    check("AbsentKeyArgumentWorkflow", "Unsupported argument that can fail the type of the parameter $size", 18);
 }
 
 #[test]
@@ -950,4 +931,90 @@ fn write_into_an_element_of_a_mixed_value_in_a_condition() {
     let options = serde_json::from_str(r#"{"arguments": [3]}"#).unwrap();
 
     check_with("ScalarElementConditionWorkflow", &options, "Unsupported write into an element of a value that can be a scalar in a condition", 18, RUN);
+}
+
+fn check_registration(name: &str, reason: &str, line: u32) {
+    let options = serde_json::from_value(serde_json::json!({ "signals": { "go": [[]] } })).unwrap();
+
+    check_with(name, &options, reason, line, RUN);
+}
+
+#[test]
+fn reference_of_a_handler_that_a_helper_method_registers() {
+    let reason = "Unsupported by-reference capture in a handler that the workflow method does not create, because each call gets its own copy";
+    check_registration("SharedHandlerWorkflow", reason, 24);
+}
+
+#[test]
+fn handler_that_registers_itself() {
+    check_registration("RecursiveHandlerWorkflow", "Unsupported handler that registers itself", 23);
+}
+
+#[test]
+fn property_as_a_reference_argument() {
+    check(
+        "ReferencePropertyWorkflow",
+        "Unsupported parameter by reference that is not for a local variable in a call of a method of the same class through $this, self or static",
+        20,
+    );
+}
+
+#[test]
+fn reference_parameter_of_a_generator_that_runs_later() {
+    check("ReferenceGeneratorWorkflow", "Unsupported parameter by reference of a generator that runs later", 18);
+}
+
+#[test]
+fn closure_that_keeps_a_reference_parameter() {
+    check("ReferenceParameterCaptureWorkflow", "Unsupported parameter by reference that a closure captures by reference", 25);
+}
+
+#[test]
+fn foreach_by_reference_without_unset() {
+    check(
+        "ForeachReferenceKeptWorkflow",
+        "Unsupported foreach by reference that is not over a local array, or with a body that uses this array, or without unset() of the variable directly after the loop",
+        18,
+    );
+}
+
+#[test]
+fn foreach_by_reference_of_an_array_that_a_closure_changes() {
+    check("ForeachReferenceSharedWorkflow", "Unsupported foreach by reference of an array that a closure captures by reference", 21);
+}
+
+#[test]
+fn handler_of_another_object() {
+    check_registration("ForeignHandlerWorkflow", "Unsupported handler that is a method of another object", 23);
+}
+
+#[test]
+fn handler_with_an_unknown_name() {
+    check_registration("UnknownHandlerNameWorkflow", "Unsupported registration of a handler with a name that the model does not know", 18);
+}
+
+#[test]
+fn callback_with_an_unknown_name() {
+    check("UnknownCallbackWorkflow", "Unsupported callback of call_user_func() that the model does not know", 17);
+}
+
+#[test]
+fn unpacked_array_in_a_call_of_the_sdk() {
+    check("UnpackedTimerWorkflow", "Unsupported argument unpacking", 19);
+}
+
+#[test]
+fn object_with_a_destructor() {
+    check("DestructorWorkflow", "Unsupported new object of the class App\\Unsupported\\Released with a destructor", 16);
+}
+
+#[test]
+fn returned_generator_in_a_try_statement() {
+    check("GeneratorInTryWorkflow", "Unsupported return of a generator in a try statement", 18);
+}
+
+#[test]
+fn foreach_over_a_generator_that_reads_a_property() {
+    let action = "Write an array with a declared item type, for example the docblock @var list<string> in its place, because the tool reads that construct.";
+    check_with("GeneratorWithEffectWorkflow", &ModelOptions::default(), "Unsupported foreach over the type generator", 18, action);
 }

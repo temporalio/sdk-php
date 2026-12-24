@@ -194,10 +194,10 @@ fn rule_name_with_a_fairness_prefix() {
 }
 
 #[test]
-fn float_argument() {
+fn float_result() {
     refused(
-        r#"{"arguments":[1e100],"standard":true}"#,
-        r#"The option "arguments" contains the number 1e+100. The model has only integers from -2147483647 to 2147483647. Give the option "engine": "run"."#,
+        r#"{"results":{"a":[1e100]},"standard":true}"#,
+        r#"The option "results" contains the number 1e+100. The model has only integers from -2147483647 to 2147483647. Give the option "engine": "run"."#,
     );
 }
 

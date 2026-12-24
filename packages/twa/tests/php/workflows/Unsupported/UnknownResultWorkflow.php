@@ -14,6 +14,6 @@ final class UnknownResultWorkflow
     #[WorkflowMethod]
     public function run()
     {
-        return Workflow::getInfo()->searchAttributes['charge'];
+        return explode(',', Workflow::getStackTrace())[0];
     }
 }

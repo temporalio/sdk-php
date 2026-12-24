@@ -1,5 +1,7 @@
+use crate::engines::checked;
 use crate::support::{options, specification};
 use serde_json::{Value, json};
+use twa::Verdict;
 
 fn verify(class: &str, settings: Value) -> Value {
     let report = specification(class, &options(settings)).check();
@@ -101,4 +103,58 @@ fn numeric_text_key_stops_the_check() {
 #[test]
 fn changing_validator_stops_the_check() {
     assert_eq!(verify("App\\Semantics\\ChangingValidatorWorkflow", json!({ "updates": { "change": [[]] } })), "error");
+}
+
+fn progress(class: &str, settings: Value, kind: &str) {
+    let changes = "\\A events \\in Runtime!Batches(state) : DeliveryProgress(Runtime!Run(state, events)) /= DeliveryProgress(state)";
+    let losses = "\\A id \\in Runtime!Losable(state) : DeliveryProgress(Runtime!Lose(state, id, TRUE)) /= DeliveryProgress(state)";
+    let is_absent = match kind {
+        "due" => "Runtime!Due(state) = {}".to_string(),
+        "lost" => "Runtime!Losable(state) = {}".to_string(),
+        _ => format!("\\A events \\in Runtime!Batches(state) : ~Runtime!Holds(events, {{\"{kind}\"}})"),
+    };
+    let verdict = |formula: String| {
+        let mut settings = settings.clone();
+        settings["invariants"] = json!({ "Formula": formula });
+        verify(class, settings)
+    };
+
+    assert_eq!(verdict(changes.into()), "ok", "{kind}");
+    assert_eq!(verdict(losses.into()), "ok", "{kind}");
+    assert!(["invariant", "invariant-init"].contains(&verdict(is_absent).as_str().unwrap()), "{kind}");
+}
+
+#[test]
+fn delivery_of_each_kind_of_event_changes_the_progress() {
+    let transfer = json!({ "arguments": ["A", "B", "ref", 10], "lostAttempts": 1, "failures": { "deposit": ["down"] } });
+    let signals = json!({ "signals": { "addName": [["Ann"]], "exit": [[]] }, "cancellable": true, "maxMessages": 2, "batchSize": 2 });
+    let updates = json!({ "updates": { "add": [[1]] }, "results": { "price": [1] }, "maxMessages": 2, "batchSize": 2 });
+
+    progress("App\\MoneyTransferWorkflow", transfer.clone(), "start");
+    progress("App\\MoneyTransferWorkflow", transfer.clone(), "reply");
+    progress("App\\MoneyTransferWorkflow", transfer, "lost");
+    progress("App\\SignalWorkflow", signals.clone(), "signal");
+    progress("App\\SignalWorkflow", signals, "cancel");
+    progress("App\\UpdateWorkflow", updates, "update");
+    progress("App\\Nexus\\TryCancelWorkflow", json!({ "results": { "greet": ["Hi"] } }), "due");
+}
+
+#[test]
+fn standard_finish_holds_for_a_result_with_two_kinds_of_values() {
+    let settings = json!({ "standard": true, "arguments": ["Ann"], "results": { "Child": ["Kid"] }, "failures": { "Child": ["down"] } });
+    let outcomes = checked("App\\UntypedParentWorkflow", &settings, "model").unwrap();
+    let finishes = outcomes.iter().find(|outcome| outcome.check == "StandardFinishes").unwrap();
+
+    assert_eq!(finishes.message, None);
+    assert_eq!(finishes.verdict, Verdict::Holds);
+}
+
+#[test]
+fn step_rule_is_violated_by_a_property_with_another_kind_of_value() {
+    let step = json!({ "step": { "from": { "started": "pay" }, "to": { "completed": "pay" } } });
+    let settings = json!({ "rules": { "Pays": step }, "failures": { "pay": ["down"] } });
+    let outcomes = checked("App\\Semantics\\RetypedPropertyWorkflow", &settings, "model").unwrap();
+
+    assert_eq!(outcomes[0].message.as_deref(), Some("The rule Pays is violated."));
+    assert_eq!(outcomes[0].verdict, Verdict::Violated);
 }

@@ -13,6 +13,15 @@ pub enum Arguments {
     Named(IndexMap<String, Vec<Value>>),
 }
 
+impl ModelOptions {
+    pub fn values(&self) -> impl Iterator<Item = &Value> {
+        let arguments = self.arguments.tuples().into_iter().flat_map(|(_, arguments)| arguments);
+        let messages = self.signals.values().chain(self.updates.values()).flatten().flatten();
+
+        arguments.chain(self.results.values().flatten()).chain(messages)
+    }
+}
+
 impl Arguments {
     pub fn tuples(&self) -> Vec<(Option<&str>, &[Value])> {
         match self {
@@ -205,6 +214,8 @@ pub struct ModelOptions {
     pub(crate) small_world: bool,
     #[serde(skip)]
     pub(crate) minimum_versions: Option<String>,
+    #[serde(skip)]
+    pub(crate) only_checks: Option<Vec<String>>,
     pub matcher_keys: bool,
 }
 
@@ -439,6 +450,7 @@ impl Default for ModelOptions {
             cache: None,
             small_world: false,
             minimum_versions: None,
+            only_checks: None,
             matcher_keys: false,
         }
     }

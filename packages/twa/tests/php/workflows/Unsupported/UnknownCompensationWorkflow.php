@@ -15,7 +15,7 @@ final class UnknownCompensationWorkflow
     public function run()
     {
         $saga = new Workflow\Saga();
-        $saga->addCompensation(fn() => Workflow::getInfo()->searchAttributes['refund']);
+        $saga->addCompensation(fn() => explode(',', Workflow::getStackTrace())[0]);
 
         yield $saga->compensate();
     }

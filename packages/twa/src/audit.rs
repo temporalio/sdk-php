@@ -1,9 +1,10 @@
 use crate::cache;
+use crate::children::spent;
 use crate::error::{Error, Result, caught};
-use crate::model::{Classed, STARTS, STOPPED, checker_threads, declared_messages};
+use crate::model::{Classed, STARTS, STOPPED, cores, declared_messages, units};
 use crate::options::{Alternatives, Standard};
-use crate::report::{escaped, not_holding};
-use crate::rules::{BOUND_ADVICE, Expression, Kind, Rule};
+use crate::report::{escaped, not_holding, possible_count};
+use crate::rules::{BOUND_ADVICE, Expression, Kind, MESSAGES_ADVICE, OPERATIONS_BOUND, Rule};
 use crate::{Cases, Model, ModelOptions, Outcome, Project, Verdict};
 use serde_json::{Value, json};
 use std::cmp::Reverse;
@@ -14,14 +15,21 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod cancelled;
+mod endless;
+
+use cancelled::SecondWorld;
+use endless::ends_only_after_a_cancellation;
+
 const TIMES: &str = "audit-milliseconds.json";
 const FIRST_BOUND: usize = 8;
+const AUDIT_BATCH_SIZE: usize = 2;
 const LAST_BOUND: usize = 512;
 const RUN_LIMITS_PER_CLASS: u32 = 3;
 const LAST_MESSAGES: usize = 8;
 const MESSAGES: &str = "Messages";
-const CAN_FINISH: &str = "StandardCanFinish";
-const FINISHES: &str = "StandardFinishes";
+pub(crate) const CAN_FINISH: &str = "StandardCanFinish";
+pub(crate) const FINISHES: &str = "StandardFinishes";
 const RUNNING: &str = "running";
 const FAILURE: &str = "failure";
 const NO_WORKFLOW: &str = "The project has no concrete workflow class. Put a class with the attribute #[WorkflowInterface] into a PSR-4 directory of composer.json, or add its file to classmap or files.";
@@ -30,10 +38,13 @@ const COMBINATIONS: &str = "each combination of the parameters of a message";
 const DROPPED: &str = "each array with an element, enum case and int value that the tool dropped at the limit";
 const MINIMUM_VERSIONS: &str = "MinimumVersions";
 const OTHER_INTS: &str = "other int values";
-const OTHER_FLOATS: &str = "other float values";
 const OTHER_STRINGS: &str = "other strings";
 const LONGER_ARRAYS: &str = "other elements of an array input";
 const CANCELLATION: &str = "a cancellation request";
+const OTHER_CANCELLATIONS: &str =
+    "a cancellation request for the checks other than StandardFinishesAfterCancel, StandardCleanupRunsAfterCancel and StandardStarts_<name>";
+const CANCELLATION_AND_FAILURE: &str = "a failure of an operation in a run with a cancellation request";
+const AFTER_CANCEL: &str = "AfterCancel";
 const OTHER_VERSIONS: &str = "the minimum version of each getVersion() call for the checks other than StandardStarts_<name>";
 const FAILS: &str = "fails";
 const NOTHING: &str = "nothing";
@@ -66,13 +77,13 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
     }
     let mut order: Vec<usize> = (0..jobs.len()).collect();
     order.sort_by_key(|&index| (Reverse(times.get(&jobs[index].0).copied().unwrap_or(u64::MAX)), Reverse(jobs[index].3)));
-    let workers = checker_threads(memory, jobs.len());
+    let units = units(memory, jobs.len());
     let options = ModelOptions {
         standard: Standard::Switch(true),
         seconds: Some(seconds),
         memory: Some(memory),
         alternatives: Some(Alternatives::Types),
-        parallel_checks: u32::try_from(workers).unwrap_or(u32::MAX),
+        parallel_checks: u32::try_from(units).unwrap_or(u32::MAX),
         cache: Some(cache.clone()),
         ..ModelOptions::default()
     };
@@ -81,11 +92,12 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
     let mut refused = 0;
     let mut violated = 0;
     let mut undetermined = 0;
+    let mut possible = 0;
     let mut measured = serde_json::Map::new();
     let mut shown = vec![vec![]; jobs.len()];
     thread::scope(|scope| {
         let mut threads = Vec::new();
-        for _ in 0..workers {
+        for _ in 0..units.min(cores()) {
             threads.push(scope.spawn(|| {
                 let mut done = Vec::new();
                 while let Some(&index) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
@@ -114,7 +126,9 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
                     report["uncovered"] = json!(uncovered);
                     violated += outcomes.iter().filter(|outcome| outcome.verdict == Verdict::Violated).count();
                     undetermined += outcomes.iter().filter(|outcome| outcome.verdict == Verdict::Undetermined).count();
+                    possible += outcomes.iter().filter(|outcome| outcome.verdict == Verdict::Possible).count();
                     report["maxOperations"] = json!(bound);
+                    report["batchSize"] = json!(world.batch_size);
                     if let Some(outcome) = outcomes.first().filter(|outcome| !outcome.assumptions.is_empty()) {
                         report["assumptions"] = json!(outcome.assumptions);
                     }
@@ -129,7 +143,7 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
         }
     });
     let _ = cache::put(&cache, TIMES, &[Value::Object(measured).to_string().as_bytes()]);
-    let summary = json!({
+    let mut summary = json!({
         "classes": classes.len(),
         "checked": classes.len() - refused,
         "refused": refused,
@@ -138,6 +152,9 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
         "undetermined": undetermined,
         "seconds": rounded(started.elapsed())
     });
+    if possible > 0 {
+        summary["possible"] = json!(possible);
+    }
     let mut lines = vec![];
     for (report, shown) in classes.iter().zip(shown) {
         lines.push(format!("{}   {}   engine: model", text(&report["class"]), text(&report["file"])));
@@ -156,13 +173,15 @@ pub fn audit(directory: &Path, output: &Path, seconds: u64, memory: u32) -> Resu
             ));
         }
         lines.extend(shown);
+        lines.extend(report["assumptions"].as_array().into_iter().flatten().map(|assumption| format!("  assumption: {}", text(assumption))));
     }
     let shown: Vec<String> = lines.iter().map(|line| escaped(line)).collect();
     let text = format!(
-        "{}\n\n{} classes: {} checked, {refused} refused, {findings} findings, {violated} violated, {undetermined} undetermined",
+        "{}\n\n{} classes: {} checked, {refused} refused, {findings} findings, {violated} violated, {undetermined} undetermined{}",
         shown.join("\n"),
         classes.len(),
-        classes.len() - refused
+        classes.len() - refused,
+        possible_count(possible)
     );
 
     Ok((json!({"classes": classes, "summary": summary}), text))
@@ -206,8 +225,15 @@ fn world_line(world: &Value) -> String {
 type Checked = (usize, Vec<Outcome>, bool, ModelOptions, Value, Vec<String>);
 
 fn checked(project: &Project, class: &str, path: &Path, options: &ModelOptions, seconds: u64) -> Result<Checked> {
-    let (world, model, combined, mut uncovered, left_out) = audit_world(project, class, options)?;
+    let wide = ModelOptions { batch_size: AUDIT_BATCH_SIZE, ..options.clone() };
+    let (mut world, mut model, combined, mut uncovered, left_out) = audit_world(project, class, &wide)?;
     let (mut bound, mut outcomes) = deepen(project, class, path, &world, seconds)?;
+    let mut violated = vec![];
+    if outcomes.iter().any(limited) {
+        violated = violations(outcomes, &model);
+        (world, model, ..) = audit_world(project, class, options)?;
+        (bound, outcomes) = deepen(project, class, path, &world, seconds)?;
+    }
     let mut held = inputs(&model, &world);
     let mut not_held = other_values(&model, &world);
     let mut checked_world = world;
@@ -219,6 +245,11 @@ fn checked(project: &Project, class: &str, path: &Path, options: &ModelOptions, 
             held = inputs(&small_model, &small);
             not_held = other_values(&small_model, &small);
             checked_world = small;
+        }
+    }
+    for found in violated {
+        if let Some(outcome) = outcomes.iter_mut().find(|outcome| outcome.check == found.check) {
+            *outcome = found;
         }
     }
     if model.versioned {
@@ -239,7 +270,8 @@ fn checked(project: &Project, class: &str, path: &Path, options: &ModelOptions, 
     }
     let handlers = !checked_world.signals.is_empty() || !checked_world.updates.is_empty();
     if (handlers || !left_out.is_empty())
-        && let Some(outcome) = outcomes.iter_mut().find(|outcome| outcome.check == CAN_FINISH && outcome.verdict == Verdict::Violated)
+        && let Some(outcome) =
+            outcomes.iter_mut().find(|outcome| outcome.check == CAN_FINISH && (outcome.verdict == Verdict::Violated || needs_messages(outcome)))
     {
         let (messages, finish) = more_messages(project, class, &path.join(MESSAGES), &checked_world, seconds)?;
         if let Some(finish) = finish {
@@ -265,7 +297,8 @@ fn checked(project: &Project, class: &str, path: &Path, options: &ModelOptions, 
             outcome.message = Some(format!("No run starts {name} in the world of the audit. The world does not hold {inputs}."));
         }
     }
-    if model.cancels {
+    let gets_cancellation = model.handles_cancellation && !outcomes.iter().any(limited);
+    if model.cancels && !gets_cancellation {
         for outcome in &mut outcomes {
             let starts = outcome.verdict == Verdict::Violated && outcome.check.starts_with(STARTS);
             if outcome.verdict == Verdict::Undetermined || starts {
@@ -274,7 +307,17 @@ fn checked(project: &Project, class: &str, path: &Path, options: &ModelOptions, 
         }
     }
 
-    if model.cancels {
+    if gets_cancellation {
+        let is_cut = outcomes.iter().any(needs_operations);
+        let second = SecondWorld { project, class, path: path.join(AFTER_CANCEL), world: &checked_world, is_cut, seconds };
+        second.add_starts(&mut outcomes)?;
+        outcomes.extend(second.after_cancel()?);
+        ends_only_after_a_cancellation(project, class, path, &checked_world, &mut outcomes, seconds)?;
+        not_held.push(OTHER_CANCELLATIONS.into());
+        if !checked_world.failures.is_empty() {
+            not_held.push(CANCELLATION_AND_FAILURE.into());
+        }
+    } else if model.cancels {
         not_held.push(CANCELLATION.into());
     }
     if model.versioned {
@@ -289,13 +332,24 @@ fn checked(project: &Project, class: &str, path: &Path, options: &ModelOptions, 
     Ok((bound, outcomes, combined, checked_world, held, uncovered))
 }
 
+fn violations(outcomes: Vec<Outcome>, model: &Model) -> Vec<Outcome> {
+    let mut violated: Vec<Outcome> = outcomes.into_iter().filter(|outcome| outcome.verdict == Verdict::Violated).collect();
+    for event in violated.iter_mut().filter_map(|outcome| outcome.trace.first_mut()).filter_map(|step| step.events.get_mut(0)) {
+        if let Some((_, values)) = model.arguments.tuples().into_iter().find(|(name, _)| *name == event["arguments"].as_str()) {
+            event["arguments"] = json!(values);
+        }
+    }
+
+    violated
+}
+
 fn more_messages(project: &Project, class: &str, path: &Path, world: &ModelOptions, seconds: u64) -> Result<(usize, Option<Outcome>)> {
-    let started = Instant::now();
+    let started = spent();
     let budget = Duration::from_secs(seconds) * RUN_LIMITS_PER_CLASS;
     let mut messages = world.max_messages;
     let finish = Rule { given: None, kind: Kind::Reachable(Expression::Finished) };
     let only_finish = ModelOptions { standard: Standard::Switch(false), rules: [(CAN_FINISH.to_string(), finish)].into(), ..world.clone() };
-    while (!world.signals.is_empty() || !world.updates.is_empty()) && messages < LAST_MESSAGES && started.elapsed() < budget {
+    while (!world.signals.is_empty() || !world.updates.is_empty()) && messages < LAST_MESSAGES && spent() - started < budget {
         let more = (messages * 2).min(LAST_MESSAGES);
         let (_, outcomes) = deepen(project, class, path, &ModelOptions { max_messages: more, ..only_finish.clone() }, seconds)?;
         match outcomes.into_iter().next() {
@@ -324,13 +378,12 @@ fn other_values(model: &Model, world: &ModelOptions) -> Vec<String> {
     for value in values {
         value_kinds(value, &mut texts);
     }
-    [OTHER_INTS, OTHER_FLOATS, OTHER_STRINGS, LONGER_ARRAYS].into_iter().filter(|text| texts.contains(text)).map(String::from).collect()
+    [OTHER_INTS, OTHER_STRINGS, LONGER_ARRAYS].into_iter().filter(|text| texts.contains(text)).map(String::from).collect()
 }
 
 fn value_kinds(value: &Value, texts: &mut Vec<&'static str>) {
     let text = match value {
         Value::Number(number) if number.is_i64() || number.is_u64() => OTHER_INTS,
-        Value::Number(_) => OTHER_FLOATS,
         Value::String(_) => OTHER_STRINGS,
         Value::Array(items) => {
             for item in items {
@@ -345,7 +398,7 @@ fn value_kinds(value: &Value, texts: &mut Vec<&'static str>) {
             }
             return;
         }
-        Value::Null | Value::Bool(_) => return,
+        Value::Null | Value::Bool(_) | Value::Number(_) => return,
     };
     if !texts.contains(&text) {
         texts.push(text);
@@ -359,7 +412,7 @@ fn audit_world(project: &Project, class: &str, options: &ModelOptions) -> Result
     let model = Model::convert(project, class, &messages)?;
     let world = ModelOptions { failures: model.results.keys().chain(&model.unknown).map(|name| (name.clone(), vec![FAILURE.into()])).collect(), ..messages };
     let mut uncovered: Vec<String> = combined.then(|| COMBINATIONS.to_string()).into_iter().chain(left_out.iter().cloned()).collect();
-    uncovered.extend(model.fixed_inputs.iter().cloned());
+    uncovered.extend(model.fixed_inputs.iter().chain(&model.bounded_loops).cloned());
     for enumeration in model.capped.iter().chain(&capped) {
         let input = format!("each case of {enumeration} between its first and its last case");
         if !uncovered.contains(&input) {
@@ -374,6 +427,14 @@ fn limited(outcome: &Outcome) -> bool {
     outcome.verdict == Verdict::Undetermined && outcome.message.as_ref().is_some_and(|message| message.starts_with(STOPPED))
 }
 
+fn needs_messages(outcome: &Outcome) -> bool {
+    outcome.message.as_ref().is_some_and(|message| message.ends_with(MESSAGES_ADVICE))
+}
+
+fn needs_operations(outcome: &Outcome) -> bool {
+    outcome.verdict == Verdict::Undetermined && outcome.message.as_ref().is_some_and(|message| message.contains(OPERATIONS_BOUND))
+}
+
 fn listed(items: &[String]) -> String {
     match items {
         [.., last] if items.len() > 1 => format!("{} and {last}", items[..items.len() - 1].join(", ")),
@@ -382,7 +443,7 @@ fn listed(items: &[String]) -> String {
 }
 
 fn deepen(project: &Project, class: &str, path: &Path, options: &ModelOptions, seconds: u64) -> Result<(usize, Vec<Outcome>)> {
-    let started = Instant::now();
+    let started = spent();
     let budget = Duration::from_secs(seconds) * RUN_LIMITS_PER_CLASS;
     let mut bound = FIRST_BOUND;
     let mut complete = None;
@@ -392,11 +453,11 @@ fn deepen(project: &Project, class: &str, path: &Path, options: &ModelOptions, s
         if outcomes.iter().any(limited) {
             return Ok(complete.unwrap_or((bound, outcomes)));
         }
-        let cut = outcomes.iter().any(|outcome| outcome.verdict == Verdict::Undetermined);
+        let cut = outcomes.iter().any(needs_operations);
         if bound >= LAST_BOUND {
             return Ok((bound, outcomes.into_iter().map(at_the_last_bound).collect()));
         }
-        if !cut || started.elapsed() >= budget {
+        if !cut || spent() - started >= budget {
             return Ok((bound, outcomes));
         }
         complete = Some((bound, outcomes));

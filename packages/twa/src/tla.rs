@@ -24,6 +24,15 @@ pub fn identifier(name: &str) -> String {
 
 pub const LARGEST_INTEGER: i64 = 2_147_483_647;
 
+pub fn without_floats(value: &Value) -> Value {
+    match value {
+        Value::Number(number) if number.is_f64() => Value::Null,
+        Value::Array(items) => items.iter().map(without_floats).collect(),
+        Value::Object(fields) => Value::Object(fields.iter().map(|(name, item)| (name.clone(), without_floats(item))).collect()),
+        other => other.clone(),
+    }
+}
+
 pub fn outside_the_model(value: &Value) -> Option<Number> {
     match value {
         Value::Number(number) if !number.as_i64().is_some_and(|integer| (-LARGEST_INTEGER..=LARGEST_INTEGER).contains(&integer)) => Some(number.clone()),
@@ -51,6 +60,7 @@ pub fn literal(value: &Value) -> String {
         Value::Null => "Null".into(),
         Value::Bool(value) => boolean(*value).into(),
         Value::Number(number) if number.as_i64().is_some_and(i64::is_negative) => format!("({number})"),
+        Value::Number(number) if number.is_f64() => "Opaque".into(),
         Value::Number(number) => number.to_string(),
         Value::String(value) => string(value),
         Value::Array(items) => sequence(items.iter().enumerate().map(|(key, item)| entry(&key.to_string(), &literal(item)))),

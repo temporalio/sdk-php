@@ -63,11 +63,16 @@ The lists must have the same length.
   - `The model does not allow the workflow task <n> with: <events>.`
 - The exit code is 0 if the history conforms, 1 for a mismatch, 2 for an error and 3 when the time limit or the memory
   limit stops the check. For code 3 the output gives the verdict `undetermined` and a message that names the limit.
+  The code is also 3 when the history needs more rounds than the [bound of a loop on unknown data](model.md#unknown-conditions).
   Without the option `seconds`, the time limit is 60 seconds.
 - If the tool finds a mismatch while reading the history, it stops before it saves the model.
 - The output directory gets the model, `Replay<workflow>.tla`, `trace.jsonl` and `conform.cfg`.
   Run `everystate conform -trace trace.jsonl -config conform.cfg Replay<workflow>.tla` in this directory to repeat the input check.
   Run `twa conform` to check the commands too.
+
+When a condition reads data that the model does not know, the tool tries both answers. The history conforms when one
+sequence of answers gives its commands. A mismatch shows the sequence that matches the most workflow tasks. The result of an
+operation whose value the model does not know can be any value, also a `float`.
 
 If the options omit `arguments`, the model uses the input of `WorkflowExecutionStarted`.
 If the options specify `arguments`, the input must match one of the listed tuples.
@@ -92,7 +97,10 @@ The tool changes the history events into the events of the model:
 | `ActivityTaskCanceled` | a reply with an `ActivityFailure` whose cause is a `CanceledFailure` |
 | `TimerFired` | a reply with `[]` |
 | `ChildWorkflowExecutionStarted`, `ExternalWorkflowExecutionSignaled` | a reply with `null` |
+| `StartChildWorkflowExecutionFailed` | two replies with the failure `child workflow execution already started`, for the result and for the start |
+| `SignalExternalWorkflowExecutionFailed` | a reply with the failure `unknown external workflow execution` |
 | `ActivityTaskStarted` with the `attempt` N | N - 1 lost attempts before the workflow task |
+| `ActivityTaskTimedOut` with the retry state `MAXIMUM_ATTEMPTS_REACHED` | one more lost attempt before the workflow task |
 | `WorkflowExecutionCompleted`, `WorkflowExecutionContinuedAsNew` | the command that ends the run, without its result or arguments |
 | `WorkflowExecutionFailed`, `WorkflowExecutionCanceled`, `WorkflowExecutionTimedOut`, `WorkflowExecutionTerminated` | no check of the end kind |
 
@@ -117,8 +125,7 @@ Limits:
 - If the history has no result for a side effect, the model uses the callback value. A missing marker fails the command check.
 - The history reader does not read the result of a local activity from its `LocalActivity` marker.
 - The tool stops with the error `The history event <id> <type> is not supported.` for other events such as a Nexus operation, `WorkflowTaskFailed`,
-  `WorkflowTaskTimedOut`, a child workflow that does not start, is cancelled, is terminated or times out, and a signal to
-  another workflow that fails.
+  `WorkflowTaskTimedOut`, and a child workflow that is cancelled, is terminated or times out.
 - The tool checks child signal namespaces for a constant namespace set directly on the child stub options.
   It cannot distinguish different namespaces for the same child type or resolve dynamic options.
 - The tool checks the start event reference of a fired timer. It does not verify the timer ID on that event.

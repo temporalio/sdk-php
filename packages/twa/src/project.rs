@@ -1,6 +1,11 @@
-use crate::ast::{Argument, At, Attribute, Class, ClassKind, Constant, Expr, Function, Hint, Kind as StatementKind, Node, Operator, Property, Statement};
-use crate::error::{Error, MAX_NESTING, Nesting, Result, nested_json, read_file};
+use crate::ast::{
+    Argument, At, Attribute, Class, ClassKind, Constant, Expr, Function, Hint, Kind as StatementKind, Node, Operator, Property, Statement, Visibility,
+};
+use crate::compiler::CONSTRUCTOR;
+use crate::error::{Error, INSTALL, MAX_NESTING, Nesting, Result, nested_json, read_file};
 use crate::parser;
+use crate::prelude::{self, PRELUDE};
+use crate::types::argument;
 use indexmap::IndexMap;
 use serde_json::Value;
 use std::cell::RefCell;
@@ -11,6 +16,7 @@ use std::sync::{Arc, OnceLock};
 
 pub const NOT_CONSTANT: &str = "The expression is not constant";
 const THROWABLE: &str = "Throwable";
+const WORKFLOW_METHOD: &str = "Temporal\\Workflow\\WorkflowMethod";
 const WORKFLOW_INTERFACE: &str = "Temporal\\Workflow\\WorkflowInterface";
 
 const BUILT_IN: &[(&str, &str)] = &[
@@ -196,7 +202,7 @@ impl Project {
                     if is_marked || class.parents.iter().any(|parent| names.iter().any(|name| name == short_name(parent))) {
                         names.push(short_name(&class.name).to_string());
                     }
-                    if class.kind == ClassKind::Class && !class.is_abstract {
+                    if class.kind == ClassKind::Class && !class.is_abstract && !class.name.contains(parser::ANONYMOUS) {
                         candidates.push((class.name.clone(), relative.clone()));
                     }
                     declared.entry(class.name.to_ascii_lowercase()).or_default().insert(relative.clone());
@@ -250,7 +256,11 @@ impl Project {
         if let Some(class) = self.classes.borrow().get(&key) {
             return readable(class.clone());
         }
-        if let Some((classes, functions)) = locate(&self.index.roots, name).map(|(_, path)| parser::parse(&path, &self.directory)).transpose()? {
+        let source = match name {
+            PRELUDE => Some(parser::parse_text(prelude::SOURCE.into(), Path::new(prelude::PRELUDE_FILE), &self.directory)?),
+            _ => locate(&self.index.roots, name).map(|(_, path)| parser::parse(&path, &self.directory)).transpose()?,
+        };
+        if let Some((classes, functions)) = source {
             self.functions.borrow_mut().extend(functions);
             for class in classes {
                 self.classes.borrow_mut().insert(class.name.to_ascii_lowercase(), Some(Rc::new(class)));
@@ -268,6 +278,9 @@ impl Project {
     pub fn is_own(&self, name: &str) -> bool {
         if is_built_in(name) {
             return false;
+        }
+        if name == PRELUDE {
+            return true;
         }
         match locate(&self.index.roots, name) {
             Some((root, _)) => self.index.own.contains(root),
@@ -294,7 +307,10 @@ impl Project {
             return;
         };
         let files = &self.listing().files;
-        for class in classes.into_iter().filter(|class| files.get(&class.name.to_ascii_lowercase()).is_some_and(|first| first == path)) {
+        for class in classes
+            .into_iter()
+            .filter(|class| class.name.contains(parser::ANONYMOUS) || files.get(&class.name.to_ascii_lowercase()).is_some_and(|first| first == path))
+        {
             self.classes.borrow_mut().entry(class.name.to_ascii_lowercase()).or_insert_with(|| Some(Rc::new(class)));
         }
     }
@@ -334,7 +350,11 @@ impl Project {
 
     fn read_static_writes(&self) -> Result<Vec<StaticWrite>> {
         let vendor = self.directory.join("vendor");
-        let paths = walk(&self.directory).map_err(|error| Error::Project(format!("Unable to read {}: {error}.", self.directory.display())))?;
+        let mut paths = BTreeSet::new();
+        for root in std::iter::once(&self.directory).chain(self.index.own.iter().map(|(_, root)| root).filter(|root| root.exists())) {
+            paths.extend(walk(root).map_err(|error| Error::Project(format!("Unable to read {}: {error}.", root.display())))?);
+        }
+        paths.extend(self.index.listed.iter().filter(|(_, is_own)| *is_own).map(|(path, _)| path.clone()));
         let mut writes = vec![];
         for path in paths.into_iter().filter(|path| !path.starts_with(&vendor) && path.extension().is_some_and(|extension| extension == "php")) {
             let text = String::from_utf8_lossy(&read_file(&path)?).into_owned();
@@ -345,7 +365,7 @@ impl Project {
             let is_own =
                 self.index.own.iter().any(|(_, root)| path.starts_with(root)) || self.index.listed.iter().any(|(listed, is_own)| *is_own && *listed == path);
             for (number, line) in text.lines().enumerate() {
-                let at = At { file: relative.clone(), line: number as u32 + 1 };
+                let at = At { file: relative.clone(), line: number as u32 + 1, span: 0..0 };
                 for (position, _) in line.match_indices("::$") {
                     let name: String = line[position + 3..].chars().take_while(|character| character.is_alphanumeric() || *character == '_').collect();
                     let before = line[..position].trim_end_matches(|character: char| character.is_alphanumeric() || "_\\".contains(character)).trim_end();
@@ -461,9 +481,6 @@ impl Project {
     pub fn lineage(&self, name: &str) -> Result<Vec<Rc<Class>>> {
         let mut result = vec![];
         if let Some(class) = self.find(name)? {
-            if let Some(at) = class.adaptation.as_ref().filter(|_| self.is_own(name)) {
-                return Err(Error::at(at, "Unsupported trait adaptation"));
-            }
             result.push(class.clone());
             self.visit(
                 name,
@@ -575,7 +592,9 @@ impl Project {
             let sources = alias.source.iter().chain(alias.source.is_none().then_some(&class.parents).into_iter().flatten());
             for source in sources {
                 if let Some(method) = self.method(source, &alias.method)? {
-                    methods.push(Rc::new(Function { name: alias.name.clone(), ..(*method).clone() }));
+                    let Visibility { is_public, is_private } =
+                        alias.visibility.unwrap_or(Visibility { is_public: method.is_public, is_private: method.is_private });
+                    methods.push(Rc::new(Function { name: alias.name.clone(), is_public, is_private, ..(*method).clone() }));
                     break;
                 }
             }
@@ -614,6 +633,9 @@ impl Project {
         self.lineage(class)?;
         let mut table = IndexMap::new();
         self.collect_properties(class, class, &mut table)?;
+        for property in self.created_properties(class)? {
+            table.entry(property.name.clone()).or_insert(property);
+        }
         let table = Rc::new(table);
         self.property_tables.borrow_mut().insert(class.into(), table.clone());
 
@@ -647,6 +669,34 @@ impl Project {
                 Ok(())
             },
         )
+    }
+
+    fn created_properties(&self, class: &str) -> Result<Vec<Property>> {
+        let is_magic = self.method(class, "__set")?.is_some() || self.method(class, "__get")?.is_some();
+        let is_open = self.find(class)?.is_some_and(|found| found.kind == ClassKind::Class && !found.is_readonly) && !is_magic && self.is_own(class);
+        let Some(constructor) = self.method(class, CONSTRUCTOR)?.filter(|_| is_open) else { return Ok(vec![]) };
+        let created = |statement: &Statement| match &statement.kind {
+            StatementKind::Expression(Expr { node: Node::Assign(target, _), .. }) => match &target.node {
+                Node::Property { owner, name, .. } if matches!(&owner.node, Node::Variable(owner) if owner == "this") => Some(Property {
+                    at: statement.at.clone(),
+                    name: name.clone(),
+                    scope: class.into(),
+                    attributes: vec![],
+                    hint: None,
+                    doc: None,
+                    default: None,
+                    is_public: true,
+                    is_private: false,
+                    is_static: false,
+                    is_readonly: false,
+                    is_hooked: false,
+                }),
+                _ => None,
+            },
+            _ => None,
+        };
+
+        Ok(constructor.body.iter().take_while(|statement| !matches!(statement.kind, StatementKind::Return(_))).filter_map(created).collect())
     }
 
     fn is_trait(&self, class: &str) -> Result<bool> {
@@ -705,6 +755,14 @@ impl Project {
                 match (operator, left.as_i64(), right.as_i64()) {
                     (Operator::Add, Some(left), Some(right)) => Some(left.checked_add(right).map_or((left as f64 + right as f64).into(), Value::from)),
                     (Operator::Subtract, Some(left), Some(right)) => Some(left.checked_sub(right).map_or((left as f64 - right as f64).into(), Value::from)),
+                    (Operator::Divide, Some(left), Some(right)) if left.checked_rem(right) == Some(0) => left.checked_div(right).map(Value::from),
+                    (Operator::Modulo, Some(left), Some(right)) => left.checked_rem(right).map(Value::from),
+                    (Operator::Power, Some(left), Some(right)) => u32::try_from(right).ok().and_then(|right| left.checked_pow(right)).map(Value::from),
+                    (Operator::BitAnd, Some(left), Some(right)) => Some((left & right).into()),
+                    (Operator::BitOr, Some(left), Some(right)) => Some((left | right).into()),
+                    (Operator::BitXor, Some(left), Some(right)) => Some((left ^ right).into()),
+                    (Operator::ShiftLeft, Some(left), Some(right)) => u32::try_from(right).ok().map(|right| left.checked_shl(right).unwrap_or(0).into()),
+                    (Operator::ShiftRight, Some(left), Some(right)) => u32::try_from(right).ok().map(|right| (left >> right.min(63)).into()),
                     (Operator::Multiply, Some(left), Some(right)) => Some(left.checked_mul(right).map_or((left as f64 * right as f64).into(), Value::from)),
                     _ => None,
                 }
@@ -781,6 +839,23 @@ impl Project {
         }
     }
 
+    pub fn has_no_activity(&self, at: &At, class: &str, method: &str) -> Result<bool> {
+        let lineage = self.lineage(class)?;
+        if lineage.is_empty() {
+            let reason = format!("Unsupported activity stub of the class {class}, which has no source in the project");
+            return Err(Error::refused(at, reason, &INSTALL));
+        }
+        for parent in lineage.iter().flat_map(|class| &class.parents) {
+            if self.find(parent)?.is_none() {
+                return Ok(false);
+            }
+        }
+        let attributes = ["Temporal\\Activity\\LocalActivityInterface", "Temporal\\Activity\\ActivityInterface"];
+        let is_activity = attributes.iter().any(|name| attribute(lineage.iter().map(|class| &class.attributes), name).is_some());
+
+        Ok(!is_activity || self.method(class, method)?.is_none())
+    }
+
     pub fn activity(&self, at: &At, class: &str, method: &str) -> Result<(String, Rc<Function>, bool)> {
         let lineage = self.lineage(class)?;
         let local = attribute(lineage.iter().map(|class| &class.attributes), "Temporal\\Activity\\LocalActivityInterface");
@@ -831,6 +906,10 @@ impl Project {
         Ok(class.starts_with("Temporal\\") && !self.exists(WORKFLOW_INTERFACE)?)
     }
 
+    pub fn has_no_source(&self, class: &str) -> Result<bool> {
+        Ok(!is_built_in(class) && !is_php_class(class) && self.find(class)?.is_none() && !self.lacks_the_sdk_for(class)?)
+    }
+
     pub fn concrete(&self, class: &str) -> Result<()> {
         self.declared_once(class)?;
         let Some(found) = self.find(class)? else {
@@ -859,13 +938,24 @@ impl Project {
 
     pub fn workflow(&self, class: &str) -> Result<Workflow> {
         let lineage = self.lineage(class)?;
+        if lineage.is_empty() {
+            return Err(Error::Project(format!("The class {class} has no source in the project. {}", INSTALL.text())));
+        }
         let missing = |reason: &str| Error::Project(format!("The class {class} has no {reason}."));
         let interface = lineage
             .iter()
             .find(|class| attribute([&class.attributes], "Temporal\\Workflow\\WorkflowInterface").is_some())
             .ok_or_else(|| missing("workflow interface. Give a class with the attribute #[Temporal\\Workflow\\WorkflowInterface]"))?;
-        let mut workflow =
-            Workflow { name: String::new(), handler: String::new(), result: None, signals: vec![], updates: vec![], validators: vec![], queries: vec![] };
+        let mut workflow = Workflow {
+            name: String::new(),
+            handler: String::new(),
+            result: None,
+            signals: vec![],
+            updates: vec![],
+            validators: vec![],
+            queries: vec![],
+            abandoned: vec![],
+        };
         let methods = || lineage.iter().flat_map(|class| &class.methods);
         let declaration = |name: &str| methods().find(|method| method.name.eq_ignore_ascii_case(name));
         let mut handlers: Vec<String> = vec![];
@@ -893,9 +983,11 @@ impl Project {
             }
             if let Some(name) = named("Temporal\\Workflow\\SignalMethod", "name")? {
                 workflow.signals.push(message(name));
+                workflow.abandoned.extend(abandons(method, "SignalMethod").then(|| ("signal", workflow.signals[workflow.signals.len() - 1].0.clone())));
             }
             if let Some(name) = named("Temporal\\Workflow\\UpdateMethod", "name")? {
                 workflow.updates.push(message(name));
+                workflow.abandoned.extend(abandons(method, "UpdateMethod").then(|| ("update", workflow.updates[workflow.updates.len() - 1].0.clone())));
             }
             if let Some(name) = named("Temporal\\Workflow\\UpdateValidatorMethod", "forUpdate")? {
                 workflow.validators.push(message(name));
@@ -924,6 +1016,31 @@ impl Project {
 
         Ok(workflow)
     }
+
+    pub fn registrations(&self, class: &str) -> Result<Vec<Registration>> {
+        let mut found = vec![];
+        let lineage = self.lineage(class)?;
+        for (owner, method) in lineage.iter().flat_map(|owner| owner.methods.iter().map(move |method| (owner, method))) {
+            let scope = if owner.kind == ClassKind::Trait { class } else { &owner.name };
+            calls(&method.body, &mut |name, arguments| {
+                let Some((kind, is_dynamic)) = registration(name) else { return };
+                let name = argument(arguments, 0, if kind == "query" { "queryType" } else { "name" }).filter(|_| !is_dynamic);
+                let handler = argument(arguments, usize::from(!is_dynamic), "handler");
+                found.push((kind, is_dynamic, name.and_then(|name| self.text(name, scope).ok()), handler.cloned()));
+            });
+        }
+        let mut registrations = vec![];
+        for (number, (kind, is_dynamic, name, handler)) in found.into_iter().enumerate() {
+            let handler = match handler.as_ref().and_then(prelude::from_callable) {
+                Some(Node::Closure(function)) => Some(Rc::new(Function { name: format!("{kind}_{number}"), ..Function::clone(&function) })),
+                Some(Node::MethodReference { name, .. }) => self.method(class, &name)?,
+                _ => None,
+            };
+            registrations.push(Registration { kind, name, is_dynamic, handler });
+        }
+
+        Ok(registrations)
+    }
 }
 
 pub struct Workflow {
@@ -934,6 +1051,76 @@ pub struct Workflow {
     pub updates: Vec<(String, String)>,
     pub validators: Vec<(String, String)>,
     pub queries: Vec<(String, String)>,
+    pub abandoned: Vec<(&'static str, String)>,
+}
+
+impl Workflow {
+    fn declared(&self, kind: &str) -> &[(String, String)] {
+        match kind {
+            "signal" => &self.signals,
+            "update" => &self.updates,
+            _ => &self.queries,
+        }
+    }
+
+    pub fn messages<'a>(&'a self, registrations: &'a [Registration], kind: &str, given: impl IntoIterator<Item = &'a String>) -> Vec<&'a str> {
+        let registered = || registrations.iter().filter(|registration| registration.kind == kind);
+        let takes_each = registered().any(|registration| registration.name.is_none());
+        let mut names: Vec<&str> = self.declared(kind).iter().map(|(name, _)| name.as_str()).collect();
+        for name in registered().filter_map(|registration| registration.name.as_ref()).chain(given.into_iter().filter(|_| takes_each)) {
+            if !names.contains(&name.as_str()) {
+                names.push(name);
+            }
+        }
+
+        names
+    }
+}
+
+pub struct Registration {
+    pub kind: &'static str,
+    pub name: Option<String>,
+    pub is_dynamic: bool,
+    pub handler: Option<Rc<Function>>,
+}
+
+fn abandons(method: &Function, kind: &str) -> bool {
+    let attribute = attribute([&method.attributes], &format!("Temporal\\Workflow\\{kind}"));
+    let policy = attribute.and_then(|attribute| argument(&attribute.arguments, 1, "unfinishedPolicy"));
+
+    policy.is_some_and(|policy| matches!(&policy.node, Node::ClassConstant { name, .. } if name == "Abandon"))
+}
+
+pub fn is_dynamic_start(method: &Function) -> bool {
+    let attribute = attribute([&method.attributes], WORKFLOW_METHOD);
+
+    attribute.is_some_and(|attribute| argument(&attribute.arguments, 1, "dynamic").is_some_and(|dynamic| matches!(dynamic.node, Node::Bool(true))))
+}
+
+pub fn registration(method: &str) -> Option<(&'static str, bool)> {
+    Some(match method {
+        "registerSignal" => ("signal", false),
+        "registerUpdate" => ("update", false),
+        "registerQuery" => ("query", false),
+        "registerDynamicSignal" => ("signal", true),
+        "registerDynamicUpdate" => ("update", true),
+        "registerDynamicQuery" => ("query", true),
+        _ => return None,
+    })
+}
+
+fn calls<'e>(body: &'e [Statement], visit: &mut dyn FnMut(&'e str, &'e [Argument])) {
+    let mut parts = vec![];
+    for statement in body {
+        statement.walk(&mut |statement| statement.expressions().into_iter().for_each(|expression| expression.walk(&mut |part| parts.push(part))));
+    }
+    for part in parts {
+        match &part.node {
+            Node::StaticMethod { name, arguments, .. } | Node::Method { name, arguments, .. } => visit(name, arguments),
+            Node::Closure(function) => calls(&function.body, visit),
+            _ => {}
+        }
+    }
 }
 
 fn readable(class: Option<Rc<Class>>) -> Result<Option<Rc<Class>>> {
@@ -981,6 +1168,21 @@ pub fn is_reference_parameter(name: &str, position: usize) -> bool {
 
 pub fn built_in_result(name: &str) -> Option<&'static str> {
     built_in_function(name).map(|(result, _)| result)
+}
+
+fn php_class(name: &str) -> Option<&'static str> {
+    static NAMES: OnceLock<HashMap<&str, &str>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| include_str!("classes.txt").lines().map(|line| line.split_once(' ').unwrap_or((line, ""))).collect());
+
+    names.get(name.to_ascii_lowercase().as_str()).copied()
+}
+
+pub fn is_php_class(name: &str) -> bool {
+    php_class(name).is_some()
+}
+
+pub fn is_php_data(name: &str) -> bool {
+    php_class(name) == Some("")
 }
 
 pub fn is_built_in(name: &str) -> bool {
@@ -1085,7 +1287,7 @@ fn holds(hint: &Hint, value: &Value) -> bool {
         },
         Hint::Nullable(inner) => value.is_null() || holds(inner, value),
         Hint::Union(members) => members.iter().any(|member| holds(member, value)),
-        Hint::Generic(..) | Hint::Other => false,
+        Hint::Object | Hint::Generic(..) | Hint::Other => false,
     }
 }
 

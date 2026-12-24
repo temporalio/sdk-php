@@ -2,9 +2,9 @@
 
 `twa check` has two engines. They use the same options, the same rules and the same outcomes.
 
-- **model**: the converter makes a TLA+ model, and `everystate` examines it. `everystate` uses one thread for each
-  core (`-workers auto`). A run that needs more memory than its limit from `memory` runs again with one thread. When
-  this run also needs more, the check gets the verdict `undetermined`. `twa audit` checks some workflows at
+- **model**: the converter makes a TLA+ model, and `everystate` examines it. Each run of `everystate`
+  has one thread (`-workers 1`). When a run needs more memory than its limit from `memory`, the check gets the
+  verdict `undetermined`. `twa audit` checks some workflows at
   the same time, and these runs divide the total memory of `--memory`, see [Check a whole project](audit.md#check-a-whole-project).
   One run examines all the invariants that must hold (configuration `checks-that-hold.cfg`). When this run finds a
   violation, the violated invariant gets its trace, and one more run examines the other invariants. When this run
@@ -37,18 +37,15 @@ A refusal of the converter names the file and the line. Then one more sentence t
 |---|---|
 | A PHP construct that the converter does not know | `To check this code, give the option "engine": "run".` |
 | A missing or wrong value in `arguments`, `signals`, `updates`, `results` or `failures` | `Give the option ...` with the option and its JSON shape, for example `"arguments" with a value for $x, for example "arguments": [<value>]` |
-| A value without a declared type, an array without a declared item type, an activity ID or a child workflow stub that a foreign builder makes | `Write ... in its place, because the tool reads that construct.` with the construct, for example `an activity stub from Workflow::newActivityStub()` |
-| A call on a class, `new` of a class, or a value from a function, that has no source in the project | `Run composer install so that vendor/composer/installed.json lists its package, or add its source to autoload in composer.json.` |
+| A value without a declared type, an array without a declared item type, an activity ID that a foreign builder makes | `Write ... in its place, because the tool reads that construct.` with the construct, for example `an activity stub from Workflow::newActivityStub()` |
+| A call on a class or `new` of a class that has no source in the project, with an argument that is not data | `Run composer install so that vendor/composer/installed.json lists its package, or add its source to autoload in composer.json.` |
 | `new` of a `Temporal\` class in a project without the Temporal PHP SDK in `vendor` | `Run composer install in the project directory, so that vendor contains the package temporal/sdk.` The reason is `The project has no Temporal PHP SDK, so the class <class> does not exist` |
 | A call on the result of a method that returns a class with no source in the project | The same `Run composer install ...` sentence. |
-| A condition on the result of an operation whose declared type gives no value, for example `float` | `Give the option "results" for the operation.` |
-| A condition on a value that the model does not know | The action of the source of the value: the sentences in this table for a class, a function or a method without source or return type, else `To check this code, give the option "engine": "run".` |
+| Another read of a value that the model does not know, for example a call of a method on it | The action of the source of the value: the sentences in this table for a class, a function or a method without source or return type, else `To check this code, give the option "engine": "run".` |
 | A call on the result of a method that has no return type | `Declare a return type that names the class of the value.` |
-| A `foreach` over the result of an operation without a declared type | `Give the option "results": {"<name>": [<result>]}.` |
-| An activity ID, a child workflow ID, a Nexus endpoint or a Nexus service that is not constant, a `foreach` over a value that the model does not know | `The tool cannot check this construct yet.` |
+| A Nexus endpoint or a Nexus service that is not constant | `The tool cannot check this construct yet.` |
 | A loop that never ends | `The workflow task does not end, because the condition is always true and the body does nothing.` |
-| Code with an effect under `Workflow::isReplaying()` | `The code under Workflow::isReplaying() must have no effect.` |
-| `Workflow::isReplaying()` in an assignment, an argument or a condition other than the condition of an `if` statement | `The tool cannot check this construct yet.` |
+| `Workflow::isReplaying()` that is not only for the logger, in `compatible` and `conform` | `The tool cannot check this construct yet.` |
 
 The model engine refuses a name or a text that is not valid UTF-8 with `Unsupported text that is not valid UTF-8`. This
 includes a text that an escape such as `"\xFF"` makes. A statement gets the refusal when the model reaches it. A
@@ -90,7 +87,7 @@ The run engine:
   `void`, `true` and `false` for `bool`, `true` for `true`, `false` for `false`, `1` for `int`, `1.0` for `float`, the name of the activity for `string`, `[]` for `array`. For a class of the project it gives the
   same JSON object as the model engine. For another return type, for example `Bytes` or a protobuf message, the run
   stops with `The activity <name> needs a result in the options. Give the option "results": {"<name>": [<result>]}.`
-- runs a local activity as an activity without lost attempts.
+- does not run a local activity. It answers the call from the options, in a batch of its own.
 - answers a timer without a payload, as the RoadRunner plugin does. A trace shows this answer as `[]`.
 - answers a timer of zero duration in the same workflow task, as the Go SDK of the RoadRunner plugin does: the
   answer comes in the next frame, and the timer is not an operation. A timer of a negative duration fails at once
@@ -134,6 +131,7 @@ The two engines give the rules this meaning:
 
 - See [Rules](rules.md#rules) for replies, optional events and the `step` rule. A run cannot lose an attempt after it ends.
   See [Standard checks](rules.md#standard-checks) for the assumptions of `StandardFinishes`.
+- The run engine does not have `StandardAwaitsAreYielded`, `StandardCompensationsAllStart` and `StandardCleanupRunsAfterCancel`.
 - `maxOperations` counts a child workflow one time.
 - A failed `Applies` or `Reaches` check with `maxOperations` is `undetermined` when the bound stopped a run, and
   `vacuous` when the bound stopped no run.
@@ -220,6 +218,8 @@ the observed state of the workflow object, then the end status.
     that it does not know, so for its traces the worker makes the side effect values itself.
 - A start event without `arguments` comes from a check without the option `"arguments"`. It takes the arguments of the
   default world.
+- A trace with a `choice` event stops the command with exit code 2, because the PHP code needs real data. The message
+  names each choice and the option that gives the data. Give it, check again, and replay the new trace.
 - Give the options file of the check when the start event has the name of a tuple of the option `"arguments"`, or when
   the check has the option `flags`.
 - When the worker sends other commands than the trace, the command prints

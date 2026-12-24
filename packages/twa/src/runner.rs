@@ -1,7 +1,7 @@
 use crate::ast::{Argument, Class, ClassKind, Expr, Function, Kind, Node, Operator, Shape, Statement};
 use crate::cache;
 use crate::error::{Error, MAX_NESTING, Nesting, Result, caught};
-use crate::model::{Cases, Classed, MEMORY, Outcome, checker_threads};
+use crate::model::{Cases, Classed, MEMORY, Outcome, cores, units};
 use crate::options::{Engine, ModelOptions};
 use crate::project::Project;
 use crate::report::{block, escaped, verdict};
@@ -145,7 +145,8 @@ impl Reader<'_> {
                     }
                     return Ok(None);
                 }
-                Kind::Nothing => {}
+                Kind::Nothing | Kind::Label(_) => {}
+                Kind::Goto(_) => return Err(unread(line, "a goto statement")),
                 Kind::Try { .. } => return Err(unread(line, "a try statement")),
                 Kind::If { .. } => return Err(unread(line, "an if statement")),
                 Kind::For { .. } | Kind::DoWhile { .. } => return Err(unread(line, "a loop")),
@@ -727,10 +728,10 @@ fn evaluate(
         }
     }
     let memory = parsed.iter().map(|(_, _, options)| options.memory.unwrap_or(MEMORY)).min().unwrap_or(MEMORY);
-    let workers = checker_threads(memory, parsed.len());
+    let units = units(memory, parsed.len());
     let mut jobs = vec![];
     for (index, group, mut options) in parsed {
-        options.parallel_checks = u32::try_from(workers).unwrap_or(u32::MAX);
+        options.parallel_checks = u32::try_from(units).unwrap_or(u32::MAX);
         match Cases::convert(project, &group.class, &options) {
             Ok(cases) => jobs.push((index, cases)),
             Err(Error::Unsupported { .. }) if engine => results[index] = Some(run(project, &group.class, &options, PATHS)),
@@ -739,7 +740,7 @@ fn evaluate(
     }
     let next = AtomicUsize::new(0);
     thread::scope(|scope| {
-        let threads: Vec<_> = (0..workers)
+        let threads: Vec<_> = (0..units.min(cores()))
             .map(|_| {
                 scope.spawn(|| {
                     let mut done = vec![];
@@ -924,7 +925,7 @@ impl Report {
                     for outcome in self.results[file][*index].iter().flatten() {
                         match outcome.verdict {
                             Verdict::Violated | Verdict::Vacuous => return 1,
-                            Verdict::Undetermined if code == 0 => code = 3,
+                            Verdict::Undetermined | Verdict::Possible if code == 0 => code = 3,
                             _ => {}
                         }
                     }

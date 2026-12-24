@@ -690,7 +690,7 @@ fn parallel_checks_share_the_memory_budget() {
     let megabytes: Vec<u64> =
         std::fs::read_to_string(&heaps).unwrap().lines().map(|line| line.trim_start_matches("-Xmx").trim_end_matches('m').parse().unwrap()).collect();
     std::fs::remove_dir_all(&directory).unwrap();
-    assert_eq!((megabytes.len(), megabytes.iter().all(|megabytes| megabytes * 3 < 1024)), (56, true));
+    assert_eq!(megabytes, vec![192; 28]);
 }
 
 fn variadic_tests(name: &str, call: &str) -> Value {

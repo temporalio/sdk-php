@@ -193,13 +193,13 @@ fn local_activity() {
     let rules = json!({
         "Greets": { "reachable": { "equals": [{ "result": [] }, { "value": "greet" }] } },
         "Fails": { "reachable": { "status": "failed" } },
-        "NoLostAttempt": { "never": { "greater": [{ "executed": "greet" }, { "value": 1 }] } }
+        "RunsAgain": { "reachable": { "equals": [{ "executed": "greet" }, { "value": 2 }] } }
     });
     let settings = json!({ "arguments": ["Ann"], "failures": { "greet": ["down"] }, "lostAttempts": 1, "rules": rules });
 
     assert_eq!(
         verdicts(&checked("App\\Run\\LocalActivityWorkflow", &settings, "run").unwrap()),
-        [("Greets", Verdict::Holds, true, None), ("Fails", Verdict::Holds, true, None), ("NoLostAttempt", Verdict::Holds, true, None)]
+        [("Greets", Verdict::Holds, true, None), ("Fails", Verdict::Holds, true, None), ("RunsAgain", Verdict::Holds, true, None)]
     );
 }
 

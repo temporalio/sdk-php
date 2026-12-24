@@ -4,8 +4,8 @@ This document tells how to change `twa` itself. The [README](../README.md) tells
 
 ## Set up
 
-You need Rust 1.100 or later, PHP 8.2 or later, Composer and `everystate`. Run each command from the directory of this
-package.
+You need Rust 1.100 or later, PHP 8.2 or later, Composer and `everystate` 0.4.14 or later. Run each command from the
+directory of this package.
 
 1. Install the model checker:
 
@@ -49,10 +49,15 @@ One check goes through these steps:
 | File | Content |
 |---|---|
 | `runtime/PhpValues.tla` | The PHP values and functions: arrays, strings, conversions |
+| `runtime/Prelude.php`, `src/prelude.rs` | The PHP code of array functions with a callback, and the calls that go to it |
+| `src/api` | The Temporal API. One file for each method that registers a handler or reads the input, and one file for each group: promises, scopes, mutex, options, stubs, current details and the information of the run |
+| `src/jump.rs` | The conversion of `goto` to loops |
+| `src/format.rs` | The format of `sprintf` |
 | `runtime/WorkflowRuntime.tla` | The behaviour of the SDK and of the server: promises, scopes, timers, signals, cancellation |
 | `src/run.rs`, `src/host.rs`, `php/worker` | The run engine: the real SDK in a PHP process |
 | `src/audit.rs` | The world and the rounds of `audit` |
 | `src/lint.rs`, `src/mago.rs` | The determinism check and its Mago worker |
+| `src/lost.rs` | The check for data of a message that the workflow erases before it reads it |
 | `src/runner.rs`, `php/src` | The rule files and the PHP classes of the rule language |
 | `src/compatible.rs`, `src/history.rs` | The comparison of two versions and of a real history |
 | `src/children.rs`, `src/cache.rs` | The child processes and the result cache |
@@ -114,6 +119,9 @@ Write no comments in the code. Do not add PHPUnit. Write the documents in Simpli
 - `server` records runs on a Temporal server with RoadRunner and checks them against the models.
 - `properties` checks formulas that hold and formulas that fail.
 - `unsupported` checks the errors of the converter.
+- `branches` checks the choices on conditions that the model does not know.
+- `constructs` finds all paths for each PHP construct and repeats them in the real SDK.
+- `combined` checks the choices on the unknown values of these constructs.
 - `runner` runs the rule files in `tests/php/rules` and `tests/php/violations` with `twa test`. It compares
   the options, the results and the whole output with the files in `tests/expected`.
 - `cases` checks the rules with `given` and the refusals of the cases.

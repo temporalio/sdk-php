@@ -1,10 +1,10 @@
+use crate::branches::check_both_answers;
 use crate::support::{options, project, specification};
 use indexmap::IndexMap;
 use serde_json::{Value, json};
 use twa::{Error, Outcome, PATHS, Project, Verdict, explore};
 
 const RUN: &str = "To check this code, give the option \"engine\": \"run\".";
-const INSTALL: &str = "Run composer install so that vendor/composer/installed.json lists its package, or add its source to autoload in composer.json.";
 const TRANSFER: &str = "App\\MoneyTransferWorkflow";
 const KEY_ORDER: &str = "App\\Run\\KeyOrderWorkflow";
 const TUPLES: &str = "App\\ContinueAsNewWorkflow";
@@ -21,7 +21,7 @@ pub fn checked(class: &str, settings: &Value, engine: &str) -> Result<Vec<Outcom
     outcomes
 }
 
-fn compare(class: &str, settings: Value, differences: &[&str]) {
+pub fn compare(class: &str, settings: Value, differences: &[&str]) {
     let verdicts = |engine: &str| -> IndexMap<String, (Verdict, bool, Option<String>)> {
         let outcomes = checked(class, &settings, engine).unwrap();
         outcomes.into_iter().map(|outcome| (outcome.check, (outcome.verdict, outcome.passed, outcome.message))).collect()
@@ -122,7 +122,7 @@ fn subscription_paths() {
 
 #[test]
 fn retry_limit_paths() {
-    assert_eq!(paths("App\\Semantics\\RetryLimitWorkflow", json!({ "lostAttempts": 2 })), (3, 3));
+    assert_eq!(paths("App\\Semantics\\RetryLimitWorkflow", json!({ "lostAttempts": 2 })), (4, 4));
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn cluster_paths() {
 fn child_workflow_paths() {
     let settings = json!({ "arguments": ["Ann"], "results": { "Child": ["done"] }, "failures": { "Child": ["down"] }, "cancellable": true });
 
-    assert_eq!(paths("App\\ParentWorkflow", settings), (9, 9));
+    assert_eq!(paths("App\\ParentWorkflow", settings), (23, 23));
 }
 
 #[test]
@@ -271,15 +271,15 @@ fn standard_checks_of_the_transfer() {
 
 #[test]
 fn run_engine_knows_the_operations_of_the_converter() {
-    compare("App\\TripBookingWorkflow", standard(json!({ "arguments": ["Anna"] })), &[]);
+    compare("App\\TripBookingWorkflow", standard(json!({ "arguments": ["Anna"] })), &["StandardCompensationsAllStart"]);
 }
 
 #[test]
 fn standard_checks_of_the_semantics_fixtures() {
     compare("App\\Semantics\\OpenActivityWorkflow", standard(json!({})), &[]);
     compare("App\\Semantics\\PhpErrorWorkflow", standard(json!({})), &[]);
-    compare("App\\Semantics\\RunningHandlerWorkflow", standard(json!({ "signals": { "start": [[]] } })), &[]);
-    compare("App\\Semantics\\RunningHandlerWorkflow", standard(json!({})), &[]);
+    compare("App\\Semantics\\RunningHandlerWorkflow", standard(json!({ "signals": { "start": [[]] } })), &["StandardAwaitsAreYielded"]);
+    compare("App\\Semantics\\RunningHandlerWorkflow", standard(json!({})), &["StandardAwaitsAreYielded"]);
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn cancellation_that_does_not_come() {
             Some("A run of the workflow does not finish when each signal and update of the world arrives.".into())
         )]
     );
-    compare("App\\SignalWorkflow", standard(json!({ "cancellable": true })), &[]);
+    compare("App\\SignalWorkflow", standard(json!({ "cancellable": true })), &["StandardAwaitsAreYielded"]);
 }
 
 #[test]
@@ -381,7 +381,7 @@ fn run_that_fails_after_the_message_bound() {
             Some("A run of the workflow does not finish when each signal and update of the world arrives.".into())
         )]
     );
-    compare("App\\Run\\LateErrorWorkflow", standard(json!({ "signals": { "go": [[]] } })), &[]);
+    compare("App\\Run\\LateErrorWorkflow", standard(json!({ "signals": { "go": [[]] } })), &["StandardAwaitsAreYielded"]);
 }
 
 #[test]
@@ -1003,13 +1003,7 @@ fn empty_failure_message() {
 
 #[test]
 fn float_identity_of_an_argument_without_a_value() {
-    let error = Some(Error::Unsupported {
-        reason: "Unsupported comparison of a float".into(),
-        file: "RateWorkflow.php".into(),
-        line: 16,
-        action: "To check this code, give the option \"engine\": \"run\".".into(),
-    });
-    assert_eq!(errors("App\\Defects\\RateWorkflow", json!({ "standard": true })), (error, None));
+    assert_eq!(errors("App\\Defects\\RateWorkflow", json!({ "standard": true })), (None, None));
 }
 
 #[test]
@@ -1062,26 +1056,34 @@ fn activity_id_of_a_stub_from_a_documented_builder_in_a_compatibility_check() {
 
 #[test]
 fn cancellation_type_of_a_documented_builder() {
-    let error = Error::Unsupported {
-        reason: "Unsupported cancellation type of an activity".into(),
-        file: "AbandonBuilderWorkflow.php".into(),
-        line: 20,
-        action: "To check this code, give the option \"engine\": \"run\".".into(),
-    };
+    let settings = json!({ "engine": "model", "rules": { "Refused": { "never": { "status": "completed" } } } });
+    let outcomes = docblock_model("Shop\\AbandonBuilderWorkflow", settings).unwrap();
 
-    assert_eq!(docblock_model("Shop\\AbandonBuilderWorkflow", json!({ "engine": "model" })).err(), Some(error));
+    assert_eq!(crate::rules::verdicts(&outcomes), [("Refused", Verdict::Holds, true, None)]);
 }
 
 #[test]
 fn child_workflow_stub_from_a_documented_builder() {
-    let error = Error::Unsupported {
-        reason: "Unsupported child workflow stub that a foreign builder makes".into(),
-        file: "ChildBuilderWorkflow.php".into(),
-        line: 19,
-        action: "Write a child workflow from Workflow::newChildWorkflowStub() in its place, because the tool reads that construct.".into(),
-    };
+    let settings = json!({ "engine": "model", "rules": { "Shipped": { "reachable": { "equals": [{ "result": [] }, { "value": "Ship" }] } } } });
+    let outcomes = docblock_model("Shop\\ChildBuilderWorkflow", settings).unwrap();
 
-    assert_eq!(docblock_model("Shop\\ChildBuilderWorkflow", json!({ "engine": "model" })).err(), Some(error));
+    assert_eq!(crate::rules::verdicts(&outcomes), [("Shipped", Verdict::Holds, true, None)]);
+}
+
+#[test]
+fn activity_stub_from_a_builder_with_a_conditional_return_type() {
+    let settings = json!({ "engine": "model", "rules": { "Paid": { "reachable": { "equals": [{ "result": [] }, { "value": "pay" }] } } } });
+    let outcomes = docblock_model("Shop\\FactoryWorkflow", settings).unwrap();
+
+    assert_eq!(crate::rules::verdicts(&outcomes), [("Paid", Verdict::Holds, true, None)]);
+}
+
+#[test]
+fn cancellation_type_as_an_argument_of_a_documented_builder() {
+    let settings = json!({ "engine": "model", "rules": { "Refused": { "never": { "status": "completed" } } } });
+    let outcomes = docblock_model("Shop\\AbandonFactoryWorkflow", settings).unwrap();
+
+    assert_eq!(crate::rules::verdicts(&outcomes), [("Refused", Verdict::Holds, true, None)]);
 }
 
 #[test]
@@ -1102,14 +1104,10 @@ fn activity_stub_from_a_documented_builder_after_a_helper() {
 
 #[test]
 fn cancellation_type_of_a_documented_builder_after_a_helper() {
-    let error = Error::Unsupported {
-        reason: "Unsupported cancellation type of an activity".into(),
-        file: "HelperAbandonBuilderWorkflow.php".into(),
-        line: 18,
-        action: "To check this code, give the option \"engine\": \"run\".".into(),
-    };
+    let settings = json!({ "engine": "model", "rules": { "Refused": { "never": { "status": "completed" } } } });
+    let outcomes = docblock_model("Shop\\HelperAbandonBuilderWorkflow", settings).unwrap();
 
-    assert_eq!(docblock_model("Shop\\HelperAbandonBuilderWorkflow", json!({ "engine": "model" })).err(), Some(error));
+    assert_eq!(crate::rules::verdicts(&outcomes), [("Refused", Verdict::Holds, true, None)]);
 }
 
 #[test]
@@ -2090,7 +2088,7 @@ fn property_of_an_element_of_a_json_list() {
         "rules": { "Zero": { "reachable": { "equals": [{ "result": [] }, { "value": 0 }] } } }
     });
     let error =
-        Error::Unsupported { reason: "Unsupported property of the type never".into(), file: "ReceiptLinesWorkflow.php".into(), line: 29, action: RUN.into() };
+        Error::Unsupported { reason: "Unsupported property of the type array".into(), file: "ReceiptLinesWorkflow.php".into(), line: 29, action: RUN.into() };
 
     assert_eq!((errors(class, settings.clone()).0, run_verdicts(class, settings)), (Some(error), vec![("Zero".to_string(), Verdict::Holds, None)]));
 }
@@ -2547,28 +2545,12 @@ fn object_that_the_model_does_not_know_never_leaves_the_model() {
 
 #[test]
 fn interpolated_text_with_an_unknown_value() {
-    let error = Error::Unsupported {
-        reason:
-            "The condition uses a value that the model does not know from config(): the project and its installed packages do not define the function config()"
-                .into(),
-        file: "InterpolatedUnknownWorkflow.php".into(),
-        line: 19,
-        action: INSTALL.into(),
-    };
-
-    assert_eq!(checked("App\\Run\\InterpolatedUnknownWorkflow", &json!({ "standard": true }), "model").err(), Some(error));
+    check_both_answers("App\\Run\\InterpolatedUnknownWorkflow", "$key === 'order-eu'", 19);
 }
 
 #[test]
 fn declared_return_type_with_an_unknown_value() {
-    let error = Error::Unsupported {
-        reason: "The condition uses a value that the model does not know from DeclaredUnknownWorkflow->region(): the method App\\Run\\DeclaredUnknownWorkflow::region() returns the value of php_uname(): a PHP function with a result that the model does not know".into(),
-        file: "DeclaredUnknownWorkflow.php".into(),
-        line: 16,
-        action: RUN.into(),
-    };
-
-    assert_eq!(checked("App\\Run\\DeclaredUnknownWorkflow", &json!({ "standard": true }), "model").err(), Some(error));
+    check_both_answers("App\\Run\\DeclaredUnknownWorkflow", "$this->region() === 'eu'", 16);
 }
 
 fn first_commands(class: &str, engine: &str) -> Vec<(String, Option<u64>)> {
@@ -2755,11 +2737,16 @@ fn bound_on_a_run_that_repeats_its_operations_names_the_loop() {
 fn promise_and_scope_never_leave_the_model() {
     let reached = |exit: i64, rule: Value| json!({ "arguments": [exit], "results": { "record": [null] }, "rules": { "Seen": { "reachable": rule } } });
     let cases = [
-        reached(1, json!({ "equals": [{ "result": [] }, { "value": [{}] }] })),
-        reached(2, json!({ "calledWith": { "name": "record", "arguments": [[{}]] } })),
+        (
+            reached(1, json!({ "equals": [{ "result": [] }, { "value": [{}] }] })),
+            "The rule Seen compares a value that the model does not know: {\"result\":[]}. To check this rule, give the option \"engine\": \"run\".",
+        ),
+        (
+            reached(2, json!({ "calledWith": { "name": "record", "arguments": [[{}]] } })),
+            "The rule Seen compares a value that the model does not know: the arguments [[{}]] of record. To check this rule, give the option \"engine\": \"run\".",
+        ),
     ];
-    let error = "The check Seen of the rule Seen stops with an error: The model does not know the class of an object in this value. To check this code, give the option \"engine\": \"run\".";
-    for settings in cases {
+    for (settings, error) in cases {
         let verdicts = |engine: &str| {
             crate::rules::verdicts(&checked("App\\Defects\\HandleIdentityWorkflow", &settings, engine).unwrap())
                 .into_iter()
@@ -2986,7 +2973,7 @@ fn built_in_function_that_the_model_does_not_describe_is_an_assumption() {
 
     assert_eq!(
         (error("model"), error("run")),
-        ((Verdict::Holds, vec![assumption("str_rot13", 16), assumption("ucfirst", 17), assumption("str_rot13", 17)]), (Verdict::Holds, vec![]))
+        ((Verdict::Undetermined, vec![assumption("str_rot13", 16), assumption("ucfirst", 17), assumption("str_rot13", 17)]), (Verdict::Holds, vec![]))
     );
 }
 
@@ -3022,14 +3009,7 @@ fn format_with_fewer_arguments_than_conversions() {
 
 #[test]
 fn inspected_untyped_result_names_the_operation() {
-    let error = Error::Unsupported {
-        reason: "The condition uses a value that the model does not know from the result of lookup, which has no declared type".into(),
-        file: "UntypedInspectedWorkflow.php".into(),
-        line: 21,
-        action: "Declare the return type of the operation, or give the option \"results\" for it.".into(),
-    };
-
-    assert_eq!(checked("App\\Run\\UntypedInspectedWorkflow", &json!({ "standard": true }), "model").err(), Some(error));
+    check_both_answers("App\\Run\\UntypedInspectedWorkflow", "$value === 'x'", 21);
 }
 
 #[test]
@@ -3181,18 +3161,11 @@ fn negated_instanceof_of_a_class_without_source_is_true() {
 #[test]
 fn instanceof_of_a_class_without_source_keeps_an_unknown_value_unknown() {
     let rules = json!({ "ValueFound": { "reachable": { "equals": [{ "result": [] }, { "value": "other" }] } } });
-    let model = checked("App\\Run\\AbsentUnknownWorkflow", &json!({ "rules": rules }), "model").err();
+    let model = checked("App\\Run\\AbsentUnknownWorkflow", &json!({ "rules": rules }), "model").unwrap();
     let run = checked("App\\Run\\AbsentUnknownWorkflow", &json!({ "rules": rules, "results": { "lookup": ["x"] } }), "run").unwrap();
 
-    assert_eq!(
-        model,
-        Some(Error::Unsupported {
-            reason: "Unsupported instanceof of the type opaque".into(),
-            file: "AbsentUnknownWorkflow.php".into(),
-            line: 21,
-            action: "To check this code, give the option \"engine\": \"run\".".into(),
-        })
-    );
+    assert_eq!(model[0].verdict, Verdict::Possible);
+    check_both_answers("App\\Run\\AbsentUnknownWorkflow", "$value instanceof Vendor\\Missing\\ResponseException", 21);
     assert_eq!(crate::rules::verdicts(&run), vec![("ValueFound", Verdict::Holds, true, None)]);
 }
 
@@ -3223,21 +3196,8 @@ fn call_dispatches_to_each_closure_that_reaches_it() {
 }
 
 #[test]
-fn closure_with_a_reference_capture_from_another_function_is_refused() {
-    let rules = json!({ "ValueFound": { "reachable": { "equals": [{ "result": [] }, { "value": 1 }] } } });
-    let model = checked("App\\Run\\ClosureReferenceWorkflow", &json!({ "rules": rules }), "model").err();
-    let run = checked("App\\Run\\ClosureReferenceWorkflow", &json!({ "rules": rules }), "run").unwrap();
-
-    assert_eq!(
-        model,
-        Some(Error::Unsupported {
-            reason: "Unsupported call of a closure with a by-reference capture from another function".into(),
-            file: "ClosureReferenceWorkflow.php".into(),
-            line: 18,
-            action: "To check this code, give the option \"engine\": \"run\".".into(),
-        })
-    );
-    assert_eq!(crate::rules::verdicts(&run), vec![("ValueFound", Verdict::Holds, true, None)]);
+fn closure_with_a_reference_capture_runs_in_another_routine() {
+    result_reachable("App\\Run\\ClosureReferenceWorkflow", json!({}), &[], json!(1), Verdict::Holds);
 }
 
 #[test]
@@ -3321,20 +3281,13 @@ fn static_property_that_no_code_changes_gives_its_default() {
 }
 
 #[test]
-fn static_property_that_the_code_changes_is_refused() {
+fn static_property_that_the_code_changes() {
     let rules = json!({ "ValueFound": { "reachable": { "equals": [{ "result": [] }, { "value": 0 }] } } });
-    let model = checked("App\\Run\\StaticChangedWorkflow", &json!({ "rules": rules }), "model").err();
+    let model = checked("App\\Run\\StaticChangedWorkflow", &json!({ "rules": rules }), "model").unwrap();
     let run = checked("App\\Run\\StaticChangedWorkflow", &json!({ "rules": rules }), "run").unwrap();
 
-    assert_eq!(
-        model,
-        Some(Error::Unsupported {
-            reason: "Unsupported read of the static property App\\Run\\StaticChangedWorkflow::$visits, which StaticChangedWorkflow.php:18 changes".into(),
-            file: "StaticChangedWorkflow.php".into(),
-            line: 26,
-            action: "To check this code, give the option \"engine\": \"run\".".into(),
-        })
-    );
+    let message = "The rule ValueFound compares a value that the model does not know: {\"result\":[]}. The value comes from `return self::$visits;` in StaticChangedWorkflow.php:26. To check this rule, give the option \"engine\": \"run\".";
+    assert_eq!(crate::rules::verdicts(&model), vec![("ValueFound", Verdict::Error, false, Some(message))]);
     assert_eq!(crate::rules::verdicts(&run), vec![("ValueFound", Verdict::Holds, true, None)]);
 }
 
@@ -3392,7 +3345,7 @@ fn variable_at_a_parameter_that_is_not_by_reference_is_an_assumption() {
     };
     let assumption = "The tool does not know the function preg_replace() in ReplacedTextWorkflow.php:16. It assumes that the call raises no PHP error.";
 
-    assert_eq!((error("model"), error("run")), ((Verdict::Holds, vec![assumption.to_string()]), (Verdict::Holds, vec![])));
+    assert_eq!((error("model"), error("run")), ((Verdict::Undetermined, vec![assumption.to_string()]), (Verdict::Holds, vec![])));
 }
 
 #[test]
@@ -3592,8 +3545,8 @@ fn method_of_an_object_in_a_variable_that_also_holds_a_promise_gives_an_unknown_
 }
 
 #[test]
-fn clone_is_an_unknown_value() {
-    unknown_places("ClonedObjectWorkflow", &[("the value of the clone", 25)]);
+fn clone_of_a_project_object_is_known() {
+    unknown_places("ClonedObjectWorkflow", &[]);
 }
 
 #[test]

@@ -66,6 +66,16 @@ fn new_signal() {
 }
 
 #[test]
+fn signal_handler_that_the_workflow_registers() {
+    assert_eq!(check("Branch", "RegisteredBranch", Some(json!({ "signals": { "enable": [[]] } }))), (0, json!({"compatible": true, "states": 6})));
+}
+
+#[test]
+fn signal_handler_with_the_abandon_policy() {
+    assert_eq!(check("Branch", "AbandonedBranch", Some(json!({ "signals": { "enable": [[]] } }))), (0, json!({"compatible": true, "states": 6})));
+}
+
+#[test]
 fn parallel() {
     assert_eq!(
         check("Sequential", "Parallel", None),
@@ -268,10 +278,9 @@ fn child_suffix() {
                 "compatible": false,
                 "tasks": [
                     {"batch": [{"event": "start"}], "earlier": [{"command": "ExecuteChildWorkflow Old.Greeting.greet", "at": ["workflows/Compatible/OriginalNames.php:19"]}, {"command": "GetChildWorkflowExecution"}], "later": [{"command": "ExecuteChildWorkflow New.Hello.greet", "at": ["workflows/Compatible/NewSuffix.php:19"]}, {"command": "GetChildWorkflowExecution"}]},
-                    {"batch": [{"event": "reply", "id": 2, "ok": true, "value": {"2": null}}], "earlier": [], "later": []},
-                    {"batch": [{"event": "reply", "id": 1, "ok": true, "value": [1]}], "earlier": [{"command": "ExecuteChildWorkflow Mail.send", "at": ["workflows/Compatible/OriginalNames.php:20"]}, {"command": "GetChildWorkflowExecution"}], "later": [{"command": "ExecuteChildWorkflow Mail.notify", "at": ["workflows/Compatible/NewSuffix.php:20"]}, {"command": "GetChildWorkflowExecution"}]}
+                    {"batch": [{"event": "reply", "id": 2, "ok": true, "value": {"2": null}}, {"event": "reply", "id": 1, "ok": true, "value": [1]}], "earlier": [{"command": "ExecuteChildWorkflow Mail.send", "at": ["workflows/Compatible/OriginalNames.php:20"]}, {"command": "GetChildWorkflowExecution"}], "later": [{"command": "ExecuteChildWorkflow Mail.notify", "at": ["workflows/Compatible/NewSuffix.php:20"]}, {"command": "GetChildWorkflowExecution"}]}
                 ],
-                "message": "The new version sends other commands in the workflow task 3."
+                "message": "The new version sends other commands in the workflow task 2."
             })
         )
     );
@@ -435,6 +444,20 @@ fn snapshot_world() {
 }
 
 #[test]
+fn failure_of_an_operation_with_an_unknown_result() {
+    let world = json!({"failures": {"load": ["closed"]}});
+
+    assert_eq!(check("UnknownResult", "UnknownResult", Some(world)), (0, json!({"compatible": true, "states": 4})));
+}
+
+#[test]
+fn snapshot_failure_of_an_operation_with_an_unknown_result() {
+    let directory = snapshot("UnknownResult", Some(json!({"failures": {"load": ["closed"]}})));
+
+    assert_eq!(from_snapshot(&directory, "UnknownResult"), (0, json!({"compatible": true, "states": 4}), String::new()));
+}
+
+#[test]
 fn snapshot_default_arguments() {
     let directory = snapshot("Original", None);
     assert_eq!(from_snapshot(&directory, "Renamed"), (0, json!({"compatible": true, "states": 4}), String::new()));
@@ -573,6 +596,31 @@ fn recorded_side_effect_type() {
 #[test]
 fn positive_timer_duration() {
     assert_eq!(check("PositiveTimer", "LongTimer", Some(json!({"arguments": [false]}))), (0, json!({"compatible": true, "states": 4})));
+}
+
+#[test]
+fn timer_order_of_changed_durations() {
+    let reply = |id: u64, value: Value| json!([{"event": "reply", "id": id, "ok": true, "value": value}]);
+    let timers = |version: &str| {
+        let file = format!("workflows/Compatible/{version}.php");
+        let timer = json!({"command": "NewTimer", "at": [format!("{file}:19"), format!("{file}:23")]});
+        json!([timer, timer])
+    };
+    assert_eq!(
+        check("LongTimerFirst", "ShortTimerFirst", None),
+        (
+            1,
+            json!({
+                "compatible": false,
+                "tasks": [
+                    {"batch": [{"event": "start"}], "earlier": timers("LongTimerFirst"), "later": timers("ShortTimerFirst")},
+                    {"batch": reply(1, json!([[]])), "earlier": [], "later": []},
+                    {"batch": reply(2, json!({"2": []})), "earlier": [{"command": "ExecuteActivity a", "at": ["workflows/Compatible/LongTimerFirst.php:29"]}], "later": [{"command": "ExecuteActivity c", "at": ["workflows/Compatible/ShortTimerFirst.php:29"]}]}
+                ],
+                "message": "The new version sends other commands in the workflow task 3."
+            })
+        )
+    );
 }
 
 #[test]

@@ -1,8 +1,9 @@
 use crate::options::Standard;
-use crate::{Arguments, Engine, Error, ModelOptions, Outcome, Project, Step, Verdict, model};
+use crate::{Arguments, Engine, Error, ModelOptions, Outcome, Project, Step, Verdict, model, rules};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
+const ONE_EVENT: &str = " with one event in a batch";
 const FINISHED: [&str; 5] = ["completed", "failed", "cancelled", "continued", "stuck"];
 
 impl Outcome {
@@ -22,7 +23,7 @@ pub fn report(class: &str, options: &ModelOptions, outcomes: &[Outcome]) -> Stri
         output.push('\n');
     };
     line(format!("{class}   engine: {engine}"));
-    let mut counts = [0; 5];
+    let mut counts = [0; 6];
     for outcome in outcomes {
         let (index, verdict) = match outcome.verdict {
             Verdict::Holds => (0, "holds"),
@@ -30,6 +31,7 @@ pub fn report(class: &str, options: &ModelOptions, outcomes: &[Outcome]) -> Stri
             Verdict::Undetermined => (2, "undetermined"),
             Verdict::Vacuous => (3, "vacuous"),
             Verdict::Error => (4, "error"),
+            Verdict::Possible => (5, "possible"),
         };
         counts[index] += 1;
         for text in block(outcome, verdict, options) {
@@ -44,17 +46,21 @@ pub fn report(class: &str, options: &ModelOptions, outcomes: &[Outcome]) -> Stri
             line(format!("  {assumption}"));
         }
     }
-    let [hold, violated, undetermined, vacuous, errors] = counts;
-    format!("{output}\n{} checks: {hold} hold, {violated} violated, {undetermined} undetermined, {vacuous} vacuous, {errors} errors", outcomes.len())
+    let [hold, violated, undetermined, vacuous, errors, possible] = counts;
+    format!(
+        "{output}\n{} checks: {hold} hold, {violated} violated, {undetermined} undetermined, {vacuous} vacuous, {errors} errors{}",
+        outcomes.len(),
+        possible_count(possible)
+    )
 }
 
 pub(crate) fn not_holding(outcomes: &[Outcome], options: &ModelOptions) -> Vec<String> {
     let mut lines = vec![];
-    for outcome in outcomes.iter().filter(|outcome| outcome.verdict != Verdict::Holds) {
+    for outcome in outcomes.iter().filter(|outcome| outcome.verdict != Verdict::Holds || outcome.message.is_some()) {
         lines.extend(block(outcome, &verdict(outcome), options));
     }
     let holds = outcomes.iter().filter(|outcome| outcome.verdict == Verdict::Holds).count();
-    lines.push(format!("  {holds} checks hold"));
+    lines.push(format!("  {holds} checks hold{}", if options.batch_size == 1 { ONE_EVENT } else { "" }));
     lines
 }
 
@@ -125,6 +131,7 @@ pub(crate) fn step_lines(options: &ModelOptions, operations: &mut HashMap<u64, V
                 format!("{kind} {name}({})", args(arguments))
             }
             "cancel" => "a cancel request".into(),
+            "choice" => rules::choice_text(event),
             "lost" => format!("a lost attempt of {name}"),
             "reply" if event["ok"] == false => format!("the failure {} of {name}", json!(message(&event["error"]))),
             "reply" if operation["command"] == "NewTimer" => format!("timer {id} fires"),
@@ -248,4 +255,8 @@ pub(crate) fn plain(value: &Value) -> Value {
         })
         .collect();
     Value::Object(fields)
+}
+
+pub(crate) fn possible_count(count: usize) -> String {
+    if count == 0 { String::new() } else { format!(", {count} possible") }
 }

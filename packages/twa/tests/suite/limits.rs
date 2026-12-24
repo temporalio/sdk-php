@@ -146,7 +146,7 @@ fn thirty_sequential_ifs_of_a_pure_method_give_the_value_of_php() {
         (output.status.code(), outcomes.iter().map(|outcome| outcome["verdict"].clone()).collect::<Vec<_>>())
     });
 
-    assert_eq!(verdicts, Some((Some(0), vec![Value::from("holds"); 5])));
+    assert_eq!(verdicts, Some((Some(0), vec![Value::from("holds"); 6])));
 }
 
 #[test]

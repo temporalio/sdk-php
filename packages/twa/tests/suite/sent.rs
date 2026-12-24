@@ -1,7 +1,7 @@
 use crate::engines::checked;
 use crate::rules::verdicts;
 use serde_json::{Value, json};
-use twa::{Error, Verdict};
+use twa::Verdict;
 
 const PARENT: &str = "App\\ParentWorkflow";
 const UNTYPED: &str = "App\\UntypedParentWorkflow";
@@ -36,9 +36,10 @@ fn never_sent() -> Value {
     parent(json!({ "NeverSent": { "never": { "greater": [{ "sentSignals": "unblock" }, { "value": 0 }] } } }))
 }
 
-fn witness(engine: &str, field: &str, target: Value) -> Value {
+fn witness(engine: &str, field: &str, target: Value, result: Option<Value>) -> Value {
     let mut signal = json!({ "args": ["go"], "at": ["workflows/ParentWorkflow.php:19"], "command": "SignalExternalWorkflow", "id": 3, "name": "unblock" });
     signal[field] = target;
+    let events: Vec<Value> = [json!({ "event": "reply", "id": 2, "ok": true, "value": null })].into_iter().chain(result).collect();
     json!([{
         "rule": "NeverSent",
         "check": "NeverSent",
@@ -56,7 +57,7 @@ fn witness(engine: &str, field: &str, target: Value) -> Value {
                     { "command": "Ack" }
                 ]
             },
-            { "status": "running", "events": [{ "event": "reply", "id": 2, "ok": true, "value": null }], "commands": [signal] }
+            { "status": "running", "events": events, "commands": [signal] }
         ],
         "engine": engine
     }])
@@ -91,12 +92,15 @@ fn signal_that_is_not_sent_counts_zero() {
 
 #[test]
 fn violated_sent_signal_rule_of_the_model_has_a_witness() {
-    assert_eq!(serde_json::to_value(checked(PARENT, &never_sent(), "model").unwrap()).unwrap(), witness("model", "child", json!(1)));
+    assert_eq!(serde_json::to_value(checked(PARENT, &never_sent(), "model").unwrap()).unwrap(), witness("model", "child", json!(1), None));
 }
 
 #[test]
 fn violated_sent_signal_rule_of_the_run_engine_has_a_witness() {
-    assert_eq!(serde_json::to_value(checked(PARENT, &never_sent(), "run").unwrap()).unwrap(), witness("run", "workflow", json!("child-1")));
+    assert_eq!(
+        serde_json::to_value(checked(PARENT, &never_sent(), "run").unwrap()).unwrap(),
+        witness("run", "workflow", json!("child-1"), Some(json!({ "event": "reply", "id": 1, "ok": true, "value": "done" })))
+    );
 }
 
 #[test]
@@ -115,17 +119,18 @@ fn sent_signal_of_an_external_stub_in_the_run_engine() {
 }
 
 #[test]
-fn model_refuses_an_external_stub() {
-    let settings = json!({ "arguments": ["other"], "rules": { "Wakes": { "reachable": { "equals": [{ "sentSignals": "wake" }, { "value": 1 }] } } } });
+fn sent_signal_of_an_external_stub_in_the_model() {
+    let wake = json!({ "sentSignals": { "name": "wake", "arguments": ["now"], "workflow": "other" } });
+    let to_child = json!({ "sentSignals": { "name": "wake", "child": "Child" } });
+    let rules = json!({
+        "Wakes": { "when": { "condition": "finished", "then": { "equals": [wake, { "value": 1 }] } } },
+        "NotToAChild": { "always": { "equals": [to_child, { "value": 0 }] } }
+    });
 
-    let error = Error::Unsupported {
-        reason: "Unsupported call Workflow::newUntypedExternalWorkflowStub()".into(),
-        file: "ExternalSignalWorkflow.php".into(),
-        line: 18,
-        action: "To check this code, give the option \"engine\": \"run\".".into(),
-    };
-
-    assert_eq!(checked(EXTERNAL, &settings, "model").err(), Some(error));
+    assert_eq!(
+        verdicts(&checked(EXTERNAL, &json!({ "arguments": ["other"], "rules": rules }), "model").unwrap()),
+        [("Wakes", Verdict::Holds, true, None), ("WakesApplies", Verdict::Holds, true, None), ("NotToAChild", Verdict::Holds, true, None)]
+    );
 }
 
 #[test]

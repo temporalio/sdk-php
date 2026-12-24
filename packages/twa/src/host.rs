@@ -24,6 +24,7 @@ const CPU_CHECK: Duration = Duration::from_millis(20);
 const TASK_WALL_TIMEOUT: Duration = Duration::from_secs(300);
 const OPEN: &str = "open";
 const REPORTS: i32 = 3;
+const TIMER_MARGIN: i64 = 1000;
 
 #[derive(Default, Deserialize)]
 pub struct Description {
@@ -34,7 +35,7 @@ pub struct Description {
     pub properties: Value,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Operation {
     pub kind: String,
     pub name: String,
@@ -46,6 +47,8 @@ pub struct Operation {
     pub executed: usize,
     pub attempts: u64,
     pub target: Value,
+    pub duration: i64,
+    pub overtakes: Vec<u64>,
 }
 
 #[derive(Clone)]
@@ -121,6 +124,17 @@ impl State {
 
     pub fn is_closed(&self) -> bool {
         !matches!(self.status.as_str(), "new" | "running")
+    }
+
+    fn open_timers(&self) -> impl Iterator<Item = (u64, &Operation)> {
+        self.operations.iter().filter(|(_, operation)| operation.kind == "timer" && operation.status == OPEN).map(|(id, timer)| (*id, timer))
+    }
+
+    pub fn is_too_early(&self, events: &[Value], id: u64) -> bool {
+        let timer = &self.operations[&id];
+        let fires_first = |(other, earlier): (u64, &Operation)| if other < id { earlier.duration <= timer.duration } else { earlier.overtakes.contains(&id) };
+
+        timer.kind == "timer" && self.open_timers().any(|other| fires_first(other) && other.0 != id && !is_answered(events, other.0))
     }
 }
 
@@ -336,7 +350,12 @@ impl Host {
             CommandName::NewTimer => {
                 let duration = command["seconds"].as_i64().unwrap_or_default() * 1000 + command["milliseconds"].as_i64().unwrap_or_default();
                 if duration > 0 {
+                    let is_overtaken = |(id, timer): &(u64, &Operation)| is_new(frames, *id) && timer.duration >= duration + TIMER_MARGIN;
+                    let overtakes = self.state.open_timers().filter(is_overtaken).map(|(id, _)| id).collect();
                     self.track(id, "timer", command, &command["args"]);
+                    if let Some(timer) = self.state.operations.get_mut(&id) {
+                        (timer.duration, timer.overtakes) = (duration, overtakes);
+                    }
                 } else if duration == 0 {
                     self.flush(vec![json!({ "message": "empty", "id": id })], frames, pipeline)?;
                 } else {
@@ -357,6 +376,7 @@ impl Host {
                     signal.target = target;
                 }
             }
+            CommandName::CancelExternalWorkflow => self.track(id, "externalCancel", command, &Value::Null),
             CommandName::GetChildWorkflowExecution => self.track(id, "childStart", command, &json!([command["child"]])),
             CommandName::ExecuteNexusOperation => self.track(id, "nexus", command, &command["args"]),
             CommandName::GetNexusOperationStarted => self.track(id, "nexusStart", command, &json!([command["start"]])),
@@ -390,6 +410,7 @@ impl Host {
             executed: 0,
             attempts: command["attempts"].as_u64().unwrap_or_default(),
             target: Value::Null,
+            ..Operation::default()
         };
         self.state.operations.insert(id, operation);
     }
@@ -400,7 +421,7 @@ impl Host {
             let Some(operation) = self.state.operations.get_mut(&target).filter(|operation| operation.status == OPEN && !operation.cancelled) else {
                 continue;
             };
-            if operation.kind == "nexusStart" {
+            if matches!(operation.kind.as_str(), "nexusStart" | "childStart" | "childSignal" | "externalCancel") {
                 continue;
             }
             if operation.kind == "nexus" {
@@ -408,6 +429,15 @@ impl Host {
                 continue;
             }
             operation.cancelled = true;
+            if operation.kind == "child" {
+                if is_new(frames, target) {
+                    operation.status = "cancelled".into();
+                    if let Some(start) = self.state.operations.get_mut(&(target + 1)) {
+                        start.status = "cancelled".into();
+                    }
+                }
+                continue;
+            }
             if !operation.wait {
                 operation.status = "cancelled".into();
                 messages.push(json!({
@@ -424,8 +454,7 @@ impl Host {
 
     fn cancel_nexus(&mut self, id: u64, frames: &[Value]) -> Vec<Value> {
         let cancellation = self.state.operations[&id].cancellation.clone();
-        let is_unscheduled = frames.iter().flat_map(|frame| frame.as_array().into_iter().flatten()).any(|command| command["id"] == json!(id));
-        if cancellation != "Abandon" && !is_unscheduled {
+        if cancellation != "Abandon" && !is_new(frames, id) {
             self.state.operations[&id].cancelled = true;
             if cancellation == "TryCancel" {
                 self.state.due.push(id);
@@ -504,10 +533,19 @@ pub(crate) fn canceled(id: u64) -> Value {
 }
 
 pub(crate) fn both(state: &State, events: &[Value], reply: Value) -> Vec<Value> {
-    let start = reply["id"].as_u64().unwrap_or_default() + 1;
-    let is_open = state.operations.get(&start).is_some_and(|operation| operation.kind == "nexusStart" && operation.status == OPEN);
-    if !is_open || events.iter().any(|event| event["event"] == "reply" && event["id"] == json!(start)) {
+    let id = reply["id"].as_u64().unwrap_or_default();
+    if reply["ok"] == json!(false) && state.operations.get(&id).is_some_and(|operation| operation.kind == "childStart") {
+        return vec![json!({ "event": "reply", "id": id - 1, "ok": false, "error": reply["error"] }), reply];
+    }
+    let start = id + 1;
+    let Some(operation) = state.operations.get(&start).filter(|operation| operation.status == OPEN) else {
         return vec![reply];
+    };
+    if !matches!(operation.kind.as_str(), "nexusStart" | "childStart") || events.iter().any(|event| event["event"] == "reply" && event["id"] == json!(start)) {
+        return vec![reply];
+    }
+    if operation.kind == "childStart" {
+        return vec![json!({ "event": "reply", "id": start, "ok": true, "value": null }), reply];
     }
     let mut started = reply.clone();
     started["id"] = json!(start);
@@ -561,7 +599,7 @@ fn spawn(directory: &Path, project: &Path, class: &str, flags: &Flags) -> Result
 }
 
 #[cfg(target_os = "macos")]
-fn cpu_time(pid: u32) -> Option<Duration> {
+pub(crate) fn cpu_time(pid: u32) -> Option<Duration> {
     #[repr(C)]
     struct Timebase {
         numer: u32,
@@ -580,12 +618,20 @@ fn cpu_time(pid: u32) -> Option<Duration> {
 }
 
 #[cfg(target_os = "linux")]
-fn cpu_time(pid: u32) -> Option<Duration> {
+pub(crate) fn cpu_time(pid: u32) -> Option<Duration> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let fields: Vec<&str> = stat.rsplit_once(')')?.1.split_whitespace().collect();
     let ticks = fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?;
     let rate = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok().filter(|rate| *rate > 0)?;
     Some(Duration::from_nanos(ticks.saturating_mul(1_000_000_000) / rate))
+}
+
+fn is_new(frames: &[Value], id: u64) -> bool {
+    frames.iter().flat_map(|frame| frame.as_array().into_iter().flatten()).any(|command| command["id"] == json!(id))
+}
+
+pub fn is_answered(events: &[Value], id: u64) -> bool {
+    events.iter().any(|event| event["event"] == "reply" && event["id"] == json!(id))
 }
 
 fn go_duration(milliseconds: i64) -> String {

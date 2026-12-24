@@ -1,9 +1,18 @@
+use std::fmt;
+use std::ops::Range;
 use std::rc::Rc;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct At {
     pub file: Rc<str>,
     pub line: u32,
+    pub span: Range<u32>,
+}
+
+impl fmt::Debug for At {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("At")
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +20,17 @@ pub enum Operator {
     Add,
     Subtract,
     Multiply,
+    Divide,
+    Modulo,
+    Power,
+    BitAnd,
+    BitOr,
+    BitXor,
+    ShiftLeft,
+    ShiftRight,
+    Spaceship,
+    InstanceOf,
+    Xor,
     Concat,
     Coalesce,
     Equal,
@@ -59,7 +79,10 @@ pub struct Arm {
 pub enum Cast {
     Bool,
     Int,
+    Float,
     String,
+    Array,
+    Object,
 }
 
 #[derive(Clone, Debug)]
@@ -67,6 +90,7 @@ pub enum Node {
     Null,
     Bool(bool),
     Int(i64),
+    Float(String),
     String(String),
     Interpolated(Vec<Part>),
     ClassConstant { class: String, name: String },
@@ -97,9 +121,11 @@ pub enum Node {
     MethodReference { owner: Box<Expr>, name: String },
     StaticMethod { class: String, name: String, arguments: Vec<Argument> },
     StaticProperty { class: String, name: String },
+    StaticVariable(String),
     Function { name: String, fallback: Option<Box<str>>, arguments: Vec<Argument> },
     Invoke { callee: Box<Expr>, arguments: Vec<Argument> },
     Unpack(Box<Expr>),
+    Reference { variable: Box<Expr>, method: String, parameter: String },
     Unsupported(&'static str),
 }
 
@@ -131,13 +157,15 @@ pub enum Kind {
     If { clauses: Vec<(Expr, Vec<Statement>)>, otherwise: Vec<Statement> },
     For { init: Vec<Expr>, conditions: Vec<Expr>, advance: Vec<Expr>, body: Vec<Statement> },
     DoWhile { body: Vec<Statement>, condition: Expr },
-    Foreach { array: Expr, key: Option<Expr>, value: Expr, body: Vec<Statement> },
+    Foreach { array: Expr, key: Option<Expr>, value: Box<Expr>, body: Vec<Statement> },
     Break(usize),
     Continue(usize),
     Try { body: Vec<Statement>, catches: Vec<Catch>, finally: Option<Rc<Vec<Statement>>> },
     Switch { subject: Expr, cases: Vec<Case> },
     Unset(Vec<Expr>),
     Block(Vec<Statement>),
+    Label(String),
+    Goto(String),
     Nothing,
     Unsupported(&'static str),
 }
@@ -147,6 +175,7 @@ pub enum Hint {
     Name(String),
     Nullable(Box<Hint>),
     Union(Vec<Hint>),
+    Object,
     Generic(String, Vec<Hint>),
     Other,
 }
@@ -160,6 +189,7 @@ pub struct Parameter {
     pub variadic: bool,
     pub by_reference: bool,
     pub promoted: bool,
+    pub element_of: Option<Rc<Expr>>,
 }
 
 #[derive(Clone, Debug)]
@@ -192,11 +222,13 @@ pub struct Function {
     pub result: Option<Hint>,
     pub doc_result: Option<Hint>,
     pub templates: Vec<(String, String)>,
+    pub reference: Option<Box<Expr>>,
     pub body: Vec<Statement>,
     pub is_abstract: bool,
     pub is_static: bool,
     pub is_public: bool,
     pub is_private: bool,
+    pub pairs: Option<Rc<Function>>,
 }
 
 #[derive(Clone, Debug)]
@@ -236,6 +268,13 @@ pub struct Alias {
     pub source: Option<String>,
     pub method: String,
     pub name: String,
+    pub visibility: Option<Visibility>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Visibility {
+    pub is_public: bool,
+    pub is_private: bool,
 }
 
 #[derive(Debug)]
@@ -251,15 +290,34 @@ pub struct Class {
     pub constants: Vec<Constant>,
     pub doc_methods: Vec<(String, Hint)>,
     pub aliases: Vec<Alias>,
-    pub adaptation: Option<At>,
     pub is_abstract: bool,
     pub is_final: bool,
+    pub is_readonly: bool,
     pub invalid: Option<At>,
 }
 
 impl Function {
     pub fn refers(&self, name: &str) -> bool {
         self.uses.iter().any(|item| item.name == name && item.by_reference)
+    }
+
+    pub fn shared(&self) -> Vec<&str> {
+        let mut names = vec![];
+        for statement in &self.body {
+            statement.walk(&mut |statement| {
+                for expression in statement.expressions() {
+                    expression.walk(&mut |part| {
+                        if let Node::Closure(inner) = &part.node {
+                            names.extend(inner.uses.iter().filter(|item| item.by_reference).map(|item| item.name.as_str()));
+                        }
+                    });
+                }
+            });
+        }
+        names.sort_unstable();
+        names.dedup();
+
+        names
     }
 
     pub fn is_generator(&self) -> bool {
@@ -297,6 +355,7 @@ impl Expr {
             | Node::Increment { target: value, .. }
             | Node::Property { owner: value, .. }
             | Node::Unpack(value)
+            | Node::Reference { variable: value, .. }
             | Node::MethodReference { owner: value, .. } => vec![value],
             Node::Isset(items) => items.iter().collect(),
             Node::Ternary { condition, then, otherwise } => vec![condition, then, otherwise],
@@ -311,10 +370,12 @@ impl Expr {
             Node::Null
             | Node::Bool(_)
             | Node::Int(_)
+            | Node::Float(_)
             | Node::String(_)
             | Node::ClassConstant { .. }
             | Node::Variable(_)
             | Node::StaticProperty { .. }
+            | Node::StaticVariable(_)
             | Node::Closure(_)
             | Node::Unsupported(_) => vec![],
         }

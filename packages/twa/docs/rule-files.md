@@ -155,10 +155,10 @@ These assertions need no rule. They look only at the outcomes of their own check
 | Assertion | Checks |
 |---|---|
 | `assertCanFinish()` | `StandardCanFinish`: some run finishes |
-| `assertFinishes()` | `StandardFinishes`: each run finishes when each signal and update of the world arrives |
+| `assertFinishes()` | `StandardFinishes`: each run finishes when each signal and update of the world arrives. With `withCancellation()` also `StandardFinishesAfterCancel`: each run finishes after a cancellation request |
 | `assertNoOpenOperationAtTheEnd()` | `StandardNoOpenOperationAtTheEnd`: no run finishes with an open operation |
 | `assertNoPhpError()` | `StandardNoPhpError`: PHP raises no `\Error` in the workflow code |
-| `assertHandlersFinishAtTheEnd()` | `StandardHandlersFinishAtTheEnd`: no run finishes while a signal or update handler runs |
+| `assertHandlersFinishAtTheEnd()` | `StandardHandlersFinishAtTheEnd`: no run finishes while a signal or update handler runs. A handler with `HandlerUnfinishedPolicy::Abandon` does not count |
 | `assertEachOperationStarts()` | each `StandardStarts_<name>`: some run starts each activity and child workflow |
 | `assertSound()` | all the standard checks |
 
@@ -224,7 +224,7 @@ All assertions of all files that have the same workflow class and the same world
 error, the runner checks each assertion of the group alone. Thus an error belongs only to its own test. The models of
 the checks are in the output directory. Up to eight threads run the model checker.
 
-An assertion passes when each of its checks has the verdict `holds`. The verdicts `vacuous` and `undetermined`
+An assertion passes when each of its checks has the verdict `holds`. The verdicts `vacuous`, `possible` and `undetermined`
 fail the assertion. The runner uses only the model engine and executes no code of the project. A world that the converter
 refuses gives the text of the refusal for each of its tests. `--run` permits the run engine for such a world.
 
@@ -256,6 +256,6 @@ twa test tests/php tests/php/rules/ContinueAsNewRulesTest.php target/rules
 - A test with an error has `error` with the text. A failed test has `failure` with the text of the failure.
 - `--text` prints one line for each test: `ok`, `FAILED` or `ERROR`. After `FAILED` comes the text of the failure, see
   [Failure](#failure). The last line counts the tests.
-- The exit code is 0 when each test passes and 1 when a test fails. A test that has only undetermined checks gives 3
+- The exit code is 0 when each test passes and 1 when a test fails. A test that has only undetermined or possible checks gives 3
   in place of 1. A test with an error gives 2 when no test fails. An incorrect command and a project error also give 2.
   Code 2 takes priority over code 3.

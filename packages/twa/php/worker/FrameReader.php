@@ -17,6 +17,8 @@ final class FrameReader
 {
     private const NEXUS_CANCELLATIONS = ['WaitCompleted', 'Abandon', 'TryCancel', 'WaitRequested', 'WaitCompleted'];
 
+    private const GENERATED_WORKFLOW_ID = '/^run_\d+$/D';
+
     public function __construct(
         private readonly DataConverterInterface $converter,
     ) {}
@@ -107,12 +109,14 @@ final class FrameReader
                 'args' => $values,
                 'wait' => $options['options']['WaitForCancellation'] ?? false,
                 'attempts' => $options['options']['RetryPolicy']['maximum_attempts'] ?? 0,
+                ...self::identity('activityId', $options['options']['ActivityID'] ?? ''),
             ],
             'ExecuteLocalActivity' => ['name' => $options['name'], 'args' => $values, 'wait' => false],
             'ExecuteChildWorkflow' => [
                 'name' => $options['name'],
                 'args' => $values,
                 'wait' => $options['options']['WaitForCancellation'] ?? false,
+                ...self::identity('workflowId', \preg_replace(self::GENERATED_WORKFLOW_ID, '', $options['options']['WorkflowID'] ?? '')),
             ],
             'ExecuteNexusOperation' => [
                 'name' => $options['operation'],
@@ -123,6 +127,7 @@ final class FrameReader
             'GetNexusOperationStarted' => ['start' => $options['id']],
             'ContinueAsNew' => ['name' => $options['name'], 'args' => $values],
             'SignalExternalWorkflow' => ['name' => $options['signal'], 'args' => $values, 'workflow' => $options['workflowID']],
+            'CancelExternalWorkflow' => ['workflow' => $options['workflowID']],
             'GetChildWorkflowExecution' => ['child' => $options['id']],
             'NewTimer' => ['seconds' => \intdiv($options['ms'], 1000), 'milliseconds' => $options['ms'] % 1000],
             'SideEffect' => ['value' => $values[0]],
@@ -137,13 +142,28 @@ final class FrameReader
         }];
     }
 
+    private static function identity(string $field, string $id): array
+    {
+        return $id === '' ? [] : [$field => $id];
+    }
+
+    private static function className(\ReflectionClass $class): string
+    {
+        if (!$class->isAnonymous()) {
+            return $class->getShortName();
+        }
+        $file = \substr($class->getFileName(), \strlen(\realpath($GLOBALS['argv'][1])) + 1);
+
+        return \sprintf('%s@anonymous %s:%d', $class->getParentClass()->getShortName(), $file, $class->getStartLine());
+    }
+
     private function failure(\Throwable $failure): array
     {
         $type = $failure instanceof ApplicationFailure && \class_exists($failure->getType()) ? $failure->getType() : $failure::class;
         $previous = $failure->getPrevious();
 
         return [
-            'class' => (new \ReflectionClass($type))->getShortName(),
+            'class' => self::className(new \ReflectionClass($type)),
             'message' => match (true) {
                 $failure instanceof ActivityFailure, $failure instanceof ChildWorkflowFailure => '',
                 $failure instanceof TemporalFailure => \explode("\nStackTrace:\n", $failure->getOriginalMessage())[0],
