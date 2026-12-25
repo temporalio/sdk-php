@@ -8,6 +8,7 @@ use crate::graph::Reason;
 use mago_codex::metadata::class_like::ClassLikeMetadata;
 use mago_codex::ttype::TType;
 use mago_codex::ttype::atomic::TAtomic;
+use mago_codex::ttype::atomic::object::TObject;
 use mago_codex::ttype::atomic::reference::TReference;
 use mago_syntax::cst::{ClassLikeMemberSelector, Expression};
 use mago_word::{Word, ascii_lowercase_word};
@@ -136,12 +137,19 @@ impl<'c, 'arena> Body<'c, 'arena> {
     fn method_of_part(&self, part: &TAtomic, name: Word) -> Answer {
         match part {
             TAtomic::Object(object) => match object.get_name() {
+                Some(class) if self.runs_elsewhere(object, class) => Ok(Callees::nothing()),
                 Some(class) => self.method_of_class(class.as_bytes(), name),
                 None => Ok(Callees::unknown(ANY_OBJECT)),
             },
             TAtomic::Reference(_) => Ok(Callees::unknown(NO_CLASS)),
             _ => Err(NOT_AN_OBJECT),
         }
+    }
+
+    fn runs_elsewhere(&self, object: &TObject, class: Word) -> bool {
+        let is_this = matches!(object, TObject::Named(object) if object.is_this());
+        let class = self.classes.find(class.as_bytes());
+        !is_this && class.is_some_and(self.classes.borders.runs_elsewhere)
     }
 
     fn method_of_class(&self, class: &[u8], name: Word) -> Answer {

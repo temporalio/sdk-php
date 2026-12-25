@@ -13,8 +13,12 @@ pub struct Source {
 }
 
 impl Source {
+    pub fn is_of_a_package(&self) -> bool {
+        self.name.starts_with(PACKAGES)
+    }
+
     pub fn into_file(self) -> File {
-        let kind = if self.name.starts_with(PACKAGES) {
+        let kind = if self.is_of_a_package() {
             FileType::Vendored
         } else {
             FileType::Host

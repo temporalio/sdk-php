@@ -8,6 +8,7 @@ pub struct Given {
 
 pub struct Site {
     pub caller: FunctionId,
+    pub name: String,
     pub line: u32,
     pub target: Callees,
     pub arguments: Vec<Given>,

@@ -133,10 +133,18 @@ impl<'c, 'arena> Body<'c, 'arena> {
         }
     }
 
-    pub(super) fn record(&mut self, at: Span, target: Callees, arguments: Vec<Given>) {
+    pub(super) fn record(
+        &mut self,
+        at: Span,
+        name: impl FnOnce(&Self) -> String,
+        target: Callees,
+        arguments: Vec<Given>,
+    ) {
         let line = self.line(at);
+        let is_own = self.file.file_type.is_host();
         self.sites.push(Site {
             caller: self.scope().function,
+            name: if is_own { name(self) } else { String::new() },
             line,
             target,
             arguments,
@@ -162,6 +170,13 @@ impl<'c, 'arena> Body<'c, 'arena> {
 
     pub(super) fn kind_of(&self, node: &impl HasSpan) -> Option<&'c TUnion> {
         self.artifacts.get_expression_type(node)
+    }
+
+    pub(super) fn text(&self, node: &impl HasSpan) -> String {
+        let span = node.span();
+        let text = &self.file.contents[span.start.offset as usize..span.end.offset as usize];
+        let text = String::from_utf8_lossy(text);
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
     fn line(&self, at: Span) -> u32 {
@@ -255,7 +270,8 @@ impl<'c, 'arena> Body<'c, 'arena> {
             position: 0,
             value: self.value(pipe.input),
         }];
-        self.record(pipe.callable.span(), target, arguments);
+        let name = |body: &Self| body.text(pipe.callable);
+        self.record(pipe.callable.span(), name, target, arguments);
     }
 
     pub(super) fn called_value(&self, expression: &'arena Expression<'arena>) -> Callees {

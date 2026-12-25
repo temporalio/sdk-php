@@ -22,6 +22,8 @@ fn to(rows: &[usize]) -> Target {
 fn call(caller: usize, target: Target) -> Call {
     Call {
         caller: id(caller),
+        site: 0,
+        name: String::new(),
         line: 0,
         target,
         arguments: vec![],

@@ -1,3 +1,4 @@
+use super::borders::Borders;
 use super::callees::{Callee, Callees};
 use super::development::Development;
 use super::functions::{Functions, Name};
@@ -21,6 +22,7 @@ pub struct Classes<'c> {
     pub functions: &'c Functions,
     pub development: &'c Development,
     pub is_development: bool,
+    pub borders: Borders,
 }
 
 pub fn any_answer(answers: impl IntoIterator<Item = Answer>) -> Answer {

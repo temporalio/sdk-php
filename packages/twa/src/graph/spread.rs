@@ -1,8 +1,8 @@
 use super::proof::Proof;
 use super::walk::walk;
-use super::{FunctionId, Graph, Link, Mark, Marks};
+use super::{CallId, FunctionId, Graph, Link, Mark, Marks};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Colour {
     Red,
     PossiblyRed,
@@ -10,20 +10,24 @@ pub enum Colour {
     Green,
 }
 
-pub struct Spread {
+pub struct Spread<'g> {
+    pub graph: &'g Graph,
     pub proven: Marks,
     pub possible: Marks,
+    proof: Proof<'g>,
 }
 
-pub fn spread(graph: &Graph, infected: &[FunctionId]) -> Spread {
+pub fn spread<'g>(graph: &'g Graph, infected: &[FunctionId]) -> Spread<'g> {
     let proof = Proof::new(graph, infected);
     Spread {
-        proven: walk(graph, infected, |call, mark| proof.has(call, mark)),
-        possible: walk(graph, infected, |_, _| true),
+        graph,
+        proven: walk(graph, infected, |call, mark, _| proof.has(call, mark)),
+        possible: walk(graph, infected, |_, _, _| true),
+        proof,
     }
 }
 
-impl Spread {
+impl Spread<'_> {
     pub fn colour(&self, function: FunctionId) -> Colour {
         let red = Link {
             function,
@@ -42,5 +46,9 @@ impl Spread {
         } else {
             Colour::Green
         }
+    }
+
+    pub fn is_red(&self, call: CallId) -> bool {
+        self.proof.has(call, Mark::Red)
     }
 }

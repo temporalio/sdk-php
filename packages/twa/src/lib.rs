@@ -1,3 +1,9 @@
+pub mod check;
 pub mod graph;
+pub mod lines;
+pub mod names;
 pub mod php;
 pub mod report;
+pub mod run;
+pub mod temporal;
+pub mod texts;

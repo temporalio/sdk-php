@@ -1,6 +1,8 @@
 mod arguments;
 mod around;
 mod body;
+mod borders;
+mod called_name;
 mod callee;
 mod callees;
 mod caller;
@@ -21,5 +23,8 @@ mod source;
 mod types;
 mod value;
 
+pub use borders::Borders;
+pub use descent::can_be_created;
+pub use functions::Name;
 pub use project::Project;
 pub use source::{Source, sources};

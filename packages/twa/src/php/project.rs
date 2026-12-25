@@ -1,10 +1,11 @@
 use super::body::Body;
+use super::borders::Borders;
 use super::classes::Classes;
 use super::codebase::scan;
 use super::development::Development;
 use super::functions::Name;
 use super::native::calls_of_parameters;
-use super::rows::link;
+use super::rows::{Start, link};
 use super::site::Site;
 use super::source::{Source, is_of_composer};
 use crate::graph::{FunctionId, Graph};
@@ -29,16 +30,30 @@ const STACK_FOR_DEEP_SYNTAX: usize = 256 << 20;
 pub struct Project {
     pub graph: Graph,
     pub own: Vec<FunctionId>,
-    ids: HashMap<Name, FunctionId>,
+    pub starts: Vec<Start>,
+    pub(super) general: HashMap<FunctionId, FunctionId>,
+    pub(super) ids: HashMap<Name, FunctionId>,
 }
 
 impl Project {
-    pub fn read(sources: Vec<Source>) -> Result<Self, AnalysisError> {
+    pub fn read(sources: Vec<Source>, borders: Borders) -> Result<Self, AnalysisError> {
         let pool = ThreadPoolBuilder::new()
             .stack_size(STACK_FOR_DEEP_SYNTAX)
             .build();
         pool.expect("the system starts threads")
-            .install(|| analyze(sources))
+            .install(|| analyze(sources, borders))
+    }
+
+    pub fn is_own(&self, function: FunctionId) -> bool {
+        let general = self.general.get(&function).unwrap_or(&function);
+        self.own.binary_search(general).is_ok()
+    }
+
+    pub fn rows_of(&self, function: FunctionId) -> Vec<FunctionId> {
+        let exact = self.general.iter();
+        let exact = exact.filter(|(_, general)| **general == function);
+        let exact = exact.map(|(row, _)| *row);
+        std::iter::once(function).chain(exact).collect()
     }
 
     pub fn find(&self, name: &str) -> Option<FunctionId> {
@@ -60,7 +75,7 @@ impl Project {
     }
 }
 
-fn analyze(sources: Vec<Source>) -> Result<Project, AnalysisError> {
+fn analyze(sources: Vec<Source>, borders: Borders) -> Result<Project, AnalysisError> {
     let settings = Settings {
         analyze_dead_code: true,
         ..Settings::default()
@@ -76,18 +91,23 @@ fn analyze(sources: Vec<Source>) -> Result<Project, AnalysisError> {
         functions: &functions,
         development: &development,
         is_development: false,
+        borders,
     };
+    let mut sites = calls_of_parameters(&codebase, &functions, borders);
     let of_files = files
         .into_par_iter()
+        .filter(|file| !(borders.is_closed)(&String::from_utf8_lossy(&file.name)))
         .map(|file| sites_of_file(&file, classes.seen_from(file.id), &settings));
-    let sites = of_files.collect::<Result<Vec<_>, _>>()?;
-    let mut linked = link(classes, sites.into_iter().flatten().collect());
-    linked
-        .calls
-        .extend(calls_of_parameters(&codebase, &functions));
+    let of_files = of_files.collect::<Result<Vec<_>, _>>()?;
+    sites.extend(of_files.into_iter().flatten());
+    let starts = (borders.methods_of_start)(&codebase).into_iter();
+    let starts = starts.filter_map(|(class, name)| {
+        let class = classes.find(class.as_bytes())?;
+        Some((class, classes.method(class, name)?))
+    });
+    let linked = link(classes, sites, starts.collect());
     drop(codebase);
-    let (graph, own, ids) = functions.into_graph(linked);
-    Ok(Project { graph, own, ids })
+    Ok(functions.into_project(linked))
 }
 
 fn sites_of_file(

@@ -1,6 +1,5 @@
-use crate::project::{colour_of, infected, read};
+use crate::project::{colour_of, colours};
 use twa::graph::Colour::{Green, PossiblyRed, Red};
-use twa::report::report;
 
 const TEMPLATE: &str = "<?php
 abstract class Job {
@@ -227,7 +226,7 @@ function green() { return (new Fixed())->up(5); }
 }
 
 #[test]
-fn the_report_has_each_function_one_time() {
+fn the_project_has_each_function_one_time() {
     let code = "<?php
 abstract class Job {
     public function run() { return $this->step(); }
@@ -240,16 +239,15 @@ function red() {
 }
 function green() { return (new Fixed())->run(); }
 ";
-    let project = read(&[("app.php", code)]);
-    let expected = "Stamped::step
-    app.php:6 calls time
-
-red
-    app.php:9 calls Job::run
-    app.php:3 calls Stamped::step
-    app.php:6 calls time
-
-2 red, 1 grey (1 possible red target, 0 target not known), 2 green
-";
-    assert_eq!(report(&project, &infected(&project)), expected);
+    let expected = [
+        ("Job::run", PossiblyRed),
+        ("Stamped::step", Red),
+        ("Fixed::step", Green),
+        ("red", Red),
+        ("green", Green),
+    ];
+    assert_eq!(
+        colours(&[("app.php", code)]),
+        expected.map(|(name, colour)| (name.to_string(), colour))
+    );
 }

@@ -9,31 +9,52 @@ use std::collections::VecDeque;
 
 pub struct Linked {
     pub exact: Vec<Function>,
+    pub general: HashMap<FunctionId, FunctionId>,
+    pub starts: Vec<Start>,
     pub calls: Vec<Call>,
 }
 
-pub fn link(classes: Classes, mut sites: Vec<Site>) -> Linked {
+pub struct Start {
+    pub class: Word,
+    pub method: FunctionId,
+    pub row: FunctionId,
+}
+
+pub fn link<'c>(
+    classes: Classes<'c>,
+    mut sites: Vec<Site>,
+    starts: Vec<(&'c ClassLikeMetadata, FunctionId)>,
+) -> Linked {
     sites.sort_by_key(|site| site.caller);
     let mut rows = Rows {
         classes,
         depend_on_class: depend_on_class(classes, &sites),
         ids: HashMap::default(),
+        general: HashMap::default(),
         exact: vec![],
         waiting: VecDeque::new(),
     };
-    let general = sites.iter().map(|site| {
+    let general = sites.iter().enumerate().map(|(row, site)| {
         let class = classes.exact_class_around(site.caller);
-        rows.call(site, class)
+        rows.call(row, site, class)
     });
     let mut calls: Vec<_> = general.collect();
+    let starts = starts.into_iter().map(|(class, method)| Start {
+        class: class.name,
+        method,
+        row: rows.row(method, Some(class)),
+    });
+    let starts = starts.collect();
     while let Some((function, class)) = rows.waiting.pop_front() {
         let first = sites.partition_point(|site| site.caller < function);
-        let sites = sites[first..].iter();
-        let sites = sites.take_while(|site| site.caller == function);
-        calls.extend(sites.map(|site| rows.call(site, Some(class))));
+        let sites = sites.iter().enumerate().skip(first);
+        let sites = sites.take_while(|(_, site)| site.caller == function);
+        calls.extend(sites.map(|(row, site)| rows.call(row, site, Some(class))));
     }
     Linked {
         exact: rows.exact,
+        general: rows.general,
+        starts,
         calls,
     }
 }
@@ -65,12 +86,13 @@ struct Rows<'c> {
     classes: Classes<'c>,
     depend_on_class: HashSet<FunctionId>,
     ids: HashMap<(FunctionId, Word), FunctionId>,
+    general: HashMap<FunctionId, FunctionId>,
     exact: Vec<Function>,
     waiting: VecDeque<(FunctionId, &'c ClassLikeMetadata)>,
 }
 
 impl<'c> Rows<'c> {
-    fn call(&mut self, site: &Site, class: Class<'c>) -> Call {
+    fn call(&mut self, row: usize, site: &Site, class: Class<'c>) -> Call {
         let arguments = site.arguments.iter().map(|argument| Argument {
             position: argument.position,
             value: self.target(&argument.value, class),
@@ -78,6 +100,8 @@ impl<'c> Rows<'c> {
         let arguments = arguments.collect();
         Call {
             caller: self.row(site.caller, class),
+            site: row as u32,
+            name: site.name.clone(),
             line: site.line,
             target: self.target(&site.target, class),
             arguments,
@@ -135,6 +159,7 @@ impl<'c> Rows<'c> {
             ..general.clone()
         });
         self.ids.insert((function, class.name), row);
+        self.general.insert(row, function);
         self.waiting.push_back((function, class));
         row
     }

@@ -21,7 +21,7 @@ impl<'arena> Body<'_, 'arena> {
             ),
         };
         let arguments = self.arguments(&target, call.get_argument_list());
-        self.record(at, target, arguments);
+        self.record(at, |body| body.name_of_call(call), target, arguments);
     }
 
     pub(super) fn partial(&self, partial: &'arena PartialApplication<'arena>) -> Callees {
@@ -46,7 +46,8 @@ impl<'arena> Body<'_, 'arena> {
             .argument_list
             .as_ref()
             .map_or(vec![], |list| self.arguments(&target, list));
-        self.record(new.new.span(), target, arguments);
+        let name = |body: &Self| body.name_of_constructor(new.class);
+        self.record(new.new.span(), name, target, arguments);
     }
 
     pub(super) fn create_anonymous(&mut self, class: &'arena AnonymousClass<'arena>, name: Word) {
@@ -58,7 +59,8 @@ impl<'arena> Body<'_, 'arena> {
         let arguments = arguments
             .flat_map(|list| self.arguments_of_anonymous(&target, list))
             .collect();
-        self.record(class.new.span(), target, arguments);
+        let name = |_: &Self| format!("{name}::__construct");
+        self.record(class.new.span(), name, target, arguments);
     }
 
     fn function(&self, function: &'arena Expression<'arena>) -> Callees {

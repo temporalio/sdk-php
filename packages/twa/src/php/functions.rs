@@ -1,3 +1,4 @@
+use super::project::Project;
 use super::rows::Linked;
 use crate::graph::{Function, FunctionId, Graph, Place};
 use foldhash::HashMap;
@@ -144,10 +145,7 @@ impl Functions {
         self.rows.len()
     }
 
-    pub fn into_graph(
-        mut self,
-        linked: Linked,
-    ) -> (Graph, Vec<FunctionId>, HashMap<Name, FunctionId>) {
+    pub fn into_project(mut self, linked: Linked) -> Project {
         self.rows.extend(linked.exact);
         let graph = Graph::new(self.rows, linked.calls);
         let with_code = self
@@ -157,7 +155,13 @@ impl Functions {
         let mut own = self.own;
         own.extend(with_code);
         own.sort_unstable();
-        (graph, own, self.ids)
+        Project {
+            graph,
+            own,
+            starts: linked.starts,
+            general: linked.general,
+            ids: self.ids,
+        }
     }
 
     fn add(&mut self, span: Span, function: Function) -> FunctionId {

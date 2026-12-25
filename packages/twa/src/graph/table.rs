@@ -50,6 +50,8 @@ pub struct Argument {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
     pub caller: FunctionId,
+    pub site: u32,
+    pub name: String,
     pub line: u32,
     pub target: Target,
     pub arguments: Vec<Argument>,

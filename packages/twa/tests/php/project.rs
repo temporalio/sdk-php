@@ -1,12 +1,13 @@
 use twa::graph::{Colour, FunctionId, spread};
 use twa::php::{Project, Source};
+use twa::temporal::BORDERS;
 
 pub fn read(files: &[(&str, &str)]) -> Project {
     let source = |(name, text): &(&str, &str)| Source {
         name: name.to_string(),
         text: text.as_bytes().to_vec(),
     };
-    Project::read(files.iter().map(source).collect()).expect("Mago reads the project")
+    Project::read(files.iter().map(source).collect(), BORDERS).expect("Mago reads the project")
 }
 
 pub fn infected(project: &Project) -> Vec<FunctionId> {

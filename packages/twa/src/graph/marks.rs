@@ -66,7 +66,16 @@ impl Marks {
         self.row(link).map(|row| row.cause)
     }
 
-    pub fn steps(&self, link: Link) -> u32 {
+    pub fn steps_through(&self, cause: Cause) -> u32 {
+        match cause {
+            Cause::Infected => 0,
+            Cause::Here(_) => 1,
+            Cause::Called(_, called) => 1 + self.steps(called),
+            Cause::Given { called, given, .. } => 1 + self.steps(called) + self.steps(given),
+        }
+    }
+
+    fn steps(&self, link: Link) -> u32 {
         self.row(link).map_or(0, |row| row.steps)
     }
 

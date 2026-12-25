@@ -8,18 +8,20 @@ pub struct Step {
 }
 
 pub fn path(graph: &Graph, marks: &Marks, function: FunctionId) -> Vec<Step> {
+    let red = Link {
+        function,
+        mark: Mark::Red,
+    };
+    steps_of(graph, marks, marks.cause(red))
+}
+
+fn steps_of(graph: &Graph, marks: &Marks, cause: Option<Cause>) -> Vec<Step> {
     let mut path = Path {
         graph,
         marks,
         steps: vec![],
     };
-    path.follow(
-        Link {
-            function,
-            mark: Mark::Red,
-        },
-        None,
-    );
+    path.follow(cause, None);
     path.steps
 }
 
@@ -36,8 +38,8 @@ struct Path<'g> {
 }
 
 impl Path<'_> {
-    fn follow(&mut self, link: Link, end: Option<Given>) {
-        match self.marks.cause(link) {
+    fn follow(&mut self, cause: Option<Cause>, end: Option<Given>) {
+        match cause {
             None | Some(Cause::Infected) => {}
             Some(Cause::Here(call)) => {
                 self.steps.extend(end.map(|end| Step {
@@ -48,7 +50,7 @@ impl Path<'_> {
             }
             Some(Cause::Called(call, called)) => {
                 self.enter(call, called);
-                self.follow(called, end);
+                self.follow(self.marks.cause(called), end);
             }
             Some(Cause::Given {
                 call,
@@ -56,8 +58,9 @@ impl Path<'_> {
                 given,
             }) => {
                 self.enter(call, called);
-                self.follow(called, Some(self.given(call, called, given)));
-                self.follow(given, end);
+                let last = self.given(call, called, given);
+                self.follow(self.marks.cause(called), Some(last));
+                self.follow(self.marks.cause(given), end);
             }
         }
     }

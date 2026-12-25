@@ -104,6 +104,6 @@ impl<'c> Classes<'c> {
     }
 }
 
-fn can_be_created(class: &ClassLikeMetadata) -> bool {
+pub fn can_be_created(class: &ClassLikeMetadata) -> bool {
     class.kind.is_enum() || (class.kind.is_class() && !class.flags.is_abstract())
 }
