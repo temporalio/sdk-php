@@ -1,5 +1,6 @@
 use crate::content::{any_int, any_text, call, either, int, object, text};
-use twa_ir::effect::{Read, Throws};
+use twa_ir::effect::{Outcome, Read, Throws};
+use twa_ir::value::Content;
 
 #[test]
 fn a_date_without_a_time_reads_the_clock() {
@@ -98,4 +99,30 @@ fn a_part_of_a_date_that_is_the_same_in_each_zone_reads_no_zone() {
 fn a_text_function_without_an_encoding_can_read_a_setting() {
     assert_eq!(call("mb_strlen", &[text("a")]).can_read, [Read::Setting]);
     assert_eq!(call("mb_strlen", &[text("a"), text("UTF-8")]).reads, []);
+}
+
+#[test]
+fn a_text_that_starts_with_a_moment_reads_no_clock() {
+    let date = object("DateTimeImmutable");
+    let reads = |text: Content| call("DateTimeImmutable::__construct", &[date.clone(), text]).reads;
+
+    assert_eq!(reads(Content::text_after(&text("@"))), []);
+    assert_eq!(reads(text("@-5")), []);
+    assert_eq!(reads(either([Content::text_after(&text("@")), text("@5")])), []);
+    assert_eq!(reads(Content::text_after(&text("+"))), [Read::Clock, Read::TimeZone]);
+    assert_eq!(reads(either([Content::text_after(&text("@")), any_int()])), [Read::Clock, Read::TimeZone]);
+}
+
+#[test]
+fn a_path_that_starts_with_temporary_memory_reads_no_input() {
+    assert_eq!(call("fopen", &[Content::text_after(&text("php://temp/maxmemory:")), text("r")]).reads, []);
+    assert_eq!(call("fopen", &[Content::text_after(&text("php://")), text("r")]).reads, [Read::Input]);
+}
+
+#[test]
+fn a_formatted_text_starts_with_the_text_before_the_first_value() {
+    let result = |format: Content| call("sprintf", &[format, any_int()]).result;
+
+    assert_eq!(result(text("@%d")), Outcome::Value(Content::text_after(&text("@"))));
+    assert_eq!(result(any_text()), Outcome::Value(any_text()));
 }

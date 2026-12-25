@@ -1,13 +1,13 @@
 use super::super::types::Types;
 use super::fact::{Fact, Gives, row};
 use super::when::When::{self, Always};
-use twa_ir::effect::Read::{self, Environment, SharedState};
+use twa_ir::effect::Read::{self, Environment};
 
 const ENVIRONMENT: &[(When, Read)] = &[(Always, Environment)];
 
 pub const ROWS: &[Fact] = &[
     row("defined"),
-    row("error_get_last").gives(Gives::Types(Types::PLAIN)).reads(&[(Always, SharedState)]),
+    row("error_get_last").gives(Gives::Types(Types::PLAIN)),
     row("extension_loaded").reads(ENVIRONMENT),
     row("function_exists"),
     row("gc_enabled").reads(ENVIRONMENT),

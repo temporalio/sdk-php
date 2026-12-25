@@ -97,6 +97,24 @@ fn a_date_text_that_is_not_known_can_read_the_clock() {
 }
 
 #[test]
+fn a_date_text_that_starts_with_a_moment_is_not_a_clock() {
+    let run = |name: &str, date: &str| {
+        lint(
+            name,
+            &format!(
+                "#[WorkflowMethod] function run(int $time) {{ return new \\DateTimeImmutable({date}); }} private function text($time) {{ return '@' . $time; }} }}"
+            ),
+        )
+    };
+
+    assert_eq!(run("moment-joined", "'@' . $time"), [""; 0]);
+    assert_eq!(run("moment-inside", "\"@{$time} UTC\""), [""; 0]);
+    assert_eq!(run("moment-returned", "$this->text($time)"), [""; 0]);
+    assert_eq!(run("moment-formatted", "sprintf('@%d', $time)"), [""; 0]);
+    assert_eq!(run("moment-day", "'+' . $time . ' days'"), ["2: wall clock new DateTimeImmutable() through an argument that is not known"]);
+}
+
+#[test]
 fn a_clock_in_a_registered_query_is_not_repeated() {
     let members = "#[WorkflowMethod] function run() { Workflow::registerQuery('now', fn() => time()); return 1; } }";
 

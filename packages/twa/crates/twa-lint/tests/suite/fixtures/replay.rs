@@ -105,13 +105,25 @@ fn replay_stub() {
 #[test]
 fn replay_nexus_stub() {
     let workflow = "ReplayNexusStub";
-    assert_eq!(findings(workflow), vec![found(workflow, "Workflow::isReplaying()", "replay", [25, 13, 489, 512])]);
+    assert_eq!(
+        findings(workflow),
+        vec![
+            found(workflow, "Workflow::isReplaying()", "replay", [25, 13, 489, 512]),
+            found(workflow, "Temporal\\Workflow\\NexusServiceStubInterface::execute()", "dropped promise", [26, 13, 528, 559]),
+        ]
+    );
 }
 
 #[test]
 fn replay_nexus_operation() {
     let workflow = "ReplayNexusOperation";
-    assert_eq!(findings(workflow), vec![found(workflow, "Workflow::isReplaying()", "replay", [17, 13, 279, 302])]);
+    assert_eq!(
+        findings(workflow),
+        vec![
+            found(workflow, "Workflow::isReplaying()", "replay", [17, 13, 279, 302]),
+            found(workflow, "Temporal\\Workflow::executeNexusOperation()", "dropped promise", [18, 13, 318, 357]),
+        ]
+    );
 }
 
 #[test]

@@ -9,6 +9,7 @@ mod operation;
 mod promise;
 mod shown;
 mod timer;
+mod waited;
 mod workflow;
 
 use crate::kit::with_body;

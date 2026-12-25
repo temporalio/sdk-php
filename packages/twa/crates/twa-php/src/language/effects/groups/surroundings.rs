@@ -6,7 +6,7 @@ pub const GROUP: Group = Group {
     functions: Rows {
         other: None,
         rows: &[
-            (PURE, &["ini_parse_quantity", "sapi_windows_cp_conv"]),
+            (PURE, &["error_clear_last", "ini_parse_quantity", "sapi_windows_cp_conv"]),
             (CLOCK, &["gettimeofday"]),
             (PAUSE, &["time_sleep_until"]),
             (
@@ -41,7 +41,6 @@ pub const GROUP: Group = Group {
                     "assert_options",
                     "cli_set_process_title",
                     "dl",
-                    "error_clear_last",
                     "ini_alter",
                     "ini_restore",
                     "ini_set",

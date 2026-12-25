@@ -6,9 +6,9 @@ use super::super::zone;
 use super::date;
 use super::encoding::is_encoding;
 use super::format::{has_local_number, needs_more, needs_other};
-use super::stream::is_memory;
+use super::stream::{is_memory, is_temporary};
 use twa_ir::graph::Constant;
-use twa_ir::value::{Atom, Content};
+use twa_ir::value::{Atom, Content, Kinds};
 
 const LARGEST_FLOAT: i64 = 1_000_000_000;
 
@@ -57,6 +57,8 @@ impl When {
     pub fn is_possible(self, operands: &[Content]) -> bool {
         let absent = Content::constant(Constant::Absent);
         let operand = |position: usize| operands.get(position).unwrap_or(&absent);
+        let some_after =
+            |position: usize, is_known: fn(&[u8]) -> bool, test: &dyn Fn(&Constant) -> bool| some(&without_start(operand(position), is_known), test);
         let some = |position: usize, test: &dyn Fn(&Constant) -> bool| some(operand(position), test);
 
         match self {
@@ -84,9 +86,9 @@ impl When {
                 _ => true,
             },
             Self::NoEncoding(position) => some(position, &|constant| !matches!(constant, Constant::Absent | Constant::Null) && !is_encoding(constant)),
-            Self::RelativeDate(position) => some(position, &|constant| !date::is_fixed(constant)),
+            Self::RelativeDate(position) => some_after(position, zone::starts_with_a_moment, &date::is_relative),
             Self::RelativeFormat(position) => some(position, &|constant| !date::is_whole_format(constant)),
-            Self::LocalDate(position) => some(position, &|constant| !zone::is_known_moment(constant)),
+            Self::LocalDate(position) => some_after(position, zone::starts_with_a_moment, &|constant| !zone::is_known_moment(constant)),
             Self::LocalFormat(position) => some(position, &|constant| !zone::is_format_with_zone(constant)),
             Self::ShowsZone(position) => some(position, &zone::is_shown),
             Self::OddDate(position) => some(position, &|constant| !date::is_known_date(constant)),
@@ -101,7 +103,7 @@ impl When {
             Self::NeedsMore(position) => needs_more(operand(position), operands.len().saturating_sub(position + 1)),
             Self::NoLocale(position) => some(position, &is_nothing),
             Self::OtherText(position, own) => some(position, &|constant| is_other_text(constant, own)),
-            Self::OutsideMemory(position) => some(position, &|constant| !is_memory(constant)),
+            Self::OutsideMemory(position) => some_after(position, is_temporary, &|constant| !is_memory(constant)),
             Self::OfClass(position, class) => has_class(operand(position), class),
             Self::Surely(when) => when.is_certain(operands),
         }
@@ -123,7 +125,7 @@ impl When {
             Self::CanBe(position, types) => Types::of(operand(position)).is_only(types),
             Self::Both(first, second) => first.is_certain(operands) && second.is_certain(operands),
             Self::False(position) => each(position, &|constant| !truth(constant)),
-            Self::RelativeDate(position) => each(position, &|constant| !date::is_fixed(constant)),
+            Self::RelativeDate(position) => each(position, &date::is_relative),
             Self::RelativeFormat(position) => each(position, &|constant| !date::is_whole_format(constant)),
             Self::HasLocalNumber(position) => each(position, &|constant| matches!(constant, Constant::Text(text) if has_local_number(text))),
             Self::Flag(position, bits) => each(position, &|constant| integer(constant).is_some_and(|number| number & bits != 0)),
@@ -143,6 +145,10 @@ impl When {
 
 fn some(content: &Content, test: &dyn Fn(&Constant) -> bool) -> bool {
     content.is_open() || content.array().is_some() || content.atoms().len() != content.constants().count() || content.constants().any(test)
+}
+
+fn without_start(content: &Content, is_known: fn(&[u8]) -> bool) -> Content {
+    if is_known(content.open_start()) { content.keep(|part| !part.kinds().has(Kinds::TEXT)) } else { content.clone() }
 }
 
 fn given(content: &Content, test: &dyn Fn(i64) -> bool) -> bool {

@@ -4,6 +4,7 @@ mod effects;
 mod elements;
 mod functions;
 mod key;
+mod last_error;
 mod libraries;
 mod loops;
 pub(crate) mod number;
@@ -21,6 +22,7 @@ pub use effects::{Class, FAMILY, GROUPS, Group, Rows, constant_class, constant_r
 pub use elements::exact_count;
 pub use functions::{Function, Parameter, all, function, function_of, method, orphans};
 pub use key::key;
+pub use last_error::{LAST_ERRORS, LastError};
 pub use loops::Loop;
 pub use operators::{Mode, Operator};
 pub use outcome::Raises;

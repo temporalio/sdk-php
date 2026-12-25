@@ -17,9 +17,11 @@ mod shared_state;
 mod side_effect_command;
 mod side_effect_failure;
 mod side_effect_state;
+mod stale_error;
 mod stale_lock;
 mod unbound_handler;
 mod undeclared_input;
+mod unused_generator;
 mod validator_state;
 mod version_not_awaited;
 
@@ -37,9 +39,11 @@ pub const RULES: &[&dyn Rule] = &[
     &process_end::ProcessEnd,
     &shared_state::SharedState,
     &dropped_promise::DroppedPromise,
+    &unused_generator::UnusedGenerator,
     &replay::Replay,
     &lost_message::LostMessage,
     &stale_lock::StaleLock,
+    &stale_error::StaleError,
     &destructor::Destructor,
     &unbound_handler::UnboundHandler,
     &side_effect_state::SideEffectState,

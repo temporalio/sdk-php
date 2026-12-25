@@ -1,8 +1,11 @@
-use crate::facts::{Facts, construct, needs_yield};
+use crate::facts::{Facts, Lost, construct};
 use crate::rule::{Definition, Found, Rule};
 use twa_ir::engine::ContextId;
 use twa_ir::graph::Instruction;
 use twa_ir::questions::{goes_on, is_unused};
+use twa_temporal::sdk;
+
+const LOCK: &str = "The workflow does not wait for the lock, so the code after this line runs while another call holds the lock. Write yield before it.";
 
 pub struct DroppedPromise;
 
@@ -21,7 +24,7 @@ impl Rule for DroppedPromise {
         for (context, own) in (0..).map(ContextId).zip(facts.bound.routines()) {
             for (step, block) in own.routine.blocks.iter().enumerate().flat_map(|(id, block)| block.steps.iter().map(move |step| (step, id))) {
                 if let (Instruction::Compute(row, _), Some(into)) = (&step.instruction, step.into)
-                    && needs_yield(&row.name)
+                    && sdk::is_waited(&row.name)
                     && is_unused(&own.routine, into)
                     && goes_on(&own.routine, block)
                 {
@@ -29,8 +32,9 @@ impl Rule for DroppedPromise {
                 }
             }
         }
-        let lost = facts.lost_promises().into_iter();
+        found.extend(facts.lost(Lost::Promise).into_iter().map(Found::by_act));
+        found.extend(facts.lost(Lost::Lock).into_iter().map(|act| Found { message: Some(LOCK), ..Found::by_act(act) }));
 
-        found.into_iter().chain(lost.map(|act| Found { unknown: act.unknown, ..Found::in_code(act.context, act.line, act.construct) })).collect()
+        found
     }
 }

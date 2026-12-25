@@ -10,7 +10,8 @@ mod grown;
 mod handlers;
 mod held;
 mod influence;
-mod lost_promises;
+mod last_errors;
+mod lost;
 mod moments;
 mod named_calls;
 mod owner;
@@ -38,7 +39,7 @@ use twa_temporal::workflow::Workflow;
 
 pub use construct::construct;
 pub use influence::{Goal, Start, Way};
-pub use lost_promises::needs_yield;
+pub use lost::Lost;
 pub use moments::Zoned;
 pub use owner::Owner;
 pub use undeclared::Undeclared;

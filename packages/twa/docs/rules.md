@@ -16,9 +16,11 @@ same commands. Each rule finds one kind of code that breaks this condition, or t
 | `process-end` | end of the process | It stops the PHP process of the worker, so the workflow task fails each time and the workflow does not go on. Throw an ApplicationFailure to fail the workflow, or return to finish it. |
 | `shared-state` | shared state | All workflows of the worker process use the same data, and a replay finds it changed. Keep the data in the workflow object. |
 | `dropped-promise` | dropped promise | The workflow does not wait for it, so its error is lost and it can stop when the workflow ends. Use yield. |
+| `unused-generator` | unused generator | The function has a yield, so this call only makes a generator and runs no line of the function. Write yield or yield from before it. |
 | `replay` | replay | Replay can change the workflow result or its actions. |
 | `lost-message` | lost message | This write erases the data of a signal or an update that arrived before the wait. |
 | `stale-lock` | stale lock | The code reads the data before it gets the lock, and the locked code changes the data. A different call can change the data between. |
+| `stale-error` | stale error | PHP keeps one last error for all workflows of the worker process, and a different workflow can change it before this read. Read it directly after the call that can fail, with no yield between. |
 | `destructor` | destructor | PHP decides when the destructor of this object sends the command. Move the command to a method and call the method in the workflow. |
 | `unbound-handler` | unbound handler | The SDK cannot bind a method of another object or of a parent class to the workflow, so each message fails. Give an arrow function, for example fn (string $x) => $this->saga->onCancel($x). |
 | `side-effect-state` | state in a side effect | A replay does not run the closure, so this write does not occur again and the data is different. Return the value from the closure and write it after the yield. |
@@ -144,15 +146,27 @@ for example `ini_set()`, `setlocale()` or `gc_collect_cycles()`.
 
 ### dropped-promise
 
-**What.** An activity, a child workflow, a timer or an await whose promise no code reads. When a method returns such a
-promise and its caller does not use the result, the finding is at the call that loses the promise, for example
-`$this->send();`. `Workflow::async()`, `Workflow::asyncDetached()` and `Workflow::continueAsNew()` are permitted.
+**What.** An activity, a child workflow, a Nexus operation, a timer, an await, `Promise::all()` or a lock of a `Mutex` whose
+promise no code reads. When a method returns such a promise and its caller does not use the result, the finding is at the
+call that loses the promise, for example `$this->send();`. `Workflow::async()`, `Workflow::asyncDetached()` and
+`Workflow::continueAsNew()` are permitted.
 
 **Why.** A call without `yield` starts the operation and goes on at once. The workflow does not see a failure of the
-operation, and `Workflow::await()` does not wait.
+operation, and `Workflow::await()` does not wait. After `$mutex->lock();` the code runs while another call holds the lock.
 
 **What to do.** Put `yield` before the call, or collect the promises and yield `Promise::all()`. Use `Workflow::async()` for an
 operation that runs beside the workflow.
+
+### unused-generator
+
+**What.** A call of a function with a `yield` whose generator no code uses, for example `$this->send();`. When a method returns
+the generator and its caller does not use it, the finding is at the call that loses the generator. A generator that the code
+keeps, gives to a function or iterates is no finding.
+
+**Why.** PHP runs no line of such a function until code reads the generator. Thus the workflow does not start the activities
+in it, and no error tells it.
+
+**What to do.** Write `yield` or `yield from` before the call. Use `Workflow::async()` for code that runs beside the workflow.
 
 ### replay
 
@@ -191,6 +205,27 @@ yield Workflow::runLocked($this->mutex, function () use ($left) {
 **Why.** Two updates that arrive together compute `$left` from the same `$this->stock`, and one of the two changes is lost.
 
 **What to do.** Compute the value in the locked code.
+
+### stale-error
+
+**What.** A read of the last error of PHP when the code can wait between the call that sets it and the read, or when no call sets
+it. The readers are `json_last_error()`, `preg_last_error()`, their `_msg()` functions, `error_get_last()`,
+`libxml_get_errors()`, `libxml_get_last_error()` and `DateTime::getLastErrors()`.
+
+```php
+$rows = json_decode($body, true);
+yield $this->archive->save($body);
+if (json_last_error() !== JSON_ERROR_NONE) {
+    yield $this->archive->reject($body);
+}
+```
+
+**Why.** The PHP process has one last error. While this workflow waits, a different workflow can call `json_decode()`. A replay
+does not run that workflow, so it finds a different error. A `json_decode()` with `JSON_THROW_ON_ERROR` does not change the last
+error. A correct call does not erase the errors of `error_get_last()` and `libxml_get_errors()`. Only `error_clear_last()` and
+`libxml_clear_errors()` erase them.
+
+**What to do.** Put the read directly after the call, before the `yield`, or use `JSON_THROW_ON_ERROR`.
 
 ### destructor
 

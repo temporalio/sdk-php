@@ -3,7 +3,9 @@ use super::super::types::Types;
 use super::declared::Declared;
 use super::fact::Gives;
 use twa_ir::graph::Constant;
-use twa_ir::value::Content;
+use twa_ir::value::{Atom, Content};
+
+const VALUE: u8 = b'%';
 
 pub struct Given<'a> {
     pub receiver: Option<&'a Content>,
@@ -49,6 +51,7 @@ pub fn content(gives: Gives, declared: &Declared, given: &Given) -> Content {
         },
         Gives::ArgumentOr(position, types) => joined([given.argument(position), types.content()]),
         Gives::IsOf(types) => is_of(types, Types::of(&given.argument(0))),
+        Gives::Formatted => Content::text_after(&before_values(&given.argument(0))),
         Gives::Receiver => given.receiver.cloned().unwrap_or_default(),
         Gives::ReceiverOrDeclared => joined([given.receiver.cloned().unwrap_or_default(), declared.content()]),
     }
@@ -65,6 +68,17 @@ fn joined(contents: impl IntoIterator<Item = Content>) -> Content {
     }
 
     all
+}
+
+fn before_values(format: &Content) -> Content {
+    match format.single() {
+        Some(Atom::Constant(Constant::Text(text))) => {
+            let start = text.split(|symbol| *symbol == VALUE).next().unwrap_or_default();
+
+            Content::constant(Constant::Text(start.into()))
+        }
+        _ => Types::TEXT.content(),
+    }
 }
 
 fn is_of(types: Types, own: Types) -> Content {
