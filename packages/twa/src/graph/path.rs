@@ -1,11 +1,20 @@
-use super::bring::all;
-use super::{CallId, Cause, FunctionId, Graph, Link, Mark, Marks};
+use super::bring::own_parameter;
+use super::origin::FOREIGN_VALUE;
+use super::{CallId, Cause, FunctionId, Graph, Link, Mark, Marks, Reason};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Called {
+    Function {
+        function: FunctionId,
+        choices: usize,
+    },
+    NotKnown(Reason),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Step {
     pub call: CallId,
-    pub function: FunctionId,
-    pub choices: usize,
+    pub called: Called,
 }
 
 pub fn path(graph: &Graph, marks: &Marks, function: FunctionId) -> Vec<Step> {
@@ -16,11 +25,10 @@ pub fn path(graph: &Graph, marks: &Marks, function: FunctionId) -> Vec<Step> {
     steps_of(graph, marks, marks.cause(red))
 }
 
-pub fn path_of_call(graph: &Graph, marks: &Marks, call: CallId) -> Vec<Step> {
-    let brought = all(graph, marks, call).into_iter();
-    let red = brought.filter(|(mark, _)| *mark == Mark::Red);
-    let causes = red.map(|(_, cause)| cause);
-    let nearest = causes.min_by_key(|cause| marks.steps_through(*cause));
+pub fn path_through(graph: &Graph, marks: &Marks, causes: &[Cause]) -> Vec<Step> {
+    let causes = causes.iter().copied();
+    let nearest =
+        causes.min_by_key(|cause| (cause.red_function().is_none(), marks.steps_through(*cause)));
     steps_of(graph, marks, nearest)
 }
 
@@ -34,12 +42,6 @@ fn steps_of(graph: &Graph, marks: &Marks, cause: Option<Cause>) -> Vec<Step> {
     path.steps
 }
 
-#[derive(Clone, Copy)]
-struct Given {
-    function: FunctionId,
-    choices: usize,
-}
-
 struct Path<'g> {
     graph: &'g Graph,
     marks: &'g Marks,
@@ -47,18 +49,16 @@ struct Path<'g> {
 }
 
 impl Path<'_> {
-    fn follow(&mut self, cause: Option<Cause>, end: Option<Given>) {
+    fn follow(&mut self, cause: Option<Cause>, end: Option<Called>) {
         match cause {
             None | Some(Cause::Infected) => {}
             Some(Cause::Here(call)) => {
-                self.steps.extend(end.map(|end| Step {
-                    call,
-                    function: end.function,
-                    choices: end.choices,
-                }));
+                let called = end.unwrap_or_else(|| self.not_known(call));
+                self.steps.push(Step { call, called });
             }
             Some(Cause::Called(call, called)) => {
                 self.enter(call, called);
+                let end = end.or_else(|| self.value_not_known(call, called));
                 self.follow(self.marks.cause(called), end);
             }
             Some(Cause::Given {
@@ -78,20 +78,34 @@ impl Path<'_> {
         let choices = self.graph.call(call).target.functions.len();
         self.steps.push(Step {
             call,
-            function: called.function,
-            choices,
+            called: Called::Function {
+                function: called.function,
+                choices,
+            },
         });
     }
 
-    fn given(&self, call: CallId, called: Link, given: Link) -> Given {
+    fn given(&self, call: CallId, called: Link, given: Link) -> Called {
         let choices = match called.mark {
             Mark::Calls(parameter) => self.graph.call(call).argument(parameter.position),
             Mark::Red | Mark::NotKnown => None,
         }
         .map_or(0, |value| value.functions.len());
-        Given {
+        Called::Function {
             function: given.function,
             choices,
         }
+    }
+
+    fn not_known(&self, call: CallId) -> Called {
+        let reason = self.graph.call(call).target.unknown;
+        Called::NotKnown(reason.unwrap_or(FOREIGN_VALUE))
+    }
+
+    fn value_not_known(&self, call: CallId, called: Link) -> Option<Called> {
+        let parameter = own_parameter(called)?;
+        let value = self.graph.call(call).argument(parameter.position);
+        let reason = value.and_then(|value| value.unknown);
+        Some(Called::NotKnown(reason.unwrap_or(FOREIGN_VALUE)))
     }
 }

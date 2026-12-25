@@ -1,5 +1,5 @@
 use crate::baseline::{read, write};
-use crate::check::Check;
+use crate::check::{Answers, Check};
 use crate::graph::Colour;
 use crate::php::{Project, sources};
 use crate::report::report;
@@ -39,15 +39,23 @@ pub fn run(
             is_success: true,
         });
     }
-    let check = Check::new(&project, workflows, &infected, &texts);
+    let mut entries = read(folder)?;
+    let check = Check::new(&project, workflows, &infected, &texts, &entries);
     if generates_a_baseline {
-        write(folder, check.entries())?;
+        entries = check.entries();
+        write(folder, &entries)?;
     }
-    let review = check.review(read(folder)?);
-    let roots = check.roots(&review);
-    let is_green = roots.iter().all(|root| root.colour == Colour::Green);
+    let answers = check.answers(entries);
+    let is_green = answers
+        .roots
+        .iter()
+        .all(|root| root.colour == Colour::Green);
+    let Answers {
+        by_hand, review, ..
+    } = &answers;
+    let errors = by_hand.incomplete.len() + review.new.len() + review.wrong.len();
     Ok(Answer {
-        text: report(&check, &review, &roots),
-        is_success: is_green && review.new.is_empty() && review.wrong.is_empty(),
+        text: report(&check, &answers),
+        is_success: is_green && errors == 0,
     })
 }

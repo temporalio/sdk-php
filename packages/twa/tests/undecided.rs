@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use twa::graph::Colour::{Green, NotKnown, PossiblyRed, Red};
 use twa::graph::{
-    Argument, Call, CallId, Colour, Function, FunctionId, Graph, ParameterId, Target, Undecided,
-    spread,
+    Argument, Call, CallId, Called, Colour, Function, FunctionId, Graph, ParameterId, Step, Target,
+    Undecided, path_through, spread, spread_without,
 };
 
 const TIME: usize = 0;
@@ -164,4 +164,75 @@ fn a_red_call_is_not_an_undecided_call() {
         vec![call(1, to(&[TIME])), call(1, Target::unknown("no type"))],
     );
     assert_eq!(undecided_calls(&graph, 1, &[]), [1]);
+}
+
+fn path_of(graph: &Graph, call: usize) -> Vec<Step> {
+    let spread = spread(graph, &[FunctionId::new(TIME)]);
+    let search = Undecided {
+        spread: &spread,
+        is_own: |_| true,
+    };
+    path_through(graph, &spread.possible, &search.causes(CallId::new(call)))
+}
+
+fn step(call: usize, called: Called) -> Step {
+    Step {
+        call: CallId::new(call),
+        called,
+    }
+}
+
+fn function(row: usize) -> Called {
+    Called::Function {
+        function: FunctionId::new(row),
+        choices: 1,
+    }
+}
+
+#[test]
+fn the_path_of_a_value_that_is_not_known_ends_at_the_call_of_the_parameter() {
+    let (map, root) = (1, 2);
+    let parameter = Target::parameter(ParameterId {
+        function: FunctionId::new(map),
+        position: 0,
+    });
+    let calls = vec![
+        call(map, parameter),
+        call_with(root, to(&[map]), Target::unknown("no type")),
+    ];
+    let expected = [step(1, function(map)), step(0, Called::NotKnown("no type"))];
+    assert_eq!(path_of(&graph(3, calls), 1), expected);
+}
+
+#[test]
+fn a_red_path_is_stronger_than_a_shorter_path_to_a_target_that_is_not_known() {
+    let (red, root) = (1, 2);
+    let calls = vec![
+        call(red, to(&[TIME])),
+        call(root, to(&[red]).join(Target::unknown("no type"))),
+    ];
+    let expected = [step(1, function(red)), step(0, function(TIME))];
+    assert_eq!(path_of(&graph(3, calls), 1), expected);
+}
+
+#[test]
+fn a_trusted_red_call_does_not_hide_its_parameter() {
+    let (both, wrapper, caller) = (1, 2, 3);
+    let parameter = |row| {
+        Target::parameter(ParameterId {
+            function: FunctionId::new(row),
+            position: 0,
+        })
+    };
+    let calls = vec![
+        call(both, to(&[TIME])),
+        call(both, parameter(both)),
+        call_with(wrapper, to(&[both]), parameter(wrapper)),
+        call_with(caller, to(&[wrapper]), to(&[TIME])),
+    ];
+    let graph = graph(4, calls);
+    let trusted = BTreeSet::from([CallId::new(2)]);
+    let spread = spread_without(&graph, &[FunctionId::new(TIME)], trusted);
+    let colours = [both, wrapper, caller].map(|row| spread.colour(FunctionId::new(row)));
+    assert_eq!(colours, [Red, Green, PossiblyRed]);
 }

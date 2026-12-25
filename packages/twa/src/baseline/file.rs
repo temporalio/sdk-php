@@ -21,7 +21,8 @@ pub fn read(folder: &Path) -> Result<Vec<Entry>, Box<dyn Error>> {
     Ok(baseline.trusted)
 }
 
-pub fn write(folder: &Path, trusted: Vec<Entry>) -> Result<(), Box<dyn Error>> {
+pub fn write(folder: &Path, trusted: &[Entry]) -> Result<(), Box<dyn Error>> {
+    let trusted = trusted.to_vec();
     let text = toml::to_string_pretty(&Baseline { trusted })?;
     Ok(fs::write(folder.join(FILE), text)?)
 }

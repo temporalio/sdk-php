@@ -29,6 +29,10 @@ impl Folder {
         fs::write(path, text).expect("a new file");
     }
 
+    pub fn trust(&self, entries: &str) {
+        self.write(FILE, entries);
+    }
+
     pub fn baseline(&self) -> String {
         fs::read_to_string(self.0.join(FILE)).expect("a baseline")
     }

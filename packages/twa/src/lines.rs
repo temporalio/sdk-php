@@ -1,12 +1,12 @@
 use crate::baseline::Entry;
-use crate::graph::{CallId, Cause, FunctionId, Graph, Mark, Marks, Place, origin};
+use crate::graph::{CallId, Cause, FunctionId, Graph, Marks, Place, origin};
 use crate::names::without_positions;
 use crate::texts::Texts;
 
-const FOREIGN_VALUE: &str = "the called value comes from a different function";
-
+#[derive(Clone)]
 pub struct Line {
     pub rows: Vec<CallId>,
+    pub causes: Vec<Cause>,
     pub place: Place,
     pub red_targets: Vec<String>,
     pub entry: Entry,
@@ -15,7 +15,7 @@ pub struct Line {
 impl Line {
     pub fn has_only_red_targets_of(&self, entry: &Entry) -> bool {
         let mut targets = self.red_targets.iter();
-        targets.all(|target| entry.possible.contains(target))
+        targets.all(|target| entry.names().contains(target))
     }
 }
 
@@ -43,7 +43,8 @@ impl Lines<'_> {
         let unknown = rows
             .iter()
             .map(|(call, _)| self.graph.call(*call).target.unknown);
-        let red_targets = sorted(causes().filter_map(|(_, cause)| self.red_target(cause)));
+        let red = causes().filter_map(|(_, cause)| cause.red_function());
+        let red_targets = sorted(red.map(|function| self.name(function)));
         let mut possible = red_targets.clone();
         possible.extend(sorted(unknown.flatten().map(str::to_string)));
         if possible.is_empty() {
@@ -51,6 +52,7 @@ impl Lines<'_> {
         }
         Line {
             rows: rows.iter().map(|(call, _)| *call).collect(),
+            causes: causes().map(|(_, cause)| cause).collect(),
             red_targets,
             entry: Entry {
                 file: place.file.to_string(),
@@ -58,29 +60,20 @@ impl Lines<'_> {
                 line: self.texts.line(&place).to_string(),
                 calls: without_positions(&call.name),
                 possible,
+                red: vec![],
                 count: 1,
             },
             place,
         }
     }
 
-    fn red_target(&self, cause: Cause) -> Option<String> {
-        match cause {
-            Cause::Called(_, link) | Cause::Given { given: link, .. } => {
-                (link.mark == Mark::Red).then(|| self.name(link.function))
-            }
-            Cause::Here(_) | Cause::Infected => None,
-        }
-    }
-
     fn reason(&self, id: CallId, cause: Cause) -> Option<String> {
         let origin = origin(self.graph, self.possible, cause)?;
-        let reason = origin.reason.unwrap_or(FOREIGN_VALUE);
         Some(if origin.call == id {
-            reason.to_string()
+            origin.reason.to_string()
         } else {
             let function = self.name(self.graph.call(origin.call).caller);
-            format!("{function}: {reason}")
+            format!("{function}: {}", origin.reason)
         })
     }
 

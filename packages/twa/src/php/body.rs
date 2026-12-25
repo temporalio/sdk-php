@@ -142,9 +142,14 @@ impl<'c, 'arena> Body<'c, 'arena> {
     ) {
         let line = self.line(at);
         let is_own = self.file.file_type.is_host();
+        let has_a_name = is_own || !target.is_known() || !target.parameters.is_empty();
         self.sites.push(Site {
             caller: self.scope().function,
-            name: if is_own { name(self) } else { String::new() },
+            name: if has_a_name {
+                name(self)
+            } else {
+                String::new()
+            },
             line,
             target,
             arguments,

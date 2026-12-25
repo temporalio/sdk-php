@@ -1,19 +1,25 @@
-use crate::baseline::{Entry, Review, counted, review};
-use crate::graph::{CallId, Colour, FunctionId, Spread, Undecided, spread};
-use crate::lines::{Line, Lines};
+use crate::baseline::{ByHand, Entry, Review, by_hand, counted, review};
+use crate::graph::{CallId, Colour, FunctionId, Undecided, spread, spread_without};
+use crate::lines::Line;
+use crate::look::Look;
 use crate::php::Project;
 use crate::temporal::Workflows;
 use crate::texts::Texts;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 pub struct Check<'p> {
     pub project: &'p Project,
     pub workflows: Workflows,
-    pub spread: Spread<'p>,
+    pub look: Look<'p>,
     infected: &'p [FunctionId],
-    below: BTreeMap<FunctionId, BTreeSet<CallId>>,
-    undecided: Vec<Line>,
     red: Vec<Line>,
+    valid: Vec<Entry>,
+}
+
+pub struct Answers<'l> {
+    pub by_hand: ByHand<'l>,
+    pub review: Review<'l>,
+    pub roots: Vec<Root<'l>>,
 }
 
 pub struct Root<'l> {
@@ -29,69 +35,58 @@ impl<'p> Check<'p> {
         workflows: Workflows,
         infected: &'p [FunctionId],
         texts: &Texts,
+        entries: &[Entry],
     ) -> Self {
         let graph = &project.graph;
-        let spread = spread(graph, infected);
-        let search = Undecided {
-            spread: &spread,
-            is_own: |function| project.is_own(function),
+        let look = Look::new(project, &workflows, texts, spread(graph, infected));
+        let red = look.red.clone();
+        let entries = entries.iter().filter(|entry| entry.is_by_hand());
+        let by_hand = by_hand(&red, entries.cloned().collect());
+        let trusted = rows_of(&by_hand.trusted);
+        let valid = by_hand.valid;
+        let look = if trusted.is_empty() {
+            look
+        } else {
+            let spread = spread_without(graph, infected, trusted);
+            Look::new(project, &workflows, texts, spread)
         };
-        let lines = Lines {
-            graph,
-            possible: &spread.possible,
-            texts,
-        };
-        let below = |(root, rows): (&FunctionId, &BTreeSet<FunctionId>)| {
-            let calls = rows.iter().flat_map(|row| search.calls_below(*row));
-            (*root, calls.collect())
-        };
-        let below: BTreeMap<_, BTreeSet<_>> = workflows.roots.iter().map(below).collect();
-        let calls: BTreeSet<_> = below.values().flatten().copied().collect();
-        let mut undecided = BTreeMap::<_, Vec<_>>::new();
-        let mut red = BTreeMap::<_, Vec<_>>::new();
-        for call in calls {
-            let site = graph.call(call).site;
-            let causes = search.causes(call);
-            if spread.is_red(call) {
-                red.entry(site).or_default().push((call, causes));
-            } else if !causes.is_empty() {
-                undecided.entry(site).or_default().push((call, causes));
-            }
-        }
-        let undecided = undecided.values().map(|rows| lines.line(rows)).collect();
-        let red = red.values().map(|rows| lines.line(rows)).collect();
         Self {
             project,
             workflows,
-            spread,
+            look,
             infected,
-            below,
-            undecided,
             red,
+            valid,
         }
     }
 
     pub fn entries(&self) -> Vec<Entry> {
-        counted(self.undecided.iter().map(|line| line.entry.clone()))
+        let undecided = self.look.undecided.iter().map(|line| &line.entry);
+        counted(undecided.chain(&self.valid).cloned())
     }
 
-    pub fn review(&self, entries: Vec<Entry>) -> Review<'_> {
-        review(&self.undecided, &self.red, entries)
+    pub fn answers(&self, entries: Vec<Entry>) -> Answers<'_> {
+        let (of_user, entries) = entries.into_iter().partition(Entry::is_by_hand);
+        let review = review(&self.look.undecided, &self.look.red, entries);
+        Answers {
+            by_hand: by_hand(&self.red, of_user),
+            roots: self.roots(&review),
+            review,
+        }
     }
 
-    pub fn roots<'l>(&self, review: &Review<'l>) -> Vec<Root<'l>> {
-        let trusted = review.trusted.iter().flat_map(|line| &line.rows);
-        let trusted = trusted.copied().collect();
+    fn roots<'l>(&self, review: &Review<'l>) -> Vec<Root<'l>> {
+        let spread = &self.look.spread;
         let search = Undecided {
-            spread: &self.spread,
+            spread,
             is_own: |function| self.project.is_own(function),
         };
-        let possible = search.possible_without(self.infected, &trusted);
+        let possible = search.possible_without(self.infected, &rows_of(&review.trusted));
         let roots = self.workflows.roots.iter();
         let roots = roots.filter_map(|(function, rows)| {
-            let colour = |row: &FunctionId| self.spread.colour_with(&possible, *row);
+            let colour = |row: &FunctionId| spread.colour_with(&possible, *row);
             let (colour, row) = rows.iter().map(|row| (colour(row), *row)).min()?;
-            let below = &self.below[function];
+            let below = &self.look.below[function];
             let is_below = |line: &&Line| line.rows.iter().any(|call| below.contains(call));
             Some(Root {
                 function: *function,
@@ -102,4 +97,8 @@ impl<'p> Check<'p> {
         });
         roots.collect()
     }
+}
+
+fn rows_of(lines: &[&Line]) -> BTreeSet<CallId> {
+    lines.iter().flat_map(|line| &line.rows).copied().collect()
 }

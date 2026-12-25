@@ -32,7 +32,7 @@ pub fn calls_of_parameters(
             if is_callable(parameter) {
                 sites.push(Site {
                     caller: function,
-                    name: String::new(),
+                    name: parameter.name.0.to_string(),
                     line: place.map_or(0, |place| place.line),
                     target: Callees::parameter(ParameterId {
                         function,

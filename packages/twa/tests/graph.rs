@@ -1,7 +1,7 @@
 use twa::graph::Colour::{Green, NotKnown, PossiblyRed, Red};
 use twa::graph::{
-    Argument, Call, CallId, Cause, Colour, Function, FunctionId, Graph, Link, Mark, ParameterId,
-    Target, path, spread,
+    Argument, Call, CallId, Called, Cause, Colour, Function, FunctionId, Graph, Link, Mark,
+    ParameterId, Target, path, spread,
 };
 
 fn id(row: usize) -> FunctionId {
@@ -68,10 +68,11 @@ fn colours(graph: &Graph, infected: usize) -> Vec<Colour> {
 
 fn steps(graph: &Graph, infected: usize, from: usize) -> Vec<(usize, usize, usize)> {
     let steps = path(graph, &spread(graph, &[id(infected)]).proven, id(from));
-    steps
-        .iter()
-        .map(|step| (step.call.row(), step.function.row(), step.choices))
-        .collect()
+    let numbers = steps.iter().map(|step| match step.called {
+        Called::Function { function, choices } => (step.call.row(), function.row(), choices),
+        Called::NotKnown(reason) => panic!("{reason}"),
+    });
+    numbers.collect()
 }
 
 const TIME: usize = 0;

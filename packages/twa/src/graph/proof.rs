@@ -1,37 +1,39 @@
-use super::{Call, CallId, Condition, FunctionId, Graph, Mark, ParameterId, Target};
-use std::collections::VecDeque;
+use super::{CallId, Condition, FunctionId, Graph, Mark, ParameterId, Target};
+use std::collections::{BTreeSet, VecDeque};
 
 pub struct Proof<'g> {
     graph: &'g Graph,
+    trusted: BTreeSet<CallId>,
     marks: Vec<Vec<Mark>>,
     queue: VecDeque<FunctionId>,
 }
 
 impl<'g> Proof<'g> {
-    pub fn new(graph: &'g Graph, infected: &[FunctionId]) -> Self {
+    pub fn new(graph: &'g Graph, infected: &[FunctionId], trusted: BTreeSet<CallId>) -> Self {
         let mut proof = Self {
             graph,
+            trusted,
             marks: vec![vec![]; graph.functions().len()],
             queue: VecDeque::new(),
         };
         for function in infected {
             proof.add(*function, Mark::Red);
         }
-        for call in graph.calls() {
+        for (row, call) in graph.calls().iter().enumerate() {
             if !call.target.parameters.is_empty() {
-                proof.examine(call);
+                proof.examine(CallId::new(row));
             }
         }
         while let Some(function) = proof.queue.pop_front() {
             for call in graph.callers_of(function) {
-                proof.examine(graph.call(*call));
+                proof.examine(*call);
             }
         }
         proof
     }
 
     pub fn has(&self, call: CallId, mark: Mark) -> bool {
-        match (self.condition(self.graph.call(call)), mark) {
+        match (self.condition(call), mark) {
             (Condition::Always, Mark::Red) => true,
             (Condition::WhenRed(parameters), Mark::Calls(parameter)) => {
                 parameters.contains(&parameter)
@@ -40,16 +42,21 @@ impl<'g> Proof<'g> {
         }
     }
 
-    fn examine(&mut self, call: &Call) {
-        if self.marks[call.caller.row()].contains(&Mark::Red) {
+    pub fn trusts(&self, call: CallId) -> bool {
+        self.trusted.contains(&call)
+    }
+
+    fn examine(&mut self, call: CallId) {
+        let caller = self.graph.call(call).caller;
+        if self.marks[caller.row()].contains(&Mark::Red) {
             return;
         }
         match self.condition(call) {
-            Condition::Always => self.add(call.caller, Mark::Red),
+            Condition::Always => self.add(caller, Mark::Red),
             Condition::WhenRed(parameters) => {
                 for parameter in parameters {
-                    if self.graph.is_inside(call.caller, parameter.function) {
-                        self.add(call.caller, Mark::Calls(parameter));
+                    if self.graph.is_inside(caller, parameter.function) {
+                        self.add(caller, Mark::Calls(parameter));
                     }
                 }
             }
@@ -64,8 +71,9 @@ impl<'g> Proof<'g> {
         }
     }
 
-    fn condition(&self, call: &Call) -> Condition {
-        each(&call.target, |called| {
+    fn condition(&self, id: CallId) -> Condition {
+        let call = self.graph.call(id);
+        let condition = each(&call.target, |called| {
             self.condition_of(called, |parameter| {
                 let value = call.argument(parameter.position);
                 value.map_or(Condition::NEVER, |value| {
@@ -74,7 +82,11 @@ impl<'g> Proof<'g> {
                     })
                 })
             })
-        })
+        });
+        match condition {
+            Condition::Always if self.trusts(id) => Condition::NEVER,
+            condition => condition,
+        }
     }
 
     fn condition_of(

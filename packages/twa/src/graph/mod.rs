@@ -15,8 +15,8 @@ use condition::Condition;
 
 pub use marks::{Cause, Link, Mark, Marks};
 pub use origin::{Origin, origin};
-pub use path::{Step, path, path_of_call};
-pub use spread::{Colour, Spread, spread};
+pub use path::{Called, Step, path, path_through};
+pub use spread::{Colour, Spread, spread, spread_without};
 pub use table::{Argument, Call, CallId, Function, FunctionId, Graph, Place};
 pub use target::{ParameterId, Reason, Target};
 pub use undecided::Undecided;

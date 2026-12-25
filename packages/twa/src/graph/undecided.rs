@@ -19,6 +19,9 @@ impl<O: Fn(FunctionId) -> bool> Undecided<'_, '_, O> {
                 if (self.is_own)(function) {
                     calls.push(*id);
                 }
+                if self.spread.trusts(*id) {
+                    continue;
+                }
                 let called = self.called_by(*id).into_iter();
                 next.extend(called.filter(|called| (self.is_own)(*called) && seen.insert(*called)));
             }
@@ -28,7 +31,7 @@ impl<O: Fn(FunctionId) -> bool> Undecided<'_, '_, O> {
     }
 
     pub fn causes(&self, call: CallId) -> Vec<Cause> {
-        if self.spread.is_red(call) {
+        if self.spread.is_red(call) || self.spread.trusts(call) {
             return vec![];
         }
         let brought = all(self.spread.graph, &self.spread.possible, call);
@@ -38,7 +41,8 @@ impl<O: Fn(FunctionId) -> bool> Undecided<'_, '_, O> {
 
     pub fn possible_without(&self, infected: &[FunctionId], trusted: &BTreeSet<CallId>) -> Marks {
         walk(self.spread.graph, infected, |call, mark, cause| {
-            !trusted.contains(&call) || !self.starts((mark, cause))
+            let is_trusted = trusted.contains(&call) && self.starts((mark, cause));
+            !is_trusted && self.spread.permits(call, mark)
         })
     }
 

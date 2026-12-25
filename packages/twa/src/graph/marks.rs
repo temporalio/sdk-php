@@ -25,6 +25,17 @@ pub enum Cause {
     },
 }
 
+impl Cause {
+    pub fn red_function(self) -> Option<FunctionId> {
+        match self {
+            Self::Called(_, link) | Self::Given { given: link, .. } => {
+                (link.mark == Mark::Red).then_some(link.function)
+            }
+            Self::Here(_) | Self::Infected => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Row {
     mark: Mark,

@@ -48,7 +48,7 @@ Order::add is red
     vendor/temporal/sdk/src/Workflow.php:8 calls {closure:Order::add:16}
     app.php:16 calls time
 
-Workflows: 1. Root functions: 3 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 3 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), failure(expected));
 }
@@ -90,14 +90,20 @@ class Order { public $other;
     app.php:9 $text->show($any);
         calls Text::show
             Text::show: the type is mixed
+        app.php:9 calls Text::show
+        vendor/text/text.php:3 calls mixed::run: the type is mixed
     app.php:11 array_map($this->other, []);
         calls array_map
             the type is mixed
+        app.php:11 calls array_map
+        array_map calls $callback: the type is mixed
     app.php:15 ->next();
         calls Ids::next
             Unique::next
+        app.php:15 calls Unique::next, 1 of 2
+        vendor/text/text.php:7 calls uniqid
 
-Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 4 new, 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 4 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), failure(expected));
 }
@@ -114,7 +120,7 @@ abstract class Base { public $any;
     let folder = Folder::with(&[("app.php", app), ("vendor/base/base.php", package)]);
     let expected = "Base::run is undecided
 
-Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), failure(expected));
 }

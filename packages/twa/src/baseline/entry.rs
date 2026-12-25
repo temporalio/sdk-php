@@ -7,11 +7,26 @@ pub struct Entry {
     pub function: String,
     pub line: String,
     pub calls: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub possible: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub red: Vec<String>,
     pub count: u32,
 }
 
 impl Entry {
+    pub fn is_by_hand(&self) -> bool {
+        !self.red.is_empty()
+    }
+
+    pub fn names(&self) -> &[String] {
+        if self.is_by_hand() {
+            &self.red
+        } else {
+            &self.possible
+        }
+    }
+
     pub fn has_the_place_of(&self, other: &Self) -> bool {
         self.file == other.file
             && self.function == other.function
