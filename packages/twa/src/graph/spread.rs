@@ -29,6 +29,10 @@ pub fn spread<'g>(graph: &'g Graph, infected: &[FunctionId]) -> Spread<'g> {
 
 impl Spread<'_> {
     pub fn colour(&self, function: FunctionId) -> Colour {
+        self.colour_with(&self.possible, function)
+    }
+
+    pub fn colour_with(&self, possible: &Marks, function: FunctionId) -> Colour {
         let red = Link {
             function,
             mark: Mark::Red,
@@ -39,9 +43,9 @@ impl Spread<'_> {
         };
         if self.proven.has(red) {
             Colour::Red
-        } else if self.possible.has(red) {
+        } else if possible.has(red) {
             Colour::PossiblyRed
-        } else if self.possible.has(not_known) {
+        } else if possible.has(not_known) {
             Colour::NotKnown
         } else {
             Colour::Green

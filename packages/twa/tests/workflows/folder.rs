@@ -3,7 +3,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::process;
 use std::sync::atomic::{AtomicU32, Ordering};
+use twa::baseline::FILE;
 use twa::run::{Answer, run};
+
+const INFECTED: [&str; 2] = ["time", "uniqid"];
 
 static FOLDERS: AtomicU32 = AtomicU32::new(0);
 
@@ -20,19 +23,31 @@ impl Folder {
         folder
     }
 
-    fn write(&self, name: &str, text: &str) {
+    pub fn write(&self, name: &str, text: &str) {
         let path = self.0.join(name);
         fs::create_dir_all(path.parent().expect("a file has a folder")).expect("a new folder");
         fs::write(path, text).expect("a new file");
     }
 
+    pub fn baseline(&self) -> String {
+        fs::read_to_string(self.0.join(FILE)).expect("a baseline")
+    }
+
     pub fn check(&self) -> Answer {
-        self.check_with(&["time", "uniqid"])
+        self.check_with(&INFECTED)
     }
 
     pub fn check_with(&self, infected: &[&str]) -> Answer {
-        let infected: Vec<_> = infected.iter().map(|name| name.to_string()).collect();
-        run(&self.0, &infected).expect("an answer")
+        self.run(infected, false)
+    }
+
+    pub fn generate(&self) -> Answer {
+        self.run(&INFECTED, true)
+    }
+
+    fn run(&self, infected: &[&str], generates_a_baseline: bool) -> Answer {
+        let names: Vec<_> = infected.iter().map(|name| name.to_string()).collect();
+        run(&self.0, &names, generates_a_baseline).expect("an answer")
     }
 }
 

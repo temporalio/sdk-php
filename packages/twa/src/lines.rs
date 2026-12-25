@@ -1,3 +1,4 @@
+use crate::baseline::Entry;
 use crate::graph::{CallId, Cause, FunctionId, Graph, Mark, Marks, Place, origin};
 use crate::names::without_positions;
 use crate::texts::Texts;
@@ -7,9 +8,15 @@ const FOREIGN_VALUE: &str = "the called value comes from a different function";
 pub struct Line {
     pub rows: Vec<CallId>,
     pub place: Place,
-    pub text: String,
-    pub calls: String,
-    pub possible: Vec<String>,
+    pub red_targets: Vec<String>,
+    pub entry: Entry,
+}
+
+impl Line {
+    pub fn has_only_red_targets_of(&self, entry: &Entry) -> bool {
+        let mut targets = self.red_targets.iter();
+        targets.all(|target| entry.possible.contains(target))
+    }
 }
 
 pub type Row = (CallId, Vec<Cause>);
@@ -36,16 +43,23 @@ impl Lines<'_> {
         let unknown = rows
             .iter()
             .map(|(call, _)| self.graph.call(*call).target.unknown);
-        let mut possible = sorted(causes().filter_map(|(_, cause)| self.red_target(cause)));
+        let red_targets = sorted(causes().filter_map(|(_, cause)| self.red_target(cause)));
+        let mut possible = red_targets.clone();
         possible.extend(sorted(unknown.flatten().map(str::to_string)));
         if possible.is_empty() {
             possible = sorted(causes().filter_map(|(call, cause)| self.reason(call, cause)));
         }
         Line {
             rows: rows.iter().map(|(call, _)| *call).collect(),
-            text: self.texts.line(&place).to_string(),
-            calls: without_positions(&call.name),
-            possible,
+            red_targets,
+            entry: Entry {
+                file: place.file.to_string(),
+                function: self.name(call.caller),
+                line: self.texts.line(&place).to_string(),
+                calls: without_positions(&call.name),
+                possible,
+                count: 1,
+            },
             place,
         }
     }

@@ -1,0 +1,32 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Entry {
+    pub file: String,
+    pub function: String,
+    pub line: String,
+    pub calls: String,
+    pub possible: Vec<String>,
+    pub count: u32,
+}
+
+impl Entry {
+    pub fn has_the_place_of(&self, other: &Self) -> bool {
+        self.file == other.file
+            && self.function == other.function
+            && self.line == other.line
+            && self.calls == other.calls
+    }
+}
+
+pub fn counted(entries: impl IntoIterator<Item = Entry>) -> Vec<Entry> {
+    let mut counts = BTreeMap::new();
+    for entry in entries {
+        *counts.entry(Entry { count: 0, ..entry }).or_default() += entry.count;
+    }
+    let counts = counts.into_iter();
+    counts
+        .map(|(entry, count)| Entry { count, ..entry })
+        .collect()
+}

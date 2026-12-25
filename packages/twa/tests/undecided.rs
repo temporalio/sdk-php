@@ -1,5 +1,8 @@
+use std::collections::BTreeSet;
+use twa::graph::Colour::{Green, NotKnown, PossiblyRed, Red};
 use twa::graph::{
-    Argument, Call, CallId, Function, FunctionId, Graph, ParameterId, Target, Undecided, spread,
+    Argument, Call, CallId, Colour, Function, FunctionId, Graph, ParameterId, Target, Undecided,
+    spread,
 };
 
 const TIME: usize = 0;
@@ -46,6 +49,81 @@ fn undecided_calls(graph: &Graph, root: usize, packages: &[usize]) -> Vec<usize>
         .filter(|call| !search.causes(*call).is_empty())
         .map(CallId::row)
         .collect()
+}
+
+fn colours(graph: &Graph, trusted: &[usize]) -> Vec<Colour> {
+    let infected = [FunctionId::new(TIME)];
+    let spread = spread(graph, &infected);
+    let search = Undecided {
+        spread: &spread,
+        is_own: |_| true,
+    };
+    let trusted: BTreeSet<_> = trusted.iter().copied().map(CallId::new).collect();
+    let possible = search.possible_without(&infected, &trusted);
+    (0..graph.functions().len())
+        .map(|row| spread.colour_with(&possible, FunctionId::new(row)))
+        .collect()
+}
+
+#[test]
+fn a_trusted_call_does_not_hide_the_other_undecided_call() {
+    let calls = vec![
+        call(1, Target::unknown("no type")),
+        call(1, Target::unknown("no type")),
+        call(2, to(&[1])),
+    ];
+    let graph = graph(3, calls);
+    assert_eq!(undecided_calls(&graph, 2, &[]), [0, 1]);
+    assert_eq!(colours(&graph, &[0]), [Red, NotKnown, NotKnown]);
+    assert_eq!(colours(&graph, &[0, 1]), [Red, Green, Green]);
+}
+
+#[test]
+fn a_trusted_call_does_not_hide_a_proof() {
+    let (green, caller, outer) = (1, 2, 3);
+    let before = graph(
+        4,
+        vec![call(caller, to(&[TIME, green])), call(outer, to(&[caller]))],
+    );
+    let after = graph(
+        4,
+        vec![call(caller, to(&[TIME])), call(outer, to(&[caller]))],
+    );
+    assert_eq!(
+        colours(&before, &[]),
+        [Red, Green, PossiblyRed, PossiblyRed]
+    );
+    assert_eq!(colours(&before, &[0]), [Red, Green, Green, Green]);
+    assert_eq!(colours(&after, &[0]), [Red, Green, Red, Red]);
+}
+
+#[test]
+fn a_trusted_call_in_a_cycle_makes_each_member_green() {
+    let (first, second, caller) = (1, 2, 3);
+    let calls = vec![
+        call(first, to(&[second])),
+        call(second, to(&[first])),
+        call(second, Target::unknown("no type")),
+        call(caller, to(&[first])),
+    ];
+    let graph = graph(4, calls);
+    assert_eq!(undecided_calls(&graph, caller, &[]), [2]);
+    assert_eq!(colours(&graph, &[]), [Red, NotKnown, NotKnown, NotKnown]);
+    assert_eq!(colours(&graph, &[2]), [Red, Green, Green, Green]);
+}
+
+#[test]
+fn a_trusted_call_does_not_hide_an_undecided_call_behind_it() {
+    let (red, green, behind, caller) = (1, 2, 3, 4);
+    let calls = vec![
+        call(red, to(&[TIME])),
+        call(behind, Target::unknown("no type")),
+        call(caller, to(&[red, green, behind])),
+    ];
+    let graph = graph(5, calls);
+    assert_eq!(undecided_calls(&graph, caller, &[]), [1, 2]);
+    assert_eq!(colours(&graph, &[2]), [Red, Red, Green, NotKnown, NotKnown]);
+    assert_eq!(colours(&graph, &[1, 2]), [Red, Red, Green, Green, Green]);
 }
 
 #[test]

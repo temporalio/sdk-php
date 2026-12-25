@@ -48,7 +48,7 @@ Order::add is red
     vendor/temporal/sdk/src/Workflow.php:8 calls {closure:Order::add:16}
     app.php:16 calls time
 
-Workflows: 1. Root functions: 3 red, 0 undecided, 0 green. Undecided lines: 0.
+Workflows: 1. Root functions: 3 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), failure(expected));
 }
@@ -97,7 +97,24 @@ class Order { public $other;
         calls Ids::next
             Unique::next
 
-Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 4.
+Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 4 new, 0 trusted. Outdated entries: 0.
+";
+    assert_eq!(folder.check(), failure(expected));
+}
+
+#[test]
+fn an_undecided_root_of_a_package_is_a_failure() {
+    let package = "<?php
+#[Temporal\\Workflow\\WorkflowInterface]
+abstract class Base { public $any;
+    #[Temporal\\Workflow\\WorkflowMethod] public function run() { return $this->any->run(); }
+}
+";
+    let app = "<?php\nclass Order extends Base {}\n";
+    let folder = Folder::with(&[("app.php", app), ("vendor/base/base.php", package)]);
+    let expected = "Base::run is undecided
+
+Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), failure(expected));
 }

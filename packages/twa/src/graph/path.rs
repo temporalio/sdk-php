@@ -1,3 +1,4 @@
+use super::bring::all;
 use super::{CallId, Cause, FunctionId, Graph, Link, Mark, Marks};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,6 +14,14 @@ pub fn path(graph: &Graph, marks: &Marks, function: FunctionId) -> Vec<Step> {
         mark: Mark::Red,
     };
     steps_of(graph, marks, marks.cause(red))
+}
+
+pub fn path_of_call(graph: &Graph, marks: &Marks, call: CallId) -> Vec<Step> {
+    let brought = all(graph, marks, call).into_iter();
+    let red = brought.filter(|(mark, _)| *mark == Mark::Red);
+    let causes = red.map(|(_, cause)| cause);
+    let nearest = causes.min_by_key(|cause| marks.steps_through(*cause));
+    steps_of(graph, marks, nearest)
 }
 
 fn steps_of(graph: &Graph, marks: &Marks, cause: Option<Cause>) -> Vec<Step> {

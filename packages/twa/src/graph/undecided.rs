@@ -1,5 +1,6 @@
 use super::bring::{Brought, all, own_parameter};
-use super::{CallId, Cause, Colour, FunctionId, Link, Mark, Spread};
+use super::walk::walk;
+use super::{CallId, Cause, Colour, FunctionId, Link, Mark, Marks, Spread};
 use std::collections::BTreeSet;
 
 pub struct Undecided<'s, 'g, O> {
@@ -33,6 +34,12 @@ impl<O: Fn(FunctionId) -> bool> Undecided<'_, '_, O> {
         let brought = all(self.spread.graph, &self.spread.possible, call);
         let undecided = brought.into_iter().filter(|brought| self.starts(*brought));
         undecided.map(|(_, cause)| cause).collect()
+    }
+
+    pub fn possible_without(&self, infected: &[FunctionId], trusted: &BTreeSet<CallId>) -> Marks {
+        walk(self.spread.graph, infected, |call, mark, cause| {
+            !trusted.contains(&call) || !self.starts((mark, cause))
+        })
     }
 
     fn called_by(&self, id: CallId) -> Vec<FunctionId> {

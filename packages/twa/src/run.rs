@@ -1,3 +1,4 @@
+use crate::baseline::{read, write};
 use crate::check::Check;
 use crate::graph::Colour;
 use crate::php::{Project, sources};
@@ -13,7 +14,11 @@ pub struct Answer {
     pub is_success: bool,
 }
 
-pub fn run(folder: &Path, names: &[String]) -> Result<Answer, Box<dyn Error>> {
+pub fn run(
+    folder: &Path,
+    names: &[String],
+    generates_a_baseline: bool,
+) -> Result<Answer, Box<dyn Error>> {
     let sources = sources(folder)?;
     let texts = Texts::of(&sources);
     let project = Project::read(sources, BORDERS)?;
@@ -34,10 +39,15 @@ pub fn run(folder: &Path, names: &[String]) -> Result<Answer, Box<dyn Error>> {
             is_success: true,
         });
     }
-    let check = Check::new(&project, &workflows, &infected, &texts);
-    let mut roots = check.roots.iter();
+    let check = Check::new(&project, workflows, &infected, &texts);
+    if generates_a_baseline {
+        write(folder, check.entries())?;
+    }
+    let review = check.review(read(folder)?);
+    let roots = check.roots(&review);
+    let is_green = roots.iter().all(|root| root.colour == Colour::Green);
     Ok(Answer {
-        text: report(&check),
-        is_success: roots.all(|root| root.colour == Colour::Green),
+        text: report(&check, &review, &roots),
+        is_success: is_green && review.new.is_empty() && review.wrong.is_empty(),
     })
 }
