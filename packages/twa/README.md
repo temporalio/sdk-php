@@ -72,11 +72,20 @@ The root functions are the constructor and the workflow, signal, query and updat
 Infected functions are the built-in functions of PHP that read or change something outside of the workflow: time, random numbers,
 identifiers, the host, files, the network, databases, processes, waiting, shared state of the process, and output.
 
+The functions of Carbon that read the clock are infected too. Carbon is a dependency of the SDK, so `twa` has a table for it and
+does not examine its code. The class of your project that extends `Carbon` has the same table.
+
+| Call | Colour |
+|---|---|
+| `Carbon::now()`, `$date->isPast()`, `$date->diffInDays()`, `Carbon::parse('tomorrow')` | Red |
+| `$date->diffInDays($other)`, `Carbon::parse('2026-10-01')`, `CarbonInterval::seconds(5)` | Green |
+| `Carbon::parse($text)`, a macro | Undecided |
+
 The infection stops at these places:
 
 - a call of an activity or of a different workflow through its stub
 - the function in `Workflow::sideEffect()`
-- the functions of the SDK
+- the functions of the SDK and of Carbon, but a function that you give to them is called
 
 ## Baseline
 
@@ -147,6 +156,7 @@ The exit code is `1` when a root function is red or when an undecided line is no
 - `twa` does not follow values. It does not know which branch runs, or which class a container gives.
 - A property without a type is `mixed`. A call on it is undecided.
 - The path of a red function shows the shortest way to an infected function. A different way can be the real reason.
+- A property of Carbon that reads the clock, for example `$date->age`, is not a call. `twa` does not find it.
 - `.blade.php` files and packages that are symbolic links are not read.
 
 `docs/development.md` tells how the tool works.

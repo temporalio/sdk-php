@@ -10,7 +10,7 @@ use super::rows::{Start, link};
 use super::site::Site;
 use super::source::{Source, is_of_composer};
 use crate::graph::{FunctionId, Graph};
-use foldhash::{HashMap, HashSet};
+use foldhash::HashMap;
 use mago_allocator::LocalArena;
 use mago_analyzer::Analyzer;
 use mago_analyzer::analysis_result::AnalysisResult;
@@ -71,7 +71,7 @@ fn analyze(sources: Vec<Source>, borders: Borders) -> Result<Project, AnalysisEr
         .partition(|source| is_of_composer(&source.name));
     let files: Vec<File> = sources.into_par_iter().map(Source::into_file).collect();
     let development = Development::new(&composer, &files);
-    let (codebase, functions) = scan(&files, &settings);
+    let (codebase, functions) = scan(&files, &settings, borders.is_closed);
     let classes = Classes {
         codebase: &codebase,
         functions: &functions,
@@ -86,16 +86,12 @@ fn analyze(sources: Vec<Source>, borders: Borders) -> Result<Project, AnalysisEr
         .map(|file| sites_of_file(&file, classes.seen_from(file.id), &settings));
     let of_files = of_files.collect::<Result<Vec<_>, _>>()?;
     sites.extend(of_files.into_iter().flatten());
-    let clean = borders.clean_functions.iter();
-    let clean = clean.filter_map(|name| functions.by_name(&name_of(name)));
-    let clean: HashSet<_> = clean.collect();
-    sites.retain(|site| !clean.contains(&functions.outermost(site.caller)));
     let starts = (borders.methods_of_start)(&codebase).into_iter();
     let starts = starts.filter_map(|(class, name)| {
         let class = classes.find(class.as_bytes())?;
         Some((class, classes.method(class, name)?))
     });
-    let clean_calls = CleanCalls::new(&functions, borders.clean_with);
+    let clean_calls = CleanCalls::new(&functions, borders);
     let linked = link(classes, &clean_calls, sites, starts.collect());
     drop(codebase);
     Ok(functions.into_project(linked))

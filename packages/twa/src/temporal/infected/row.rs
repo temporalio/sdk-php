@@ -6,17 +6,14 @@ const GROUP: char = '*';
 pub struct Row {
     names: &'static str,
     except: &'static str,
-    pub clean_with: CleanWith,
+    pub clean_with: Option<CleanWith>,
 }
 
 pub const fn row(names: &'static str) -> Row {
     Row {
         names,
         except: "",
-        clean_with: CleanWith {
-            argument: None,
-            absolute_date: false,
-        },
+        clean_with: None,
     }
 }
 
@@ -25,20 +22,14 @@ impl Row {
         Self { except, ..self }
     }
 
-    pub const fn clean_with(self, position: usize) -> Self {
-        let clean_with = CleanWith {
-            argument: Some(position),
-            ..self.clean_with
-        };
+    pub const fn clean_with(self, clean_with: CleanWith) -> Self {
+        let clean_with = Some(clean_with);
         Self { clean_with, ..self }
     }
 
-    pub const fn clean_with_an_absolute_date(self) -> Self {
-        let clean_with = CleanWith {
-            absolute_date: true,
-            ..self.clean_with
-        };
-        Self { clean_with, ..self }
+    pub fn has(&self, function: &str) -> bool {
+        self.names().any(|name| covers(name, function))
+            && !self.exceptions().any(|name| name == function)
     }
 
     pub fn names(&self) -> impl Iterator<Item = &'static str> {

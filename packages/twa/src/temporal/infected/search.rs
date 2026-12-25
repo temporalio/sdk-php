@@ -1,5 +1,6 @@
+use super::carbon::infection_of_carbon;
 use super::row::{Row, covers, is_a_group};
-use super::{Kind, rows};
+use super::{CARBON, Kind, rows};
 use crate::graph::FunctionId;
 use crate::php::{CleanWith, Project};
 use std::collections::HashMap;
@@ -21,25 +22,26 @@ static SEARCH: LazyLock<Search> = LazyLock::new(|| {
     }
 });
 
-pub fn infection(function: &str) -> Option<(Kind, &'static Row)> {
+pub fn infection(name: &str) -> Option<(Kind, &'static Row)> {
     let has = |(group, (_, row)): &&(&str, Found)| {
-        covers(group, function) && !row.exceptions().any(|name| name == function)
+        covers(group, name) && !row.exceptions().any(|exception| exception == name)
     };
     let group = || Some(SEARCH.groups.iter().find(has)?.1);
-    SEARCH.functions.get(function).copied().or_else(group)
+    let function = SEARCH.functions.get(name).copied().or_else(group);
+    function.or_else(|| infection_of_carbon(name))
 }
 
 pub fn clean_with(function: &str) -> Option<CleanWith> {
-    let (_, row) = infection(function)?;
-    let has_a_condition = row.clean_with.argument.is_some() || row.clean_with.absolute_date;
-    has_a_condition.then_some(row.clean_with)
+    infection(function)?.1.clean_with
 }
 
 pub fn infected(project: &Project) -> Vec<FunctionId> {
     let functions = project.graph.functions().iter().enumerate();
-    let native = functions
-        .filter(|(_, function)| function.place.is_none() && infection(&function.name).is_some());
-    let with_a_copy_of_a_package = native.flat_map(|(row, function)| {
+    let in_the_table = functions.filter(|(_, function)| {
+        let place = function.place.as_ref();
+        place.is_none_or(|place| place.file.starts_with(CARBON)) && is_infected(&function.name)
+    });
+    let with_a_copy_of_a_package = in_the_table.flat_map(|(row, function)| {
         let is_a_method = function.name.contains("::");
         let copy = (!is_a_method).then(|| project.find(&function.name));
         [Some(FunctionId::new(row)), copy.flatten()]
@@ -48,4 +50,9 @@ pub fn infected(project: &Project) -> Vec<FunctionId> {
     infected.sort_unstable();
     infected.dedup();
     infected
+}
+
+fn is_infected(function: &str) -> bool {
+    let found = infection(function);
+    found.is_some_and(|(_, row)| !matches!(row.clean_with, Some(CleanWith::NotKnown(_))))
 }

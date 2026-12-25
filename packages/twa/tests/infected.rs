@@ -1,6 +1,7 @@
 use mago_prelude::Prelude;
 use std::collections::{BTreeMap, HashSet};
-use twa::php::{CleanWith, Project};
+use twa::php::CleanWith::{AbsoluteText, AbsoluteTextOrArgument, Argument, CompleteFormat, Date};
+use twa::php::Project;
 use twa::temporal::BORDERS;
 use twa::temporal::infected::{Kind, clean_with, covers, infection, is_a_group, rows};
 
@@ -76,10 +77,12 @@ fn a_position_is_an_optional_argument() {
         let parameter = parameters.get(position);
         parameter.is_some_and(|parameter| parameter.flags.has_default())
     };
-    let positions = names().into_iter().filter_map(|name| {
-        let position = clean_with(name)?.argument?;
-        Some((name, position))
-    });
+    let positions = names()
+        .into_iter()
+        .filter_map(|name| match clean_with(name)? {
+            Argument(position) | AbsoluteTextOrArgument(position) => Some((name, position)),
+            _ => None,
+        });
     let wrong = positions.filter(|(name, position)| !is_optional(name, *position));
     assert_eq!(wrong.collect::<Vec<_>>(), [("", 0); 0]);
 }
@@ -95,26 +98,59 @@ fn a_clean_function_is_absent() {
 }
 
 #[test]
+fn a_key_of_a_map_is_clean() {
+    assert_eq!(infection("spl_object_id"), None);
+    assert_eq!(infection("spl_object_hash"), None);
+    assert_eq!(infection("SplObjectStorage::getHash"), None);
+}
+
+#[test]
+fn each_class_of_carbon_has_the_row_of_its_function() {
+    let kind = |function: &str| infection(function).map(|(kind, _)| kind);
+    assert_eq!(kind("Carbon\\Traits\\Creator::now"), Some(Kind::Time));
+    assert_eq!(kind("Carbon\\FactoryImmutable::now"), Some(Kind::Time));
+    assert_eq!(kind("Carbon\\Traits\\Test::sleep"), Some(Kind::Wait));
+    assert_eq!(
+        kind("Carbon\\CarbonInterface::isCurrentMonth"),
+        Some(Kind::Time)
+    );
+    assert_eq!(kind("Carbon\\CarbonInterface::isLastOfMonth"), None);
+    assert_eq!(kind("Carbon\\CarbonInterval::make"), None);
+    assert_eq!(kind("Carbon\\Carbon::next"), None);
+    assert_eq!(kind("Carbon\\Factory::__construct"), None);
+    assert_eq!(kind("Carbon\\WeekDay::next"), Some(Kind::Time));
+}
+
+#[test]
+fn an_argument_makes_a_call_of_carbon_clean() {
+    assert_eq!(clean_with("Carbon\\Traits\\Creator::now"), None);
+    assert_eq!(
+        clean_with("Carbon\\Traits\\Creator::parse"),
+        Some(AbsoluteText)
+    );
+    assert_eq!(
+        clean_with("Carbon\\Traits\\Creator::createFromFormat"),
+        Some(CompleteFormat)
+    );
+    assert_eq!(
+        clean_with("Carbon\\Traits\\Difference::diffInDays"),
+        Some(Date(0))
+    );
+    assert_eq!(
+        clean_with("Carbon\\Traits\\Comparison::isSameUnit"),
+        Some(Date(1))
+    );
+}
+
+#[test]
 fn an_argument_makes_a_call_clean() {
-    let with_an_argument = |position: usize| CleanWith {
-        argument: Some(position),
-        absolute_date: false,
-    };
-    let with_a_date = CleanWith {
-        argument: None,
-        absolute_date: true,
-    };
-    let with_a_base = CleanWith {
-        argument: Some(1),
-        absolute_date: true,
-    };
-    assert_eq!(clean_with("date"), Some(with_an_argument(1)));
-    assert_eq!(clean_with("mktime"), Some(with_an_argument(5)));
+    assert_eq!(clean_with("date"), Some(Argument(1)));
+    assert_eq!(clean_with("mktime"), Some(Argument(5)));
     assert_eq!(
         clean_with("DateTimeImmutable::__construct"),
-        Some(with_a_date)
+        Some(AbsoluteText)
     );
-    assert_eq!(clean_with("strtotime"), Some(with_a_base));
+    assert_eq!(clean_with("strtotime"), Some(AbsoluteTextOrArgument(1)));
     assert_eq!(clean_with("time"), None);
 }
 

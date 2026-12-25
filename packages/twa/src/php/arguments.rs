@@ -1,15 +1,11 @@
 use super::body::Body;
 use super::callees::Callees;
-use super::date_text::is_absolute;
 use super::reason::UNPACKED;
 use super::site::Given;
-use super::types::literal_texts;
-use super::written::{Arguments, Date, Written};
+use super::written::{Arguments, Written};
 use mago_codex::metadata::parameter::FunctionLikeParameterMetadata;
-use mago_codex::ttype::union::TUnion;
 use mago_syntax::cst::{
-    self, ArgumentList, Expression, NamedArgument, PartialArgument, PartialArgumentList,
-    PositionalArgument,
+    self, ArgumentList, NamedArgument, PartialArgument, PartialArgumentList, PositionalArgument,
 };
 
 enum Passed<'a> {
@@ -63,7 +59,7 @@ impl<'arena> Body<'_, 'arena> {
                 Passed::Positional(argument) => {
                     let position = variadic(parameters).map_or(index, |last| last.min(index));
                     arguments.push(given(position, self.value(argument.value)));
-                    self.write(&mut written, position, argument.value);
+                    written.add(position, self.content(self.kind(argument.value)));
                 }
                 Passed::Named(argument) => {
                     let name = argument.name.value;
@@ -76,7 +72,7 @@ impl<'arena> Body<'_, 'arena> {
                         .or(variadic(parameters))
                     {
                         arguments.push(given(position, self.value(argument.value)));
-                        self.write(&mut written, position, argument.value);
+                        written.add(position, self.content(self.kind(argument.value)));
                     }
                 }
             }
@@ -85,25 +81,6 @@ impl<'arena> Body<'_, 'arena> {
         Arguments {
             given: arguments,
             written,
-        }
-    }
-
-    fn write(&self, written: &mut Written, position: usize, value: &Expression<'arena>) {
-        let kind = self.kind(value);
-        if kind.is_some_and(TUnion::is_null) {
-            return;
-        }
-        written.add(position);
-        if position == 0 {
-            let texts = kind.and_then(literal_texts).unwrap_or_default();
-            let absolute = texts
-                .iter()
-                .filter(|text| str::from_utf8(text.as_bytes()).is_ok_and(is_absolute));
-            written.date = Some(match absolute.count() {
-                0 if !texts.is_empty() => Date::Relative,
-                count if count > 0 && count == texts.len() => Date::Absolute,
-                _ => Date::NotKnown,
-            });
         }
     }
 

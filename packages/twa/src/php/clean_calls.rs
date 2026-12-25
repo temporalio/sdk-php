@@ -1,15 +1,20 @@
+use super::borders::Borders;
 use super::functions::Functions;
-use super::reason::{DATE, UNPACKED};
-use super::written::{Date, State, Written};
+use super::reason::{DATE, FORMAT, UNPACKED};
+use super::written::{Content, Written};
 use crate::graph::{FunctionId, Reason, Target};
 use foldhash::HashMap;
 
-const DATE_POSITION: usize = 0;
+const TEXT_POSITION: usize = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CleanWith {
-    pub argument: Option<usize>,
-    pub absolute_date: bool,
+pub enum CleanWith {
+    Argument(usize),
+    Date(usize),
+    AbsoluteText,
+    AbsoluteTextOrArgument(usize),
+    CompleteFormat,
+    NotKnown(Reason),
 }
 
 enum Answer {
@@ -20,29 +25,68 @@ enum Answer {
 
 impl CleanWith {
     fn answer(self, written: &Written) -> Answer {
-        match self.argument.map(|position| written.state(position)) {
-            Some(State::Given) => return Answer::Clean,
-            Some(State::NotKnown) => return Answer::NotKnown(UNPACKED),
-            Some(State::Absent) | None => {}
+        match self {
+            Self::Argument(position) => argument(written.content(position)),
+            Self::Date(position) => date(written.content(position)),
+            Self::AbsoluteText => text(written.content(TEXT_POSITION)),
+            Self::AbsoluteTextOrArgument(position) => match argument(written.content(position)) {
+                Answer::Infected => text(written.content(TEXT_POSITION)),
+                answer => answer,
+            },
+            Self::CompleteFormat => format(written.content(TEXT_POSITION)),
+            Self::NotKnown(reason) => Answer::NotKnown(reason),
         }
-        if !self.absolute_date {
-            return Answer::Infected;
-        }
-        match written.date {
-            Some(Date::Absolute) => Answer::Clean,
-            Some(Date::NotKnown) => Answer::NotKnown(DATE),
-            None if written.state(DATE_POSITION) == State::NotKnown => Answer::NotKnown(UNPACKED),
-            Some(Date::Relative) | None => Answer::Infected,
-        }
+    }
+}
+
+fn argument(content: Content) -> Answer {
+    match content {
+        Content::Absent => Answer::Infected,
+        Content::Unpacked => Answer::NotKnown(UNPACKED),
+        _ => Answer::Clean,
+    }
+}
+
+fn date(content: Content) -> Answer {
+    match content {
+        Content::NoDate | Content::Number => Answer::Infected,
+        Content::Text | Content::Literal { .. } => text(content),
+        content => argument(content),
+    }
+}
+
+fn text(content: Content) -> Answer {
+    match content {
+        Content::Absent => Answer::Infected,
+        Content::Unpacked => Answer::NotKnown(UNPACKED),
+        Content::Date | Content::Number => Answer::Clean,
+        Content::Literal { is_absolute, .. } => clean_when(is_absolute),
+        Content::Text | Content::NoDate | Content::Any => Answer::NotKnown(DATE),
+    }
+}
+
+fn format(content: Content) -> Answer {
+    match content {
+        Content::Unpacked => Answer::NotKnown(UNPACKED),
+        Content::Literal { is_complete, .. } => clean_when(is_complete),
+        _ => Answer::NotKnown(FORMAT),
+    }
+}
+
+fn clean_when(condition: bool) -> Answer {
+    if condition {
+        Answer::Clean
+    } else {
+        Answer::Infected
     }
 }
 
 pub struct CleanCalls(HashMap<FunctionId, CleanWith>);
 
 impl CleanCalls {
-    pub fn new(functions: &Functions, clean_with: fn(&str) -> Option<CleanWith>) -> Self {
-        let native = functions.native_names();
-        let rules = native.filter_map(|(id, name)| Some((id, clean_with(name)?)));
+    pub fn new(functions: &Functions, borders: Borders) -> Self {
+        let functions = functions.without_a_body(borders.is_closed);
+        let rules = functions.filter_map(|(id, name)| Some((id, (borders.clean_with)(name)?)));
         Self(rules.collect())
     }
 

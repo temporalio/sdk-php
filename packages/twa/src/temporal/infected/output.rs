@@ -1,9 +1,10 @@
 use super::row::{Row, row};
+use crate::php::CleanWith::Argument;
 
 pub const ROWS: &[Row] = &[
     row("echo print"),
     row("printf vprintf var_dump debug_zval_dump debug_print_backtrace phpinfo phpcredits"),
-    row("print_r var_export highlight_string").clean_with(1),
+    row("print_r var_export highlight_string").clean_with(Argument(1)),
     row("error_log syslog openlog closelog"),
     row("flush ob_flush ob_end_flush ob_get_flush ob_implicit_flush"),
     row("header header_register_callback header_remove headers_list headers_sent"),

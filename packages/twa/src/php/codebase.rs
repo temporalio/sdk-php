@@ -13,7 +13,11 @@ use mago_syntax::parser::parse_file;
 use mago_word::WordSet;
 use rayon::prelude::*;
 
-pub fn scan(files: &[File], settings: &Settings) -> (CodebaseMetadata, Functions) {
+pub fn scan(
+    files: &[File],
+    settings: &Settings,
+    is_closed: fn(&str) -> bool,
+) -> (CodebaseMetadata, Functions) {
     let mut codebase = Prelude::build().metadata;
     let mut functions = Functions::native(&codebase);
     let parts: Vec<_> = files
@@ -21,7 +25,7 @@ pub fn scan(files: &[File], settings: &Settings) -> (CodebaseMetadata, Functions
         .map(|file| scan_file(file, settings))
         .collect();
     for (file, part) in files.iter().zip(&parts) {
-        functions.add_file(file, part);
+        functions.add_file(file, part, is_closed);
     }
     codebase.extend_many_parallel(parts);
     let mut references = SymbolReferences::new();

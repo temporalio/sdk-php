@@ -34,7 +34,7 @@ struct Definition {
 impl Functions {
     pub fn native(prelude: &CodebaseMetadata) -> Self {
         let mut functions = Self::default();
-        let mut definitions = function_definitions(prelude);
+        let mut definitions = function_definitions(prelude, false);
         definitions.sort_by(|left, right| left.name.cmp(&right.name));
         for definition in definitions {
             functions.add(
@@ -52,13 +52,24 @@ impl Functions {
         functions
     }
 
-    pub fn native_names(&self) -> impl Iterator<Item = (FunctionId, &str)> {
+    pub fn without_a_body(
+        &self,
+        is_closed: fn(&str) -> bool,
+    ) -> impl Iterator<Item = (FunctionId, &str)> {
         let rows = self.rows.iter().enumerate();
-        let native = rows.filter(|(_, function)| function.place.is_none());
-        native.map(|(row, function)| (FunctionId::new(row), function.name.as_str()))
+        let known_by_name = rows.filter(move |(_, function)| {
+            let place = function.place.as_ref();
+            place.is_none_or(|place| is_closed(&place.file))
+        });
+        known_by_name.map(|(row, function)| (FunctionId::new(row), function.name.as_str()))
     }
 
-    pub fn add_file(&mut self, file: &File, metadata: &CodebaseMetadata) {
+    pub fn add_file(
+        &mut self,
+        file: &File,
+        metadata: &CodebaseMetadata,
+        is_closed: fn(&str) -> bool,
+    ) {
         let path: Arc<str> = String::from_utf8_lossy(&file.name).into();
         let first = self.rows.len();
         let main = FunctionId::new(first);
@@ -73,7 +84,8 @@ impl Functions {
         });
         self.starts.insert((file.id, WHOLE_FILE), main);
 
-        let mut definitions = function_definitions(metadata);
+        let with_documented = is_closed(&path);
+        let mut definitions = function_definitions(metadata, with_documented);
         definitions.extend(hook_definitions(metadata));
         definitions.sort_by_key(|definition| {
             (
@@ -207,11 +219,10 @@ fn start(span: Span) -> (FileId, u32) {
     (span.file_id, span.start.offset)
 }
 
-fn function_definitions(metadata: &CodebaseMetadata) -> Vec<Definition> {
-    let functions = metadata
-        .function_likes
-        .iter()
-        .filter(|(_, function)| has_body(function));
+fn function_definitions(metadata: &CodebaseMetadata, with_documented: bool) -> Vec<Definition> {
+    let functions = metadata.function_likes.iter().filter(|(_, function)| {
+        !is_abstract(function) && (with_documented || !function.flags.is_magic_method())
+    });
     let definitions = functions.map(|((class, _), function)| Definition {
         name: match function.kind {
             FunctionLikeKind::Closure | FunctionLikeKind::ArrowFunction => None,
@@ -250,10 +261,7 @@ fn hook_definitions(metadata: &CodebaseMetadata) -> Vec<Definition> {
     definitions
 }
 
-fn has_body(function: &FunctionLikeMetadata) -> bool {
-    let is_abstract = function
-        .method_metadata
-        .as_ref()
-        .is_some_and(|method| method.is_abstract);
-    !is_abstract && !function.flags.is_magic_method()
+fn is_abstract(function: &FunctionLikeMetadata) -> bool {
+    let method = function.method_metadata.as_ref();
+    method.is_some_and(|method| method.is_abstract)
 }

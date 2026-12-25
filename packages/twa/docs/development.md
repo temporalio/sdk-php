@@ -35,20 +35,35 @@ The dependency goes in one direction: `temporal` → `php` → `graph`.
 - A method of an interface or of a class with children has several targets.
 - `rows.rs` makes a second row for an inherited method when the class of the object is exact, so `$this->x()` has one target.
 - `development.rs` reads `composer.json` and `vendor/composer/installed.json`. A test class is not a target for the code of the program.
-- `native.rs`: a built-in function calls its `callable` parameters.
+- `native.rs`: a built-in function calls its `callable` parameters. A function of a closed package (`Borders::is_closed`) does the
+  same, and its body is not examined.
+- A `@method` line of a closed package is a function, so `$date->isCurrentMonth()` has a name in the table and not `__call`.
 - Do not follow values: no value of a property, no return value, no branch.
-- Do not write a rule for one framework or for one project.
+- Do not write a rule for one framework or for one project. Carbon is the exception, because the SDK installs it.
 
 ## Infected functions
 
 The table is in `src/temporal/infected`, one file for each kind. To add a function, add its name to a row:
 
 ```rust
-row("date gmdate idate").clean_with(1),
+row("date gmdate idate").clean_with(Argument(1)),
 ```
 
-`clean_with(1)` means that the argument at position 1 makes the call clean, for example `date('Y', $timestamp)`.
+`clean_with` tells when a call of the function is clean:
+
+| Rule | Clean call |
+|---|---|
+| `Argument(1)` | The argument at position 1 is there: `date('Y', $timestamp)` |
+| `Date(0)` | The argument at position 0 is there and can be a date: `$date->diffInDays($other)`, not `diffForHumans(['parts' => 2])` |
+| `AbsoluteText` | The text of the date does not need the clock: `new DateTime('2026-10-01')` |
+| `CompleteFormat` | The format gives the date and the time: `createFromFormat('!Y-m-d', $text)` |
+| `NotKnown(reason)` | No call. Each call is undecided. |
+
 A test makes sure that each name exists in PHP and that no name is there two times.
+
+`carbon.rs` is the table of Carbon 2 and 3. A row has the names of the methods without a class, because `Carbon`,
+`CarbonImmutable`, `Factory` and the traits have the same methods. A method that is not in the table is clean. No test compares
+these names with Carbon: when you change the table, read the source of Carbon.
 
 ## Tests
 

@@ -63,14 +63,16 @@ pub fn is_closure(atomic: &TAtomic) -> bool {
     }
 }
 
-pub fn literal_texts(kind: &TUnion) -> Option<Vec<Word>> {
-    let text = |atomic: &TAtomic| match atomic {
-        TAtomic::Scalar(TScalar::String(text)) => {
-            text.get_known_literal_value().map(ascii_lowercase_word)
-        }
+pub fn literal_text(atomic: &TAtomic) -> Option<&[u8]> {
+    match atomic {
+        TAtomic::Scalar(TScalar::String(text)) => text.get_known_literal_value(),
         _ => None,
-    };
-    kind.types.iter().map(text).collect()
+    }
+}
+
+pub fn literal_texts(kind: &TUnion) -> Option<Vec<Word>> {
+    let texts = kind.types.iter().map(literal_text);
+    texts.map(|text| text.map(ascii_lowercase_word)).collect()
 }
 
 pub fn pair(atomic: &TAtomic) -> Option<(&TUnion, &TUnion)> {

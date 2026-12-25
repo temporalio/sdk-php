@@ -1,48 +1,42 @@
 use super::site::Given;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Date {
-    Absolute,
-    Relative,
-    NotKnown,
-}
+const POSITIONS: usize = 6;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum State {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Content {
+    #[default]
     Absent,
-    Given,
-    NotKnown,
+    Unpacked,
+    Literal {
+        is_absolute: bool,
+        is_complete: bool,
+    },
+    Text,
+    Date,
+    Number,
+    NoDate,
+    Any,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Written {
-    given: u32,
-    unpacked: u32,
-    pub date: Option<Date>,
-}
+pub struct Written([Content; POSITIONS]);
 
 impl Written {
-    pub fn add(&mut self, position: usize) {
-        self.given |= bit(position);
+    pub fn add(&mut self, position: usize, content: Content) {
+        if let Some(place) = self.0.get_mut(position) {
+            *place = content;
+        }
     }
 
     pub fn unpack_from(&mut self, position: usize) {
-        self.unpacked |= !(bit(position).wrapping_sub(1));
-    }
-
-    pub fn state(&self, position: usize) -> State {
-        if self.given & bit(position) != 0 {
-            State::Given
-        } else if self.unpacked & bit(position) != 0 {
-            State::NotKnown
-        } else {
-            State::Absent
+        for place in self.0.iter_mut().skip(position) {
+            *place = Content::Unpacked;
         }
     }
-}
 
-fn bit(position: usize) -> u32 {
-    1u32.checked_shl(position as u32).unwrap_or(0)
+    pub fn content(&self, position: usize) -> Content {
+        self.0[position]
+    }
 }
 
 #[derive(Default)]

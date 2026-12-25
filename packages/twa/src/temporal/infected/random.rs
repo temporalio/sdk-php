@@ -1,13 +1,14 @@
 use super::row::{Row, row};
+use crate::php::CleanWith::Argument;
 
 pub const ROWS: &[Row] = &[
     row("random_int random_bytes rand mt_rand lcg_value"),
     row("shuffle array_rand str_shuffle"),
     row("password_hash"),
-    row("Random\\Randomizer::__construct").clean_with(0),
-    row("Random\\Engine\\Mt19937::__construct").clean_with(0),
-    row("Random\\Engine\\PcgOneseq128XslRr64::__construct").clean_with(0),
-    row("Random\\Engine\\Xoshiro256StarStar::__construct").clean_with(0),
+    row("Random\\Randomizer::__construct").clean_with(Argument(0)),
+    row("Random\\Engine\\Mt19937::__construct").clean_with(Argument(0)),
+    row("Random\\Engine\\PcgOneseq128XslRr64::__construct").clean_with(Argument(0)),
+    row("Random\\Engine\\Xoshiro256StarStar::__construct").clean_with(Argument(0)),
     row("Random\\Engine\\Secure::generate"),
     row("gmp_random_bits gmp_random_range"),
     row("openssl_random_pseudo_bytes openssl_pkey_new openssl_csr_new"),

@@ -165,14 +165,14 @@ impl<'c> Classes<'c> {
             .codebase
             .get_declaring_method_identifier(&MethodIdentifier::new(class.name, name));
         let metadata = self.codebase.get_method_by_id(&id)?;
-        let is_only_documented = metadata.flags.is_magic_method();
         let class = ascii_lowercase_word(id.get_class_name().as_bytes());
-        let name = ascii_lowercase_word(id.get_method_name().as_bytes());
-        metadata
-            .method_metadata
-            .as_ref()
-            .filter(|_| !is_only_documented)
-            .map(|method| ((class, name), method))
+        let name = (class, ascii_lowercase_word(id.get_method_name().as_bytes()));
+        let is_a_function =
+            !metadata.flags.is_magic_method() || self.functions.by_name(&name).is_some();
+        let method = metadata.method_metadata.as_ref();
+        method
+            .filter(|_| is_a_function)
+            .map(|method| (name, method))
     }
 
     pub fn absent(&self, class: &ClassLikeMetadata, name: Word) -> Answer {
