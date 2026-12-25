@@ -157,6 +157,8 @@ The exit code is `1` when a root function is red or when an undecided line is no
 - A property without a type is `mixed`. A call on it is undecided.
 - The path of a red function shows the shortest way to an infected function. A different way can be the real reason.
 - A property of Carbon that reads the clock, for example `$date->age`, is not a call. `twa` does not find it.
+- PHP runs some functions without a call in the source: `__toString`, `__get`, `foreach` over an object, `$object['key']`.
+  `twa` does not follow them.
 - `.blade.php` files and packages that are symbolic links are not read.
 
 `docs/development.md` tells how the tool works.
