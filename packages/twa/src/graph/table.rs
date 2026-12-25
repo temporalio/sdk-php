@@ -63,6 +63,11 @@ impl Call {
             .map(|argument| &argument.value)
     }
 
+    pub fn gives(&self, function: FunctionId) -> bool {
+        let mut values = self.arguments.iter().map(|argument| &argument.value);
+        values.any(|value| value.functions.contains(&function))
+    }
+
     fn mentions(&self) -> Vec<FunctionId> {
         let values = self.arguments.iter().map(|argument| &argument.value);
         let mut functions: Vec<_> = values

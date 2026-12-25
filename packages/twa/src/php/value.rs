@@ -40,6 +40,7 @@ impl<'arena> Body<'_, 'arena> {
         match self.scope().parameter(expression) {
             Some(parameter) if value.unknown.is_some() => Target {
                 unknown: None,
+                nothing: false,
                 ..value
             }
             .join(Target::parameter(parameter)),
@@ -68,19 +69,22 @@ impl<'arena> Body<'_, 'arena> {
             TAtomic::Mixed(_) => Target::unknown(MIXED),
             atomic if is_closure(atomic) => Target::unknown(ANY_CALLABLE),
             TAtomic::Scalar(TScalar::String(text)) => match text.get_known_literal_value() {
-                Some(name) => self.classes.text(name).unwrap_or_default(),
+                Some(name) => self
+                    .classes
+                    .text(name)
+                    .unwrap_or_else(|_| Target::nothing()),
                 None => Target::unknown(ANY_CALLABLE),
             },
-            TAtomic::Object(object) if object.get_name().is_some() => {
-                self.method_of(atomic, word("__invoke")).unwrap_or_default()
-            }
+            TAtomic::Object(object) if object.get_name().is_some() => self
+                .method_of(atomic, word("__invoke"))
+                .unwrap_or_else(|_| Target::nothing()),
             atomic => match pair(atomic).and_then(|(owner, method)| self.pair_value(owner, method))
             {
                 Some(value) => value,
                 None if can_atomic_be_callable(atomic, self.classes.codebase) => {
                     Target::unknown(ANY_CALLABLE)
                 }
-                None => Target::default(),
+                None => Target::nothing(),
             },
         }
     }

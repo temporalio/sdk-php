@@ -1,5 +1,5 @@
 use crate::project::colour_of;
-use twa::graph::Colour::{self, Green, Grey, Red};
+use twa::graph::Colour::{self, Green, NotKnown, PossiblyRed, Red};
 
 const CLASSES: &str = r"<?php
 namespace App;
@@ -58,7 +58,7 @@ fn a_native_function_without_a_namespace() {
 fn a_method_of_an_interface() {
     assert_eq!(
         method(r"function redInterface() { return $this->clock->now(); }"),
-        Some(Red)
+        Some(PossiblyRed)
     );
 }
 
@@ -185,7 +185,7 @@ fn a_method_of_a_typed_parameter() {
 #[test]
 fn a_method_of_one_of_two_objects() {
     let code = r"function redIf(bool $b) { $c = $b ? new SystemClock() : new FixedClock(); return $c->now(); }";
-    assert_eq!(method(code), Some(Red));
+    assert_eq!(method(code), Some(PossiblyRed));
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn a_parameter_that_is_a_function() {
 fn a_method_of_a_mixed_value() {
     assert_eq!(
         method(r"function unknownMixed($o) { return $o->now(); }"),
-        Some(Grey)
+        Some(NotKnown)
     );
 }
 
@@ -278,7 +278,7 @@ fn a_method_of_a_mixed_value() {
 fn a_method_with_a_name_from_a_variable() {
     assert_eq!(
         method(r"function unknownName(string $m) { return $this->$m(); }"),
-        Some(Grey)
+        Some(NotKnown)
     );
 }
 
@@ -286,7 +286,7 @@ fn a_method_with_a_name_from_a_variable() {
 fn a_closure_from_a_property() {
     assert_eq!(
         method(r"function unknownKept() { return ($this->kept)(); }"),
-        Some(Grey)
+        Some(NotKnown)
     );
 }
 
@@ -294,7 +294,7 @@ fn a_closure_from_a_property() {
 fn a_given_closure_from_a_property() {
     assert_eq!(
         method(r"function unknownGiven() { return each($this->kept); }"),
-        Some(Grey)
+        Some(NotKnown)
     );
 }
 
@@ -302,6 +302,6 @@ fn a_given_closure_from_a_property() {
 fn a_parameter_with_a_new_value() {
     assert_eq!(
         method(r"function unknownNew(callable $f) { $f = $this->kept; return $f(); }"),
-        Some(Grey)
+        Some(NotKnown)
     );
 }

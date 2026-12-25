@@ -57,7 +57,7 @@ impl<'c> Classes<'c> {
         {
             return Ok(Target::function(method));
         }
-        let has_fallback = class.kind.is_trait() || self.fallback(class, name, fallback).is_some();
+        let has_fallback = class.kind.is_trait() || self.declared(class, word(fallback)).is_some();
         let seen_from = |class: &ClassLikeMetadata| {
             self.method(class, name).or_else(|| {
                 self.fallback(class, name, fallback)
@@ -90,15 +90,18 @@ impl<'c> Classes<'c> {
         match self.method(class, word("__construct")) {
             Some(method) => Target::function(method),
             None if self.lacks_a_parent(class) => Target::unknown(NO_PARENT),
-            None => Target::default(),
+            None => Target::nothing(),
         }
     }
 
-    pub fn any_constructor(&self, class: &ClassLikeMetadata) -> Answer {
+    pub fn any_constructor(&self, class: &ClassLikeMetadata) -> Target {
         let classes = std::iter::once(class)
             .filter(|class| can_be_created(class))
             .chain(self.descendants(class));
-        any_answer(classes.map(|class| Ok(self.constructor(class)))).map_err(|_| NO_IMPLEMENTATION)
+        classes
+            .map(|class| self.constructor(class))
+            .reduce(Target::join)
+            .unwrap_or(Target::unknown(NO_IMPLEMENTATION))
     }
 
     pub fn text(&self, name: &[u8]) -> Answer {
@@ -173,11 +176,10 @@ impl<'c> Classes<'c> {
         if self.lacks_a_parent(class) {
             return Ok(Target::unknown(NO_PARENT));
         }
-        Err(if self.declared(class, name).is_some() {
-            NO_IMPLEMENTATION
-        } else {
-            NO_METHOD
-        })
+        if self.declared(class, name).is_some() {
+            return Ok(Target::unknown(NO_IMPLEMENTATION));
+        }
+        Err(NO_METHOD)
     }
 
     fn lacks_a_parent(&self, class: &ClassLikeMetadata) -> bool {

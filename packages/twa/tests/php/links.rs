@@ -1,5 +1,5 @@
 use crate::project::{colour_of, colours};
-use twa::graph::Colour::{Green, Grey, Red};
+use twa::graph::Colour::{Green, NotKnown, PossiblyRed, Red};
 
 #[test]
 fn a_call_at_the_top_level_belongs_to_the_file() {
@@ -68,6 +68,26 @@ fn a_default_value_of_a_parameter_is_one_more_target() {
     let code = "<?php
 function run(?callable $f = null) { $f ??= fn() => time(); return $f(); }
 ";
+    assert_eq!(colour_of("run", &[("app.php", code)]), Some(PossiblyRed));
+}
+
+#[test]
+fn a_given_null_beside_a_red_function_is_not_a_proof() {
+    let code = "<?php
+function each(?callable $f) { if ($f) { $f(); } }
+function run(bool $x) { each($x ? 'time' : null); }
+";
+    assert_eq!(colour_of("run", &[("app.php", code)]), Some(PossiblyRed));
+}
+
+#[test]
+fn an_interface_with_only_red_implementations_is_a_proof() {
+    let code = "<?php
+interface Clock { public function now(); }
+class Seconds implements Clock { public function now() { return time(); } }
+class Unique implements Clock { public function now() { return uniqid(); } }
+function run(Clock $clock) { return $clock->now(); }
+";
     assert_eq!(colour_of("run", &[("app.php", code)]), Some(Red));
 }
 
@@ -107,7 +127,7 @@ fn a_class_that_is_not_in_the_project_is_not_known() {
     let code = "<?php
 function run(Absent\\Client $client) { return $client->send(); }
 ";
-    assert_eq!(colour_of("run", &[("app.php", code)]), Some(Grey));
+    assert_eq!(colour_of("run", &[("app.php", code)]), Some(NotKnown));
 }
 
 #[test]
@@ -116,7 +136,10 @@ fn an_override_in_a_descendant_is_a_target() {
 class Base { public function run() { return $this->step(); } protected function step() { return 5; } }
 class Child extends Base { protected function step() { return time(); } }
 ";
-    assert_eq!(colour_of("Base::run", &[("app.php", code)]), Some(Red));
+    assert_eq!(
+        colour_of("Base::run", &[("app.php", code)]),
+        Some(PossiblyRed)
+    );
 }
 
 #[test]
@@ -158,7 +181,7 @@ class Proxy implements Sender {
 }
 function run(Sender $sender) { return $sender->absent(); }
 ";
-    assert_eq!(colour_of("run", &[("app.php", code)]), Some(Grey));
+    assert_eq!(colour_of("run", &[("app.php", code)]), Some(NotKnown));
 }
 
 #[test]
@@ -198,6 +221,21 @@ fn a_new_static_object_can_have_each_descendant() {
 class Base { public static function make() { return new static(); } }
 class Child extends Base { public function __construct() { time(); } }
 ";
+    assert_eq!(
+        colour_of("Base::make", &[("app.php", code)]),
+        Some(PossiblyRed)
+    );
+}
+
+#[test]
+fn a_new_static_object_is_a_proof_when_each_constructor_is_red() {
+    let code = "<?php
+class Base {
+    public static function make() { return new static(); }
+    public function __construct() { time(); }
+}
+class Child extends Base { public function __construct() { uniqid(); } }
+";
     assert_eq!(colour_of("Base::make", &[("app.php", code)]), Some(Red));
 }
 
@@ -230,4 +268,37 @@ fn a_file_without_a_call_is_not_a_function() {
         ("app.php", "<?php\nstrlen('');\n"),
     ];
     assert_eq!(colours(&files), [("app.php".to_string(), Green)]);
+}
+
+#[test]
+fn an_abstract_magic_call_goes_to_the_descendants() {
+    let code = "<?php
+abstract class Proxy { abstract public function __call($name, $arguments); }
+class Remote extends Proxy { public function __call($name, $arguments) { return 5; } }
+class Clock { public function now() { return time(); } }
+function run(Clock|Proxy $clock) { return $clock->now(); }
+";
+    assert_eq!(colour_of("run", &[("app.php", code)]), Some(PossiblyRed));
+}
+
+#[test]
+fn an_interface_without_an_implementation_beside_a_red_class_is_not_a_proof() {
+    let code = "<?php
+interface Remote { public function now(); }
+class Clock { public function now() { return time(); } }
+function run(Clock|Remote $clock) { return $clock->now(); }
+";
+    assert_eq!(colour_of("run", &[("app.php", code)]), Some(PossiblyRed));
+}
+
+#[test]
+fn an_object_of_two_types_has_only_the_methods_of_both() {
+    let code = "<?php
+interface Keyed {}
+interface Items { public function has(); }
+class Plain implements Keyed, Items { public function has() { return 5; } }
+class Stamped implements Keyed { public function has() { return time(); } }
+function run(Keyed $keyed) { return $keyed instanceof Items ? $keyed->has() : 5; }
+";
+    assert_eq!(colour_of("run", &[("app.php", code)]), Some(Green));
 }

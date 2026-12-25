@@ -37,7 +37,7 @@ struct Path<'g> {
 
 impl Path<'_> {
     fn follow(&mut self, link: Link, end: Option<Given>) {
-        match self.marks.cause(link.function, link.mark) {
+        match self.marks.cause(link) {
             None | Some(Cause::Infected) => {}
             Some(Cause::Here(call)) => {
                 self.steps.extend(end.map(|end| Step {
@@ -74,7 +74,7 @@ impl Path<'_> {
     fn given(&self, call: CallId, called: Link, given: Link) -> Given {
         let choices = match called.mark {
             Mark::Calls(parameter) => self.graph.call(call).argument(parameter.position),
-            Mark::Red | Mark::Grey => None,
+            Mark::Red | Mark::NotKnown => None,
         }
         .map_or(0, |value| value.functions.len());
         Given {

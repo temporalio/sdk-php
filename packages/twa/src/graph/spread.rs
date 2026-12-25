@@ -1,106 +1,46 @@
-use super::{Call, CallId, Cause, FunctionId, Graph, Link, Mark, Marks, ParameterId};
-use std::collections::VecDeque;
+use super::proof::Proof;
+use super::walk::walk;
+use super::{FunctionId, Graph, Link, Mark, Marks};
 
-pub fn spread(graph: &Graph, infected: &[FunctionId]) -> Marks {
-    let mut spread = Spread {
-        graph,
-        marks: Marks::new(graph.functions().len()),
-        queue: VecDeque::new(),
-    };
-    for function in infected {
-        spread.add(*function, Mark::Red, Cause::Infected);
-    }
-    for row in 0..graph.calls().len() {
-        spread.start(CallId::new(row));
-    }
-    while let Some(function) = spread.queue.pop_front() {
-        for call in graph.callers_of(function) {
-            spread.follow(*call);
-        }
-    }
-    spread.marks
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Colour {
+    Red,
+    PossiblyRed,
+    NotKnown,
+    Green,
 }
 
-struct Spread<'g> {
-    graph: &'g Graph,
-    marks: Marks,
-    queue: VecDeque<FunctionId>,
+pub struct Spread {
+    pub proven: Marks,
+    pub possible: Marks,
 }
 
-impl Spread<'_> {
-    fn add(&mut self, function: FunctionId, mark: Mark, cause: Cause) {
-        let mark = match mark {
-            Mark::Calls(parameter) if !self.graph.is_inside(function, parameter.function) => {
-                Mark::Grey
-            }
-            mark => mark,
+pub fn spread(graph: &Graph, infected: &[FunctionId]) -> Spread {
+    let proof = Proof::new(graph, infected);
+    Spread {
+        proven: walk(graph, infected, |call, mark| proof.has(call, mark)),
+        possible: walk(graph, infected, |_, _| true),
+    }
+}
+
+impl Spread {
+    pub fn colour(&self, function: FunctionId) -> Colour {
+        let red = Link {
+            function,
+            mark: Mark::Red,
         };
-        if self.marks.add(function, mark, cause) {
-            self.queue.push_back(function);
-        }
-    }
-
-    fn start(&mut self, id: CallId) {
-        let call = self.graph.call(id);
-        for parameter in &call.target.parameters {
-            self.add(call.caller, Mark::Calls(*parameter), Cause::Here(id));
-        }
-        if call.target.unknown.is_some() {
-            self.add(call.caller, Mark::Grey, Cause::Here(id));
-        }
-    }
-
-    fn follow(&mut self, id: CallId) {
-        let call = self.graph.call(id);
-        for function in &call.target.functions {
-            for called in self.links(*function) {
-                match called.mark {
-                    Mark::Calls(parameter) if parameter.function == *function => {
-                        self.give(id, call, called, parameter);
-                    }
-                    mark => self.add(call.caller, mark, Cause::Called(id, called)),
-                }
-            }
-        }
-    }
-
-    fn give(&mut self, id: CallId, call: &Call, called: Link, parameter: ParameterId) {
-        let Some(value) = call.argument(parameter.position) else {
-            return;
+        let not_known = Link {
+            function,
+            mark: Mark::NotKnown,
         };
-        for parameter in &value.parameters {
-            self.add(
-                call.caller,
-                Mark::Calls(*parameter),
-                Cause::Called(id, called),
-            );
+        if self.proven.has(red) {
+            Colour::Red
+        } else if self.possible.has(red) {
+            Colour::PossiblyRed
+        } else if self.possible.has(not_known) {
+            Colour::NotKnown
+        } else {
+            Colour::Green
         }
-        if value.unknown.is_some() {
-            self.add(call.caller, Mark::Grey, Cause::Called(id, called));
-        }
-        for function in &value.functions {
-            for given in self.links(*function) {
-                let mark = match given.mark {
-                    Mark::Calls(parameter) if parameter.function == *function => Mark::Grey,
-                    mark => mark,
-                };
-                self.add(
-                    call.caller,
-                    mark,
-                    Cause::Given {
-                        call: id,
-                        called,
-                        given,
-                    },
-                );
-            }
-        }
-    }
-
-    fn links(&self, function: FunctionId) -> Vec<Link> {
-        self.marks
-            .of(function)
-            .map(|mark| Link { function, mark })
-            .collect()
     }
 }

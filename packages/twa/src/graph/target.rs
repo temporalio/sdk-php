@@ -13,9 +13,17 @@ pub struct Target {
     pub functions: Vec<FunctionId>,
     pub parameters: Vec<ParameterId>,
     pub unknown: Option<Reason>,
+    pub nothing: bool,
 }
 
 impl Target {
+    pub fn nothing() -> Self {
+        Self {
+            nothing: true,
+            ..Self::default()
+        }
+    }
+
     pub fn function(function: FunctionId) -> Self {
         Self::functions(vec![function])
     }
@@ -49,6 +57,7 @@ impl Target {
         self.parameters.sort_unstable();
         self.parameters.dedup();
         self.unknown = self.unknown.or(other.unknown);
+        self.nothing |= other.nothing;
         self
     }
 

@@ -3,15 +3,8 @@ use super::{CallId, FunctionId, ParameterId};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
     Red,
-    Grey,
+    NotKnown,
     Calls(ParameterId),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Colour {
-    Red,
-    Grey,
-    Green,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,8 +25,15 @@ pub enum Cause {
     },
 }
 
+#[derive(Clone, Copy)]
+struct Row {
+    mark: Mark,
+    cause: Cause,
+    steps: u32,
+}
+
 pub struct Marks {
-    rows: Vec<Vec<(Mark, Cause)>>,
+    rows: Vec<Vec<Row>>,
 }
 
 impl Marks {
@@ -43,32 +43,36 @@ impl Marks {
         }
     }
 
-    pub fn add(&mut self, function: FunctionId, mark: Mark, cause: Cause) -> bool {
-        let is_new = self.cause(function, mark).is_none();
-        if is_new {
-            self.rows[function.row()].push((mark, cause));
-        }
-        is_new
+    pub fn add(&mut self, link: Link, cause: Cause, steps: u32) {
+        self.rows[link.function.row()].push(Row {
+            mark: link.mark,
+            cause,
+            steps,
+        });
     }
 
-    pub fn of(&self, function: FunctionId) -> impl Iterator<Item = Mark> + '_ {
-        self.rows[function.row()].iter().map(|(mark, _)| *mark)
+    pub fn of(&self, function: FunctionId) -> impl Iterator<Item = Link> + '_ {
+        self.rows[function.row()].iter().map(move |row| Link {
+            function,
+            mark: row.mark,
+        })
     }
 
-    pub fn cause(&self, function: FunctionId, mark: Mark) -> Option<Cause> {
-        self.rows[function.row()]
+    pub fn has(&self, link: Link) -> bool {
+        self.row(link).is_some()
+    }
+
+    pub fn cause(&self, link: Link) -> Option<Cause> {
+        self.row(link).map(|row| row.cause)
+    }
+
+    pub fn steps(&self, link: Link) -> u32 {
+        self.row(link).map_or(0, |row| row.steps)
+    }
+
+    fn row(&self, link: Link) -> Option<&Row> {
+        self.rows[link.function.row()]
             .iter()
-            .find(|(own, _)| *own == mark)
-            .map(|(_, cause)| *cause)
-    }
-
-    pub fn colour(&self, function: FunctionId) -> Colour {
-        if self.cause(function, Mark::Red).is_some() {
-            Colour::Red
-        } else if self.cause(function, Mark::Grey).is_some() {
-            Colour::Grey
-        } else {
-            Colour::Green
-        }
+            .find(|row| row.mark == link.mark)
     }
 }

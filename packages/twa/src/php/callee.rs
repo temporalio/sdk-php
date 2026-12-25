@@ -45,7 +45,7 @@ impl<'c, 'arena> Body<'c, 'arena> {
     pub(super) fn create(&mut self, new: &'arena Instantiation<'arena>) {
         let answers = self.owners(new.class).into_iter().map(|owner| match owner {
             Ok(Owner::Exactly(class)) => Ok(self.classes.constructor(class)),
-            Ok(Owner::AnyOf(class)) => self.classes.any_constructor(class),
+            Ok(Owner::AnyOf(class)) => Ok(self.classes.any_constructor(class)),
             Err(reason) => Ok(Target::unknown(reason)),
         });
         let target = any_answer(answers).unwrap_or_else(Target::unknown);
@@ -81,9 +81,12 @@ impl<'c, 'arena> Body<'c, 'arena> {
         let parts =
             std::iter::once(atomic).chain(object.get_intersection_types().into_iter().flatten());
         let answers: Vec<_> = parts.map(|part| self.method_of_part(part, name)).collect();
-        let is_known = |answer: &&Answer| matches!(answer, Ok(target) if target.unknown.is_none());
-        let known: Vec<_> = answers.iter().filter(is_known).cloned().collect();
-        any_answer(if known.is_empty() { answers } else { known })
+        let targets = answers.iter().flatten().cloned();
+        let known = targets.filter(|target| target.unknown.is_none());
+        match known.reduce(of_both) {
+            Some(target) => Ok(target),
+            None => any_answer(answers),
+        }
     }
 
     fn method_of_part(&self, part: &TAtomic, name: Word) -> Answer {
@@ -194,5 +197,17 @@ impl<'c, 'arena> Body<'c, 'arena> {
             }
             ClassLikeMemberSelector::Missing(_) => None,
         }
+    }
+}
+
+fn of_both(left: Target, right: Target) -> Target {
+    let functions = left.functions.iter().copied();
+    let common: Vec<_> = functions
+        .filter(|function| right.functions.contains(function))
+        .collect();
+    if common.is_empty() {
+        left.join(right)
+    } else {
+        Target::functions(common)
     }
 }

@@ -3,24 +3,28 @@ use crate::php::Project;
 
 pub fn report(project: &Project, infected: &[FunctionId]) -> String {
     let graph = &project.graph;
-    let marks = spread(graph, infected);
+    let spread = spread(graph, infected);
     let mut text = String::new();
-    let (mut red, mut grey, mut green) = (0, 0, 0);
+    let (mut red, mut possible, mut not_known, mut green) = (0, 0, 0, 0);
     for function in &project.own {
-        match marks.colour(*function) {
+        match spread.colour(*function) {
             Colour::Red => {
                 red += 1;
                 text += &format!("{}\n", graph.function(*function).name);
-                for step in path(graph, &marks, *function) {
+                for step in path(graph, &spread.proven, *function) {
                     text += &format!("    {}\n", line(graph, step));
                 }
                 text += "\n";
             }
-            Colour::Grey => grey += 1,
+            Colour::PossiblyRed => possible += 1,
+            Colour::NotKnown => not_known += 1,
             Colour::Green => green += 1,
         }
     }
-    text + &format!("{red} red, {grey} grey, {green} green\n")
+    let grey = possible + not_known;
+    text + &format!(
+        "{red} red, {grey} grey ({possible} possible red target, {not_known} target not known), {green} green\n"
+    )
 }
 
 fn line(graph: &Graph, step: Step) -> String {

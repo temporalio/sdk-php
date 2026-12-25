@@ -18,12 +18,12 @@ pub fn infected(project: &Project) -> Vec<FunctionId> {
 
 pub fn colours(files: &[(&str, &str)]) -> Vec<(String, Colour)> {
     let project = read(files);
-    let marks = spread(&project.graph, &infected(&project));
+    let spread = spread(&project.graph, &infected(&project));
     let name = |function: &FunctionId| project.graph.function(*function).name.clone();
     project
         .own
         .iter()
-        .map(|function| (name(function), marks.colour(*function)))
+        .map(|function| (name(function), spread.colour(*function)))
         .collect()
 }
 

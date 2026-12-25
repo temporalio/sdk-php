@@ -261,7 +261,10 @@ impl<'c, 'arena> Body<'c, 'arena> {
         if value.is_empty() {
             Target::unknown(ANY_CALLABLE)
         } else {
-            value
+            Target {
+                nothing: false,
+                ..value
+            }
         }
     }
 }
