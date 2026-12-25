@@ -14,12 +14,12 @@ use Temporal\Workflow\WorkflowMethod;
 final class UnpackedListWorkflow
 {
     #[WorkflowMethod('UnpackedList')]
-    public function transfer(string $from, string $to, int $amount): \Generator
+    public function revision(string $from, string $to, int $amount): \Generator
     {
         $activities = Workflow::newActivityStub(Activities::class, ActivityOptions::new()->withStartToCloseTimeout(5));
-        $withdrawal = [$from, 'ref', $amount];
-        yield $activities->withdraw(...$withdrawal);
-        yield $activities->deposit(...[$to, 'ref', $amount]);
+        $validation = [$from, 'ref', $amount];
+        yield $activities->validate(...$validation);
+        yield $activities->release(...[$to, 'ref', $amount]);
 
         return $amount;
     }

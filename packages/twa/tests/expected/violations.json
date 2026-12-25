@@ -1,18 +1,18 @@
 {
   "tests": [
     {
-      "file": "violations/MoneyBatchViolationsTest.php",
-      "class": "App\\Rules\\MoneyBatchViolationsTest",
-      "method": "testOneWithdrawalForEachReference",
+      "file": "violations/MediaBatchViolationsTest.php",
+      "class": "App\\Rules\\MediaBatchViolationsTest",
+      "method": "testOneValidationForEachReference",
       "line": 23,
       "passed": false,
       "assertions": [
         {
-          "class": "App\\MoneyBatchWorkflow",
+          "class": "App\\MediaBatchWorkflow",
           "line": 26,
-          "check": "testOneWithdrawalForEachReference",
+          "check": "testOneValidationForEachReference",
           "verdict": "violated",
-          "message": "The rule testOneWithdrawalForEachReference is violated.",
+          "message": "The rule testOneValidationForEachReference is violated.",
           "trace": [
             {
               "status": "running",
@@ -34,7 +34,7 @@
                 {
                   "event": "signal",
                   "message": {
-                    "withdraw": [
+                    "validate": [
                       "A",
                       "ref-1",
                       10
@@ -50,11 +50,11 @@
                     10
                   ],
                   "at": [
-                    "workflows/MoneyBatchWorkflow.php:44"
+                    "workflows/MediaBatchWorkflow.php:44"
                   ],
                   "command": "ExecuteActivity",
                   "id": 1,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -68,7 +68,7 @@
                 {
                   "event": "signal",
                   "message": {
-                    "withdraw": [
+                    "validate": [
                       "A",
                       "ref-1",
                       10
@@ -84,11 +84,11 @@
                     10
                   ],
                   "at": [
-                    "workflows/MoneyBatchWorkflow.php:44"
+                    "workflows/MediaBatchWorkflow.php:44"
                   ],
                   "command": "ExecuteActivity",
                   "id": 2,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -99,21 +99,21 @@
           ]
         }
       ],
-      "failure": "  violations/MoneyBatchViolationsTest.php:26\n  violated      testOneWithdrawalForEachReference: The rule testOneWithdrawalForEachReference is violated.\n      In the last state of the trace: calls(withdraw, [{\"any\":true},\"ref-1\",{\"any\":true}]) = 2, calls(withdraw, [{\"any\":true},\"ref-2\",{\"any\":true}]) = 0\n      1. start(\"bank\", 2)\n      2. signal withdraw(\"A\", \"ref-1\", 10)\n         -> ExecuteActivity withdraw(\"A\", \"ref-1\", 10) at workflows/MoneyBatchWorkflow.php:44\n      3. signal withdraw(\"A\", \"ref-1\", 10)\n         -> ExecuteActivity withdraw(\"A\", \"ref-1\", 10) at workflows/MoneyBatchWorkflow.php:44\n  Repeat the check: twa check --text '.' 'App\\MoneyBatchWorkflow' '<output>/test-1' '<output>/test-1.json'"
+      "failure": "  violations/MediaBatchViolationsTest.php:26\n  violated      testOneValidationForEachReference: The rule testOneValidationForEachReference is violated.\n      In the last state of the trace: calls(validate, [{\"any\":true},\"ref-1\",{\"any\":true}]) = 2, calls(validate, [{\"any\":true},\"ref-2\",{\"any\":true}]) = 0\n      1. start(\"bank\", 2)\n      2. signal validate(\"A\", \"ref-1\", 10)\n         -> ExecuteActivity validate(\"A\", \"ref-1\", 10) at workflows/MediaBatchWorkflow.php:44\n      3. signal validate(\"A\", \"ref-1\", 10)\n         -> ExecuteActivity validate(\"A\", \"ref-1\", 10) at workflows/MediaBatchWorkflow.php:44\n  Repeat the check: twa check --text '.' 'App\\MediaBatchWorkflow' '<output>/test-1' '<output>/test-1.json'"
     },
     {
-      "file": "violations/MoneyBatchViolationsTest.php",
-      "class": "App\\Rules\\MoneyBatchViolationsTest",
-      "method": "testTwoSignalsWithOneReferenceWithdrawOnce",
+      "file": "violations/MediaBatchViolationsTest.php",
+      "class": "App\\Rules\\MediaBatchViolationsTest",
+      "method": "testTwoSignalsWithOneReferenceValidateOnce",
       "line": 29,
       "passed": false,
       "assertions": [
         {
-          "class": "App\\MoneyBatchWorkflow",
+          "class": "App\\MediaBatchWorkflow",
           "line": 32,
-          "check": "testTwoSignalsWithOneReferenceWithdrawOnce",
+          "check": "testTwoSignalsWithOneReferenceValidateOnce",
           "verdict": "violated",
-          "message": "The rule testTwoSignalsWithOneReferenceWithdrawOnce is violated.",
+          "message": "The rule testTwoSignalsWithOneReferenceValidateOnce is violated.",
           "trace": [
             {
               "status": "running",
@@ -135,7 +135,7 @@
                 {
                   "event": "signal",
                   "message": {
-                    "withdraw": [
+                    "validate": [
                       "A",
                       "ref-1",
                       10
@@ -151,11 +151,11 @@
                     10
                   ],
                   "at": [
-                    "workflows/MoneyBatchWorkflow.php:44"
+                    "workflows/MediaBatchWorkflow.php:44"
                   ],
                   "command": "ExecuteActivity",
                   "id": 1,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -169,7 +169,7 @@
                 {
                   "event": "signal",
                   "message": {
-                    "withdraw": [
+                    "validate": [
                       "A",
                       "ref-1",
                       10
@@ -185,11 +185,11 @@
                     10
                   ],
                   "at": [
-                    "workflows/MoneyBatchWorkflow.php:44"
+                    "workflows/MediaBatchWorkflow.php:44"
                   ],
                   "command": "ExecuteActivity",
                   "id": 2,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -200,21 +200,21 @@
           ]
         }
       ],
-      "failure": "  violations/MoneyBatchViolationsTest.php:32\n  violated      testTwoSignalsWithOneReferenceWithdrawOnce: The rule testTwoSignalsWithOneReferenceWithdrawOnce is violated.\n      In the last state of the trace: received(withdraw, [{\"any\":true},\"ref-1\",{\"any\":true}]) = 2, calls(withdraw) = 2\n      1. start(\"bank\", 2)\n      2. signal withdraw(\"A\", \"ref-1\", 10)\n         -> ExecuteActivity withdraw(\"A\", \"ref-1\", 10) at workflows/MoneyBatchWorkflow.php:44\n      3. signal withdraw(\"A\", \"ref-1\", 10)\n         -> ExecuteActivity withdraw(\"A\", \"ref-1\", 10) at workflows/MoneyBatchWorkflow.php:44\n  Repeat the check: twa check --text '.' 'App\\MoneyBatchWorkflow' '<output>/test-2' '<output>/test-2.json'"
+      "failure": "  violations/MediaBatchViolationsTest.php:32\n  violated      testTwoSignalsWithOneReferenceValidateOnce: The rule testTwoSignalsWithOneReferenceValidateOnce is violated.\n      In the last state of the trace: received(validate, [{\"any\":true},\"ref-1\",{\"any\":true}]) = 2, calls(validate) = 2\n      1. start(\"bank\", 2)\n      2. signal validate(\"A\", \"ref-1\", 10)\n         -> ExecuteActivity validate(\"A\", \"ref-1\", 10) at workflows/MediaBatchWorkflow.php:44\n      3. signal validate(\"A\", \"ref-1\", 10)\n         -> ExecuteActivity validate(\"A\", \"ref-1\", 10) at workflows/MediaBatchWorkflow.php:44\n  Repeat the check: twa check --text '.' 'App\\MediaBatchWorkflow' '<output>/test-2' '<output>/test-2.json'"
     },
     {
-      "file": "violations/MoneyTransferViolationsTest.php",
-      "class": "App\\Rules\\MoneyTransferViolationsTest",
-      "method": "testFailedDepositLosesMoney",
+      "file": "violations/MediaRevisionViolationsTest.php",
+      "class": "App\\Rules\\MediaRevisionViolationsTest",
+      "method": "testFailedReleaseLosesMedia",
       "line": 24,
       "passed": false,
       "assertions": [
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 26,
-          "check": "testFailedDepositLosesMoney",
+          "check": "testFailedReleaseLosesMedia",
           "verdict": "violated",
-          "message": "The rule testFailedDepositLosesMoney is violated.",
+          "message": "The rule testFailedReleaseLosesMedia is violated.",
           "trace": [
             {
               "status": "running",
@@ -232,11 +232,11 @@
                     10
                   ],
                   "at": [
-                    "workflows/MoneyTransferWorkflow.php:29"
+                    "workflows/MediaRevisionWorkflow.php:29"
                   ],
                   "command": "ExecuteActivity",
                   "id": 1,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -262,11 +262,11 @@
                     10
                   ],
                   "at": [
-                    "workflows/MoneyTransferWorkflow.php:30"
+                    "workflows/MediaRevisionWorkflow.php:30"
                   ],
                   "command": "ExecuteActivity",
                   "id": 2,
-                  "name": "deposit",
+                  "name": "release",
                   "wait": false
                 }
               ]
@@ -308,29 +308,29 @@
           ]
         },
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 26,
-          "check": "testFailedDepositLosesMoneyApplies",
+          "check": "testFailedReleaseLosesMediaApplies",
           "verdict": "holds",
           "message": null,
           "trace": []
         }
       ],
-      "failure": "  violations/MoneyTransferViolationsTest.php:26\n  violated      testFailedDepositLosesMoney: The rule testFailedDepositLosesMoney is violated.\n      In the last state of the trace: finished = true, executed(withdraw) = 1, executed(deposit) = 0\n      1. start(\"A\", \"B\", \"ref\", 10)\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/MoneyTransferWorkflow.php:29\n      2. the result null of withdraw\n         -> ExecuteActivity deposit(\"B\", \"ref\", 10) at workflows/MoneyTransferWorkflow.php:30\n      3. the failure \"closed\" of deposit\n         -> the workflow fails: closed\n  Repeat the check: twa check --text '.' 'App\\MoneyTransferWorkflow' '<output>/test-3' '<output>/test-3.json'"
+      "failure": "  violations/MediaRevisionViolationsTest.php:26\n  violated      testFailedReleaseLosesMedia: The rule testFailedReleaseLosesMedia is violated.\n      In the last state of the trace: finished = true, executed(validate) = 1, executed(release) = 0\n      1. start(\"A\", \"B\", \"ref\", 10)\n         -> ExecuteActivity validate(\"A\", \"ref\", 10) at workflows/MediaRevisionWorkflow.php:29\n      2. the result null of validate\n         -> ExecuteActivity release(\"B\", \"ref\", 10) at workflows/MediaRevisionWorkflow.php:30\n      3. the failure \"closed\" of release\n         -> the workflow fails: closed\n  Repeat the check: twa check --text '.' 'App\\MediaRevisionWorkflow' '<output>/test-3' '<output>/test-3.json'"
     },
     {
-      "file": "violations/MoneyTransferViolationsTest.php",
-      "class": "App\\Rules\\MoneyTransferViolationsTest",
-      "method": "testLostAttemptWithdrawsTwice",
+      "file": "violations/MediaRevisionViolationsTest.php",
+      "class": "App\\Rules\\MediaRevisionViolationsTest",
+      "method": "testLostAttemptValidatesTwice",
       "line": 29,
       "passed": false,
       "assertions": [
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 34,
-          "check": "testLostAttemptWithdrawsTwice",
+          "check": "testLostAttemptValidatesTwice",
           "verdict": "violated",
-          "message": "The rule testLostAttemptWithdrawsTwice is violated.",
+          "message": "The rule testLostAttemptValidatesTwice is violated.",
           "trace": [
             {
               "status": "running",
@@ -348,11 +348,11 @@
                     10
                   ],
                   "at": [
-                    "workflows/MoneyTransferWorkflow.php:29"
+                    "workflows/MediaRevisionWorkflow.php:29"
                   ],
                   "command": "ExecuteActivity",
                   "id": 1,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -388,11 +388,11 @@
                     10
                   ],
                   "at": [
-                    "workflows/MoneyTransferWorkflow.php:30"
+                    "workflows/MediaRevisionWorkflow.php:30"
                   ],
                   "command": "ExecuteActivity",
                   "id": 2,
-                  "name": "deposit",
+                  "name": "release",
                   "wait": false
                 }
               ]
@@ -434,29 +434,29 @@
           ]
         },
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 34,
-          "check": "testLostAttemptWithdrawsTwiceApplies",
+          "check": "testLostAttemptValidatesTwiceApplies",
           "verdict": "holds",
           "message": null,
           "trace": []
         }
       ],
-      "failure": "  violations/MoneyTransferViolationsTest.php:34\n  violated      testLostAttemptWithdrawsTwice: The rule testLostAttemptWithdrawsTwice is violated.\n      In the last state of the trace: status = failed, executed(withdraw) = 2\n      1. start(\"A\", \"B\", \"ref\", 10)\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/MoneyTransferWorkflow.php:29\n      2. a lost attempt of withdraw\n      3. the result null of withdraw\n         -> ExecuteActivity deposit(\"B\", \"ref\", 10) at workflows/MoneyTransferWorkflow.php:30\n      4. the failure \"closed\" of deposit\n         -> the workflow fails: closed\n  Repeat the check: twa check --text '.' 'App\\MoneyTransferWorkflow' '<output>/test-4' '<output>/test-4.json'"
+      "failure": "  violations/MediaRevisionViolationsTest.php:34\n  violated      testLostAttemptValidatesTwice: The rule testLostAttemptValidatesTwice is violated.\n      In the last state of the trace: status = failed, executed(validate) = 2\n      1. start(\"A\", \"B\", \"ref\", 10)\n         -> ExecuteActivity validate(\"A\", \"ref\", 10) at workflows/MediaRevisionWorkflow.php:29\n      2. a lost attempt of validate\n      3. the result null of validate\n         -> ExecuteActivity release(\"B\", \"ref\", 10) at workflows/MediaRevisionWorkflow.php:30\n      4. the failure \"closed\" of release\n         -> the workflow fails: closed\n  Repeat the check: twa check --text '.' 'App\\MediaRevisionWorkflow' '<output>/test-4' '<output>/test-4.json'"
     },
     {
-      "file": "violations/MoneyTransferViolationsTest.php",
-      "class": "App\\Rules\\MoneyTransferViolationsTest",
-      "method": "testTransferFailsOnlyAfterTheDepositStarts",
+      "file": "violations/MediaRevisionViolationsTest.php",
+      "class": "App\\Rules\\MediaRevisionViolationsTest",
+      "method": "testRevisionFailsOnlyAfterTheReleaseStarts",
       "line": 37,
       "passed": false,
       "assertions": [
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 39,
-          "check": "testTransferFailsOnlyAfterTheDepositStarts",
+          "check": "testRevisionFailsOnlyAfterTheReleaseStarts",
           "verdict": "violated",
-          "message": "The rule testTransferFailsOnlyAfterTheDepositStarts is violated.",
+          "message": "The rule testRevisionFailsOnlyAfterTheReleaseStarts is violated.",
           "trace": [
             {
               "status": "running",
@@ -474,11 +474,11 @@
                     10
                   ],
                   "at": [
-                    "workflows/MoneyTransferWorkflow.php:29"
+                    "workflows/MediaRevisionWorkflow.php:29"
                   ],
                   "command": "ExecuteActivity",
                   "id": 1,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -495,7 +495,7 @@
                     "message": "",
                     "previous": {
                       "class": "ApplicationFailure",
-                      "message": "no funds",
+                      "message": "no media",
                       "previous": null
                     }
                   },
@@ -512,7 +512,7 @@
                     "message": "",
                     "previous": {
                       "class": "ApplicationFailure",
-                      "message": "no funds",
+                      "message": "no media",
                       "previous": null
                     }
                   },
@@ -523,17 +523,17 @@
           ]
         }
       ],
-      "failure": "  violations/MoneyTransferViolationsTest.php:39\n  violated      testTransferFailsOnlyAfterTheDepositStarts: The rule testTransferFailsOnlyAfterTheDepositStarts is violated.\n      In the last state of the trace: status = failed, started(deposit) = false\n      1. start(\"A\", \"B\", \"ref\", 10)\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/MoneyTransferWorkflow.php:29\n      2. the failure \"no funds\" of withdraw\n         -> the workflow fails: no funds\n  Repeat the check: twa check --text '.' 'App\\MoneyTransferWorkflow' '<output>/test-5' '<output>/test-5.json'"
+      "failure": "  violations/MediaRevisionViolationsTest.php:39\n  violated      testRevisionFailsOnlyAfterTheReleaseStarts: The rule testRevisionFailsOnlyAfterTheReleaseStarts is violated.\n      In the last state of the trace: status = failed, started(release) = false\n      1. start(\"A\", \"B\", \"ref\", 10)\n         -> ExecuteActivity validate(\"A\", \"ref\", 10) at workflows/MediaRevisionWorkflow.php:29\n      2. the failure \"no media\" of validate\n         -> the workflow fails: no media\n  Repeat the check: twa check --text '.' 'App\\MediaRevisionWorkflow' '<output>/test-5' '<output>/test-5.json'"
     },
     {
-      "file": "violations/MoneyTransferViolationsTest.php",
-      "class": "App\\Rules\\MoneyTransferViolationsTest",
+      "file": "violations/MediaRevisionViolationsTest.php",
+      "class": "App\\Rules\\MediaRevisionViolationsTest",
       "method": "testConditionThatNeverHolds",
       "line": 42,
       "passed": false,
       "assertions": [
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 44,
           "check": "testConditionThatNeverHolds",
           "verdict": "holds",
@@ -541,7 +541,7 @@
           "trace": []
         },
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 44,
           "check": "testConditionThatNeverHoldsApplies",
           "verdict": "vacuous",
@@ -549,21 +549,21 @@
           "trace": []
         }
       ],
-      "failure": "  violations/MoneyTransferViolationsTest.php:44\n  vacuous       testConditionThatNeverHoldsApplies: The condition of the rule testConditionThatNeverHolds never holds: {\"status\":\"failed\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\".\n      This part of the rule never becomes true: {\"status\":\"failed\"}\n  Repeat the check: twa check --text '.' 'App\\MoneyTransferWorkflow' '<output>/test-6' '<output>/test-6.json'"
+      "failure": "  violations/MediaRevisionViolationsTest.php:44\n  vacuous       testConditionThatNeverHoldsApplies: The condition of the rule testConditionThatNeverHolds never holds: {\"status\":\"failed\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\".\n      This part of the rule never becomes true: {\"status\":\"failed\"}\n  Repeat the check: twa check --text '.' 'App\\MediaRevisionWorkflow' '<output>/test-6' '<output>/test-6.json'"
     },
     {
-      "file": "violations/MoneyTransferViolationsTest.php",
-      "class": "App\\Rules\\MoneyTransferViolationsTest",
-      "method": "testRunningTransferCanFailInOneStep",
+      "file": "violations/MediaRevisionViolationsTest.php",
+      "class": "App\\Rules\\MediaRevisionViolationsTest",
+      "method": "testRunningRevisionCanFailInOneStep",
       "line": 47,
       "passed": false,
       "assertions": [
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 49,
-          "check": "testRunningTransferCanFailInOneStep",
+          "check": "testRunningRevisionCanFailInOneStep",
           "verdict": "violated",
-          "message": "The rule testRunningTransferCanFailInOneStep is violated.",
+          "message": "The rule testRunningRevisionCanFailInOneStep is violated.",
           "trace": [
             {
               "status": "running",
@@ -581,11 +581,11 @@
                     10
                   ],
                   "at": [
-                    "workflows/MoneyTransferWorkflow.php:29"
+                    "workflows/MediaRevisionWorkflow.php:29"
                   ],
                   "command": "ExecuteActivity",
                   "id": 1,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -602,7 +602,7 @@
                     "message": "",
                     "previous": {
                       "class": "ApplicationFailure",
-                      "message": "no funds",
+                      "message": "no media",
                       "previous": null
                     }
                   },
@@ -619,7 +619,7 @@
                     "message": "",
                     "previous": {
                       "class": "ApplicationFailure",
-                      "message": "no funds",
+                      "message": "no media",
                       "previous": null
                     }
                   },
@@ -630,25 +630,25 @@
           ]
         },
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 49,
-          "check": "testRunningTransferCanFailInOneStepApplies",
+          "check": "testRunningRevisionCanFailInOneStepApplies",
           "verdict": "holds",
           "message": null,
           "trace": []
         }
       ],
-      "failure": "  violations/MoneyTransferViolationsTest.php:49\n  violated      testRunningTransferCanFailInOneStep: The rule testRunningTransferCanFailInOneStep is violated.\n      In the last state of the trace: status = failed\n      1. start(\"A\", \"B\", \"ref\", 10)\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/MoneyTransferWorkflow.php:29\n      2. the failure \"no funds\" of withdraw\n         -> the workflow fails: no funds\n  Repeat the check: twa check --text '.' 'App\\MoneyTransferWorkflow' '<output>/test-7' '<output>/test-7.json'"
+      "failure": "  violations/MediaRevisionViolationsTest.php:49\n  violated      testRunningRevisionCanFailInOneStep: The rule testRunningRevisionCanFailInOneStep is violated.\n      In the last state of the trace: status = failed\n      1. start(\"A\", \"B\", \"ref\", 10)\n         -> ExecuteActivity validate(\"A\", \"ref\", 10) at workflows/MediaRevisionWorkflow.php:29\n      2. the failure \"no media\" of validate\n         -> the workflow fails: no media\n  Repeat the check: twa check --text '.' 'App\\MediaRevisionWorkflow' '<output>/test-7' '<output>/test-7.json'"
     },
     {
-      "file": "violations/MoneyTransferViolationsTest.php",
-      "class": "App\\Rules\\MoneyTransferViolationsTest",
+      "file": "violations/MediaRevisionViolationsTest.php",
+      "class": "App\\Rules\\MediaRevisionViolationsTest",
       "method": "testBoundHidesTheCompletion",
       "line": 52,
       "passed": false,
       "assertions": [
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 54,
           "check": "testBoundHidesTheCompletion",
           "verdict": "undetermined",
@@ -656,7 +656,7 @@
           "trace": []
         },
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 54,
           "check": "testBoundHidesTheCompletionReaches",
           "verdict": "undetermined",
@@ -664,21 +664,21 @@
           "trace": []
         }
       ],
-      "failure": "  violations/MoneyTransferViolationsTest.php:54\n  undetermined  testBoundHidesTheCompletion: The check testBoundHidesTheCompletion found no violation before the bound maxOperations = 1 stopped a run. The run begins with start(\"A\", \"B\", \"ref\", 10). Give a larger maxOperations.\n  undetermined  testBoundHidesTheCompletionReaches: The rule testBoundHidesTheCompletion does not get to its goal before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: {\"status\":\"completed\"}\n  Repeat the check: twa check --text '.' 'App\\MoneyTransferWorkflow' '<output>/test-8' '<output>/test-8.json'"
+      "failure": "  violations/MediaRevisionViolationsTest.php:54\n  undetermined  testBoundHidesTheCompletion: The check testBoundHidesTheCompletion found no violation before the bound maxOperations = 1 stopped a run. The run begins with start(\"A\", \"B\", \"ref\", 10). Give a larger maxOperations.\n  undetermined  testBoundHidesTheCompletionReaches: The rule testBoundHidesTheCompletion does not get to its goal before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: {\"status\":\"completed\"}\n  Repeat the check: twa check --text '.' 'App\\MediaRevisionWorkflow' '<output>/test-8' '<output>/test-8.json'"
     },
     {
-      "file": "violations/MoneyTransferViolationsTest.php",
-      "class": "App\\Rules\\MoneyTransferViolationsTest",
-      "method": "testFailedTransferDoesNotComplete",
+      "file": "violations/MediaRevisionViolationsTest.php",
+      "class": "App\\Rules\\MediaRevisionViolationsTest",
+      "method": "testFailedRevisionDoesNotComplete",
       "line": 57,
       "passed": false,
       "assertions": [
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 59,
-          "check": "testFailedTransferDoesNotComplete",
+          "check": "testFailedRevisionDoesNotComplete",
           "verdict": "violated",
-          "message": "The rule testFailedTransferDoesNotComplete is violated.",
+          "message": "The rule testFailedRevisionDoesNotComplete is violated.",
           "trace": [
             {
               "status": "running",
@@ -696,11 +696,11 @@
                     10
                   ],
                   "at": [
-                    "workflows/MoneyTransferWorkflow.php:29"
+                    "workflows/MediaRevisionWorkflow.php:29"
                   ],
                   "command": "ExecuteActivity",
                   "id": 1,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -726,11 +726,11 @@
                     10
                   ],
                   "at": [
-                    "workflows/MoneyTransferWorkflow.php:30"
+                    "workflows/MediaRevisionWorkflow.php:30"
                   ],
                   "command": "ExecuteActivity",
                   "id": 2,
-                  "name": "deposit",
+                  "name": "release",
                   "wait": false
                 }
               ]
@@ -772,60 +772,60 @@
           ]
         }
       ],
-      "failure": "  violations/MoneyTransferViolationsTest.php:59\n  violated      testFailedTransferDoesNotComplete: The rule testFailedTransferDoesNotComplete is violated.\n      This part of the rule never becomes true: {\"status\":\"completed\"}\n      In the last state of the trace: status = failed\n      1. start(\"A\", \"B\", \"ref\", 10)\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/MoneyTransferWorkflow.php:29\n      2. the result null of withdraw\n         -> ExecuteActivity deposit(\"B\", \"ref\", 10) at workflows/MoneyTransferWorkflow.php:30\n      3. the failure \"closed\" of deposit\n         -> the workflow fails: closed\n      (the run ends in workflow task 3)\n  Repeat the check: twa check --text '.' 'App\\MoneyTransferWorkflow' '<output>/test-9' '<output>/test-9.json'"
+      "failure": "  violations/MediaRevisionViolationsTest.php:59\n  violated      testFailedRevisionDoesNotComplete: The rule testFailedRevisionDoesNotComplete is violated.\n      This part of the rule never becomes true: {\"status\":\"completed\"}\n      In the last state of the trace: status = failed\n      1. start(\"A\", \"B\", \"ref\", 10)\n         -> ExecuteActivity validate(\"A\", \"ref\", 10) at workflows/MediaRevisionWorkflow.php:29\n      2. the result null of validate\n         -> ExecuteActivity release(\"B\", \"ref\", 10) at workflows/MediaRevisionWorkflow.php:30\n      3. the failure \"closed\" of release\n         -> the workflow fails: closed\n      (the run ends in workflow task 3)\n  Repeat the check: twa check --text '.' 'App\\MediaRevisionWorkflow' '<output>/test-9' '<output>/test-9.json'"
     },
     {
-      "file": "violations/MoneyTransferViolationsTest.php",
-      "class": "App\\Rules\\MoneyTransferViolationsTest",
-      "method": "testWithdrawalWithoutResultStartsNoDeposit",
+      "file": "violations/MediaRevisionViolationsTest.php",
+      "class": "App\\Rules\\MediaRevisionViolationsTest",
+      "method": "testValidationWithoutResultStartsNoRelease",
       "line": 62,
       "passed": false,
       "assertions": [
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 64,
-          "check": "StandardStarts_withdraw",
+          "check": "StandardStarts_validate",
           "verdict": "holds",
           "message": null,
           "trace": []
         },
         {
-          "class": "App\\MoneyTransferWorkflow",
+          "class": "App\\MediaRevisionWorkflow",
           "line": 64,
-          "check": "StandardStarts_deposit",
+          "check": "StandardStarts_release",
           "verdict": "violated",
-          "message": "No run starts deposit.",
+          "message": "No run starts release.",
           "trace": []
         }
       ],
-      "failure": "  violations/MoneyTransferViolationsTest.php:64\n  violated      StandardStarts_deposit: No run starts deposit.\n      This part of the rule never becomes true: {\"started\":\"deposit\"}\n  Repeat the check: twa check --text '.' 'App\\MoneyTransferWorkflow' '<output>/test-10' '<output>/test-10.json'"
+      "failure": "  violations/MediaRevisionViolationsTest.php:64\n  violated      StandardStarts_release: No run starts release.\n      This part of the rule never becomes true: {\"started\":\"release\"}\n  Repeat the check: twa check --text '.' 'App\\MediaRevisionWorkflow' '<output>/test-10' '<output>/test-10.json'"
     },
     {
-      "file": "violations/MoneyTransferViolationsTest.php",
-      "class": "App\\Rules\\MoneyTransferViolationsTest",
+      "file": "violations/MediaRevisionViolationsTest.php",
+      "class": "App\\Rules\\MediaRevisionViolationsTest",
       "method": "testCaseThatAddsAFailure",
       "line": 67,
       "passed": false,
       "assertions": [],
-      "error": "The case of the rule testCaseThatAddsAFailure adds the failure busy of deposit."
+      "error": "The case of the rule testCaseThatAddsAFailure adds the failure busy of release."
     },
     {
-      "file": "violations/MoneyTransferViolationsTest.php",
-      "class": "App\\Rules\\MoneyTransferViolationsTest",
+      "file": "violations/MediaRevisionViolationsTest.php",
+      "class": "App\\Rules\\MediaRevisionViolationsTest",
       "method": "testStandardCaseThatAddsAFailure",
       "line": 72,
       "passed": false,
       "assertions": [],
-      "error": "The case of the standard checks adds the failure busy of deposit."
+      "error": "The case of the standard checks adds the failure busy of release."
     },
     {
-      "file": "violations/MoneyTransferViolationsTest.php",
-      "class": "App\\Rules\\MoneyTransferViolationsTest",
+      "file": "violations/MediaRevisionViolationsTest.php",
+      "class": "App\\Rules\\MediaRevisionViolationsTest",
       "method": "testUnknownActivity",
       "line": 77,
       "passed": false,
       "assertions": [],
-      "error": "The workflow has no activity or child workflow withdrawal in the rule testUnknownActivity. Change withdrawal to withdraw. Available names: deposit, withdraw."
+      "error": "The workflow has no activity or child workflow validated in the rule testUnknownActivity. Change validated to validate. Available names: release, validate."
     },
     {
       "file": "violations/OutcomeViolationsTest.php",
@@ -875,14 +875,14 @@
     {
       "file": "violations/OutcomeViolationsTest.php",
       "class": "App\\Rules\\OutcomeViolationsTest",
-      "method": "testBoundHidesTheDeposit",
+      "method": "testBoundHidesTheRelease",
       "line": 31,
       "passed": false,
       "assertions": [
         {
           "class": "App\\Defects\\BoundedLoopWorkflow",
           "line": 33,
-          "check": "StandardStarts_withdraw",
+          "check": "StandardStarts_validate",
           "verdict": "holds",
           "message": null,
           "trace": []
@@ -890,13 +890,13 @@
         {
           "class": "App\\Defects\\BoundedLoopWorkflow",
           "line": 33,
-          "check": "StandardStarts_deposit",
+          "check": "StandardStarts_release",
           "verdict": "undetermined",
-          "message": "No run starts deposit before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
+          "message": "No run starts release before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
           "trace": []
         }
       ],
-      "failure": "  violations/OutcomeViolationsTest.php:33\n  undetermined  StandardStarts_deposit: No run starts deposit before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: {\"started\":\"deposit\"}\n  Repeat the check: twa check --text '.' 'App\\Defects\\BoundedLoopWorkflow' '<output>/test-17' '<output>/test-17.json'"
+      "failure": "  violations/OutcomeViolationsTest.php:33\n  undetermined  StandardStarts_release: No run starts release before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: {\"started\":\"release\"}\n  Repeat the check: twa check --text '.' 'App\\Defects\\BoundedLoopWorkflow' '<output>/test-17' '<output>/test-17.json'"
     },
     {
       "file": "violations/OutcomeViolationsTest.php",
@@ -983,7 +983,7 @@
         {
           "class": "App\\Defects\\BoundedLoopWorkflow",
           "line": 48,
-          "check": "StandardStarts_withdraw",
+          "check": "StandardStarts_validate",
           "verdict": "holds",
           "message": null,
           "trace": []
@@ -991,13 +991,13 @@
         {
           "class": "App\\Defects\\BoundedLoopWorkflow",
           "line": 48,
-          "check": "StandardStarts_deposit",
+          "check": "StandardStarts_release",
           "verdict": "undetermined",
-          "message": "No run starts deposit before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
+          "message": "No run starts release before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
           "trace": []
         }
       ],
-      "failure": "  violations/OutcomeViolationsTest.php:48\n  undetermined  StandardCanFinish: No run of the workflow finishes before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: \"finished\"\n  undetermined  StandardFinishes: The check StandardFinishes found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardNoOpenOperationAtTheEnd: The check StandardNoOpenOperationAtTheEnd found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardNoPhpError: The check StandardNoPhpError found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardHandlersFinishAtTheEnd: The check StandardHandlersFinishAtTheEnd found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardStarts_deposit: No run starts deposit before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: {\"started\":\"deposit\"}\n  Repeat the check: twa check --text '.' 'App\\Defects\\BoundedLoopWorkflow' '<output>/test-20' '<output>/test-20.json'"
+      "failure": "  violations/OutcomeViolationsTest.php:48\n  undetermined  StandardCanFinish: No run of the workflow finishes before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: \"finished\"\n  undetermined  StandardFinishes: The check StandardFinishes found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardNoOpenOperationAtTheEnd: The check StandardNoOpenOperationAtTheEnd found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardNoPhpError: The check StandardNoPhpError found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardHandlersFinishAtTheEnd: The check StandardHandlersFinishAtTheEnd found no violation before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n  undetermined  StandardStarts_release: No run starts release before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.\n      Within the bounds of this run, this part of the rule never becomes true: {\"started\":\"release\"}\n  Repeat the check: twa check --text '.' 'App\\Defects\\BoundedLoopWorkflow' '<output>/test-20' '<output>/test-20.json'"
     },
     {
       "file": "violations/OutcomeViolationsTest.php",
@@ -1100,7 +1100,7 @@
                   ],
                   "command": "ExecuteActivity",
                   "id": 1,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -1119,7 +1119,7 @@
           ]
         }
       ],
-      "failure": "  violations/StandardChecksViolationsTest.php:27\n  violated      StandardNoOpenOperationAtTheEnd: A run finishes with an open operation.\n      In the last state of the trace: finished = true, open operation = true\n      1. start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/OpenActivityWorkflow.php:27\n         -> the workflow returns \"done\" at workflows/Semantics/OpenActivityWorkflow.php:29\n  Repeat the check: twa check --text '.' 'App\\Semantics\\OpenActivityWorkflow' '<output>/test-24' '<output>/test-24.json'"
+      "failure": "  violations/StandardChecksViolationsTest.php:27\n  violated      StandardNoOpenOperationAtTheEnd: A run finishes with an open operation.\n      In the last state of the trace: finished = true, open operation = true\n      1. start()\n         -> ExecuteActivity validate(\"A\", \"ref\", 10) at workflows/Semantics/OpenActivityWorkflow.php:27\n         -> the workflow returns \"done\" at workflows/Semantics/OpenActivityWorkflow.php:29\n  Repeat the check: twa check --text '.' 'App\\Semantics\\OpenActivityWorkflow' '<output>/test-24' '<output>/test-24.json'"
     },
     {
       "file": "violations/StandardChecksViolationsTest.php",
@@ -1211,7 +1211,7 @@
                   ],
                   "command": "ExecuteActivity",
                   "id": 1,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -1230,7 +1230,7 @@
           ]
         }
       ],
-      "failure": "  violations/StandardChecksViolationsTest.php:37\n  violated      StandardHandlersFinishAtTheEnd: A run finishes while a handler is still running.\n      In the last state of the trace: finished = true, running handler = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  Repeat the check: twa check --text '.' 'App\\Semantics\\RunningHandlerWorkflow' '<output>/test-26' '<output>/test-26.json'"
+      "failure": "  violations/StandardChecksViolationsTest.php:37\n  violated      StandardHandlersFinishAtTheEnd: A run finishes while a handler is still running.\n      In the last state of the trace: finished = true, running handler = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity validate(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  Repeat the check: twa check --text '.' 'App\\Semantics\\RunningHandlerWorkflow' '<output>/test-26' '<output>/test-26.json'"
     },
     {
       "file": "violations/StandardChecksViolationsTest.php",
@@ -1355,7 +1355,7 @@
                   ],
                   "command": "ExecuteActivity",
                   "id": 1,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -1423,7 +1423,7 @@
                   ],
                   "command": "ExecuteActivity",
                   "id": 1,
-                  "name": "withdraw",
+                  "name": "validate",
                   "wait": false
                 },
                 {
@@ -1444,7 +1444,7 @@
         {
           "class": "App\\Semantics\\RunningHandlerWorkflow",
           "line": 47,
-          "check": "StandardStarts_withdraw",
+          "check": "StandardStarts_validate",
           "verdict": "holds",
           "message": null,
           "trace": []
@@ -1458,7 +1458,7 @@
           "trace": []
         }
       ],
-      "failure": "  violations/StandardChecksViolationsTest.php:47\n  violated      StandardNoOpenOperationAtTheEnd: A run finishes with an open operation.\n      In the last state of the trace: finished = true, open operation = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  violated      StandardHandlersFinishAtTheEnd: A run finishes while a handler is still running.\n      In the last state of the trace: finished = true, running handler = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity withdraw(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  Repeat the check: twa check --text '.' 'App\\Semantics\\RunningHandlerWorkflow' '<output>/test-28' '<output>/test-28.json'"
+      "failure": "  violations/StandardChecksViolationsTest.php:47\n  violated      StandardNoOpenOperationAtTheEnd: A run finishes with an open operation.\n      In the last state of the trace: finished = true, open operation = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity validate(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  violated      StandardHandlersFinishAtTheEnd: A run finishes while a handler is still running.\n      In the last state of the trace: finished = true, running handler = true\n      1. start()\n      2. signal start()\n         -> ExecuteActivity validate(\"A\", \"ref\", 10) at workflows/Semantics/RunningHandlerWorkflow.php:39\n         -> the workflow returns \"done\" at workflows/Semantics/RunningHandlerWorkflow.php:31\n  Repeat the check: twa check --text '.' 'App\\Semantics\\RunningHandlerWorkflow' '<output>/test-28' '<output>/test-28.json'"
     },
     {
       "file": "violations/TripBookingViolationsTest.php",
@@ -1831,7 +1831,7 @@
     {
       "file": "violations/UnpackingViolationsTest.php",
       "class": "App\\Rules\\UnpackingViolationsTest",
-      "method": "testFailedDepositFailsTheTransfer",
+      "method": "testFailedReleaseFailsTheRevision",
       "line": 20,
       "passed": false,
       "assertions": [],

@@ -145,7 +145,7 @@ value with an assumption, or a refusal. A wrong verdict is worse than a refusal.
 4. Run the test. Make sure that it fails, and that it fails because of the construct:
 
    ```bash
-   cargo test --test suite convergence::money_transfer
+   cargo test --test suite convergence::trip_booking
    ```
 
 5. Change `src/types/` for the type, `src/compiler/` for the code and `runtime/` for the behaviour.

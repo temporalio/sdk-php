@@ -14,6 +14,6 @@ final class AbsentBuilderWorkflow
     #[WorkflowMethod]
     public function run(): \Generator
     {
-        yield AbsentBuilderOptions::make()->build(Activities::class)->withdraw('A', 'ref', 1);
+        yield AbsentBuilderOptions::make()->build(Activities::class)->validate('A', 'ref', 1);
     }
 }

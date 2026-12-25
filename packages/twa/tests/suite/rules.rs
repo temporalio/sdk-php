@@ -9,7 +9,7 @@ use twa::{Cases, Error, Model, Outcome, Project, Verdict};
 fn convert(rule: Value) -> Option<Error> {
     let settings = json!({ "arguments": ["A", "B", "ref", 10], "rules": rule });
 
-    Model::convert(&Project::open(&project()).unwrap(), "App\\MoneyTransferWorkflow", &options(settings)).err()
+    Model::convert(&Project::open(&project()).unwrap(), "App\\MediaRevisionWorkflow", &options(settings)).err()
 }
 
 pub fn outcomes(class: &str, settings: Value) -> Vec<Outcome> {
@@ -53,17 +53,17 @@ fn check_tuples(rules: Value) -> Vec<Outcome> {
     outcomes("App\\ContinueAsNewWorkflow", json!({ "arguments": { "last": [2, 2], "more": [1, 2] }, "rules": rules }))
 }
 
-fn transfer_completes(settings: Value) -> Vec<Outcome> {
+fn revision_completes(settings: Value) -> Vec<Outcome> {
     let mut settings = settings;
     settings["arguments"] = json!(["A", "B", "ref", 10]);
     settings["rules"] = json!({ "Completes": { "eventually": { "status": "completed" } } });
 
-    outcomes("App\\MoneyTransferWorkflow", settings)
+    outcomes("App\\MediaRevisionWorkflow", settings)
 }
 
 #[test]
 fn goal_after_the_bound_is_not_reached() {
-    let outcomes = transfer_completes(json!({ "maxOperations": 1 }));
+    let outcomes = revision_completes(json!({ "maxOperations": 1 }));
 
     assert_eq!(
         (outcomes[0].verdict, outcomes[1].check.as_str(), outcomes[1].passed, outcomes[1].message.as_deref()),
@@ -78,7 +78,7 @@ fn goal_after_the_bound_is_not_reached() {
 
 #[test]
 fn goal_inside_the_bound_is_reached() {
-    let outcomes = transfer_completes(json!({ "maxOperations": 2 }));
+    let outcomes = revision_completes(json!({ "maxOperations": 2 }));
 
     assert_eq!((outcomes[0].passed, outcomes[1].check.as_str(), outcomes[1].passed), (true, "CompletesReaches", true));
 }
@@ -87,21 +87,21 @@ fn goal_inside_the_bound_is_reached() {
 fn side_effect_is_not_an_operation() {
     let settings = json!({ "arguments": ["B", 0], "maxOperations": 1, "rules": { "Completes": { "eventually": { "status": "completed" } } } });
 
-    let outcomes = outcomes("App\\MoneyBatchWorkflow", settings);
+    let outcomes = outcomes("App\\MediaBatchWorkflow", settings);
 
     assert_eq!((outcomes[0].passed, outcomes[1].check.as_str(), outcomes[1].passed), (true, "CompletesReaches", true));
 }
 
 #[test]
-fn transfer_with_one_operation_does_not_reach_the_goal() {
-    let outcomes = transfer_completes(json!({ "maxOperations": 1 }));
+fn revision_with_one_operation_does_not_reach_the_goal() {
+    let outcomes = revision_completes(json!({ "maxOperations": 1 }));
 
     assert_eq!((outcomes[1].check.as_str(), outcomes[1].passed), ("CompletesReaches", false));
 }
 
 #[test]
 fn run_that_ends_without_the_goal_violates_a_bounded_rule() {
-    let outcomes = transfer_completes(json!({ "maxOperations": 3, "failures": { "deposit": ["closed"] } }));
+    let outcomes = revision_completes(json!({ "maxOperations": 3, "failures": { "release": ["closed"] } }));
 
     assert_eq!(
         (outcomes[0].passed, outcomes[0].message.as_deref(), outcomes[1].check.as_str(), outcomes[1].passed),
@@ -148,16 +148,16 @@ fn closed_run_after_the_bound_violates_a_bounded_rule() {
 
 #[test]
 fn condition_after_the_bound_does_not_apply() {
-    let rule = json!({ "leadsTo": { "from": { "started": "deposit" }, "to": { "completed": "deposit" } } });
+    let rule = json!({ "leadsTo": { "from": { "started": "release" }, "to": { "completed": "release" } } });
 
-    let outcomes = outcomes("App\\MoneyTransferWorkflow", json!({ "arguments": ["A", "B", "ref", 10], "maxOperations": 1, "rules": { "Deposits": rule } }));
+    let outcomes = outcomes("App\\MediaRevisionWorkflow", json!({ "arguments": ["A", "B", "ref", 10], "maxOperations": 1, "rules": { "Releases": rule } }));
 
     assert_eq!(
         (outcomes[1].check.as_str(), outcomes[1].passed, outcomes[1].message.as_deref()),
         (
-            "DepositsApplies",
+            "ReleasesApplies",
             false,
-            Some("The condition of the rule Deposits never holds before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.")
+            Some("The condition of the rule Releases never holds before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.")
         )
     );
 }
@@ -208,22 +208,22 @@ fn check_with_a_relative_output_directory() {
     let output = Command::new(env!("CARGO_BIN_EXE_twa"))
         .arg("check")
         .arg(project())
-        .args(["App\\MoneyTransferWorkflow", "output", "options.json"])
+        .args(["App\\MediaRevisionWorkflow", "output", "options.json"])
         .current_dir(&directory)
         .output()
         .unwrap();
     std::fs::remove_dir_all(&directory).unwrap();
 
     let expected =
-        json!([{ "class": "App\\MoneyTransferWorkflow", "rule": "Ends", "check": "Ends", "passed": true, "verdict": "holds", "message": null, "trace": [] }]);
+        json!([{ "class": "App\\MediaRevisionWorkflow", "rule": "Ends", "check": "Ends", "passed": true, "verdict": "holds", "message": null, "trace": [] }]);
     assert_eq!(serde_json::from_slice::<Value>(&output.stdout).ok(), Some(expected), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
 #[test]
 fn trace_keys_do_not_depend_on_the_module_text() {
     let settings =
-        json!({ "arguments": ["A", "B", "ref", 10], "failures": { "deposit": ["closed"] }, "rules": { "NeverFails": { "never": { "status": "failed" } } } });
-    let mut model = Model::convert(&Project::open(&project()).unwrap(), "App\\MoneyTransferWorkflow", &options(settings)).unwrap();
+        json!({ "arguments": ["A", "B", "ref", 10], "failures": { "release": ["closed"] }, "rules": { "NeverFails": { "never": { "status": "failed" } } } });
+    let mut model = Model::convert(&Project::open(&project()).unwrap(), "App\\MediaRevisionWorkflow", &options(settings)).unwrap();
     model.module = model.module.replacen("VARIABLES state, batch", "VARIABLES state, batch\n\nOrder == [value |-> 0, ok |-> 0, id |-> 0, event |-> 0]", 1);
 
     let outcomes = check_model(&model);
@@ -256,44 +256,44 @@ pub fn verdicts(outcomes: &[Outcome]) -> Vec<(&str, Verdict, bool, Option<&str>)
     outcomes.iter().map(|outcome| (outcome.check.as_str(), outcome.verdict, outcome.passed, outcome.message.as_deref())).collect()
 }
 
-fn transfer(settings: Value, rules: Value) -> Vec<Outcome> {
+fn revision(settings: Value, rules: Value) -> Vec<Outcome> {
     let mut settings = settings;
     settings["arguments"] = json!(["A", "B", "ref", 10]);
     settings["rules"] = rules;
 
-    outcomes("App\\MoneyTransferWorkflow", settings)
+    outcomes("App\\MediaRevisionWorkflow", settings)
 }
 
 #[test]
 fn rule_that_holds_has_the_verdict_holds() {
-    let outcomes = transfer(json!({}), json!({ "Ends": { "eventually": "finished" } }));
+    let outcomes = revision(json!({}), json!({ "Ends": { "eventually": "finished" } }));
 
     assert_eq!(verdicts(&outcomes), [("Ends", Verdict::Holds, true, None)]);
 }
 
 #[test]
 fn broken_rule_has_the_verdict_violated() {
-    let outcomes = transfer(json!({ "failures": { "deposit": ["closed"] } }), json!({ "NeverFails": { "never": { "status": "failed" } } }));
+    let outcomes = revision(json!({ "failures": { "release": ["closed"] } }), json!({ "NeverFails": { "never": { "status": "failed" } } }));
 
     assert_eq!(verdicts(&outcomes), [("NeverFails", Verdict::Violated, false, Some("The rule NeverFails is violated."))]);
 }
 
 #[test]
 fn condition_that_never_holds_is_vacuous() {
-    let rule = json!({ "when": { "condition": { "failed": "deposit" }, "then": { "status": "failed" } } });
+    let rule = json!({ "when": { "condition": { "failed": "release" }, "then": { "status": "failed" } } });
 
-    let outcomes = transfer(json!({}), json!({ "FailedDeposit": rule }));
+    let outcomes = revision(json!({}), json!({ "FailedRelease": rule }));
 
     assert_eq!(
         verdicts(&outcomes),
         [
-            ("FailedDeposit", Verdict::Holds, true, None),
+            ("FailedRelease", Verdict::Holds, true, None),
             (
-                "FailedDepositApplies",
+                "FailedReleaseApplies",
                 Verdict::Vacuous,
                 false,
                 Some(
-                    "The condition of the rule FailedDeposit never holds: {\"failed\":\"deposit\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\"."
+                    "The condition of the rule FailedRelease never holds: {\"failed\":\"release\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\"."
                 )
             )
         ]
@@ -302,7 +302,7 @@ fn condition_that_never_holds_is_vacuous() {
 
 #[test]
 fn goal_after_the_bound_is_undetermined() {
-    let outcomes = transfer(json!({ "maxOperations": 1 }), json!({ "Completes": { "eventually": { "status": "completed" } } }));
+    let outcomes = revision(json!({ "maxOperations": 1 }), json!({ "Completes": { "eventually": { "status": "completed" } } }));
 
     assert_eq!(
         verdicts(&outcomes),
@@ -325,35 +325,35 @@ fn goal_after_the_bound_is_undetermined() {
 
 #[test]
 fn bounded_condition_after_the_bound_is_undetermined() {
-    let rule = json!({ "leadsTo": { "from": { "started": "deposit" }, "to": { "completed": "deposit" } } });
+    let rule = json!({ "leadsTo": { "from": { "started": "release" }, "to": { "completed": "release" } } });
 
-    let outcomes = transfer(json!({ "maxOperations": 1 }), json!({ "Deposits": rule }));
+    let outcomes = revision(json!({ "maxOperations": 1 }), json!({ "Releases": rule }));
 
     assert_eq!(
         verdicts(&outcomes)[1],
         (
-            "DepositsApplies",
+            "ReleasesApplies",
             Verdict::Undetermined,
             false,
-            Some("The condition of the rule Deposits never holds before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.")
+            Some("The condition of the rule Releases never holds before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.")
         )
     );
 }
 
 #[test]
 fn bounded_condition_that_never_holds_is_vacuous() {
-    let rule = json!({ "leadsTo": { "from": { "failed": "deposit" }, "to": { "status": "failed" } } });
+    let rule = json!({ "leadsTo": { "from": { "failed": "release" }, "to": { "status": "failed" } } });
 
-    let outcomes = transfer(json!({ "maxOperations": 3 }), json!({ "FailedDeposit": rule }));
+    let outcomes = revision(json!({ "maxOperations": 3 }), json!({ "FailedRelease": rule }));
 
     assert_eq!(
         verdicts(&outcomes)[1],
         (
-            "FailedDepositApplies",
+            "FailedReleaseApplies",
             Verdict::Vacuous,
             false,
             Some(
-                "The condition of the rule FailedDeposit never holds: {\"failed\":\"deposit\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\"."
+                "The condition of the rule FailedRelease never holds: {\"failed\":\"release\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\"."
             )
         )
     );
@@ -361,7 +361,7 @@ fn bounded_condition_that_never_holds_is_vacuous() {
 
 #[test]
 fn violated_temporal_rule_gives_the_start_of_its_loop() {
-    let outcomes = transfer(json!({ "failures": { "deposit": ["closed"] } }), json!({ "Completes": { "eventually": { "status": "completed" } } }));
+    let outcomes = revision(json!({ "failures": { "release": ["closed"] } }), json!({ "Completes": { "eventually": { "status": "completed" } } }));
 
     assert_eq!((outcomes[0].trace.len(), outcomes[0].r#loop), (3, Some(2)));
 }
@@ -370,7 +370,7 @@ fn violated_temporal_rule_gives_the_start_of_its_loop() {
 fn status_never_goes_from_failed_to_completed() {
     let rule = json!({ "step": { "from": { "status": "failed" }, "to": { "not": { "status": "completed" } } } });
 
-    let outcomes = transfer(json!({ "failures": { "deposit": ["closed"] } }), json!({ "FailedStays": rule }));
+    let outcomes = revision(json!({ "failures": { "release": ["closed"] } }), json!({ "FailedStays": rule }));
 
     assert_eq!(verdicts(&outcomes), [("FailedStays", Verdict::Holds, true, None), ("FailedStaysApplies", Verdict::Holds, true, None)]);
 }
@@ -379,7 +379,7 @@ fn status_never_goes_from_failed_to_completed() {
 fn step_that_breaks_the_rule_ends_the_trace() {
     let rule = json!({ "step": { "from": { "status": "running" }, "to": { "not": { "status": "failed" } } } });
 
-    let outcomes = transfer(json!({ "failures": { "deposit": ["closed"] } }), json!({ "RunningDoesNotFail": rule }));
+    let outcomes = revision(json!({ "failures": { "release": ["closed"] } }), json!({ "RunningDoesNotFail": rule }));
 
     let last = outcomes[0].trace.last().unwrap();
     assert_eq!(
@@ -397,7 +397,7 @@ fn step_that_breaks_the_rule_ends_the_trace() {
 fn step_from_a_state_that_never_holds_is_vacuous() {
     let rule = json!({ "step": { "from": { "status": "failed" }, "to": { "status": "failed" } } });
 
-    let outcomes = transfer(json!({}), json!({ "FailedStays": rule }));
+    let outcomes = revision(json!({}), json!({ "FailedStays": rule }));
 
     assert_eq!(
         verdicts(&outcomes),
@@ -419,7 +419,7 @@ fn step_from_a_state_that_never_holds_is_vacuous() {
 fn step_from_the_initial_state_applies() {
     let rule = json!({ "step": { "from": { "status": "new" }, "to": { "status": "running" } } });
 
-    let outcomes = transfer(json!({}), json!({ "Starts": rule }));
+    let outcomes = revision(json!({}), json!({ "Starts": rule }));
 
     assert_eq!(verdicts(&outcomes), [("Starts", Verdict::Holds, true, None), ("StartsApplies", Verdict::Holds, true, None)]);
 }
@@ -438,30 +438,30 @@ fn model_error_names_the_rule() {
 }
 
 #[test]
-fn completed_deposit_follows_one_withdrawal() {
-    let rule = json!({ "when": { "condition": { "completed": "deposit" }, "then": { "equals": [{ "calls": "withdraw" }, { "value": 1 }] } } });
+fn completed_release_follows_one_validation() {
+    let rule = json!({ "when": { "condition": { "completed": "release" }, "then": { "equals": [{ "calls": "validate" }, { "value": 1 }] } } });
 
-    let outcomes = transfer(json!({}), json!({ "OneWithdrawal": rule }));
+    let outcomes = revision(json!({}), json!({ "OneValidation": rule }));
 
-    assert_eq!(verdicts(&outcomes), [("OneWithdrawal", Verdict::Holds, true, None), ("OneWithdrawalApplies", Verdict::Holds, true, None)]);
+    assert_eq!(verdicts(&outcomes), [("OneValidation", Verdict::Holds, true, None), ("OneValidationApplies", Verdict::Holds, true, None)]);
 }
 
 #[test]
-fn deposit_is_called_with_the_sum() {
-    let rule = json!({ "when": { "condition": { "started": "deposit" }, "then": { "calledWith": { "name": "deposit", "arguments": ["B", "ref", 10] } } } });
+fn release_is_called_with_the_sum() {
+    let rule = json!({ "when": { "condition": { "started": "release" }, "then": { "calledWith": { "name": "release", "arguments": ["B", "ref", 10] } } } });
 
-    let outcomes = transfer(json!({}), json!({ "DepositsTheSum": rule }));
+    let outcomes = revision(json!({}), json!({ "ReleasesTheSum": rule }));
 
-    assert_eq!(verdicts(&outcomes), [("DepositsTheSum", Verdict::Holds, true, None), ("DepositsTheSumApplies", Verdict::Holds, true, None)]);
+    assert_eq!(verdicts(&outcomes), [("ReleasesTheSum", Verdict::Holds, true, None), ("ReleasesTheSumApplies", Verdict::Holds, true, None)]);
 }
 
 #[test]
-fn open_deposit_follows_a_completed_withdrawal() {
-    let rule = json!({ "when": { "condition": { "open": "deposit" }, "then": { "completed": "withdraw" } } });
+fn open_release_follows_a_completed_validation() {
+    let rule = json!({ "when": { "condition": { "open": "release" }, "then": { "completed": "validate" } } });
 
-    let outcomes = transfer(json!({}), json!({ "DepositAfterWithdrawal": rule }));
+    let outcomes = revision(json!({}), json!({ "ReleaseAfterValidation": rule }));
 
-    assert_eq!(verdicts(&outcomes), [("DepositAfterWithdrawal", Verdict::Holds, true, None), ("DepositAfterWithdrawalApplies", Verdict::Holds, true, None)]);
+    assert_eq!(verdicts(&outcomes), [("ReleaseAfterValidation", Verdict::Holds, true, None), ("ReleaseAfterValidationApplies", Verdict::Holds, true, None)]);
 }
 
 #[test]
@@ -498,7 +498,7 @@ fn message_that_the_workflow_does_not_receive() {
 fn operation_that_never_succeeds_fails_the_run() {
     let rules = json!({ "Fails": { "eventually": { "status": "failed" } }, "Completes": { "reachable": { "status": "completed" } } });
 
-    let outcomes = transfer(json!({ "results": { "deposit": [] }, "failures": { "deposit": ["closed"] } }), rules);
+    let outcomes = revision(json!({ "results": { "release": [] }, "failures": { "release": ["closed"] } }), rules);
 
     assert_eq!(
         verdicts(&outcomes),
@@ -508,14 +508,14 @@ fn operation_that_never_succeeds_fails_the_run() {
 
 #[test]
 fn operation_without_a_result_and_a_failure() {
-    let settings = json!({ "arguments": ["A", "B", "ref", 10], "results": { "deposit": [] } });
+    let settings = json!({ "arguments": ["A", "B", "ref", 10], "results": { "release": [] } });
 
-    let error = Model::convert(&Project::open(&project()).unwrap(), "App\\MoneyTransferWorkflow", &options(settings)).err();
+    let error = Model::convert(&Project::open(&project()).unwrap(), "App\\MediaRevisionWorkflow", &options(settings)).err();
 
     assert_eq!(
         error,
         Some(Error::Project(
-            "The operation deposit has no result and no failure. Give the option \"results\": {\"deposit\": [<result>]} or \"failures\": {\"deposit\": [\"<message>\"]}.".into()
+            "The operation release has no result and no failure. Give the option \"results\": {\"release\": [<result>]} or \"failures\": {\"release\": [\"<message>\"]}.".into()
         ))
     );
 }
@@ -527,7 +527,7 @@ fn retries(rule: Value) -> Vec<Outcome> {
 #[test]
 fn retry_limit_of_a_stub_stops_lost_attempts() {
     let first_call_twice =
-        json!({ "and": [{ "equals": [{ "calls": "withdraw" }, { "value": 1 }] }, { "greater": [{ "executed": "withdraw" }, { "value": 1 }] }] });
+        json!({ "and": [{ "equals": [{ "calls": "validate" }, { "value": 1 }] }, { "greater": [{ "executed": "validate" }, { "value": 1 }] }] });
 
     assert_eq!(verdicts(&retries(json!({ "never": first_call_twice }))), [("Retries", Verdict::Holds, true, None)]);
 }
@@ -535,7 +535,7 @@ fn retry_limit_of_a_stub_stops_lost_attempts() {
 #[test]
 fn retry_limit_in_variables_stops_lost_attempts() {
     let first_call_twice =
-        json!({ "and": [{ "equals": [{ "calls": "withdraw" }, { "value": 1 }] }, { "greater": [{ "executed": "withdraw" }, { "value": 1 }] }] });
+        json!({ "and": [{ "equals": [{ "calls": "validate" }, { "value": 1 }] }, { "greater": [{ "executed": "validate" }, { "value": 1 }] }] });
     let rules = json!({ "Retries": { "never": first_call_twice } });
 
     let outcomes = outcomes("App\\Semantics\\VariableRetryLimitWorkflow", json!({ "lostAttempts": 1, "rules": rules }));
@@ -545,7 +545,7 @@ fn retry_limit_in_variables_stops_lost_attempts() {
 
 #[test]
 fn stub_without_a_retry_limit_loses_attempts() {
-    let second_call_twice = json!({ "greater": [{ "executed": "withdraw" }, { "value": 2 }] });
+    let second_call_twice = json!({ "greater": [{ "executed": "validate" }, { "value": 2 }] });
 
     assert_eq!(verdicts(&retries(json!({ "reachable": second_call_twice }))), [("Retries", Verdict::Holds, true, None)]);
 }
@@ -567,7 +567,7 @@ fn case_without_the_signal_agrees_with_the_world() {
 
 #[test]
 fn closed_run_loses_no_attempt() {
-    let rule = json!({ "when": { "condition": "finished", "then": { "equals": [{ "executed": "withdraw" }, { "value": 0 }] } } });
+    let rule = json!({ "when": { "condition": "finished", "then": { "equals": [{ "executed": "validate" }, { "value": 0 }] } } });
 
     let outcomes = outcomes("App\\Semantics\\OpenActivityWorkflow", json!({ "lostAttempts": 1, "rules": { "NoAttempt": rule } }));
 
@@ -585,44 +585,44 @@ fn lost_attempt_after_the_end_is_not_a_step() {
 
 #[test]
 fn lost_attempt_is_not_a_workflow_task() {
-    let rule = json!({ "step": { "from": { "open": "withdraw" }, "to": { "started": "deposit" } } });
+    let rule = json!({ "step": { "from": { "open": "validate" }, "to": { "started": "release" } } });
 
-    let outcomes = transfer(json!({ "lostAttempts": 1 }), json!({ "Deposits": rule }));
+    let outcomes = revision(json!({ "lostAttempts": 1 }), json!({ "Releases": rule }));
 
-    assert_eq!(verdicts(&outcomes), [("Deposits", Verdict::Holds, true, None), ("DepositsApplies", Verdict::Holds, true, None)]);
+    assert_eq!(verdicts(&outcomes), [("Releases", Verdict::Holds, true, None), ("ReleasesApplies", Verdict::Holds, true, None)]);
 }
 
 #[test]
 fn bounded_when_condition_after_the_bound_is_undetermined() {
-    let rule = json!({ "when": { "condition": { "completed": "deposit" }, "then": { "status": "completed" } } });
+    let rule = json!({ "when": { "condition": { "completed": "release" }, "then": { "status": "completed" } } });
 
-    let outcomes = transfer(json!({ "maxOperations": 1 }), json!({ "Deposits": rule }));
+    let outcomes = revision(json!({ "maxOperations": 1 }), json!({ "Releases": rule }));
 
     assert_eq!(
         verdicts(&outcomes)[1],
         (
-            "DepositsApplies",
+            "ReleasesApplies",
             Verdict::Undetermined,
             false,
-            Some("The condition of the rule Deposits never holds before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.")
+            Some("The condition of the rule Releases never holds before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.")
         )
     );
 }
 
 #[test]
 fn bounded_when_condition_that_never_holds_is_vacuous() {
-    let rule = json!({ "when": { "condition": { "failed": "deposit" }, "then": { "status": "failed" } } });
+    let rule = json!({ "when": { "condition": { "failed": "release" }, "then": { "status": "failed" } } });
 
-    let outcomes = transfer(json!({ "maxOperations": 3 }), json!({ "FailedDeposit": rule }));
+    let outcomes = revision(json!({ "maxOperations": 3 }), json!({ "FailedRelease": rule }));
 
     assert_eq!(
         verdicts(&outcomes)[1],
         (
-            "FailedDepositApplies",
+            "FailedReleaseApplies",
             Verdict::Vacuous,
             false,
             Some(
-                "The condition of the rule FailedDeposit never holds: {\"failed\":\"deposit\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\"."
+                "The condition of the rule FailedRelease never holds: {\"failed\":\"release\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\"."
             )
         )
     );
@@ -630,52 +630,52 @@ fn bounded_when_condition_that_never_holds_is_vacuous() {
 
 #[test]
 fn bounded_condition_behind_the_first_operation_is_undetermined() {
-    let rule = json!({ "leadsTo": { "from": { "started": "deposit" }, "to": { "started": "withdraw" } } });
+    let rule = json!({ "leadsTo": { "from": { "started": "release" }, "to": { "started": "validate" } } });
 
-    let outcomes = transfer(json!({ "maxOperations": 0 }), json!({ "Deposits": rule }));
+    let outcomes = revision(json!({ "maxOperations": 0 }), json!({ "Releases": rule }));
 
     assert_eq!(
         verdicts(&outcomes)[1],
         (
-            "DepositsApplies",
+            "ReleasesApplies",
             Verdict::Undetermined,
             false,
-            Some("The condition of the rule Deposits never holds before the bound maxOperations = 0 stopped a run. Give a larger maxOperations.")
+            Some("The condition of the rule Releases never holds before the bound maxOperations = 0 stopped a run. Give a larger maxOperations.")
         )
     );
 }
 
 #[test]
 fn bounded_step_from_a_state_after_the_bound_is_undetermined() {
-    let rule = json!({ "step": { "from": { "completed": "deposit" }, "to": "finished" } });
+    let rule = json!({ "step": { "from": { "completed": "release" }, "to": "finished" } });
 
-    let outcomes = transfer(json!({ "maxOperations": 1 }), json!({ "Deposits": rule }));
+    let outcomes = revision(json!({ "maxOperations": 1 }), json!({ "Releases": rule }));
 
     assert_eq!(
         verdicts(&outcomes)[1],
         (
-            "DepositsApplies",
+            "ReleasesApplies",
             Verdict::Undetermined,
             false,
-            Some("The condition of the rule Deposits never holds before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.")
+            Some("The condition of the rule Releases never holds before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.")
         )
     );
 }
 
 #[test]
 fn bounded_step_from_a_state_that_never_holds_is_vacuous() {
-    let rule = json!({ "step": { "from": { "failed": "deposit" }, "to": "finished" } });
+    let rule = json!({ "step": { "from": { "failed": "release" }, "to": "finished" } });
 
-    let outcomes = transfer(json!({ "maxOperations": 3 }), json!({ "FailedDeposit": rule }));
+    let outcomes = revision(json!({ "maxOperations": 3 }), json!({ "FailedRelease": rule }));
 
     assert_eq!(
         verdicts(&outcomes)[1],
         (
-            "FailedDepositApplies",
+            "FailedReleaseApplies",
             Verdict::Vacuous,
             false,
             Some(
-                "The condition of the rule FailedDeposit never holds: {\"failed\":\"deposit\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\"."
+                "The condition of the rule FailedRelease never holds: {\"failed\":\"release\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\"."
             )
         )
     );
@@ -683,16 +683,16 @@ fn bounded_step_from_a_state_that_never_holds_is_vacuous() {
 
 #[test]
 fn bounded_goal_that_never_holds_is_vacuous() {
-    let outcomes = transfer(json!({ "maxOperations": 3 }), json!({ "FailedDeposit": { "eventually": { "failed": "deposit" } } }));
+    let outcomes = revision(json!({ "maxOperations": 3 }), json!({ "FailedRelease": { "eventually": { "failed": "release" } } }));
 
     assert_eq!(
         verdicts(&outcomes)[1],
         (
-            "FailedDepositReaches",
+            "FailedReleaseReaches",
             Verdict::Vacuous,
             false,
             Some(
-                "The goal of the rule FailedDeposit never holds: {\"failed\":\"deposit\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\"."
+                "The goal of the rule FailedRelease never holds: {\"failed\":\"release\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\"."
             )
         )
     );
@@ -702,7 +702,7 @@ fn bounded_goal_that_never_holds_is_vacuous() {
 fn failure_has_no_result_path() {
     let rule = json!({ "reachable": { "equals": [{ "result": ["class"] }, { "value": "ActivityFailure" }] } });
 
-    let outcomes = transfer(json!({ "failures": { "deposit": ["closed"] } }), json!({ "FailsInTheActivity": rule }));
+    let outcomes = revision(json!({ "failures": { "release": ["closed"] } }), json!({ "FailsInTheActivity": rule }));
 
     assert_eq!(verdicts(&outcomes), [("FailsInTheActivity", Verdict::Violated, false, Some("The state of the rule FailsInTheActivity is not reachable."))]);
 }
@@ -711,16 +711,16 @@ fn failure_has_no_result_path() {
 fn comparison_on_a_missing_path_is_false() {
     let rule = json!({ "always": { "equals": [{ "result": ["class"] }, { "value": "ActivityFailure" }] } });
 
-    let outcomes = transfer(json!({ "failures": { "deposit": ["closed"] } }), json!({ "AlwaysFailed": rule }));
+    let outcomes = revision(json!({ "failures": { "release": ["closed"] } }), json!({ "AlwaysFailed": rule }));
 
     assert_eq!(verdicts(&outcomes), [("AlwaysFailed", Verdict::Violated, false, Some("The rule AlwaysFailed is violated."))]);
 }
 
 #[test]
 fn cut_run_stays_in_its_state() {
-    let rule = json!({ "step": { "from": { "started": "deposit" }, "to": { "and": [{ "open": "deposit" }, { "status": "running" }] } } });
+    let rule = json!({ "step": { "from": { "started": "release" }, "to": { "and": [{ "open": "release" }, { "status": "running" }] } } });
 
-    let outcomes = transfer(json!({ "maxOperations": 1 }), json!({ "Stays": rule }));
+    let outcomes = revision(json!({ "maxOperations": 1 }), json!({ "Stays": rule }));
 
     assert_eq!(
         verdicts(&outcomes),
@@ -849,7 +849,7 @@ fn batch_size_zero_is_refused() {
     let mut settings = options(json!({ "arguments": ["A", "B", "ref", 10] }));
     settings.batch_size = 0;
 
-    let error = Model::convert(&Project::open(&project()).unwrap(), "App\\MoneyTransferWorkflow", &settings).err();
+    let error = Model::convert(&Project::open(&project()).unwrap(), "App\\MediaRevisionWorkflow", &settings).err();
 
     assert_eq!(error, Some(Error::Project("The option batchSize must be 1 or more.".into())));
 }
@@ -858,7 +858,7 @@ fn batch_size_zero_is_refused() {
 fn case_with_batch_size_zero_is_refused() {
     let settings = json!({ "arguments": ["A", "B", "ref", 10], "rules": { "Ends": { "given": { "batchSize": 0 }, "eventually": "finished" } } });
 
-    let error = Cases::convert(&Project::open(&project()).unwrap(), "App\\MoneyTransferWorkflow", &options(settings)).err();
+    let error = Cases::convert(&Project::open(&project()).unwrap(), "App\\MediaRevisionWorkflow", &options(settings)).err();
 
     assert_eq!(error, Some(Error::Project("The option batchSize must be 1 or more.".into())));
 }
@@ -902,15 +902,15 @@ fn batch(settings: Value, rules: Value) -> Vec<Outcome> {
     let mut settings = settings;
     settings["rules"] = rules;
 
-    outcomes("App\\MoneyBatchWorkflow", settings)
+    outcomes("App\\MediaBatchWorkflow", settings)
 }
 
 fn two_references(rules: Value) -> Vec<Outcome> {
-    batch(json!({ "arguments": ["bank", 2], "signals": { "withdraw": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2 }), rules)
+    batch(json!({ "arguments": ["bank", 2], "signals": { "validate": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2 }), rules)
 }
 
-fn withdrawals(reference: &str) -> Value {
-    json!({ "name": "withdraw", "arguments": [any(), reference, any()] })
+fn validations(reference: &str) -> Value {
+    json!({ "name": "validate", "arguments": [any(), reference, any()] })
 }
 
 fn updates(rules: Value) -> Vec<Outcome> {
@@ -932,12 +932,12 @@ fn start_with(arguments: Value) -> Value {
     json!({ "status": "running", "events": [{ "event": "start", "arguments": arguments }], "commands": [{ "command": "Ack" }] })
 }
 
-fn withdrawal_signal(id: u64) -> Value {
+fn validation_signal(id: u64) -> Value {
     json!({
         "status": "running",
-        "events": [{ "event": "signal", "message": { "withdraw": ["A", "ref-1", 10] } }],
+        "events": [{ "event": "signal", "message": { "validate": ["A", "ref-1", 10] } }],
         "commands": [
-            { "args": ["A", "ref-1", 10], "at": ["workflows/MoneyBatchWorkflow.php:44"], "command": "ExecuteActivity", "id": id, "name": "withdraw", "wait": false },
+            { "args": ["A", "ref-1", 10], "at": ["workflows/MediaBatchWorkflow.php:44"], "command": "ExecuteActivity", "id": id, "name": "validate", "wait": false },
             { "command": "Ack" }
         ]
     })
@@ -977,37 +977,37 @@ fn call_with_arguments_is_one_operation() {
 }
 
 #[test]
-fn second_withdrawal_with_one_reference_breaks_the_rule() {
-    let more_than_one = |reference: &str| json!({ "greater": [{ "calls": withdrawals(reference) }, { "value": 1 }] });
+fn second_validation_with_one_reference_breaks_the_rule() {
+    let more_than_one = |reference: &str| json!({ "greater": [{ "calls": validations(reference) }, { "value": 1 }] });
     let rule = json!({ "never": { "or": [more_than_one("ref-1"), more_than_one("ref-2")] } });
 
-    let outcomes = two_references(json!({ "OneWithdrawalForEachReference": rule }));
+    let outcomes = two_references(json!({ "OneValidationForEachReference": rule }));
 
     assert_eq!(
         (verdicts(&outcomes), trace(&outcomes[0])),
         (
-            vec![("OneWithdrawalForEachReference", Verdict::Violated, false, Some("The rule OneWithdrawalForEachReference is violated."))],
-            json!([start_with(json!(["bank", 2])), withdrawal_signal(1), withdrawal_signal(2)])
+            vec![("OneValidationForEachReference", Verdict::Violated, false, Some("The rule OneValidationForEachReference is violated."))],
+            json!([start_with(json!(["bank", 2])), validation_signal(1), validation_signal(2)])
         )
     );
 }
 
 #[test]
 fn any_argument_fits_a_side_effect_value() {
-    let rule = json!({ "when": { "condition": { "started": "deposit" }, "then": { "calledWith": { "name": "deposit", "arguments": ["bank", any(), 10] } } } });
-    let settings = json!({ "arguments": ["bank", 1], "signals": { "withdraw": [["A", "ref-1", 10]] } });
+    let rule = json!({ "when": { "condition": { "started": "release" }, "then": { "calledWith": { "name": "release", "arguments": ["bank", any(), 10] } } } });
+    let settings = json!({ "arguments": ["bank", 1], "signals": { "validate": [["A", "ref-1", 10]] } });
 
     assert_eq!(
-        verdicts(&batch(settings, json!({ "DepositGetsTheBalance": rule }))),
-        [("DepositGetsTheBalance", Verdict::Holds, true, None), ("DepositGetsTheBalanceApplies", Verdict::Holds, true, None)]
+        verdicts(&batch(settings, json!({ "ReleaseGetsTheBalance": rule }))),
+        [("ReleaseGetsTheBalance", Verdict::Holds, true, None), ("ReleaseGetsTheBalanceApplies", Verdict::Holds, true, None)]
     );
 }
 
 #[test]
 fn exact_argument_on_a_side_effect_value_stops_the_model() {
-    let rule = json!({ "never": { "started": { "name": "deposit", "arguments": ["bank", 0, any()] } } });
-    let settings = json!({ "arguments": ["bank", 1], "signals": { "withdraw": [["A", "ref-1", 10]] }, "rules": { "ExactReference": rule } });
-    let cases = Cases::convert(&Project::open(&project()).unwrap(), "App\\MoneyBatchWorkflow", &options(settings)).unwrap();
+    let rule = json!({ "never": { "started": { "name": "release", "arguments": ["bank", 0, any()] } } });
+    let settings = json!({ "arguments": ["bank", 1], "signals": { "validate": [["A", "ref-1", 10]] }, "rules": { "ExactReference": rule } });
+    let cases = Cases::convert(&Project::open(&project()).unwrap(), "App\\MediaBatchWorkflow", &options(settings)).unwrap();
 
     let outcomes = attempted(|directory| cases.check(directory)).unwrap();
 
@@ -1018,7 +1018,7 @@ fn exact_argument_on_a_side_effect_value_stops_the_model() {
             Verdict::Error,
             false,
             Some(
-                "The rule ExactReference compares a value that the model does not know: the arguments [\"bank\",0,{\"any\":true}] of deposit. The value comes from `$referenceId = yield Workflow::sideEffect(static fn() => \\random_int(1, 1000));` in MoneyBatchWorkflow.php:33."
+                "The rule ExactReference compares a value that the model does not know: the arguments [\"bank\",0,{\"any\":true}] of release. The value comes from `$referenceId = yield Workflow::sideEffect(static fn() => \\random_int(1, 1000));` in MediaBatchWorkflow.php:33."
             )
         )]
     );
@@ -1026,24 +1026,24 @@ fn exact_argument_on_a_side_effect_value_stops_the_model() {
 
 #[test]
 fn second_signal_with_one_reference_doubles_the_balance() {
-    let rule = json!({ "when": { "condition": { "started": "deposit" }, "then": { "calledWith": { "name": "deposit", "arguments": ["bank", any(), 15] } } } });
+    let rule = json!({ "when": { "condition": { "started": "release" }, "then": { "calledWith": { "name": "release", "arguments": ["bank", any(), 15] } } } });
 
-    let outcomes = two_references(json!({ "DepositGetsTheBalance": rule }));
+    let outcomes = two_references(json!({ "ReleaseGetsTheBalance": rule }));
 
-    let deposit = json!({
+    let release = json!({
         "status": "running",
         "events": [{ "event": "reply", "id": 2, "ok": true, "value": null }],
         "commands": [
-            { "at": ["workflows/MoneyBatchWorkflow.php:33"], "command": "SideEffect", "id": 3, "value": { "constant": "Opaque" } },
-            { "args": ["bank", { "constant": "Opaque" }, 20], "at": ["workflows/MoneyBatchWorkflow.php:34"], "command": "ExecuteActivity", "id": 4, "name": "deposit", "wait": false }
+            { "at": ["workflows/MediaBatchWorkflow.php:33"], "command": "SideEffect", "id": 3, "value": { "constant": "Opaque" } },
+            { "args": ["bank", { "constant": "Opaque" }, 20], "at": ["workflows/MediaBatchWorkflow.php:34"], "command": "ExecuteActivity", "id": 4, "name": "release", "wait": false }
         ]
     });
-    let withdrawn = json!({ "status": "running", "events": [{ "event": "reply", "id": 1, "ok": true, "value": null }], "commands": [] });
+    let validated = json!({ "status": "running", "events": [{ "event": "reply", "id": 1, "ok": true, "value": null }], "commands": [] });
     assert_eq!(
         (verdicts(&outcomes)[0], trace(&outcomes[0])),
         (
-            ("DepositGetsTheBalance", Verdict::Violated, false, Some("The rule DepositGetsTheBalance is violated.")),
-            json!([start_with(json!(["bank", 2])), withdrawal_signal(1), withdrawal_signal(2), withdrawn, deposit])
+            ("ReleaseGetsTheBalance", Verdict::Violated, false, Some("The rule ReleaseGetsTheBalance is violated.")),
+            json!([start_with(json!(["bank", 2])), validation_signal(1), validation_signal(2), validated, release])
         )
     );
 }
@@ -1051,23 +1051,23 @@ fn second_signal_with_one_reference_doubles_the_balance() {
 #[test]
 fn signals_are_counted_by_arguments() {
     let one_signal_of_the_first_reference =
-        json!({ "and": [{ "equals": [{ "received": withdrawals("ref-1") }, { "value": 1 }] }, { "equals": [{ "received": "withdraw" }, { "value": 1 }] }] });
-    let rule = json!({ "never": { "and": [one_signal_of_the_first_reference, { "started": withdrawals("ref-2") }] } });
+        json!({ "and": [{ "equals": [{ "received": validations("ref-1") }, { "value": 1 }] }, { "equals": [{ "received": "validate" }, { "value": 1 }] }] });
+    let rule = json!({ "never": { "and": [one_signal_of_the_first_reference, { "started": validations("ref-2") }] } });
 
     assert_eq!(verdicts(&two_references(json!({ "OnlyTheSignalledReference": rule }))), [("OnlyTheSignalledReference", Verdict::Holds, true, None)]);
 }
 
 #[test]
-fn two_signals_with_one_reference_give_two_withdrawals() {
-    let rule = json!({ "never": { "and": [{ "equals": [{ "received": withdrawals("ref-1") }, { "value": 2 }] }, { "greater": [{ "calls": "withdraw" }, { "value": 1 }] }] } });
+fn two_signals_with_one_reference_give_two_validations() {
+    let rule = json!({ "never": { "and": [{ "equals": [{ "received": validations("ref-1") }, { "value": 2 }] }, { "greater": [{ "calls": "validate" }, { "value": 1 }] }] } });
 
-    let outcomes = two_references(json!({ "TwoSignalsOneWithdrawal": rule }));
+    let outcomes = two_references(json!({ "TwoSignalsOneValidation": rule }));
 
     assert_eq!(
         (verdicts(&outcomes), trace(&outcomes[0])),
         (
-            vec![("TwoSignalsOneWithdrawal", Verdict::Violated, false, Some("The rule TwoSignalsOneWithdrawal is violated."))],
-            json!([start_with(json!(["bank", 2])), withdrawal_signal(1), withdrawal_signal(2)])
+            vec![("TwoSignalsOneValidation", Verdict::Violated, false, Some("The rule TwoSignalsOneValidation is violated."))],
+            json!([start_with(json!(["bank", 2])), validation_signal(1), validation_signal(2)])
         )
     );
 }
@@ -1075,9 +1075,9 @@ fn two_signals_with_one_reference_give_two_withdrawals() {
 #[test]
 fn start_with_arguments_is_not_answered_by_the_name() {
     let rules = json!({
-        "Deposit": { "reachable": { "started": "deposit" } },
-        "Withdrawal": { "reachable": { "started": "withdraw" } },
-        "ThirdReference": { "reachable": { "started": withdrawals("ref-3") } }
+        "Release": { "reachable": { "started": "release" } },
+        "Validation": { "reachable": { "started": "validate" } },
+        "ThirdReference": { "reachable": { "started": validations("ref-3") } }
     });
 
     let outcomes = two_references(rules);
@@ -1085,8 +1085,8 @@ fn start_with_arguments_is_not_answered_by_the_name() {
     assert_eq!(
         verdicts(&outcomes),
         [
-            ("Deposit", Verdict::Holds, true, None),
-            ("Withdrawal", Verdict::Holds, true, None),
+            ("Release", Verdict::Holds, true, None),
+            ("Validation", Verdict::Holds, true, None),
             ("ThirdReference", Verdict::Violated, false, Some("The state of the rule ThirdReference is not reachable."))
         ]
     );
@@ -1096,12 +1096,12 @@ fn start_with_arguments_is_not_answered_by_the_name() {
 fn ghost_state_of_signal_arguments() {
     let distinct = |rules: Value| {
         let settings =
-            json!({ "arguments": ["bank", 2], "signals": { "withdraw": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2, "rules": rules });
-        specification("App\\MoneyBatchWorkflow", &options(settings)).check()["distinct"].clone()
+            json!({ "arguments": ["bank", 2], "signals": { "validate": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2, "rules": rules });
+        specification("App\\MediaBatchWorkflow", &options(settings)).check()["distinct"].clone()
     };
 
     let without = distinct(json!({ "Ends": { "eventually": "finished" } }));
-    let with = distinct(json!({ "Signalled": { "reachable": { "equals": [{ "received": withdrawals("ref-1") }, { "value": 2 }] } } }));
+    let with = distinct(json!({ "Signalled": { "reachable": { "equals": [{ "received": validations("ref-1") }, { "value": 2 }] } } }));
 
     assert_eq!((without, with), (json!(36), json!(36)));
 }
@@ -1447,7 +1447,7 @@ fn group_at_the_memory_limit_checks_each_invariant_alone() {
         "rules": { "NoPanic": { "never": { "status": "stuck" } }, "NeverFails": { "never": { "status": "failed" } } }
     });
 
-    let outcomes = command(&project(), "App\\MoneyTransferWorkflow", settings, "checks-that-hold.cfg", OUT_OF_MEMORY);
+    let outcomes = command(&project(), "App\\MediaRevisionWorkflow", settings, "checks-that-hold.cfg", OUT_OF_MEMORY);
 
     assert_eq!(outcomes, [verdict("NoPanic", "holds", Value::Null), verdict("NeverFails", "holds", Value::Null)]);
 }
@@ -1457,7 +1457,7 @@ fn checker_error_with_the_exit_status_of_a_memory_error_is_an_error() {
     let settings = json!({ "arguments": ["A", "B", "ref", 10], "rules": { "NoPanic": { "never": { "status": "stuck" } } } });
     let action = "echo '{\"status\":\"error\",\"message\":\"Overflow when computing 2147483647+1\"}'; exit 255";
 
-    let outcomes = command(&project(), "App\\MoneyTransferWorkflow", settings, "NoPanic.cfg", action);
+    let outcomes = command(&project(), "App\\MediaRevisionWorkflow", settings, "NoPanic.cfg", action);
 
     assert_eq!(
         outcomes,
@@ -1480,7 +1480,7 @@ fn single_run_at_the_memory_limit_after_the_group_starts_no_other_full_search() 
     });
     let action = format!("{OUT_OF_MEMORY}; elif [ \"$7\" = -simulate ]; then {OUT_OF_MEMORY}; elif [ \"$5\" = NoPanic.cfg ]; then {OUT_OF_MEMORY}");
 
-    let outcomes = command(&project(), "App\\MoneyTransferWorkflow", settings, "checks-that-hold.cfg", &action);
+    let outcomes = command(&project(), "App\\MediaRevisionWorkflow", settings, "checks-that-hold.cfg", &action);
 
     let memory = json!("The check stopped at the memory limit of 1000 MB. Give the option maxOperations or a smaller world.");
     assert_eq!(outcomes, [verdict("NoPanic", "undetermined", memory.clone()), verdict("NeverFails", "undetermined", memory)]);
@@ -1507,21 +1507,21 @@ fn cut_search_at_the_memory_limit_gives_the_memory_message() {
         "maxOperations": 3,
         "memory": 1000,
         "rules": {
-            "FailedDeposit": { "when": { "condition": { "failed": "deposit" }, "then": { "status": "failed" } } },
-            "FailedWithdraw": { "when": { "condition": { "failed": "withdraw" }, "then": { "status": "failed" } } }
+            "FailedRelease": { "when": { "condition": { "failed": "release" }, "then": { "status": "failed" } } },
+            "FailedValidate": { "when": { "condition": { "failed": "validate" }, "then": { "status": "failed" } } }
         }
     });
 
-    let outcomes = command(&project(), "App\\MoneyTransferWorkflow", settings, "BeforeTheBound.cfg", OUT_OF_MEMORY);
+    let outcomes = command(&project(), "App\\MediaRevisionWorkflow", settings, "BeforeTheBound.cfg", OUT_OF_MEMORY);
 
     let memory = json!("The check stopped at the memory limit of 1000 MB. Give the option maxOperations or a smaller world.");
     assert_eq!(
         outcomes,
         [
-            verdict("FailedDeposit", "undetermined", memory.clone()),
-            verdict("FailedDepositApplies", "undetermined", memory.clone()),
-            verdict("FailedWithdraw", "undetermined", memory.clone()),
-            verdict("FailedWithdrawApplies", "undetermined", memory)
+            verdict("FailedRelease", "undetermined", memory.clone()),
+            verdict("FailedReleaseApplies", "undetermined", memory.clone()),
+            verdict("FailedValidate", "undetermined", memory.clone()),
+            verdict("FailedValidateApplies", "undetermined", memory)
         ]
     );
 }
@@ -1608,13 +1608,13 @@ fn version_activity_argument() {
 fn cover_report_without_a_state_falls_back_to_one_check_per_run() {
     let settings = json!({
         "arguments": ["A", "B", "ref", 10],
-        "rules": { "Withdraws": { "reachable": { "started": "withdraw" } }, "Deposits": { "reachable": { "started": "deposit" } } }
+        "rules": { "Validates": { "reachable": { "started": "validate" } }, "Releases": { "reachable": { "started": "release" } } }
     });
 
     let report = r#"{"status":"invariant","name":"Started_Cover","trace":[{}]}"#;
-    let outcomes = command(&project(), "App\\MoneyTransferWorkflow", settings, "Started_Cover.cfg", &format!("echo '{report}'; exit 12"));
+    let outcomes = command(&project(), "App\\MediaRevisionWorkflow", settings, "Started_Cover.cfg", &format!("echo '{report}'; exit 12"));
 
-    assert_eq!(outcomes, [verdict("Withdraws", "holds", Value::Null), verdict("Deposits", "holds", Value::Null)]);
+    assert_eq!(outcomes, [verdict("Validates", "holds", Value::Null), verdict("Releases", "holds", Value::Null)]);
 }
 
 #[test]
@@ -1623,7 +1623,7 @@ fn checker_limit_is_under_the_budget_by_more_than_the_reserve() {
     let directory = twa::temp_directory("limit").unwrap();
     let limit = directory.join("limit");
 
-    let outcomes = command(&project(), "App\\MoneyTransferWorkflow", settings, "NoPanic.cfg", &format!("echo \"$6\" > '{}'", limit.display()));
+    let outcomes = command(&project(), "App\\MediaRevisionWorkflow", settings, "NoPanic.cfg", &format!("echo \"$6\" > '{}'", limit.display()));
 
     let argument = std::fs::read_to_string(&limit).unwrap();
     std::fs::remove_dir_all(&directory).unwrap();
@@ -1636,7 +1636,7 @@ fn search_runs_with_one_worker() {
     let settings = json!({ "arguments": ["A", "B", "ref", 10], "rules": { "NoPanic": { "never": { "status": "stuck" } } } });
 
     let action = format!("if [ \"$3\" = auto ]; then {OUT_OF_MEMORY}; fi");
-    let outcomes = command(&project(), "App\\MoneyTransferWorkflow", settings, "NoPanic.cfg", &action);
+    let outcomes = command(&project(), "App\\MediaRevisionWorkflow", settings, "NoPanic.cfg", &action);
 
     assert_eq!(outcomes, [verdict("NoPanic", "holds", Value::Null)]);
 }
@@ -1649,7 +1649,7 @@ fn check_code(settings: Value) -> Option<i32> {
     Command::new(env!("CARGO_BIN_EXE_twa"))
         .arg("check")
         .arg(project())
-        .arg("App\\MoneyTransferWorkflow")
+        .arg("App\\MediaRevisionWorkflow")
         .arg(directory)
         .arg(options)
         .output()
@@ -1660,7 +1660,7 @@ fn check_code(settings: Value) -> Option<i32> {
 
 #[test]
 fn exit_code_for_vacuous_check() {
-    assert_eq!(check_code(json!({"rules":{"R":{"when":{"condition":{"failed":"deposit"},"then":"finished"}}}})), Some(1));
+    assert_eq!(check_code(json!({"rules":{"R":{"when":{"condition":{"failed":"release"},"then":"finished"}}}})), Some(1));
 }
 
 #[test]
@@ -1751,12 +1751,12 @@ fn exit_code_for_an_error_with_an_undetermined_check() {
 
 #[test]
 fn exit_code_for_violation_with_undetermined_check() {
-    assert_eq!(check_code(json!({"maxOperations":1,"rules":{"Goal":{"eventually":{"status":"completed"}},"Stop":{"never":{"started":"withdraw"}}}})), Some(1));
+    assert_eq!(check_code(json!({"maxOperations":1,"rules":{"Goal":{"eventually":{"status":"completed"}},"Stop":{"never":{"started":"validate"}}}})), Some(1));
 }
 
 fn explained(rule: Value) -> (Option<String>, Vec<String>, Option<Value>) {
-    let settings = json!({ "arguments": ["A", "B", "ref", 10], "failures": { "deposit": ["closed"] }, "rules": { "Rule": rule } });
-    let outcome = outcomes("App\\MoneyTransferWorkflow", settings).remove(0);
+    let settings = json!({ "arguments": ["A", "B", "ref", 10], "failures": { "release": ["closed"] }, "rules": { "Rule": rule } });
+    let outcome = outcomes("App\\MediaRevisionWorkflow", settings).remove(0);
 
     (outcome.message, outcome.values, outcome.unreached)
 }
@@ -1764,24 +1764,24 @@ fn explained(rule: Value) -> (Option<String>, Vec<String>, Option<Value>) {
 #[test]
 fn violated_always_rule_shows_its_values() {
     assert_eq!(
-        explained(json!({ "always": { "equals": [{ "executed": "deposit" }, { "value": 0 }] } })),
-        (Some("The rule Rule is violated.".into()), vec!["executed(deposit) = 1".into()], None)
+        explained(json!({ "always": { "equals": [{ "executed": "release" }, { "value": 0 }] } })),
+        (Some("The rule Rule is violated.".into()), vec!["executed(release) = 1".into()], None)
     );
 }
 
 #[test]
 fn violated_when_rule_shows_its_values() {
     assert_eq!(
-        explained(json!({ "when": { "condition": "finished", "then": { "equals": [{ "executed": "deposit" }, { "value": 1 }] } } })),
-        (Some("The rule Rule is violated.".into()), vec!["finished = true".into(), "executed(deposit) = 0".into()], None)
+        explained(json!({ "when": { "condition": "finished", "then": { "equals": [{ "executed": "release" }, { "value": 1 }] } } })),
+        (Some("The rule Rule is violated.".into()), vec!["finished = true".into(), "executed(release) = 0".into()], None)
     );
 }
 
 #[test]
 fn violated_step_rule_shows_its_values() {
     assert_eq!(
-        explained(json!({ "step": { "from": { "started": "deposit" }, "to": { "completed": "deposit" } } })),
-        (Some("The rule Rule is violated.".into()), vec!["started(deposit) = true".into(), "completed(deposit) = false".into()], None)
+        explained(json!({ "step": { "from": { "started": "release" }, "to": { "completed": "release" } } })),
+        (Some("The rule Rule is violated.".into()), vec!["started(release) = true".into(), "completed(release) = false".into()], None)
     );
 }
 
@@ -1796,11 +1796,11 @@ fn unreachable_rule_names_its_part() {
 #[test]
 fn violated_leads_to_rule_names_its_goal() {
     assert_eq!(
-        explained(json!({ "leadsTo": { "from": { "completed": "withdraw" }, "to": { "completed": "deposit" } } })),
+        explained(json!({ "leadsTo": { "from": { "completed": "validate" }, "to": { "completed": "release" } } })),
         (
             Some("The rule Rule is violated.".into()),
-            vec!["completed(withdraw) = true".into(), "completed(deposit) = false".into()],
-            Some(json!({ "completed": "deposit" }))
+            vec!["completed(validate) = true".into(), "completed(release) = false".into()],
+            Some(json!({ "completed": "release" }))
         )
     );
 }

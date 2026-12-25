@@ -26,12 +26,12 @@ final class DtoWorkflow
     }
 
     #[WorkflowMethod('Dto')]
-    public function run(Transfer $transfer)
+    public function run(Revision $revision)
     {
-        $this->total = $transfer->amount;
-        yield $this->activities->withdraw($transfer->account, 'ref', $transfer->amount);
-        if ($transfer->note !== null && $transfer->note->priority === Priority::High) {
-            yield $this->activities->deposit($transfer->note->text, 'ref', \count($transfer->note->tags));
+        $this->total = $revision->amount;
+        yield $this->activities->validate($revision->account, 'ref', $revision->amount);
+        if ($revision->note !== null && $revision->note->priority === Priority::High) {
+            yield $this->activities->release($revision->note->text, 'ref', \count($revision->note->tags));
         }
         yield Workflow::await(fn() => $this->total > 100);
 
@@ -39,9 +39,9 @@ final class DtoWorkflow
     }
 
     #[SignalMethod]
-    public function add(Transfer $transfer): void
+    public function add(Revision $revision): void
     {
-        $this->total += $transfer->amount;
+        $this->total += $revision->amount;
     }
 
     #[SignalMethod]
@@ -51,13 +51,13 @@ final class DtoWorkflow
     public function mark(Marked $marked): void {}
 
     #[UpdateMethod]
-    public function set(Transfer $transfer): int
+    public function set(Revision $revision): int
     {
-        $this->total = $transfer->amount;
+        $this->total = $revision->amount;
 
         return $this->total;
     }
 
     #[UpdateValidatorMethod(forUpdate: 'set')]
-    public function validateSet(Transfer $transfer): void {}
+    public function validateSet(Revision $revision): void {}
 }

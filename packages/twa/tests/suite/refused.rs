@@ -16,7 +16,7 @@ fn refusal(class: &str, settings: Value) -> Option<String> {
 }
 
 fn unpacking(rules: Value) -> Value {
-    json!({ "arguments": ["A", "B", 10], "failures": { "deposit": ["closed"] }, "rules": rules })
+    json!({ "arguments": ["A", "B", 10], "failures": { "release": ["closed"] }, "rules": rules })
 }
 
 #[test]
@@ -24,7 +24,7 @@ fn workflow_with_argument_unpacking_is_checked_by_the_run_engine() {
     let rules = json!({
         "Moves": { "when": { "condition": { "status": "completed" }, "then": { "equals": [{ "property": ["moved"] }, { "value": 10 }] } } },
         "ReturnsTheAmount": { "reachable": { "equals": [{ "result": [] }, { "value": 10 }] } },
-        "WithdrawsTheAmount": { "when": { "condition": { "started": "withdraw" }, "then": { "calledWith": { "name": "withdraw", "arguments": ["A", "ref", 10] } } } }
+        "ValidatesTheAmount": { "when": { "condition": { "started": "validate" }, "then": { "calledWith": { "name": "validate", "arguments": ["A", "ref", 10] } } } }
     });
 
     let outcomes = run_engine_outcomes(UNPACKING, unpacking(rules));
@@ -35,8 +35,8 @@ fn workflow_with_argument_unpacking_is_checked_by_the_run_engine() {
             ("Moves", Verdict::Holds, true, None),
             ("MovesApplies", Verdict::Holds, true, None),
             ("ReturnsTheAmount", Verdict::Holds, true, None),
-            ("WithdrawsTheAmount", Verdict::Holds, true, None),
-            ("WithdrawsTheAmountApplies", Verdict::Holds, true, None),
+            ("ValidatesTheAmount", Verdict::Holds, true, None),
+            ("ValidatesTheAmountApplies", Verdict::Holds, true, None),
         ]
     );
 }
@@ -58,12 +58,12 @@ fn violated_rule_of_the_run_engine_has_a_trace() {
                 {
                     "status": "running",
                     "events": [{ "event": "start", "arguments": ["A", "B", 10] }],
-                    "commands": [{ "args": ["A", "ref", 10], "command": "ExecuteActivity", "id": 1, "name": "withdraw", "wait": false }, { "command": "Ack" }]
+                    "commands": [{ "args": ["A", "ref", 10], "command": "ExecuteActivity", "id": 1, "name": "validate", "wait": false }, { "command": "Ack" }]
                 },
                 {
                     "status": "running",
                     "events": [{ "event": "reply", "id": 1, "ok": true, "value": null }],
-                    "commands": [{ "args": ["B", "ref", 10], "command": "ExecuteActivity", "id": 2, "name": "deposit", "wait": false }]
+                    "commands": [{ "args": ["B", "ref", 10], "command": "ExecuteActivity", "id": 2, "name": "release", "wait": false }]
                 },
                 {
                     "status": "failed",
@@ -96,8 +96,8 @@ fn standard_checks_of_the_run_engine() {
             ("StandardNoOpenOperationAtTheEnd", Verdict::Holds, true, None),
             ("StandardNoPhpError", Verdict::Holds, true, None),
             ("StandardHandlersFinishAtTheEnd", Verdict::Holds, true, None),
-            ("StandardStarts_withdraw", Verdict::Holds, true, None),
-            ("StandardStarts_deposit", Verdict::Holds, true, None),
+            ("StandardStarts_validate", Verdict::Holds, true, None),
+            ("StandardStarts_release", Verdict::Holds, true, None),
         ]
     );
 }
@@ -140,9 +140,9 @@ fn model_engine_keeps_the_refusal() {
 #[test]
 fn search_stops_at_the_path_limit() {
     let rules = json!({ "NeverStuck": { "never": { "status": "stuck" } }, "Runs": { "reachable": { "status": "running" } } });
-    let settings = json!({ "arguments": ["A", "B", "ref", 10], "failures": { "withdraw": ["no funds"], "deposit": ["closed"] }, "rules": rules });
+    let settings = json!({ "arguments": ["A", "B", "ref", 10], "failures": { "validate": ["no media"], "release": ["closed"] }, "rules": rules });
 
-    let outcomes = run(&Project::open(&project()).unwrap(), "App\\MoneyTransferWorkflow", &options(settings), 2).unwrap();
+    let outcomes = run(&Project::open(&project()).unwrap(), "App\\MediaRevisionWorkflow", &options(settings), 2).unwrap();
 
     assert_eq!(
         verdicts(&outcomes),
@@ -194,7 +194,7 @@ fn query() {
 fn formula_of_the_model() {
     let settings = json!({ "arguments": ["A", "B", "ref", 10], "invariants": { "Runs": "Status = \"running\"" } });
 
-    assert_eq!(refusal("App\\MoneyTransferWorkflow", settings), Some("The run engine does not check the formula Runs. Write it as a rule.".into()));
+    assert_eq!(refusal("App\\MediaRevisionWorkflow", settings), Some("The run engine does not check the formula Runs. Write it as a rule.".into()));
 }
 
 #[test]
@@ -210,7 +210,7 @@ fn run_ends_at_continue_as_new() {
 fn batch_size_zero() {
     assert_eq!(
         refusal(
-            "App\\MoneyTransferWorkflow",
+            "App\\MediaRevisionWorkflow",
             json!({ "arguments": ["A", "B", "ref", 10], "rules": { "Ends": { "given": { "batchSize": 0 }, "eventually": "finished" } } })
         ),
         Some("The option batchSize must be 1 or more.".into())
@@ -222,8 +222,8 @@ fn operation_that_no_run_starts() {
     let settings = json!({ "arguments": ["A", "B", "ref", 10], "rules": { "Refunds": { "reachable": { "started": "refund" } } } });
 
     assert_eq!(
-        refusal("App\\MoneyTransferWorkflow", settings),
-        Some("The workflow has no activity or child workflow refund in the rule Refunds. Change or remove refund. Available names: deposit, withdraw.".into())
+        refusal("App\\MediaRevisionWorkflow", settings),
+        Some("The workflow has no activity or child workflow refund in the rule Refunds. Change or remove refund. Available names: release, validate.".into())
     );
 }
 

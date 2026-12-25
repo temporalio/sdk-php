@@ -11,5 +11,5 @@ use Temporal\Activity\ActivityMethod;
 interface Quotes
 {
     #[ActivityMethod('quote')]
-    public function quote(string $account): Transfer;
+    public function quote(string $account): Revision;
 }

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Identity;
 
 use App\Dto\Quotes;
-use App\Dto\Transfer;
+use App\Dto\Revision;
 use Temporal\Activity\ActivityOptions;
 use Temporal\Workflow;
 use Temporal\Workflow\WorkflowInterface;
@@ -20,6 +20,6 @@ final class CallbackBeforeYieldWorkflow
         $quotes = Workflow::newActivityStub(Quotes::class, ActivityOptions::new());
         $quote = $quotes->quote('A');
 
-        return yield $quote->then(static fn(Transfer $transfer): string => $transfer->account);
+        return yield $quote->then(static fn(Revision $revision): string => $revision->account);
     }
 }

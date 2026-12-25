@@ -318,7 +318,7 @@ fork that waits in the call: `The temporal/sdk of the project gives the result o
 Put `--text` directly after `check` to print a report in a terminal or a CI log.
 
 ```bash
-twa check --text tests/php 'App\MoneyTransferWorkflow' target/transfer options.json
+twa check --text tests/php 'App\SignalWorkflow' target/signal options.json
 ```
 
 The report shows each verdict and the totals. Each numbered line shows one workflow task: one batch of events.
@@ -338,36 +338,3 @@ A violated rule has more lines after its message:
 - A run that stays in its last state for ever ends with a sentence that tells why: the run ends, or the options
   do not allow the events that end the wait.
 - A rule that the bound stops names `maxOperations` and its value.
-
-This example checks the transfer of `samples-php` with a failed deposit:
-
-```json
-{
-    "arguments": ["A", "B", "ref", 100],
-    "failures": { "MoneyTransfer.deposit": ["account closed"]},
-    "rules": {
-        "DebitHasCredit": {
-            "when": { "condition": "finished", "then": { "equals": [{ "executed": "MoneyTransfer.deposit"}, { "value": 1 }]} }
-        }
-    }
-}
-```
-
-```bash
-twa check --text samples-php/app 'Temporal\Samples\MoneyTransfer\AccountTransferWorkflow' target/transfer options.json
-```
-
-```text
-Temporal\Samples\MoneyTransfer\AccountTransferWorkflow
-  violated      DebitHasCredit: The rule DebitHasCredit is violated
-      In the last state of the trace: finished = true, executed(MoneyTransfer.deposit) = 0
-      1. start("A", "B", "ref", 100)
-         -> ExecuteActivity MoneyTransfer.withdraw("A", "ref", 100) at src/MoneyTransfer/AccountTransferWorkflow.php:36
-      2. the result null of MoneyTransfer.withdraw
-         -> ExecuteActivity MoneyTransfer.deposit("B", "ref", 100) at src/MoneyTransfer/AccountTransferWorkflow.php:37
-      3. the failure "account closed" of MoneyTransfer.deposit
-         -> the workflow fails: account closed
-  holds         DebitHasCreditApplies
-
-2 checks: 1 hold, 1 violated, 0 undetermined, 0 vacuous, 0 errors
-```

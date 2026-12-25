@@ -13,11 +13,11 @@ interface Activities
     #[ActivityMethod('composeGreeting')]
     public function composeGreeting(string $greeting, string $name): string;
 
-    #[ActivityMethod('withdraw')]
-    public function withdraw(string $account, string $reference, int $amount): void;
+    #[ActivityMethod('validate')]
+    public function validate(string $account, string $reference, int $amount): void;
 
-    #[ActivityMethod('deposit')]
-    public function deposit(string $account, string $reference, int $amount): void;
+    #[ActivityMethod('release')]
+    public function release(string $account, string $reference, int $amount): void;
 
     #[ActivityMethod('reserveCar')]
     public function reserveCar(string $name): string;

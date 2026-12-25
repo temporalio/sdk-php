@@ -32,7 +32,7 @@ An expression is one of these objects:
 | Expression | Value |
 |---|---|
 | `{"status": S}`, `"finished"` | the status of the run is `S`, the run finished |
-| `"cancelRequested"` | the run got a cancellation request. It needs `"cancellable": true`. Use it for a sentence such as "after the customer cancels, the workflow takes no money": `{"step": {"from": {"and": ["cancelRequested", {"not": {"started": "charge"}}]}, "to": {"not": {"started": "charge"}}}}` |
+| `"cancelRequested"` | the run got a cancellation request. It needs `"cancellable": true`. Use it in the `from` of a `step` rule to tell what the workflow does not start after the request |
 | `{"started": N}`, `{"completed": N}`, `{"failed": N}`, `{"cancelled": N}` | some operation with the name `N` started, completed, failed, got a cancellation |
 | `{"open": N}` | some operation with the name `N` has no result yet |
 | `{"executed": N}` | the number of successful replies and lost attempts for operations with the name `N` |
@@ -52,7 +52,7 @@ An expression is one of these objects:
 - An operation is an activity or a child workflow. `N` is the name of its type. An unknown name stops the conversion.
 - `N`, `M` and `U` can also be `{"name": N, "arguments": [...]}`. The expression then looks only at the operations or
   messages with this name and these arguments, for example
-  `{"calls": {"name": "withdraw", "arguments": [{"any": true}, "ref-1", {"any": true}]}}`.
+  `{"calls": {"name": "cancelHotel", "arguments": [{"any": true}, "Anna"]}}`.
 - `{"any": true}` in an argument list or as the result of `updateResults` fits each value, also a value that the model
   does not know, for example the result of `Workflow::sideEffect()`. Only `{"any": true}` fits such a value. A comparison
   or an exact argument on a value that the model does not know stops the check with the error
@@ -104,7 +104,7 @@ An expression is one of these objects:
 | Key | Value |
 |---|---|
 | `class` | the declared name of the workflow class. Each outcome of `check`, `test` and `audit` has it as the first key |
-| `rule`, `check` | the name of the rule and the name of the check, for example `Deposits` and `DepositsApplies` |
+| `rule`, `check` | the name of the rule and the name of the check, for example `Confirms` and `ConfirmsApplies` |
 | `passed` | `true` when the verdict is `holds` |
 | `verdict` | `holds`, `violated`, `possible`, `vacuous`, `undetermined` or `error` |
 | `message` | the reason when the check does not pass |
@@ -120,7 +120,7 @@ An expression is one of these objects:
 | `holds` | the check passes in the world of the options, with the bounds and the assumptions of the report. See [What a verdict claims](#what-a-verdict-claims) |
 | `violated` | a run breaks the rule or no run satisfies an existence check such as `reachable` or `StandardCanFinish` |
 | `possible` | a run breaks the rule or satisfies the existence check, and this run makes a [choice](model.md#unknown-conditions) on data that the model does not know, or needs an [assumed failure](model.md#failures-of-operations) of an activity. The tool found no proof that the same result occurs for each answer and without the failure. `passed` is `false`. The outcome has the trace, and the message names each choice and the option that gives the data |
-| `vacuous` | the condition of a `when`, `leadsTo` or `step` rule never holds, or the goal of a bounded rule holds in no state (`<rule>Reaches`). With `maxOperations`, the bound stops no run. The check fails: `passed` is `false` and the exit code is 1. The message names the condition and the options that can make it hold, for example `The condition of the rule FailedRunWithdraws never holds: {"status":"failed"}. Give the options that make it hold: "signals", "failures", "results" or "cancellable" for more events, or a larger "maxOperations".` |
+| `vacuous` | the condition of a `when`, `leadsTo` or `step` rule never holds, or the goal of a bounded rule holds in no state (`<rule>Reaches`). With `maxOperations`, the bound stops no run. The check fails: `passed` is `false` and the exit code is 1. The message names the condition and the options that can make it hold, for example `The condition of the rule Confirms never holds: {"status":"failed"}. Give the options that make it hold: "signals", "failures", "results" or "cancellable" for more events, or a larger "maxOperations".` |
 | `undetermined` | the bound hides the answer: the check `<rule>Applies`, `<rule>Reaches`, a `reachable` rule, `StandardCanFinish` or `StandardStarts_<name>` fails, and the bound stops a run. Or another check finds no violation, and the bound stops a run. The bound is `maxOperations` or the [bound of a loop on unknown data](model.md#unknown-conditions). Or the run of the model checker passed the limit of `seconds` or `memory`. The path limit can also prevent a decision. A run that is open after `maxMessages` messages and an assumption about a PHP error also give this verdict, see [What a verdict claims](#what-a-verdict-claims) |
 | `error` | the check stops with an error that belongs to it, for example `The rule <name> compares a value that the model does not know: <value>. The value comes from <source line> in <file>:<line>.` The message is the error |
 
@@ -224,20 +224,6 @@ For `"standard": {"given": {...}}`, see [Standard checks of a rule file](rule-fi
 
 `given` next to the kind of a rule gives the case of the rule. A case removes alternatives from the options.
 A rule without `given` runs on all the options.
-
-```json
-{
-    "arguments": { "small": ["A", "B", "ref", 10], "large": ["A", "B", "ref", 1000000]},
-    "failures": { "deposit": ["closed"]},
-    "lostAttempts": 1,
-    "rules": {
-        "FailedRunWithdrawsOnce": {
-            "given": { "arguments": ["small"], "lostAttempts": 0 },
-            "when": { "condition": { "status": "failed"}, "then": { "equals": [{ "executed": "withdraw"}, { "value": 1 }]} }
-        }
-    }
-}
-```
 
 | Key | Value |
 |---|---|

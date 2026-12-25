@@ -155,9 +155,9 @@ fn largest_batch_size_gives_the_outcomes_of_a_batch_of_all_events() {
     let check = |size: u32| {
         let settings = serde_json::json!({
             "standard": true, "arguments": ["bank", 2],
-            "signals": { "withdraw": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2, "batchSize": size
+            "signals": { "validate": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2, "batchSize": size
         });
-        serde_json::to_value(checked("App\\MoneyBatchWorkflow", &settings, "run").unwrap()).unwrap()
+        serde_json::to_value(checked("App\\MediaBatchWorkflow", &settings, "run").unwrap()).unwrap()
     };
     let all_events = check(8);
 

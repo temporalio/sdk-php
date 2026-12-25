@@ -29,24 +29,24 @@ fn checked(class: &str, settings: Value) -> std::process::Output {
 }
 
 #[test]
-fn failed_deposit() {
+fn failed_release() {
     let settings = json!({
         "arguments": ["A", "B", "ref", 10],
-        "failures": { "deposit": ["closed"] },
+        "failures": { "release": ["closed"] },
         "rules": { "Ends": { "eventually": "finished" }, "NeverFails": { "never": { "status": "failed" } } }
     });
 
     assert_eq!(
-        check("App\\MoneyTransferWorkflow", settings),
-        r#"App\MoneyTransferWorkflow
+        check("App\\MediaRevisionWorkflow", settings),
+        r#"App\MediaRevisionWorkflow
   holds         Ends
   violated      NeverFails: The rule NeverFails is violated.
       In the last state of the trace: status = failed
       1. start("A", "B", "ref", 10)
-         -> ExecuteActivity withdraw("A", "ref", 10) at workflows/MoneyTransferWorkflow.php:29
-      2. the result null of withdraw
-         -> ExecuteActivity deposit("B", "ref", 10) at workflows/MoneyTransferWorkflow.php:30
-      3. the failure "closed" of deposit
+         -> ExecuteActivity validate("A", "ref", 10) at workflows/MediaRevisionWorkflow.php:29
+      2. the result null of validate
+         -> ExecuteActivity release("B", "ref", 10) at workflows/MediaRevisionWorkflow.php:30
+      3. the failure "closed" of release
          -> the workflow fails: closed
 
 2 checks: 1 hold, 1 violated, 0 undetermined, 0 vacuous, 0 errors
@@ -134,7 +134,7 @@ fn failure_message_stays_on_one_line() {
 #[test]
 fn bound_names_max_operations() {
     let settings = json!({
-        "arguments": ["A", "B", "ref", 10], "failures": { "deposit": ["closed"] }, "maxOperations": 1,
+        "arguments": ["A", "B", "ref", 10], "failures": { "release": ["closed"] }, "maxOperations": 1,
         "rules": { "Completes": { "eventually": { "status": "completed" } } }
     });
 
@@ -160,13 +160,13 @@ fn bound_names_max_operations() {
 fn bound_qualifies_the_state_that_a_reachable_rule_does_not_reach() {
     let settings = json!({ "arguments": ["A", "B", "ref", 10], "maxOperations": 0, "rules": { "Completes": { "reachable": { "status": "completed" } } } });
 
-    let output = checked("App\\MoneyTransferWorkflow", settings);
+    let output = checked("App\\MediaRevisionWorkflow", settings);
 
     assert_eq!(
         (output.status.code(), String::from_utf8(output.stdout).unwrap()),
         (
             Some(3),
-            r#"App\MoneyTransferWorkflow
+            r#"App\MediaRevisionWorkflow
   undetermined  Completes: The state of the rule Completes is not reachable before the bound maxOperations = 0 stopped a run. Give a larger maxOperations.
       Within the bounds of this run, this part of the rule never becomes true: {"status":"completed"}
 
@@ -180,20 +180,20 @@ fn bound_qualifies_the_state_that_a_reachable_rule_does_not_reach() {
 #[test]
 fn waiting_run_names_the_events_that_the_options_do_not_allow() {
     let settings = json!({
-        "arguments": ["bank", 2], "signals": { "withdraw": [["A", "ref-1", 10]] }, "maxMessages": 1,
-        "rules": { "Deposits": { "eventually": { "started": "deposit" } } }
+        "arguments": ["bank", 2], "signals": { "validate": [["A", "ref-1", 10]] }, "maxMessages": 1,
+        "rules": { "Releases": { "eventually": { "started": "release" } } }
     });
 
     assert_eq!(
-        check("App\\MoneyBatchWorkflow", settings),
-        r#"App\MoneyBatchWorkflow
-  violated      Deposits: The rule Deposits is violated.
-      This part of the rule never becomes true: {"started":"deposit"}
-      In the last state of the trace: started(deposit) = false
+        check("App\\MediaBatchWorkflow", settings),
+        r#"App\MediaBatchWorkflow
+  violated      Releases: The rule Releases is violated.
+      This part of the rule never becomes true: {"started":"release"}
+      In the last state of the trace: started(release) = false
       1. start("bank", 2)
-      2. signal withdraw("A", "ref-1", 10)
-         -> ExecuteActivity withdraw("A", "ref-1", 10) at workflows/MoneyBatchWorkflow.php:44
-      3. the result null of withdraw
+      2. signal validate("A", "ref-1", 10)
+         -> ExecuteActivity validate("A", "ref-1", 10) at workflows/MediaBatchWorkflow.php:44
+      3. the result null of validate
       (after workflow task 3 the run stays in this state for ever. The options do not allow more than maxMessages = 1 signals and updates or a cancel request to end the wait)
 
 1 checks: 0 hold, 1 violated, 0 undetermined, 0 vacuous, 0 errors
@@ -252,13 +252,13 @@ fn nexus_operation_starts_and_gets_a_cancel() {
     );
 }
 
-fn failed_deposit_counterexample() -> (Value, Value) {
+fn failed_release_counterexample() -> (Value, Value) {
     let settings = json!({
         "arguments": ["A", "B", "ref", 10],
-        "failures": { "deposit": ["closed"] },
+        "failures": { "release": ["closed"] },
         "rules": { "NeverFails": { "never": { "status": "failed" } } },
     });
-    let outcomes = crate::engines::checked("App\\MoneyTransferWorkflow", &settings, "model").unwrap();
+    let outcomes = crate::engines::checked("App\\MediaRevisionWorkflow", &settings, "model").unwrap();
 
     (serde_json::to_value(&outcomes[0]).unwrap(), settings)
 }
@@ -270,36 +270,36 @@ fn trace(outcome: &Value) -> &[Value] {
 fn replayed(outcome: &Value, settings: &Value) -> (String, bool) {
     let project = twa::Project::open(&project()).unwrap();
 
-    replay(&project, "App\\MoneyTransferWorkflow", &options(settings.clone()), trace(outcome), Source::Model).unwrap()
+    replay(&project, "App\\MediaRevisionWorkflow", &options(settings.clone()), trace(outcome), Source::Model).unwrap()
 }
 
-const FAILED_DEPOSIT_REPLAY: &str = r#"App\MoneyTransferWorkflow   replay
+const FAILED_RELEASE_REPLAY: &str = r#"App\MediaRevisionWorkflow   replay
       1. start("A", "B", "ref", 10)
-         -> ExecuteActivity withdraw("A", "ref", 10)
+         -> ExecuteActivity validate("A", "ref", 10)
          state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-      2. the result null of withdraw
-         -> ExecuteActivity deposit("B", "ref", 10)
+      2. the result null of validate
+         -> ExecuteActivity release("B", "ref", 10)
          state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-      3. the failure "closed" of deposit
+      3. the failure "closed" of release
          -> the workflow fails: closed
          state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
 status: failed"#;
 
 #[test]
 fn model_counterexample_replays() {
-    let (outcome, settings) = failed_deposit_counterexample();
+    let (outcome, settings) = failed_release_counterexample();
 
     assert_eq!(
         replayed(&outcome, &settings),
         (
-            r#"App\MoneyTransferWorkflow   replay
+            r#"App\MediaRevisionWorkflow   replay
       1. start("A", "B", "ref", 10)
-         -> ExecuteActivity withdraw("A", "ref", 10)
+         -> ExecuteActivity validate("A", "ref", 10)
          state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-      2. the result null of withdraw
-         -> ExecuteActivity deposit("B", "ref", 10)
+      2. the result null of validate
+         -> ExecuteActivity release("B", "ref", 10)
          state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-      3. the failure "closed" of deposit
+      3. the failure "closed" of release
          -> the workflow fails: closed
          state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
 status: failed"#
@@ -311,22 +311,22 @@ status: failed"#
 
 #[test]
 fn replay_starts_the_workflow_with_the_arguments_of_the_trace() {
-    let (outcome, _) = failed_deposit_counterexample();
+    let (outcome, _) = failed_release_counterexample();
 
-    assert_eq!(replayed(&outcome, &json!({})), (FAILED_DEPOSIT_REPLAY.to_string(), true));
+    assert_eq!(replayed(&outcome, &json!({})), (FAILED_RELEASE_REPLAY.to_string(), true));
 }
 
 #[test]
 fn replay_starts_the_workflow_with_the_arguments_of_a_run_trace() {
-    let (_, settings) = failed_deposit_counterexample();
-    let outcomes = crate::engines::checked("App\\MoneyTransferWorkflow", &settings, "run").unwrap();
+    let (_, settings) = failed_release_counterexample();
+    let outcomes = crate::engines::checked("App\\MediaRevisionWorkflow", &settings, "run").unwrap();
 
     let outcome = serde_json::to_value(&outcomes[0]).unwrap();
     let project = twa::Project::open(&project()).unwrap();
 
     assert_eq!(
-        replay(&project, "App\\MoneyTransferWorkflow", &options(json!({})), trace(&outcome), Source::Run).unwrap(),
-        (FAILED_DEPOSIT_REPLAY.to_string(), true)
+        replay(&project, "App\\MediaRevisionWorkflow", &options(json!({})), trace(&outcome), Source::Run).unwrap(),
+        (FAILED_RELEASE_REPLAY.to_string(), true)
     );
 }
 
@@ -336,14 +336,14 @@ fn replay_gives_the_side_effect_values_of_a_run_trace() {
         "trace": [
             { "status": "running", "events": [{ "event": "start" }], "commands": [{ "command": "Ack" }] },
             {
-                "status": "running", "events": [{ "event": "signal", "message": { "withdraw": ["B", "r", 5] } }],
-                "commands": [{ "args": ["B", "r", 5], "command": "ExecuteActivity", "id": 1, "name": "withdraw", "wait": false }, { "command": "Ack" }]
+                "status": "running", "events": [{ "event": "signal", "message": { "validate": ["B", "r", 5] } }],
+                "commands": [{ "args": ["B", "r", 5], "command": "ExecuteActivity", "id": 1, "name": "validate", "wait": false }, { "command": "Ack" }]
             },
             {
                 "status": "running", "events": [{ "event": "reply", "id": 1, "ok": true, "value": null }],
                 "commands": [
                     { "command": "SideEffect", "id": 2, "value": 7 },
-                    { "args": ["A", 7, 5], "command": "ExecuteActivity", "id": 3, "name": "deposit", "wait": false }
+                    { "args": ["A", 7, 5], "command": "ExecuteActivity", "id": 3, "name": "release", "wait": false }
                 ]
             },
             { "status": "completed", "events": [{ "event": "reply", "id": 3, "ok": true, "value": null }], "commands": [{ "command": "CompleteWorkflow", "id": 4, "result": null }] }
@@ -352,19 +352,19 @@ fn replay_gives_the_side_effect_values_of_a_run_trace() {
     let project = twa::Project::open(&project()).unwrap();
 
     assert_eq!(
-        replay(&project, "App\\MoneyBatchWorkflow", &options(json!({ "arguments": ["A", 1] })), trace(&outcome), Source::Run).unwrap(),
+        replay(&project, "App\\MediaBatchWorkflow", &options(json!({ "arguments": ["A", 1] })), trace(&outcome), Source::Run).unwrap(),
         (
-            r#"App\MoneyBatchWorkflow   replay
+            r#"App\MediaBatchWorkflow   replay
       1. start("A", 1)
          state: {"account":"Temporal\\Internal\\Workflow\\ActivityProxy","references":[],"balance":0,"count":0}
-      2. signal withdraw("B", "r", 5)
-         -> ExecuteActivity withdraw("B", "r", 5)
+      2. signal validate("B", "r", 5)
+         -> ExecuteActivity validate("B", "r", 5)
          state: {"account":"Temporal\\Internal\\Workflow\\ActivityProxy","references":[],"balance":0,"count":0}
-      3. the result null of withdraw
+      3. the result null of validate
          -> SideEffect 7
-         -> ExecuteActivity deposit("A", 7, 5)
+         -> ExecuteActivity release("A", 7, 5)
          state: {"account":"Temporal\\Internal\\Workflow\\ActivityProxy","references":{"r":true},"balance":5,"count":1}
-      4. the result null of deposit
+      4. the result null of release
          -> the workflow returns null
          state: {"account":"Temporal\\Internal\\Workflow\\ActivityProxy","references":{"r":true},"balance":5,"count":1}
 status: completed"#
@@ -415,22 +415,22 @@ fn run_engine_refuses_an_older_sdk() {
 
 #[test]
 fn replay_of_a_changed_command() {
-    let (mut outcome, settings) = failed_deposit_counterexample();
+    let (mut outcome, settings) = failed_release_counterexample();
     outcome["trace"][1]["commands"][0]["name"] = json!("refund");
 
     assert_eq!(
         replayed(&outcome, &settings),
         (
-            r#"App\MoneyTransferWorkflow   replay
+            r#"App\MediaRevisionWorkflow   replay
       1. start("A", "B", "ref", 10)
-         -> ExecuteActivity withdraw("A", "ref", 10)
+         -> ExecuteActivity validate("A", "ref", 10)
          state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
-      2. the result null of withdraw
-         -> ExecuteActivity deposit("B", "ref", 10)
+      2. the result null of validate
+         -> ExecuteActivity release("B", "ref", 10)
          state: {"activities":"Temporal\\Internal\\Workflow\\ActivityProxy"}
 The real worker sends other commands in the workflow task 2.
   the trace: [{"args":["B","ref",10],"command":"ExecuteActivity","id":2,"name":"refund","wait":false}]
-  the real worker: [{"args":["B","ref",10],"command":"ExecuteActivity","id":2,"name":"deposit","wait":false}]"#
+  the real worker: [{"args":["B","ref",10],"command":"ExecuteActivity","id":2,"name":"release","wait":false}]"#
                 .to_string(),
             false
         )
@@ -489,18 +489,18 @@ fn run_engine_names_the_messages_that_the_world_does_not_deliver() {
 fn vacuous_rule_fails_the_check() {
     let settings = json!({
         "arguments": ["A", "B", "ref", 10],
-        "rules": { "FailedRunWithdraws": { "when": { "condition": { "status": "failed" }, "then": { "completed": "withdraw" } } } }
+        "rules": { "FailedRunValidates": { "when": { "condition": { "status": "failed" }, "then": { "completed": "validate" } } } }
     });
 
-    let output = checked("App\\MoneyTransferWorkflow", settings);
+    let output = checked("App\\MediaRevisionWorkflow", settings);
 
     assert_eq!(
         (output.status.code(), String::from_utf8(output.stdout).unwrap()),
         (
             Some(1),
-            r#"App\MoneyTransferWorkflow
-  holds         FailedRunWithdraws
-  vacuous       FailedRunWithdrawsApplies: The condition of the rule FailedRunWithdraws never holds: {"status":"failed"}. Give the options that make it hold: "signals", "failures", "results" or "cancellable" for more events, or a larger "maxOperations".
+            r#"App\MediaRevisionWorkflow
+  holds         FailedRunValidates
+  vacuous       FailedRunValidatesApplies: The condition of the rule FailedRunValidates never holds: {"status":"failed"}. Give the options that make it hold: "signals", "failures", "results" or "cancellable" for more events, or a larger "maxOperations".
       This part of the rule never becomes true: {"status":"failed"}
 
 2 checks: 1 hold, 0 violated, 0 undetermined, 1 vacuous, 0 errors
@@ -529,27 +529,27 @@ fn missing(class: &str, settings: Value, message: &str) {
 #[test]
 fn missing_result_name() {
     missing(
-        "App\\MoneyTransferWorkflow",
-        json!({"results":{"MoneyTransfer.deposit":[null]}}),
-        "The workflow has no activity or child workflow MoneyTransfer.deposit in the option results. Change or remove MoneyTransfer.deposit. Available names: deposit, withdraw.",
+        "App\\MediaRevisionWorkflow",
+        json!({"results":{"MediaRevision.release":[null]}}),
+        "The workflow has no activity or child workflow MediaRevision.release in the option results. Change or remove MediaRevision.release. Available names: release, validate.",
     );
 }
 
 #[test]
 fn missing_failure_name() {
     missing(
-        "App\\MoneyTransferWorkflow",
-        json!({"failures":{"depost":["closed"]}}),
-        "The workflow has no activity or child workflow depost in the option failures. Change depost to deposit. Available names: deposit, withdraw.",
+        "App\\MediaRevisionWorkflow",
+        json!({"failures":{"relase":["closed"]}}),
+        "The workflow has no activity or child workflow relase in the option failures. Change relase to release. Available names: release, validate.",
     );
 }
 
 #[test]
 fn missing_rule_operation() {
     missing(
-        "App\\MoneyTransferWorkflow",
+        "App\\MediaRevisionWorkflow",
         json!({"rules":{"Refunds":{"reachable":{"started":"refund"}}}}),
-        "The workflow has no activity or child workflow refund in the rule Refunds. Change or remove refund. Available names: deposit, withdraw.",
+        "The workflow has no activity or child workflow refund in the rule Refunds. Change or remove refund. Available names: release, validate.",
     );
 }
 
@@ -628,8 +628,8 @@ fn tool(name: &str, arguments: &[&str], files: &[(&str, String)]) -> (Option<i32
     (output.status.code(), String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap())
 }
 
-fn failed_deposit_check(name: &str, class: &str) -> (Option<i32>, String, String) {
-    let (_, settings) = failed_deposit_counterexample();
+fn failed_release_check(name: &str, class: &str) -> (Option<i32>, String, String) {
+    let (_, settings) = failed_release_counterexample();
 
     tool(name, &["check", project().to_str().unwrap(), class, "model", "options.json"], &[("options.json", settings.to_string())])
 }
@@ -638,7 +638,7 @@ fn failed_deposit_check(name: &str, class: &str) -> (Option<i32>, String, String
 fn check_outcome_names_its_class() {
     let failure = json!({ "class": "ActivityFailure", "message": "", "previous": { "class": "ApplicationFailure", "message": "closed", "previous": null } });
     let outcome = json!([{
-        "class": "App\\MoneyTransferWorkflow",
+        "class": "App\\MediaRevisionWorkflow",
         "rule": "NeverFails",
         "check": "NeverFails",
         "passed": false,
@@ -650,14 +650,14 @@ fn check_outcome_names_its_class() {
                 "status": "running",
                 "events": [{ "arguments": ["A", "B", "ref", 10], "event": "start" }],
                 "commands": [
-                    { "args": ["A", "ref", 10], "at": ["workflows/MoneyTransferWorkflow.php:29"], "command": "ExecuteActivity", "id": 1, "name": "withdraw", "wait": false },
+                    { "args": ["A", "ref", 10], "at": ["workflows/MediaRevisionWorkflow.php:29"], "command": "ExecuteActivity", "id": 1, "name": "validate", "wait": false },
                     { "command": "Ack" }
                 ]
             },
             {
                 "status": "running",
                 "events": [{ "event": "reply", "id": 1, "ok": true, "value": null }],
-                "commands": [{ "args": ["B", "ref", 10], "at": ["workflows/MoneyTransferWorkflow.php:30"], "command": "ExecuteActivity", "id": 2, "name": "deposit", "wait": false }]
+                "commands": [{ "args": ["B", "ref", 10], "at": ["workflows/MediaRevisionWorkflow.php:30"], "command": "ExecuteActivity", "id": 2, "name": "release", "wait": false }]
             },
             {
                 "status": "failed",
@@ -668,7 +668,7 @@ fn check_outcome_names_its_class() {
     }]);
 
     assert_eq!(
-        failed_deposit_check("class", "\\app\\moneytransferworkflow"),
+        failed_release_check("class", "\\app\\mediarevisionworkflow"),
         (Some(1), format!("{}\n", serde_json::to_string_pretty(&outcome).unwrap()), String::new())
     );
 }

@@ -248,7 +248,7 @@ fn lost_attempt_can_be_the_last_attempt_of_an_unknown_retry_limit() {
 
 #[test]
 fn lost_attempt_with_a_known_retry_limit_is_no_choice() {
-    assert_eq!(answer(lost_attempt("App\\Semantics\\RetryLimitWorkflow", "withdraw", 2)).0, Verdict::Violated);
+    assert_eq!(answer(lost_attempt("App\\Semantics\\RetryLimitWorkflow", "validate", 2)).0, Verdict::Violated);
     assert_eq!(answer(lost_attempt("App\\Semantics\\ConstantRetryLimitWorkflow", "pay", 1)).0, Verdict::Holds);
 }
 

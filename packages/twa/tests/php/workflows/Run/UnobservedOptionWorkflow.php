@@ -23,7 +23,7 @@ final class UnobservedOptionWorkflow
                 ->withStartToCloseTimeout(5)
                 ->withRetryOptions(self::retryOptions()),
         );
-        yield $activities->withdraw('A', 'ref', 1);
+        yield $activities->validate('A', 'ref', 1);
 
         return 'done';
     }

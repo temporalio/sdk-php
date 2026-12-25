@@ -3,11 +3,11 @@
 `twa conform` checks that a recorded run of a workflow is a run of the model of its world:
 
 ```bash
-temporal workflow show --workflow-id transfer-1 --output json > history.json
+temporal workflow show --workflow-id signal-1 --output json > history.json
 ```
 
 ```bash
-twa conform tests/php 'App\MoneyTransferWorkflow' target/transfer options.json history.json
+twa conform tests/php 'App\SignalWorkflow' target/signal options.json history.json
 ```
 
 `history.json` is the output of `temporal workflow show --output json`. `options.json` is the world. The tool converts the
@@ -22,10 +22,6 @@ It prints one JSON object.
 
 ```json
 {"conforms": false, "task": 4, "events": [19], "message": "The operation bookFlight fails with \"Full: No seats\\n\\nnonRetryable=true\", and the world does not list this failure"}
-```
-
-```json
-{"conforms": false, "task": 1, "events": [5], "message": "The workflow task 1 of the history sends other commands than the code", "history": ["ExecuteActivity wrong"], "code": [{"command": "ExecuteActivity withdraw", "at": ["workflows/MoneyTransferWorkflow.php:29"]}]}
 ```
 
 For a command difference, `events` lists the history event IDs of the compared commands in that task.

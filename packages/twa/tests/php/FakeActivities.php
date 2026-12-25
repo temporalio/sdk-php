@@ -16,9 +16,9 @@ final class FakeActivities implements Activities
         return "{$greeting}, {$name}!";
     }
 
-    public function withdraw(string $account, string $reference, int $amount): void {}
+    public function validate(string $account, string $reference, int $amount): void {}
 
-    public function deposit(string $account, string $reference, int $amount): void {}
+    public function release(string $account, string $reference, int $amount): void {}
 
     public function reserveCar(string $name): string
     {

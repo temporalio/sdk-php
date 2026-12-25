@@ -39,7 +39,7 @@ fn termination_during_a_model_check_stops_the_checker() {
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("everystate"), "#!/bin/sh\nif [ \"$1\" = -version ]; then exit 0; fi\nexec sleep 3600\n").unwrap();
     std::fs::set_permissions(bin.join("everystate"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut tool = start("terminate", "App\\MoneyTransferWorkflow", json!({ "arguments": ["A", "B", "ref", 10], "standard": true }), Some(&bin));
+    let mut tool = start("terminate", "App\\MediaRevisionWorkflow", json!({ "arguments": ["A", "B", "ref", 10], "standard": true }), Some(&bin));
     let checker = wait_until(|| children_of(tool.id(), "sleep"));
 
     let status = signal(&mut tool, libc::SIGTERM);
@@ -57,13 +57,13 @@ fn second_command_on_a_busy_output_directory_stops_and_works_after_the_first_end
     std::fs::write(bin.join("everystate"), "#!/bin/sh\nif [ \"$1\" = -version ]; then exit 0; fi\nexec sleep 3600\n").unwrap();
     std::fs::set_permissions(bin.join("everystate"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let options = json!({ "arguments": ["A", "B", "ref", 10], "standard": true });
-    let mut first = start("busy", "App\\MoneyTransferWorkflow", options, Some(&bin));
+    let mut first = start("busy", "App\\MediaRevisionWorkflow", options, Some(&bin));
     wait_until(|| children_of(first.id(), "sleep"));
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/children/busy");
     let second = || {
         let output = Command::new(env!("CARGO_BIN_EXE_twa"))
             .arg(project())
-            .arg("App\\MoneyTransferWorkflow")
+            .arg("App\\MediaRevisionWorkflow")
             .arg(directory.join("model"))
             .arg(directory.join("options.json"))
             .output()
@@ -87,7 +87,7 @@ fn second_command_on_a_busy_output_directory_stops_and_works_after_the_first_end
                     model.display()
                 )
             ),
-            (Some(0), format!("{}\n", model.join("MoneyTransferWorkflow.tla").display()), String::new())
+            (Some(0), format!("{}\n", model.join("MediaRevisionWorkflow.tla").display()), String::new())
         )
     );
 }
@@ -107,7 +107,7 @@ fn output_directory_that_goes_away_during_a_check_is_named() {
     let output = Command::new(env!("CARGO_BIN_EXE_twa"))
         .arg("check")
         .arg(project())
-        .arg("App\\MoneyTransferWorkflow")
+        .arg("App\\MediaRevisionWorkflow")
         .arg(&model)
         .arg(directory.join("options.json"))
         .env("PATH", format!("{}:{}", directory.join("bin").display(), std::env::var("PATH").unwrap()))

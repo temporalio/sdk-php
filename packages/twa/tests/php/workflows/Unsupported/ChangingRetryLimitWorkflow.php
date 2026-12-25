@@ -19,6 +19,6 @@ final class ChangingRetryLimitWorkflow
     {
         $stub = Workflow::newActivityStub(Activities::class, ActivityOptions::new()->withRetryOptions(RetryOptions::new()->withMaximumAttempts(1)));
         $stub = Workflow::newActivityStub(Activities::class, ActivityOptions::new()->withRetryOptions(RetryOptions::new()->withMaximumAttempts(2)));
-        yield $stub->withdraw('A', 'ref', 10);
+        yield $stub->validate('A', 'ref', 10);
     }
 }

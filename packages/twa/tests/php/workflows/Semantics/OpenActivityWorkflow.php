@@ -24,7 +24,7 @@ final class OpenActivityWorkflow
     #[WorkflowMethod('OpenActivity')]
     public function run()
     {
-        $withdrawal = $this->activities->withdraw('A', 'ref', 10);
+        $validation = $this->activities->validate('A', 'ref', 10);
 
         return 'done';
     }

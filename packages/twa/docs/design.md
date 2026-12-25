@@ -22,7 +22,7 @@ This document gives the decisions behind the rule checks of `twa`.
    results, of the signals and of the updates. It can switch off the cancellation and make a bound
    smaller. The tool makes the model of the case from the world. Thus the check of a case is exact for
    each kind of rule. The tool refuses a case that adds an alternative.
-4. **A condition on the run is not a case.** "The deposit failed" is a condition on a state. A rule
+4. **A condition on the run is not a case.** "The activity failed" is a condition on a state. A rule
    gives it as `when`. A case tells only what cannot occur.
 5. **A rule must apply.** A `when` rule and a `leadsTo` rule also check that their condition holds in
    some run. If it does not, the check fails. A rule that never applies does not pass.
@@ -80,21 +80,6 @@ This document gives the decisions behind the rule checks of `twa`.
     only, see decision 26.
 
 ## Options
-
-```json
-{
-    "arguments": { "small": ["A", "B", "ref", 10], "large": ["A", "B", "ref", 1000000] },
-    "failures": { "withdraw": ["no funds"], "deposit": ["closed"] },
-    "signals": { "cancel": [[]] },
-    "rules": {
-        "DepositFollowsTheWithdrawal": { "never": { "and": [{ "started": "deposit" }, { "not": { "completed": "withdraw" } }] } },
-        "FailedDepositKeepsTheMoney": {
-            "given": { "arguments": ["small"], "failures": { "withdraw": [] } },
-            "when": { "condition": { "status": "failed" }, "then": { "equals": [{ "executed": "withdraw" }, { "value": 1 }] } }
-        }
-    }
-}
-```
 
 `given` is the case of a rule. Each key of `given` replaces the same key of the world with a subset:
 

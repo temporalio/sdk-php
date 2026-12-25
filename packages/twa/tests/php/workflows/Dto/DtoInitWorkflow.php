@@ -14,14 +14,14 @@ final class DtoInitWorkflow
     private string $account;
 
     #[WorkflowInit]
-    public function __construct(Transfer $transfer)
+    public function __construct(Revision $revision)
     {
-        $this->account = $transfer->account;
+        $this->account = $revision->account;
     }
 
     #[WorkflowMethod('DtoInit')]
-    public function run(Transfer $transfer)
+    public function run(Revision $revision)
     {
-        return $this->account . $transfer->amount;
+        return $this->account . $revision->amount;
     }
 }

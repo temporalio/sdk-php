@@ -17,7 +17,7 @@ The tool does not need a Temporal server, a worker, a history or PHP. It execute
 - A timer that no code waits for.
 - A compensation that no run starts, or a compensation that hides the original failure.
 - A PHP `\Error` in the workflow code, in a signal handler, in an update handler or in a query.
-- A state that your own rule forbids, for example "the money left account A and never reached account B".
+- A state that your own rule forbids.
 - Code that gives different results on replay, for example `time()`, `rand()` or a database call.
 - A write that erases the data of a signal or an update before the workflow reads it.
 - A value that the workflow computes before a lock from data that the locked code changes.
@@ -113,7 +113,7 @@ problem in the code, 2 for an error, 3 for an undetermined check. [docs/usage.md
 |---|---|---|
 | You write a workflow | `lint`, then `check --text` | Correct each finding and each violation |
 | A check needs special results, failures or signals | `check --text` with `options.json` | Describe the world: [docs/usage.md](docs/usage.md) |
-| The workflow has a rule of the business, for example "a failed deposit returns the money" | `test --text` | Write the rule as a method of a PHP class: [docs/rule-files.md](docs/rule-files.md) |
+| The workflow has a rule of the business | `test --text` | Write the rule as a method of a PHP class: [docs/rule-files.md](docs/rule-files.md) |
 | You open a pull request | `audit` and `test` in CI | Stop the merge for exit code 1 or 2 |
 | You release a version | `snapshot` | Keep the file with the release |
 | You change a workflow that has open runs | `compatible` | Use `Workflow::getVersion()` for each difference |

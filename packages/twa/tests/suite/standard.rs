@@ -11,8 +11,8 @@ fn standard(class: &str, settings: serde_json::Value) -> Vec<twa::Outcome> {
 }
 
 #[test]
-fn transfer_passes_each_standard_check() {
-    let outcomes = standard("App\\MoneyTransferWorkflow", json!({ "arguments": ["A", "B", "ref", 10], "failures": { "deposit": ["closed"] } }));
+fn revision_passes_each_standard_check() {
+    let outcomes = standard("App\\MediaRevisionWorkflow", json!({ "arguments": ["A", "B", "ref", 10], "failures": { "release": ["closed"] } }));
 
     assert_eq!(
         verdicts(&outcomes),
@@ -22,8 +22,8 @@ fn transfer_passes_each_standard_check() {
             ("StandardNoOpenOperationAtTheEnd", Verdict::Holds, true, None),
             ("StandardNoPhpError", Verdict::Holds, true, None),
             ("StandardHandlersFinishAtTheEnd", Verdict::Holds, true, None),
-            ("StandardStarts_withdraw", Verdict::Holds, true, None),
-            ("StandardStarts_deposit", Verdict::Holds, true, None),
+            ("StandardStarts_validate", Verdict::Holds, true, None),
+            ("StandardStarts_release", Verdict::Holds, true, None),
         ]
     );
 }
@@ -141,33 +141,33 @@ fn run_that_waits_for_ever_does_not_finish() {
 
 #[test]
 fn case_of_the_standard_checks_changes_the_verdict() {
-    let world = json!({ "arguments": ["A", "B", "ref", 10], "failures": { "withdraw": ["no funds"], "deposit": ["closed"] } });
+    let world = json!({ "arguments": ["A", "B", "ref", 10], "failures": { "validate": ["no media"], "release": ["closed"] } });
     let mut case = world.clone();
-    case["standard"] = json!({ "given": { "results": { "withdraw": [] } } });
+    case["standard"] = json!({ "given": { "results": { "validate": [] } } });
 
-    let (world, case) = (standard("App\\MoneyTransferWorkflow", world), outcomes("App\\MoneyTransferWorkflow", case));
+    let (world, case) = (standard("App\\MediaRevisionWorkflow", world), outcomes("App\\MediaRevisionWorkflow", case));
 
     assert_eq!(
         (verdicts(&world)[6], verdicts(&case)[6]),
-        (("StandardStarts_deposit", Verdict::Holds, true, None), ("StandardStarts_deposit", Verdict::Violated, false, Some("No run starts deposit.")))
+        (("StandardStarts_release", Verdict::Holds, true, None), ("StandardStarts_release", Verdict::Violated, false, Some("No run starts release.")))
     );
 }
 
 #[test]
 fn case_of_the_standard_checks_adds_a_failure() {
     let settings =
-        json!({ "arguments": ["A", "B", "ref", 10], "failures": { "deposit": ["closed"] }, "standard": { "given": { "failures": { "deposit": ["busy"] } } } });
+        json!({ "arguments": ["A", "B", "ref", 10], "failures": { "release": ["closed"] }, "standard": { "given": { "failures": { "release": ["busy"] } } } });
 
-    let error = Cases::convert(&Project::open(&project()).unwrap(), "App\\MoneyTransferWorkflow", &options(settings)).err();
+    let error = Cases::convert(&Project::open(&project()).unwrap(), "App\\MediaRevisionWorkflow", &options(settings)).err();
 
-    assert_eq!(error, Some(Error::Project("The case of the standard checks adds the failure busy of deposit.".into())));
+    assert_eq!(error, Some(Error::Project("The case of the standard checks adds the failure busy of release.".into())));
 }
 
 #[test]
 fn rule_name_in_use_by_a_standard_check() {
     let settings = json!({ "arguments": ["A", "B", "ref", 10], "standard": true, "rules": { "StandardFinishes": { "eventually": "finished" } } });
 
-    let error = Model::convert(&Project::open(&project()).unwrap(), "App\\MoneyTransferWorkflow", &options(settings)).err();
+    let error = Model::convert(&Project::open(&project()).unwrap(), "App\\MediaRevisionWorkflow", &options(settings)).err();
 
     assert_eq!(
         error,
@@ -195,7 +195,7 @@ fn child_workflow_is_one_operation() {
 fn rule_name_in_use_by_a_standard_check_of_a_case() {
     let settings = json!({ "arguments": ["A", "B", "ref", 10], "standard": { "given": {} }, "rules": { "StandardFinishes": { "eventually": "finished" } } });
 
-    let error = Cases::convert(&Project::open(&project()).unwrap(), "App\\MoneyTransferWorkflow", &options(settings)).err();
+    let error = Cases::convert(&Project::open(&project()).unwrap(), "App\\MediaRevisionWorkflow", &options(settings)).err();
 
     assert_eq!(
         error,

@@ -47,7 +47,7 @@ fn change_id_with_the_number_of_the_round() {
 
 #[test]
 fn constructor_that_gets_an_object_which_the_workflow_method_does_not_declare() {
-    let reason = "The workflow method run() does not declare the argument $transfer of the constructor in InitOnlyWorkflow.php:17. The SDK decodes the argument without its type App\\Dto\\Transfer, so the constructor raises a TypeError.";
+    let reason = "The workflow method run() does not declare the argument $revision of the constructor in InitOnlyWorkflow.php:17. The SDK decodes the argument without its type App\\Dto\\Revision, so the constructor raises a TypeError.";
     let settings = json!({ "arguments": [{ "account": "a", "amount": 1, "note": null }] });
 
     check_class("App\\Products\\InitOnlyWorkflow", settings, 2, 1, &[reason]);

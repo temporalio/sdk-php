@@ -70,7 +70,7 @@ mod tests {
     fn second_object_of_a_list_has_other_values_in_its_properties() {
         let project = Project::open(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/php")).unwrap();
         let first = json!({ "account": "account", "amount": 1, "note": null });
-        let list = Breadth::Pairs.list(&project, &Type::of_class(Kind::Object, "App\\Dto\\Transfer"), first.clone()).unwrap();
+        let list = Breadth::Pairs.list(&project, &Type::of_class(Kind::Object, "App\\Dto\\Revision"), first.clone()).unwrap();
 
         assert_eq!(list, json!([first, { "account": "account2", "amount": 2, "note": null }]));
     }
