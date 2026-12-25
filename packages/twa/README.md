@@ -1,0 +1,152 @@
+# twa: Temporal Workflow Analyzer
+
+`twa` finds nondeterministic code in PHP workflows. It reads the source of a project and its `vendor` folder. It never runs PHP.
+
+A workflow runs again from its history. When its code reads the clock, a random number or a configuration, the second run can take
+a different way, and the workflow fails. `twa` finds such a call also when it is ten functions below the workflow.
+
+## Install
+
+You need Rust 1.100 or later.
+
+```bash
+cargo install --path packages/twa
+```
+
+Install the packages of your project first (`composer install`). A call into a package that is absent cannot be examined.
+
+## Use
+
+```bash
+twa <project folder>
+```
+
+Example. This workflow takes a random subject:
+
+```php
+#[WorkflowInterface]
+final class NewsletterWorkflow
+{
+    private $mailer;
+
+    public function __construct()
+    {
+        $this->mailer = Workflow::newActivityStub(
+            Mailer::class,
+            ActivityOptions::new()->withStartToCloseTimeout(60),
+        );
+    }
+
+    #[WorkflowMethod]
+    public function send(string $list)
+    {
+        $subject = (new Subjects())->pick();
+        yield $this->mailer->send($list, $subject);
+    }
+}
+```
+
+```
+App\NewsletterWorkflow::send is red
+    src/NewsletterWorkflow.php:28 calls App\Subjects::pick
+    src/Subjects.php:13 calls array_rand (random numbers)
+
+Workflows: 1. Root functions: 1 red, 0 undecided, 1 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+```
+
+Read the path from the top: the workflow calls `pick`, and `pick` calls `array_rand`.
+The undecided lines of a red function are only counted. Correct the red call first.
+
+The correction: `$subject = yield Workflow::sideEffect(static fn(): string => (new Subjects())->pick());`
+
+## Colours
+
+The root functions are the constructor and the workflow, signal, query and update methods of each workflow class.
+
+| Colour | Meaning | What to do |
+|---|---|---|
+| Red | Each possible target of the call reaches an infected function. | Correct the code. |
+| Undecided | Some targets are infected and others are not, or the target is not known. | Read the line. Add a type, or trust the line. |
+| Green | No call reaches an infected function. | Nothing. |
+
+Infected functions are the built-in functions of PHP that read or change something outside of the workflow: time, random numbers,
+identifiers, the host, files, the network, databases, processes, waiting, shared state of the process, and output.
+
+The infection stops at these places:
+
+- a call of an activity or of a different workflow through its stub
+- the function in `Workflow::sideEffect()`
+- the functions of the SDK
+
+## Baseline
+
+The baseline is a list of the undecided lines that you trust.
+
+1. Run `twa <project folder>` and read each undecided line.
+2. Run `twa <project folder> --generate-baseline`. It writes `twa-baseline.toml` into the project folder.
+3. Commit the file.
+
+```toml
+[[trusted]]
+file = "src/NewsletterWorkflow.php"
+function = 'App\NewsletterWorkflow::send'
+line = "yield $this->mailer->send($list, $subject);"
+calls = "mixed::send"
+possible = ["the type is mixed"]
+count = 1
+```
+
+The next runs read the file:
+
+| What changed | Answer |
+|---|---|
+| Nothing, or the line moved | Silent |
+| The text of the line | The entry is outdated, and the line is new |
+| The call has one more infected target | The line is new |
+| The call is green now | The entry is outdated |
+| The call is red now | An error with the path |
+
+An outdated entry is a message, not an error. In the example, the type `private Mailer $mailer;` makes the line green:
+
+```
+twa-baseline.toml has an outdated entry: src/NewsletterWorkflow.php App\NewsletterWorkflow::send
+    yield $this->mailer->send($list, $subject);
+        calls mixed::send
+        count 1, now 0
+```
+
+### A red line that is not a problem
+
+Red means that the call is in the code. It does not mean that the line runs. Here the workflow always gives a clock:
+
+```php
+$now = $this->clock !== null ? ($this->clock)() : time();
+```
+
+`--generate-baseline` never writes a red line. Write the entry by hand, with `red` in place of `possible`:
+
+```toml
+[[trusted]]
+file = "src/Deadline.php"
+function = 'App\Deadline::isReached'
+line = "$now = $this->clock !== null ? ($this->clock)() : time();"
+calls = "time"
+red = ["time"]
+count = 1
+```
+
+The same line also calls `$this->clock`, and its target is not known. `--generate-baseline` adds an entry for it and keeps your
+`red` entry.
+
+## Continuous integration
+
+The exit code is `1` when a root function is red or when an undecided line is not in the baseline. Otherwise it is `0`.
+
+## Limits
+
+- `twa` does not follow values. It does not know which branch runs, or which class a container gives.
+- A property without a type is `mixed`. A call on it is undecided.
+- The path of a red function shows the shortest way to an infected function. A different way can be the real reason.
+- `.blade.php` files and packages that are symbolic links are not read.
+
+`docs/development.md` tells how the tool works.
