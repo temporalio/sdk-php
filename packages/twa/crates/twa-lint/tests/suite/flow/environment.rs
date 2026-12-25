@@ -54,6 +54,32 @@ fn the_id_of_a_child_is_compared() {
 }
 
 #[test]
+fn the_id_of_a_child_before_two_other_options_is_compared() {
+    let options = "\\Temporal\\Workflow\\ChildWorkflowOptions::new()->withWorkflowId(getenv('A'))->withStaticSummary('a')->withTaskQueue('b')";
+
+    assert_eq!(run("env-child-options", &format!("yield Workflow::executeChildWorkflow('send', [], {options});")), ["3: environment getenv()"]);
+}
+
+#[test]
+fn the_task_queue_of_a_child_before_two_other_options_is_not_compared() {
+    let options = "\\Temporal\\Workflow\\ChildWorkflowOptions::new()->withTaskQueue(getenv('A'))->withStaticSummary('a')->withWorkflowId('b')";
+
+    assert_eq!(run("env-child-queue", &format!("yield Workflow::executeChildWorkflow('send', [], {options});")), [""; 0]);
+}
+
+#[test]
+fn a_value_that_two_copies_of_an_object_keep_is_compared() {
+    let copies = "class Order { public $name = 'send'; public $size; public $color; \
+        function name($name) { $copy = clone $this; $copy->name = $name; return $copy; } \
+        function size($size) { $copy = clone $this; $copy->size = $size; return $copy; } \
+        function color($color) { $copy = clone $this; $copy->color = $color; return $copy; } }";
+    let members = |body: &str| format!("#[WorkflowMethod] function run() {{\n$own = {body}; yield Workflow::executeActivity($own->name); }} }}\n{copies}");
+
+    assert_eq!(lint("env-copies", &members("(new Order)->name(getenv('A'))->size(1)->color(2)")), ["3: environment getenv()"]);
+    assert_eq!(lint("env-copies-replaced", &members("(new Order)->name(getenv('A'))->size(1)->name('b')")), [""; 0]);
+}
+
+#[test]
 fn the_id_in_the_cancel_of_another_workflow_is_compared() {
     let execution = "new \\Temporal\\Workflow\\WorkflowExecution(getenv('A'))";
 

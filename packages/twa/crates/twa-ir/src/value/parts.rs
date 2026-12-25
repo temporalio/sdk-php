@@ -1,3 +1,4 @@
+use super::list::List;
 use super::{Atom, Content, Kinds};
 
 impl Content {
@@ -15,6 +16,7 @@ impl Content {
         Self {
             atoms: if atoms.len() == self.atoms.len() { self.atoms.clone() } else { atoms.into() },
             kinds,
+            start: if kinds.has(Kinds::TEXT) { self.start.clone() } else { List::default() },
             classes: classes.into(),
             is_over_limit: self.is_over_limit,
             shape,

@@ -22,6 +22,7 @@ pub enum Gives {
     GroupsOf(usize),
     ArrayOfOperand(usize),
     ItemOfAll,
+    Formatted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

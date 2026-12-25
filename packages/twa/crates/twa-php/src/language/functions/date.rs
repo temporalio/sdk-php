@@ -1,3 +1,4 @@
+use super::super::zone::starts_with_a_moment;
 use twa_ir::graph::Constant;
 
 const RESETS: [char; 3] = ['!', '|', 'U'];
@@ -16,6 +17,10 @@ pub fn is_fixed(constant: &Constant) -> bool {
     let clock = time.find(|symbol: char| !matches!(symbol, '0'..='9' | ':' | '.')).unwrap_or(time.len());
 
     has_form(date, DATE) && is_day(date) && (rest.is_empty() || (is_clock(&time[..clock]) && ZONES.contains(&time[clock..].trim())))
+}
+
+pub fn is_relative(constant: &Constant) -> bool {
+    !is_fixed(constant) && !matches!(constant, Constant::Text(text) if starts_with_a_moment(text))
 }
 
 fn is_day(date: &str) -> bool {

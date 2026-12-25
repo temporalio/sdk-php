@@ -4,7 +4,7 @@ use super::ways::is_callback;
 use crate::context::ContextId;
 use crate::graph::{Instruction, Line, Name, Nothing, Row, Step};
 use crate::values::{Bound, BoundRoutine, CallSite};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loss {
@@ -15,15 +15,25 @@ pub struct Loss {
     pub is_certain: bool,
 }
 
+pub trait Results {
+    fn is_of_row(&self, row: &str) -> bool;
+
+    fn of_routine(&self, context: ContextId, own: &BoundRoutine) -> Option<Name>;
+
+    fn keeps(&self, row: &str) -> bool;
+
+    fn drops(&self, row: &str) -> bool;
+}
+
 type Given = BTreeMap<ContextId, Name>;
 
-pub fn losses(bound: &Bound, is_start: impl Fn(&str) -> bool, keeps: impl Fn(&str) -> bool, drops: impl Fn(&str) -> bool) -> Vec<Loss> {
-    let given = given(bound, is_start, &keeps);
+pub fn losses(bound: &Bound, results: &impl Results) -> Vec<Loss> {
+    let given = given(bound, results);
     let mut losses = vec![];
     for (context, own) in (0..).map(ContextId).zip(bound.routines()) {
-        let is_lost = |step: &Step<Nothing>| step.into.is_none_or(|into| is_unused(&own.routine, into)) && passes(step, &keeps);
-        let is_dropped = |step: &Step<Nothing>| row(step).is_some_and(|row| drops(&row.name));
-        let calls = own.calls.iter().filter(|(place, _)| is_lost(step(own, **place))).map(|(place, callees)| (place, callees.iter().copied().collect()));
+        let is_lost = |step: &Step<Nothing>| step.into.is_none_or(|into| is_unused(&own.routine, into)) && passes(step, results);
+        let is_dropped = |step: &Step<Nothing>| row(step).is_some_and(|row| results.drops(&row.name));
+        let calls = own.calls.keys().filter(|place| is_lost(step(own, **place))).map(|place| (place, called(bound, own, *place)));
         let callbacks = own.outside.iter().filter(|(place, _)| own.routine.blocks[place.block].steps.get(place.step).is_some_and(is_dropped));
         let callbacks = callbacks.map(|(place, all)| (place, all.iter().copied().filter(|next| is_callback(own, bound.routine(*next))).collect()));
         for (place, callees) in calls.chain(callbacks).filter(|(place, _): &(_, Vec<_>)| goes_on(&own.routine, place.block)) {
@@ -37,15 +47,16 @@ pub fn losses(bound: &Bound, is_start: impl Fn(&str) -> bool, keeps: impl Fn(&st
     losses
 }
 
-fn given(bound: &Bound, is_start: impl Fn(&str) -> bool, keeps: impl Fn(&str) -> bool) -> Given {
-    let mut given = Given::new();
+fn given(bound: &Bound, results: &impl Results) -> Given {
+    let contexts = || (0..).map(ContextId).zip(bound.routines());
+    let mut given: Given = contexts().filter_map(|(context, own)| Some((context, results.of_routine(context, own)?))).collect();
     loop {
         let before = given.len();
-        for (context, own) in (0..).map(ContextId).zip(bound.routines()).filter(|(_, own)| !own.routine.is_coroutine) {
+        for (context, own) in contexts().filter(|(_, own)| !own.routine.is_coroutine) {
             if given.contains_key(&context) {
                 continue;
             }
-            if let Some(start) = started(own, &is_start).or_else(|| passed(own, &given, &keeps)) {
+            if let Some(start) = started(own, results).or_else(|| passed(bound, own, &given, results)) {
                 given.insert(context, start);
             }
         }
@@ -55,25 +66,31 @@ fn given(bound: &Bound, is_start: impl Fn(&str) -> bool, keeps: impl Fn(&str) ->
     }
 }
 
-fn started(own: &BoundRoutine, is_start: impl Fn(&str) -> bool) -> Option<Name> {
+fn started(own: &BoundRoutine, results: &impl Results) -> Option<Name> {
     own.routine.blocks.iter().flat_map(|block| &block.steps).find_map(|step| {
-        let start = row(step).filter(|row| is_start(&row.name))?;
+        let start = row(step).filter(|row| results.is_of_row(&row.name))?;
 
         step.into.filter(|into| is_only_returned(&own.routine, *into)).map(|_| start.name.clone())
     })
 }
 
-fn passed(own: &BoundRoutine, given: &Given, keeps: impl Fn(&str) -> bool) -> Option<Name> {
-    own.calls.iter().find_map(|(place, callees): (_, &BTreeSet<_>)| {
+fn passed(bound: &Bound, own: &BoundRoutine, given: &Given, results: &impl Results) -> Option<Name> {
+    own.calls.keys().find_map(|place| {
         let step = step(own, *place);
-        let start = callees.iter().find_map(|callee| given.get(callee)).filter(|_| passes(step, &keeps))?;
+        let start = called(bound, own, *place).iter().find_map(|callee| given.get(callee)).filter(|_| passes(step, results))?;
 
         step.into.filter(|into| is_only_returned(&own.routine, *into)).map(|_| start.clone())
     })
 }
 
-fn passes(step: &Step<Nothing>, keeps: impl Fn(&str) -> bool) -> bool {
-    row(step).is_none_or(|row| !keeps(&row.name))
+fn called(bound: &Bound, own: &BoundRoutine, place: CallSite) -> Vec<ContextId> {
+    let is_call = matches!(step(own, place).instruction, Instruction::Call(..));
+
+    own.calls[&place].iter().copied().filter(|callee| is_call || !bound.routine(*callee).routine.is_coroutine).collect()
+}
+
+fn passes(step: &Step<Nothing>, results: &impl Results) -> bool {
+    row(step).is_none_or(|row| !results.keeps(&row.name))
 }
 
 fn step(own: &BoundRoutine, place: CallSite) -> &Step<Nothing> {

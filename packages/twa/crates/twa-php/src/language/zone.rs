@@ -71,8 +71,12 @@ pub fn is_format_with_zone(format: &Constant) -> bool {
     matches!(format, Constant::Text(format) if has_letter(format, LETTERS_THAT_READ_A_ZONE))
 }
 
+pub fn starts_with_a_moment(text: &[u8]) -> bool {
+    text.starts_with(b"@")
+}
+
 pub fn is_known_moment(date: &Constant) -> bool {
-    matches!(date, Constant::Text(text) if text.starts_with(b"@") || has_zone(text) || is_distance(text))
+    matches!(date, Constant::Text(text) if starts_with_a_moment(text) || has_zone(text) || is_distance(text))
 }
 
 fn classes_of(content: &Content) -> impl Iterator<Item = &str> {

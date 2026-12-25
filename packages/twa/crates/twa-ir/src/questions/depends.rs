@@ -3,7 +3,7 @@ use super::touches::Touch;
 use super::walk::At;
 use crate::context::ContextId;
 use crate::effect::Writes;
-use crate::graph::{Argument, Base, BlockId, Creation, End, Instruction, Link, Meaning, Nothing, Operand, Place, Register, Slot, Step};
+use crate::graph::{Argument, Base, BlockId, Creation, End, Instruction, Key, Link, Meaning, Nothing, Operand, Place, Register, Slot, Step};
 use crate::value::Source;
 use crate::values::{Bound, Cell, Owner};
 
@@ -85,6 +85,10 @@ impl Node {
                 }
             }
             Instruction::New(Creation::Method { .. }) => {}
+            Instruction::New(Creation::Object { fields, .. }) => {
+                let names = fields.iter().filter(|(_, value)| self.is_in(context, value)).map(|(name, _)| Some(Key::text(name)));
+                nodes.extend(at.site().into_iter().flat_map(|site| names.clone().map(move |key| Self::Cell(Cell { owner: Owner::Object(site), key }))));
+            }
             Instruction::Compute(row, _) if row.meaning == Meaning::Claim => {
                 let given = at.site().map(|site| Self::Cell(Cell { owner: Owner::Given(Source::Step(site).into()), key: None }));
                 nodes.extend(into.into_iter().chain(given));

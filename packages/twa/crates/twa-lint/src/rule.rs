@@ -42,6 +42,10 @@ impl Found {
         Self::new(FoundAt::Code(context, line), construct)
     }
 
+    pub fn by_act(act: Act) -> Self {
+        Self { unknown: act.unknown, ..Self::in_code(act.context, act.line, act.construct) }
+    }
+
     pub fn in_zone(facts: &Facts<'_>, zone: &Zone, act: Act) -> Option<Self> {
         let Act { context, line, construct, unknown } = act;
         let mut way = facts.way_in(zone, context)?;

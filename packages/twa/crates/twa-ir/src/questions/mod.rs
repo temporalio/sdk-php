@@ -22,7 +22,7 @@ pub use exits::Exits;
 pub use globals::{Touched, touched};
 pub use goes_on::goes_on;
 pub use joins::Join;
-pub use losses::{Loss, losses};
+pub use losses::{Loss, Results, losses};
 pub use outdated::{Locks, Outdated, outdated};
 pub use reads::{Reading, Reads};
 pub use touches::{Touch, Touches};

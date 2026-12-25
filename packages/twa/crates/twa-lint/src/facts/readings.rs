@@ -11,7 +11,11 @@ impl Facts<'_> {
     }
 
     pub fn replayed_readings(&self, read: Read) -> impl Iterator<Item = &Reading> {
-        self.readings(read).filter(|reading| !self.only_in_queries.contains(&reading.context) && !self.stays_in_a_package(reading))
+        self.readings(read).filter(|reading| self.is_replayed(reading) && !self.stays_in_a_package(reading))
+    }
+
+    pub(super) fn is_replayed(&self, reading: &Reading) -> bool {
+        !self.only_in_queries.contains(&reading.context)
     }
 
     pub fn exits(&self) -> impl Iterator<Item = (ContextId, Line)> {

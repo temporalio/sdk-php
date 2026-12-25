@@ -9,6 +9,7 @@ pub const LIMIT: usize = 8;
 pub struct Content {
     pub(super) atoms: List<Atom>,
     pub(super) kinds: Kinds,
+    pub(super) start: List<u8>,
     pub(super) classes: List<Name>,
     pub(super) shape: Option<Rc<Shape>>,
     pub(super) is_over_limit: bool,
@@ -144,14 +145,17 @@ impl Content {
     }
 
     pub fn join(&mut self, other: &Self, lost: &mut Vec<Atom>) -> bool {
-        let before = (self.kinds, self.classes.clone(), self.atoms.clone(), self.is_over_limit);
+        let before = (self.kinds, self.start.clone(), self.classes.clone(), self.atoms.clone(), self.is_over_limit);
+        if !(self.start.is_empty() && other.start.is_empty()) {
+            self.start = self.common_start(other);
+        }
         self.kinds |= other.kinds;
         self.is_over_limit |= other.is_over_limit;
         self.join_atoms(other, lost);
         self.join_classes(&other.classes);
         let has_new_shape = self.join_shape(other, lost);
 
-        has_new_shape || before != (self.kinds, self.classes.clone(), self.atoms.clone(), self.is_over_limit)
+        has_new_shape || before != (self.kinds, self.start.clone(), self.classes.clone(), self.atoms.clone(), self.is_over_limit)
     }
 
     fn join_atoms(&mut self, other: &Self, lost: &mut Vec<Atom>) {

@@ -10,7 +10,7 @@ use twa_ir::value::Content;
 
 pub fn effect(operator: Operator, operands: &[Content]) -> Effect {
     match operator {
-        Operator::Concat => written(operands).effect(),
+        Operator::Concat => written(operands).effect_with(Content::text_after(&operand(operands, 0))),
         Operator::ToText => written(&operands[..1.min(operands.len())]).effect(),
         Operator::Echo => Effect { reads: vec![Read::Output], ..Outcome { types: Types::NULL, ..written(operands) }.effect() },
         Operator::ToBool => Outcome::gives(truths(&operand(operands, 0))).effect(),

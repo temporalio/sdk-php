@@ -6,6 +6,7 @@ mod corrections;
 mod dates;
 mod effects;
 mod groups;
+mod last_error;
 mod libraries;
 mod loops;
 mod names;

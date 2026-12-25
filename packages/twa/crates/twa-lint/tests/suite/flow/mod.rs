@@ -20,10 +20,12 @@ mod side_effect;
 mod side_effect_command;
 mod side_effect_failure;
 mod side_effect_state;
+mod stale_error;
 mod stale_lock;
 mod time_zone;
 mod unbound_handler;
 mod undeclared_input;
+mod unused_generator;
 mod validator_state;
 mod version_not_awaited;
 

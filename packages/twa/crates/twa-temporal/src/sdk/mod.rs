@@ -23,6 +23,7 @@ mod table;
 mod takes;
 mod timer_options;
 mod values;
+mod waited;
 mod workflow;
 
 pub use internal::CLIENT_CALL;
@@ -32,4 +33,5 @@ pub use register::handler::{Handler, MessageKind};
 pub use resolve::resolve;
 pub use stubs::{CONTRACT, Called, called, is_proxy, ordered, wrong_arguments};
 pub use table::{method, methods, row};
+pub use waited::{LOCK, is_waited};
 pub use workflow::{IS_REPLAYING, SIDE_EFFECT};

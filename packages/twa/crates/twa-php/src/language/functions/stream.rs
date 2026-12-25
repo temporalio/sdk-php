@@ -5,7 +5,10 @@ const TEMPORARY: &[u8] = b"php://temp";
 
 pub fn is_memory(path: &Constant) -> bool {
     let Constant::Text(path) = path else { return false };
-    let path = path.to_ascii_lowercase();
 
-    path == MEMORY || path.starts_with(TEMPORARY)
+    path.eq_ignore_ascii_case(MEMORY) || is_temporary(path)
+}
+
+pub fn is_temporary(start: &[u8]) -> bool {
+    start.to_ascii_lowercase().starts_with(TEMPORARY)
 }

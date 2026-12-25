@@ -1,4 +1,11 @@
-use super::lint;
+use super::kit::with_flow;
+use super::{HEAD, lint, messages};
+
+const LOCK: &str = "The workflow does not wait for the lock, so the code after this line runs while another call holds the lock. Write yield before it.";
+
+fn run(name: &str, body: &str) -> Vec<String> {
+    lint(name, &format!("#[WorkflowMethod] function run(array $all) {{ $mutex = new Mutex();\n{body} yield Workflow::timer(1); }} }}"))
+}
 
 #[test]
 fn a_timer_that_nobody_waits_for_is_dropped() {
@@ -103,4 +110,66 @@ fn a_promise_from_the_function_of_a_map_is_used() {
     let members = "#[WorkflowMethod] function run(array $all) { yield Promise::all(array_map(fn ($one) => $this->send($one), $all)); } private function send($one) { return Workflow::executeActivity('send', [$one]); } }";
 
     assert_eq!(lint("used-map", members), [""; 0]);
+}
+
+#[test]
+fn a_lock_that_nobody_waits_for_is_dropped() {
+    let body = "$mutex = new Mutex(); $mutex->lock(); yield Workflow::timer(1); $mutex->unlock();";
+    let flow = with_flow("lint-dropped-lock-message", &format!("{HEAD}#[WorkflowMethod] function run() {{ {body} }} }}"));
+
+    assert_eq!(run("dropped-lock", "$mutex->lock();"), ["3: dropped promise Temporal\\Workflow\\Mutex::lock()"]);
+    assert_eq!(messages(&flow), [LOCK]);
+}
+
+#[test]
+fn a_lock_that_a_method_returns_is_dropped_by_its_caller() {
+    let members =
+        "#[WorkflowMethod] function run() { yield Workflow::timer(1);\n$this->take(new Mutex()); } private function take($mutex) { return $mutex->lock(); } }";
+
+    assert_eq!(lint("dropped-lock-method", members), ["3: dropped promise Greetings\\Flow\\Flow::take()"]);
+}
+
+#[test]
+fn a_lock_that_the_code_waits_for_is_used() {
+    assert_eq!(run("used-lock", "yield $mutex->lock(); $taken = $mutex->lock(); yield $taken; if ($mutex->tryLock()) { $mutex->unlock(); }"), [""; 0]);
+}
+
+#[test]
+fn a_wait_for_all_promises_of_a_list_is_dropped() {
+    let body = "Promise::all($all);\nPromise::any($all);\nPromise::race($all);\nPromise::some($all, 2);\n\\React\\Promise\\all($all);";
+    let found = [
+        "3: dropped promise Temporal\\Promise::all()",
+        "4: dropped promise Temporal\\Promise::any()",
+        "5: dropped promise Temporal\\Promise::race()",
+        "6: dropped promise Temporal\\Promise::some()",
+        "7: dropped promise React\\Promise\\all()",
+    ];
+
+    assert_eq!(run("dropped-all", body), found);
+}
+
+#[test]
+fn a_callback_of_a_promise_needs_no_wait() {
+    let body = "Promise::map($all, fn ($one) => $one); Workflow::timer(1)->then(fn () => 1); Promise::all($all)->then(fn () => 1); Promise::resolve(1);";
+
+    assert_eq!(run("used-callback", body), [""; 0]);
+}
+
+#[test]
+fn the_start_of_a_child_that_nobody_waits_for_is_dropped() {
+    let body = "$child = Workflow::newUntypedChildWorkflowStub('send'); $sent = $child->start();\n$child->getExecution(); yield $sent;";
+
+    assert_eq!(run("dropped-execution", body), ["4: dropped promise Temporal\\Workflow\\ChildWorkflowStubInterface::getExecution()"]);
+}
+
+#[test]
+fn a_nexus_operation_that_nobody_waits_for_is_dropped() {
+    let body = "Workflow::executeNexusOperation('send');\n$desk = Workflow::newUntypedNexusServiceStub(new Workflow\\NexusOperationOptions());\n$desk->execute('send');\n$desk->start('send');";
+    let found = [
+        "3: dropped promise Temporal\\Workflow::executeNexusOperation()",
+        "5: dropped promise Temporal\\Workflow\\NexusServiceStubInterface::execute()",
+        "6: dropped promise Temporal\\Workflow\\NexusServiceStubInterface::start()",
+    ];
+
+    assert_eq!(run("dropped-nexus", body), found);
 }

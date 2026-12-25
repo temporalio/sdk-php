@@ -61,7 +61,7 @@ pub const ROWS: &[Fact] = &[
     row("sha1"),
     row("similar_text").writes(Gives::Types(Types::FLOAT)),
     row("soundex"),
-    row("sprintf").raises(&[(NoFormat(0), "ValueError"), (NeedsMore(0), "ArgumentCountError")]).reads(&[(HasLocalNumber(0), Setting)]),
+    row("sprintf").gives(Gives::Formatted).raises(&[(NoFormat(0), "ValueError"), (NeedsMore(0), "ArgumentCountError")]).reads(&[(HasLocalNumber(0), Setting)]),
     row("str_contains"),
     row("str_ends_with"),
     row("str_ireplace").raises(&[(Always, "TypeError")]).writes(Gives::Types(Types::INT)),
