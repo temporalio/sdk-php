@@ -1,0 +1,15 @@
+[package]
+name = "interpreter"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Interpreter of the graph of a PHP file, for the PHP language tests"
+publish = false
+
+[dependencies]
+indexmap = "2"
+twa-ir = { path = "../twa-ir" }
+twa-php = { path = "../twa-php" }
+
+[lints.rust]
+warnings = "deny"

@@ -1,0 +1,8 @@
+{
+    "name": "example/small",
+    "autoload": {
+        "psr-4": {
+            "Example\\": "src/"
+        }
+    }
+}

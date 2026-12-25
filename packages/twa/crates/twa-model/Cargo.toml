@@ -1,0 +1,20 @@
+[package]
+name = "twa-model"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Temporal workflow analyzer: checks Temporal PHP workflows with TLA+ models"
+publish = false
+
+[dependencies]
+indexmap = "2"
+serde_json = "1"
+twa-ir = { path = "../twa-ir" }
+twa-php = { path = "../twa-php" }
+
+[lints.rust]
+warnings = "deny"
+
+[[test]]
+name = "suite"
+path = "tests/suite/main.rs"

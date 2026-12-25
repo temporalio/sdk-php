@@ -1,0 +1,55 @@
+mod classes;
+mod elements;
+mod errors;
+mod functions;
+mod key;
+mod libraries;
+mod loops;
+pub(crate) mod number;
+mod operators;
+mod outcome;
+mod risks;
+mod settings;
+mod texts;
+mod types;
+
+pub use classes::{is_a, is_known as is_known_class, original, subclasses};
+pub use elements::exact_count;
+pub use functions::{Function, Parameter, all, function, function_of, method, orphans};
+pub use key::key;
+pub use loops::Loop;
+pub use operators::{Mode, Operator};
+pub use outcome::Raises;
+pub use risks::Risk;
+pub use settings::Setting;
+pub use texts::{ABSENT, PLACES, Places, Text, text};
+pub use types::Types;
+
+use crate::versions::Versions;
+use twa_ir::effect::{Effect, Outcome, Writes};
+use twa_ir::graph::Row;
+use twa_ir::value::Content;
+
+pub fn effect(row: &Row, operands: &[Content], versions: Versions) -> Effect {
+    let effect = own_effect(row, operands, versions);
+    let is_lost = !row.meaning.is_copy() && is_open_result(&effect.result) && operands.iter().any(elements::has_handles);
+
+    if is_lost { Effect { writes: Writes::Given, ..effect } } else { effect }
+}
+
+fn is_open_result(result: &Outcome) -> bool {
+    match result {
+        Outcome::Value(content) | Outcome::Later { value: content, .. } => elements::is_open_inside(content),
+    }
+}
+
+fn own_effect(row: &Row, operands: &[Content], versions: Versions) -> Effect {
+    if let Some(operator) = Operator::of(row) {
+        return operator.effect(operands);
+    }
+    if let Some(mode) = Mode::of(row) {
+        return mode.effect(operands);
+    }
+
+    functions::function_of(row).map_or_else(|| Effect::unknown(Types::MIXED.content()), |(function, written)| function.effect(written, operands, versions))
+}

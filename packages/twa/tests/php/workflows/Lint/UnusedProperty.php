@@ -1,0 +1,25 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Lint;
+
+use Temporal\Workflow\WorkflowInterface;
+use Temporal\Workflow\WorkflowMethod;
+
+#[WorkflowInterface]
+final class UnusedProperty
+{
+    private \Closure $pick;
+
+    public function __construct()
+    {
+        $this->pick = fn () => time();
+    }
+
+    #[WorkflowMethod]
+    public function run()
+    {
+        return 1;
+    }
+}

@@ -1,0 +1,5 @@
+Zend/tests/bug40261.phpt
+Zend/tests/bug40809.phpt
+Zend/tests/bug44069.phpt
+Zend/tests/foreach_016.phpt
+Zend/tests/gc_023.phpt

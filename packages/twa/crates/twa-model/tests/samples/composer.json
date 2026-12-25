@@ -1,0 +1,8 @@
+{
+    "name": "example/samples",
+    "autoload": {
+        "psr-4": {
+            "Temporal\\Samples\\": "src/"
+        }
+    }
+}

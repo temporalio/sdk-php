@@ -1,0 +1,46 @@
+0: coroutine total [numbers, position, sum] takes s0
+  b0
+    1: r0 = length s0
+    1: store s1 0
+    1: store s2 0
+    1: jump b1
+  b1
+    2: r1 = less s1, r0
+    2: branch r1 b2 b4
+  b2
+    3: r2 = at s0, s1
+    3: r3 = list r2
+    3: r4 = list
+    3: r5 = Temporal\Workflow::executeActivity "measure", r3, false, 0, r4
+    3: r6 = suspend r5 b3
+  b3
+    4: r7 = add s2, r6
+    4: store s2 r7
+    4: r8 = add s1, 1
+    4: store s1 r8
+    4: jump b1
+  b4
+    5: r9 = less s2, 10
+    5: branch r9 b5 b6
+  b5
+    6: r10 = new object Small size: s2
+    6: jump b7
+  b6
+    7: r10 = new object Big size: s2
+    7: jump b7
+  b7
+    8: r11 = new method r10 Small: f1, Big: f2
+    8: r12 = call r11 ("size")
+    8: return r12
+
+1: routine describe [this, word] takes s1
+  b0
+    9: r0 = load s0."size" value
+    9: r1 = list "small", s1, r0
+    9: return r1
+
+2: routine describe [this, word] takes s1
+  b0
+    10: r0 = load s0."size" value
+    10: r1 = list "big", s1, r0
+    10: return r1

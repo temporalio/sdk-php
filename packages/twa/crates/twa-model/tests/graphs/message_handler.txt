@@ -1,0 +1,700 @@
+0: routine __construct [input, this] takes s0
+  b0
+    31: r1 = load s0."state" quiet
+    31: r2 = is_null r1
+    31: branch r2 b1 b2
+  b1
+    31: r17 = array
+    31: r18 = array
+    31: r4 = new object ClusterManagerState clusterStarted: false, clusterShutdown: false, nodes: r17, jobsAssigned: r18
+    31: r0 = copy r4
+    31: jump b3
+  b2
+    31: r0 = copy r1
+    31: jump b3
+  b3
+    31: r5 = store s1."state" r0
+    32: r7 = load s0."testContinueAsNew" value
+    32: r8 = bool r7
+    32: branch r8 b4 b5
+  b4
+    32: r6 = copy 120
+    32: jump b6
+  b5
+    32: r6 = copy null
+    32: jump b6
+  b6
+    32: r9 = store s1."maxHistoryLength" r6
+    33: r11 = load s0."testContinueAsNew" value
+    33: r12 = bool r11
+    33: branch r12 b7 b8
+  b7
+    33: r10 = copy 1
+    33: jump b9
+  b8
+    33: r10 = copy 600
+    33: jump b9
+  b9
+    33: r13 = store s1."sleepIntervalSeconds" r10
+    36: r19 = array
+    36: r15 = new object Temporal\Workflow\Mutex locked: false, waiters: r19
+    36: r16 = store s1."nodesLock" r15
+    37: return absent
+
+1: routine {closure:MessageHandlerWorkflow::run():41} [this] keeps s0
+  b0
+    41: r0 = load s0."state" value
+    41: r1 = load r0."clusterStarted" value
+    41: return r1
+
+2: routine {closure:MessageHandlerWorkflow::run():48} [this] keeps s0
+  b0
+    48: r1 = load s0."state" value
+    48: r2 = load r1."clusterShutdown" value
+    48: r0 = bool r2
+    48: branch r0 b2 b1
+  b1
+    48: r5 = new method s0 MessageHandlerWorkflow: f26
+    48: r4 = call r5 ()
+    48: r0 = bool r4
+    48: jump b2
+  b2
+    48: return r0
+
+3: routine {closure:MessageHandlerWorkflow::run():59} []
+  b0
+    59: r1 = Temporal\Workflow::allHandlersFinished
+    59: return r1
+
+4: routine {closure:MessageHandlerWorkflow::run():69} []
+  b0
+    69: r1 = Temporal\Workflow::allHandlersFinished
+    69: return r1
+
+5: coroutine run [input, this] takes s0
+  b0
+    41: r1 = new closure f1 s1
+    41: r201 = array r1
+    41: r3 = Temporal\Workflow::await r201
+    41: r4 = suspend r3 b1
+  b1
+    43: jump b2
+  b2
+    43: r5 = bool true
+    43: branch r5 b3 b4
+  b3
+    44: r62 = new method s1 MessageHandlerWorkflow: f25
+    44: r7 = call r62 ()
+    44: r8 = suspend r7 b5
+  b4
+    69: r44 = new closure f4
+    69: r202 = array r44
+    69: r46 = Temporal\Workflow::await r202
+    69: r47 = suspend r46 b19
+  b5
+    45: jump b8
+  b6 error r9
+    50: r16 = is_a r9, "Throwable"
+    50: branch r16 b10 b11
+  b7
+    54: r17 = load s1."state" value
+    54: r18 = load r17."clusterShutdown" value
+    54: r19 = bool r18
+    54: branch r19 b13 b14
+  b8 handler b6
+    47: r11 = load s1."sleepIntervalSeconds" value
+    48: r12 = new closure f2 s1
+    46: r207 = array r12
+    46: r14 = Temporal\Workflow::awaitWithTimeout r11, r207
+    46: r15 = suspend r14 b9
+  b9 handler b6
+    45: jump b7
+  b10
+    50: jump b7
+  b11
+    45: throw r9
+  b12
+    57: r63 = new method s1 MessageHandlerWorkflow: f26
+    57: r21 = call r63 ()
+    57: r22 = bool r21
+    57: branch r22 b16 b17
+  b13
+    55: jump b4
+  b14
+    54: jump b12
+  b15
+    43: jump b2
+  b16
+    59: r24 = new closure f3
+    59: r203 = array r24
+    59: r26 = Temporal\Workflow::await r203
+    59: r27 = suspend r26 b18
+  b17
+    57: jump b15
+  b18
+    60: r30 = trap() "Continuing as new"
+    62: r33 = Temporal\Workflow::getInfo
+    62: r34 = load r33."type"."name" value
+    63: r35 = array
+    63: r37 = load s1."state" value
+    63: r38 = load s0."testContinueAsNew" value
+    63: r39 = new object ClusterManagerInput state: absent, testContinueAsNew: absent
+    63: r64 = new method r39 ClusterManagerInput: f33
+    63: r65 = call r64 (r37, r38)
+    63: r40 = store r35[] r39
+    61: r42 = Temporal\Workflow::continueAsNew r34, r35
+    57: jump b15
+  b19
+    71: r66 = new method s1 MessageHandlerWorkflow: f23
+    71: r51 = call r66 ()
+    71: r53 = count() r51
+    72: r67 = new method s1 MessageHandlerWorkflow: f19
+    72: r57 = call r67 ()
+    72: r59 = count() r57
+    70: r61 = new object ClusterManagerResult count: absent, count1: absent
+    70: r68 = new method r61 ClusterManagerResult: f34
+    70: r69 = call r68 (r53, r59)
+    70: return r61
+
+6: routine startCluster [this]
+  b0
+    78: r0 = store s0."state"."clusterStarted" true
+    79: r5 = range() 0, 24
+    79: r8 = array_fill_keys() r5, null
+    79: r9 = store s0."state"."nodes" r8
+    80: r12 = trap() "Cluster started"
+    81: return absent
+
+7: routine {closure:MessageHandlerWorkflow::shutdownCluster():85} [this] keeps s0
+  b0
+    85: r0 = load s0."state" value
+    85: r1 = load r0."clusterStarted" value
+    85: return r1
+
+8: coroutine shutdownCluster [this]
+  b0
+    85: r1 = new closure f7 s0
+    85: r204 = array r1
+    85: r3 = Temporal\Workflow::await r204
+    85: r4 = suspend r3 b1
+  b1
+    86: r5 = store s0."state"."clusterShutdown" true
+    87: r8 = trap() "Cluster shut down"
+    88: return absent
+
+9: routine {closure:MessageHandlerWorkflow::assignNodesToJob():92} [this] keeps s0
+  b0
+    92: r0 = load s0."state" value
+    92: r1 = load r0."clusterStarted" value
+    92: return r1
+
+10: coroutine {closure:MessageHandlerWorkflow::assignNodesToJob():100} [input, this, unassignedNodes, nodesToAssign] keeps s0, s1
+  b0
+    102: r1 = load s0."jobName" value
+    102: r2 = load s1."state"."jobsAssigned" value
+    102: r4 = in_array() r1, r2, true
+    102: r5 = bool r4
+    102: branch r5 b2 b3
+  b1
+    108: r51 = new method s1 MessageHandlerWorkflow: f17
+    108: r13 = call r51 ()
+    108: r14 = store s2 r13
+    109: r17 = load s2 value
+    109: r18 = count() r17
+    109: r19 = load s0."totalNumNodes" value
+    109: r20 = < r18, r19
+    109: r15 = bool r20
+    109: branch r15 b4 b5
+  b2
+    104: r8 = load s0."jobName" value
+    104: r52 = new method s1 MessageHandlerWorkflow: f23
+    104: r9 = call r52 (r8)
+    103: r11 = new object ClusterManagerAssignNodesToJobResult nodesAssigned: absent
+    103: r53 = new method r11 ClusterManagerAssignNodesToJobResult: f35
+    103: r54 = call r53 (r9)
+    103: return r11
+  b3
+    102: jump b1
+  b4
+    112: r24 = load s0."totalNumNodes" value
+    113: r26 = load s2 value
+    113: r27 = count() r26
+    110: r29 = sprintf() "Cannot assign %d nodes; have only %d available", r24, r27
+    109: r33 = Temporal\Exception\Failure\ApplicationFailure::__construct r29, "CannotAssignNodesToJob", true
+    109: throw r33
+  b5
+    119: r35 = load s2 value
+    119: r37 = load s0."totalNumNodes" value
+    119: r38 = array_slice() r35, 0, r37
+    119: r39 = store s3 r38
+    125: r41 = load s3 value
+    125: r42 = load s0."jobName" value
+    125: r55 = new method s1 MessageHandlerWorkflow: f28
+    125: r43 = call r55 (r41, r42)
+    125: r44 = suspend r43 b6
+  b6
+    126: r47 = load s0."jobName" value
+    126: r56 = new method s1 MessageHandlerWorkflow: f23
+    126: r48 = call r56 (r47)
+    126: r50 = new object ClusterManagerAssignNodesToJobResult nodesAssigned: absent
+    126: r57 = new method r50 ClusterManagerAssignNodesToJobResult: f35
+    126: r58 = call r57 (r48)
+    126: return r50
+
+11: coroutine assignNodesToJob [input, this] takes s0
+  b0
+    92: r1 = new closure f9 s1
+    92: r205 = array r1
+    92: r3 = Temporal\Workflow::await r205
+    92: r4 = suspend r3 b1
+  b1
+    96: r6 = load s1."state" value
+    96: r7 = load r6."clusterShutdown" value
+    96: r5 = bool r7
+    96: branch r5 b2 b3
+  b2
+    96: r12 = Temporal\Exception\Failure\ApplicationFailure::__construct "Cannot assign nodes to a job: Cluster is already shut down", "CannotAssignNodesToJob", true
+    96: throw r12
+  b3
+    100: r14 = load s1."nodesLock" value
+    100: r15 = new closure f10 s0, s1
+    100: r17 = call f32 (r14, r15)
+    100: r18 = suspend r17 b4
+  b4
+    100: return r18
+
+12: routine {closure:MessageHandlerWorkflow::deleteJob():132} [this] keeps s0
+  b0
+    132: r0 = load s0."state" value
+    132: r1 = load r0."clusterStarted" value
+    132: return r1
+
+13: routine {closure:{closure:MessageHandlerWorkflow::deleteJob():139}:140} [v, input] takes s0 keeps s1
+  b0
+    140: r0 = load s1."jobName" value
+    140: r1 = === s0, r0
+    140: return r1
+
+14: coroutine {closure:MessageHandlerWorkflow::deleteJob():139} [input, nodesToUnassign, this] keeps s0, s2
+  b0
+    140: r2 = load s2."state"."nodes" value
+    140: r3 = load s0 raw
+    140: r4 = new closure f13 r3
+    140: r6 = array_filter() r2, r4
+    140: r8 = array_keys() r6
+    140: r9 = store s1 r8
+    146: r11 = load s1 value
+    146: r12 = load s0."jobName" value
+    146: r15 = new method s2 MessageHandlerWorkflow: f27
+    146: r13 = call r15 (r11, r12)
+    146: r14 = suspend r13 b1
+  b1
+    147: return absent
+
+15: coroutine deleteJob [input, this] takes s0
+  b0
+    132: r1 = new closure f12 s1
+    132: r206 = array r1
+    132: r3 = Temporal\Workflow::await r206
+    132: r4 = suspend r3 b1
+  b1
+    135: r6 = load s1."state" value
+    135: r7 = load r6."clusterShutdown" value
+    135: r5 = bool r7
+    135: branch r5 b2 b3
+  b2
+    135: r12 = Temporal\Exception\Failure\ApplicationFailure::__construct "Cannot delete a job: Cluster is already shut down", "CannotDeleteJob", true
+    135: throw r12
+  b3
+    139: r14 = load s1."nodesLock" value
+    139: r15 = new closure f14 s0, s1
+    139: r17 = call f32 (r14, r15)
+    139: r18 = suspend r17 b4
+  b4
+    139: return r18
+
+16: routine {closure:MessageHandlerWorkflow::getUnassignedNodes():157} [v] takes s0
+  b0
+    157: r0 = === s0, null
+    157: return r0
+
+17: routine getUnassignedNodes [this]
+  b0
+    157: r2 = load s0."state"."nodes" value
+    157: r3 = new closure f16
+    157: r5 = array_filter() r2, r3
+    157: r7 = array_keys() r5
+    157: return r7
+
+18: routine {closure:MessageHandlerWorkflow::getBadNodes():162} [v] takes s0
+  b0
+    162: r0 = === s0, "BAD!"
+    162: return r0
+
+19: routine getBadNodes [this]
+  b0
+    162: r2 = load s0."state"."nodes" value
+    162: r3 = new closure f18
+    162: r5 = array_filter() r2, r3
+    162: r7 = array_keys() r5
+    162: return r7
+
+20: routine {constant} []
+  b0
+    165: return null
+
+21: routine {closure:MessageHandlerWorkflow::getAssignedNodes():168} [v] takes s0
+  b0
+    168: r1 = !== s0, null
+    168: r0 = bool r1
+    168: branch r0 b1 b2
+  b1
+    168: r2 = !== s0, "BAD!"
+    168: r0 = bool r2
+    168: jump b2
+  b2
+    168: return r0
+
+22: routine {closure:MessageHandlerWorkflow::getAssignedNodes():169} [v, jobName] takes s0 keeps s1
+  b0
+    169: r0 = === s0, s1
+    169: return r0
+
+23: routine getAssignedNodes [jobName, this] takes s0 = f20
+  b0
+    167: r1 = === s0, null
+    167: r2 = bool r1
+    167: branch r2 b1 b2
+  b1
+    168: r5 = load s1."state"."nodes" value
+    168: r6 = new closure f21
+    168: r8 = array_filter() r5, r6
+    168: r10 = array_keys() r8
+    168: r0 = copy r10
+    168: jump b3
+  b2
+    169: r13 = load s1."state"."nodes" value
+    169: r14 = load s0 raw
+    169: r15 = new closure f22 r14
+    169: r17 = array_filter() r13, r15
+    169: r19 = array_keys() r17
+    169: r0 = copy r19
+    169: jump b3
+  b3
+    167: return r0
+
+24: coroutine {closure:MessageHandlerWorkflow::performHealthChecks():174} [assignedNodes, this, badNodes, node, e, #5] keeps s1
+  b0
+    175: r47 = new method s1 MessageHandlerWorkflow: f23
+    175: r1 = call r47 ()
+    175: r2 = store s0 r1
+    176: jump b3
+  b1 error r3
+    193: r34 = is_a r3, "Throwable"
+    193: branch r34 b8 b9
+  b2
+    196: return absent
+  b3 handler b1
+    184: r6 = array
+    184: r8 = load s0 value
+    184: r9 = new object FindBadNodesInput nodesToCheck: absent
+    184: r48 = new method r9 FindBadNodesInput: f36
+    184: r49 = call r48 (r8)
+    184: r10 = store r6[] r9
+    182: r50 = array
+    182: r26 = Temporal\Workflow::executeActivity "find_bad_nodes", r6, false, 1, r50
+    182: r27 = suspend r26 b4
+  b4 handler b1
+    182: r28 = store s2 r27
+    190: r29 = copy s2
+    190: store s5 0
+    190: jump b5
+  b5 handler b1
+    190: r51 = + s5, 1
+    190: store s5 r51
+    190: r52 = size r29
+    190: r30 = <= r51, r52
+    190: branch r30 b6 b7
+  b6 handler b1
+    190: r31 = item_at r29, s5
+    190: r32 = store s3 r31
+    191: r33 = store s1."state"."nodes"[s3] "BAD!"
+    190: jump b5
+  b7 handler b1
+    176: jump b2
+  b8
+    193: r35 = store s4 r3
+    194: r39 = class_of s4
+    194: r42 = Throwable::getMessage s4
+    194: r44 = sprintf() "Health check failed with error %s: %s", r39, r42
+    194: r46 = trap() r44
+    193: jump b2
+  b9
+    176: throw r3
+
+25: coroutine performHealthChecks [this]
+  b0
+    174: r1 = load s0."nodesLock" value
+    174: r2 = new closure f24 s0
+    174: r4 = call f32 (r1, r2)
+    174: r5 = suspend r4 b1
+  b1
+    174: return r5
+
+26: routine shouldContinueAsNew [this]
+  b0
+    201: r1 = Temporal\Workflow::getInfo
+    201: r2 = load r1."shouldContinueAsNew" value
+    201: r3 = bool r2
+    201: branch r3 b2 b3
+  b1
+    206: r5 = load s0."maxHistoryLength" value
+    206: r6 = !== r5, null
+    206: r4 = bool r6
+    206: branch r4 b5 b6
+  b2
+    202: return true
+  b3
+    201: jump b1
+  b4
+    210: return false
+  b5
+    206: r8 = Temporal\Workflow::getInfo
+    206: r9 = load r8."historyLength" value
+    206: r10 = load s0."maxHistoryLength" value
+    206: r11 = < r10, r9
+    206: r4 = bool r11
+    206: jump b6
+  b6
+    206: r12 = bool r4
+    206: branch r12 b7 b8
+  b7
+    207: return true
+  b8
+    206: jump b4
+
+27: coroutine _unassignNodesForJob [nodesToUnassign, jobName, node, this, #4] takes s0, s1
+  b0
+    217: r2 = array
+    217: r4 = load s0 value
+    217: r5 = load s1 value
+    217: r6 = new object UnassignNodesForJobInput nodes: absent, jobName: absent
+    217: r22 = new method r6 UnassignNodesForJobInput: f38
+    217: r23 = call r22 (r4, r5)
+    217: r7 = store r2[] r6
+    215: r24 = array
+    215: r15 = Temporal\Workflow::executeActivity "unassign_nodes_for_job", r2, false, 0, r24
+    215: r16 = suspend r15 b1
+  b1
+    221: r17 = copy s0
+    221: store s4 0
+    221: jump b2
+  b2
+    221: r25 = + s4, 1
+    221: store s4 r25
+    221: r26 = size r17
+    221: r18 = <= r25, r26
+    221: branch r18 b3 b4
+  b3
+    221: r19 = item_at r17, s4
+    221: r20 = store s2 r19
+    222: r21 = store s3."state"."nodes"[s2] null
+    221: jump b2
+  b4
+    224: return absent
+
+28: coroutine _assignNodesToJob [assignedNodes, jobName, node, this, #4] takes s0, s1
+  b0
+    230: r2 = array
+    230: r4 = load s0 value
+    230: r5 = load s1 value
+    230: r6 = new object AssignNodesToJobInput nodes: absent, jobName: absent
+    230: r23 = new method r6 AssignNodesToJobInput: f37
+    230: r24 = call r23 (r4, r5)
+    230: r7 = store r2[] r6
+    228: r25 = array
+    228: r15 = Temporal\Workflow::executeActivity "assign_nodes_to_job", r2, false, 0, r25
+    228: r16 = suspend r15 b1
+  b1
+    233: r17 = copy s0
+    233: store s4 0
+    233: jump b2
+  b2
+    233: r26 = + s4, 1
+    233: store s4 r26
+    233: r27 = size r17
+    233: r18 = <= r26, r27
+    233: branch r18 b3 b4
+  b3
+    233: r19 = item_at r17, s4
+    233: r20 = store s2 r19
+    234: r21 = store s3."state"."nodes"[s2] s1
+    233: jump b2
+  b4
+    237: r22 = store s3."state"."jobsAssigned"[] s1
+    238: return absent
+
+29: routine lock [this, deferred]
+  b0
+    41: r0 = load s0."locked" value
+    41: r1 = ! r0
+    41: r2 = bool r1
+    41: branch r2 b2 b3
+  b1
+    46: r8 = React\Promise\Deferred::__construct
+    46: r9 = store s1 r8
+    47: r10 = store s0."waiters"[] s1
+    49: r12 = React\Promise\Deferred::promise s1
+    49: return r12
+  b2
+    42: r3 = store s0."locked" true
+    43: r5 = load s0 value
+    43: r6 = Temporal\Promise::resolve r5
+    43: return r6
+  b3
+    41: jump b1
+
+30: routine unlock [this]
+  b0
+    67: r0 = load s0."waiters" value
+    67: r1 = array
+    67: r2 = === r0, r1
+    67: r3 = bool r2
+    67: branch r3 b2 b3
+  b1
+    72: r6 = load s0."waiters" value
+    72: r7 = first r6
+    72: r11 = without_first r6
+    72: store s0."waiters" r11
+    72: r9 = load s0 value
+    72: r10 = React\Promise\Deferred::resolve r7, r9
+    73: return absent
+  b2
+    68: r4 = store s0."locked" false
+    69: return absent
+  b3
+    67: jump b1
+
+31: coroutine {closure:Temporal\Workflow::runLocked():1234} [mutex, callable] keeps s0, s1
+  b0
+    1235: r16 = new method s0 Temporal\Workflow\Mutex: f29
+    1235: r1 = call r16 ()
+    1235: r2 = suspend r1 b1
+  b1
+    1237: jump b7
+  b2 handler b11
+    1240: r17 = new method s0 Temporal\Workflow\Mutex: f30
+    1240: r10 = call r17 ()
+    1239: jump b3
+  b3
+    1239: r13 = === r3, 1
+    1239: branch r13 b9 b14
+  b4 error r4
+    1237: r3 = copy 0
+    1237: jump b2
+  b5 handler b4 abandon b5
+    1237: r3 = copy 3
+    1237: jump b2
+  b6
+    1242: return absent
+  b7 handler b4 abandon b5
+    1238: r6 = call s1 ()
+    1238: r7 = suspend r6 b8
+  b8 handler b4 abandon b5
+    1238: r3 = copy 1
+    1238: jump b2
+  b9
+    1238: return r7
+  b10
+    1237: return absent
+  b11 error r8
+    1239: r11 = === r3, 0
+    1239: branch r11 b12 b13
+  b12
+    1239: r12 = chain_errors r8, r4
+    1239: jump b13
+  b13
+    1239: throw r8
+  b14
+    1239: r14 = === r3, 2
+    1239: branch r14 b6 b15
+  b15
+    1239: r15 = === r3, 3
+    1239: branch r15 b10 b16
+  b16
+    1239: throw r4
+
+32: routine runLocked [mutex, callable] takes s0, s1
+  b0
+    1234: r1 = new closure f31 s0, s1
+    1234: r3 = Temporal\Workflow::async r1
+    1234: return r3
+
+33: routine __construct [state, testContinueAsNew, this] takes s0, s1
+  b0
+    0: store s2."state" s0
+    0: store s2."testContinueAsNew" s1
+    0: return absent
+
+34: routine __construct [count, count1, this] takes s0, s1
+  b0
+    0: store s2."count" s0
+    0: store s2."count1" s1
+    0: return absent
+
+35: routine __construct [nodesAssigned, this] takes s0
+  b0
+    0: store s1."nodesAssigned" s0
+    0: return absent
+
+36: routine __construct [nodesToCheck, this] takes s0
+  b0
+    0: store s1."nodesToCheck" s0
+    0: return absent
+
+37: routine __construct [nodes, jobName, this] takes s0, s1
+  b0
+    0: store s2."nodes" s0
+    0: store s2."jobName" s1
+    0: return absent
+
+38: routine __construct [nodes, jobName, this] takes s0, s1
+  b0
+    0: store s2."nodes" s0
+    0: store s2."jobName" s1
+    0: return absent
+
+39: coroutine start_run [input, this] takes s0
+  b0
+    0: r0 = load s0["state"] value
+    0: r1 = load s0["testContinueAsNew"] value
+    0: r2 = new object ClusterManagerInput state: r0, testContinueAsNew: r1
+    0: r3 = new method s1 MessageHandlerWorkflow: f0
+    0: r4 = call r3 (r2)
+    0: r5 = main
+    0: r6 = new method s1 MessageHandlerWorkflow: f5
+    0: r7 = call r6 (r2)
+    0: r8 = delegate r7 b1
+  b1
+    0: return r8
+
+40: coroutine start_assignNodesToJob [input, this] takes s0
+  b0
+    0: r0 = load s0["totalNumNodes"] value
+    0: r1 = load s0["jobName"] value
+    0: r2 = new object ClusterManagerAssignNodesToJobInput totalNumNodes: r0, jobName: r1
+    0: r3 = new method s1 MessageHandlerWorkflow: f11
+    0: r4 = call r3 (r2)
+    0: r5 = delegate r4 b1
+  b1
+    0: return r5
+
+41: coroutine start_deleteJob [input, this] takes s0
+  b0
+    0: r0 = load s0["jobName"] value
+    0: r1 = new object ClusterManagerDeleteJobInput jobName: r0
+    0: r2 = new method s1 MessageHandlerWorkflow: f15
+    0: r3 = call r2 (r1)
+    0: r4 = delegate r3 b1
+  b1
+    0: return r4

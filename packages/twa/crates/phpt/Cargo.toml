@@ -1,0 +1,22 @@
+[package]
+name = "phpt"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Runs the language tests of php-src against the PHP front"
+publish = false
+
+[dependencies]
+interpreter = { path = "../interpreter" }
+mago-allocator = "=1.69.1"
+mago-database = "=1.69.1"
+mago-names = "=1.69.1"
+mago-syntax = "=1.69.1"
+pcre2 = "0.2"
+twa-php = { path = "../twa-php" }
+
+[dev-dependencies]
+twa-ir = { path = "../twa-ir" }
+
+[lints.rust]
+warnings = "deny"

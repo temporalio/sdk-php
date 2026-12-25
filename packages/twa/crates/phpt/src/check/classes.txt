@@ -1,0 +1,38 @@
+interface I { const C = 1; public function m(); }
+interface J extends I {}
+trait T { public $t = 1; protected function tp() {} public static function ts() { return static::class; } }
+abstract class P implements I {
+    const K = 'k';
+    private const H = 'h';
+    private $hidden = 1;
+    protected $guarded = [1];
+    public $open;
+    public int $typed;
+    public static $shared = 's';
+    protected static $low = 2;
+    private static $own = 3;
+    private function secret() {}
+    protected function half() { return 'half'; }
+    public function m() { return __METHOD__; }
+    abstract protected function todo();
+    public static function make() { return static::class; }
+}
+class A extends P {
+    use T;
+    public $open = 'a';
+    private $hidden = 2;
+    protected function todo() { return 1; }
+    private function mine() { return 'mine'; }
+    public function __toString(): string { return 'text of A'; }
+    public function inside($p) { INSIDE }
+}
+class B extends A implements Countable { public ?B $next = null; public function count(): int { return 7; } }
+class C { public $self; public readonly int $fixed; protected ?A $typed; public function __construct() { $this->self = $this; $this->extra = 1.0; } }
+class M { public function __call($name, $arguments) { return [$name, $arguments]; } public static function __callStatic($name, $arguments) { return "static $name"; } }
+enum E: string { case X = 'x'; case Y = 'y'; const Z = self::X; public function f() {} }
+enum U { case One; }
+function plain(...$a) { return count($a); }
+function deep($one, $two = 2) { debug_print_backtrace(); return debug_backtrace(); }
+const TOP = [1];
+$ring = [1, 'k' => new stdClass];
+$ring['k']->back = &$ring;

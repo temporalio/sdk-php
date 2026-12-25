@@ -1,0 +1,182 @@
+{
+ "events": [
+  {
+   "eventId": "1",
+   "eventTime": "2026-12-23T19:57:30.205501Z",
+   "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_STARTED",
+   "workflowExecutionStartedEventAttributes": {
+    "workflowType": {
+     "name": "Nexus"
+    },
+    "taskQueue": {
+     "name": "lab",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "input": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "ImxhYiI="
+      },
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "InN5bmMi"
+      },
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "ImJhZFJlcXVlc3Qi"
+      },
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJTY2hlZHVsZVRvQ2xvc2UiOiA4fQ=="
+      }
+     ]
+    },
+    "workflowExecutionTimeout": "0s",
+    "workflowRunTimeout": "0s",
+    "workflowTaskTimeout": "10s",
+    "attempt": 1,
+    "firstWorkflowTaskBackoff": "0s",
+    "header": {},
+    "workflowId": "n-badRequest"
+   }
+  },
+  {
+   "eventId": "2",
+   "eventTime": "2026-12-23T19:57:30.205540Z",
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "lab",
+     "kind": "TASK_QUEUE_KIND_NORMAL"
+    },
+    "startToCloseTimeout": "10s",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "3",
+   "eventTime": "2026-12-23T19:57:30.239633Z",
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "2",
+    "requestId": "37ad068f-a7a1-4781-b205-aa20ba4444c3",
+    "historySizeBytes": "393"
+   }
+  },
+  {
+   "eventId": "4",
+   "eventTime": "2026-12-23T19:57:30.242477Z",
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "2",
+    "startedEventId": "3"
+   }
+  },
+  {
+   "eventId": "5",
+   "eventTime": "2026-12-23T19:57:30.242683Z",
+   "eventType": "EVENT_TYPE_NEXUS_OPERATION_SCHEDULED",
+   "nexusOperationScheduledEventAttributes": {
+    "endpoint": "lab",
+    "service": "LabService",
+    "operation": "sync",
+    "input": {
+     "metadata": {
+      "encoding": "anNvbi9wbGFpbg=="
+     },
+     "data": "ImJhZFJlcXVlc3Qi"
+    },
+    "scheduleToCloseTimeout": "8s",
+    "workflowTaskCompletedEventId": "4",
+    "requestId": "0427faa5-e1d0-402e-afdf-3f2b042c7d27",
+    "endpointId": "e154105f-878b-411b-84fa-0d582c0db0fa",
+    "scheduleToStartTimeout": "0s",
+    "startToCloseTimeout": "0s"
+   }
+  },
+  {
+   "eventId": "6",
+   "eventTime": "2026-12-23T19:57:30.248387Z",
+   "eventType": "EVENT_TYPE_NEXUS_OPERATION_FAILED",
+   "nexusOperationFailedEventAttributes": {
+    "scheduledEventId": "5",
+    "failure": {
+     "message": "nexus operation completed unsuccessfully",
+     "cause": {
+      "message": "bad",
+      "nexusHandlerFailureInfo": {
+       "type": "BAD_REQUEST"
+      }
+     },
+     "nexusOperationExecutionFailureInfo": {
+      "scheduledEventId": "5",
+      "endpoint": "lab",
+      "service": "LabService",
+      "operation": "sync"
+     }
+    },
+    "requestId": "0427faa5-e1d0-402e-afdf-3f2b042c7d27"
+   }
+  },
+  {
+   "eventId": "7",
+   "eventTime": "2026-12-23T19:57:30.248413Z",
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_SCHEDULED",
+   "workflowTaskScheduledEventAttributes": {
+    "taskQueue": {
+     "name": "MacBook-Pro.local:351fa0b7-ab5e-4ca8-acaf-567ea7f009dc",
+     "kind": "TASK_QUEUE_KIND_STICKY",
+     "normalName": "lab"
+    },
+    "startToCloseTimeout": "10s",
+    "attempt": 1
+   }
+  },
+  {
+   "eventId": "8",
+   "eventTime": "2026-12-23T19:57:30.285350Z",
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
+   "workflowTaskStartedEventAttributes": {
+    "scheduledEventId": "7",
+    "requestId": "fcc3adc3-063b-4203-ac16-9aa468fd5b24",
+    "historySizeBytes": "5819"
+   }
+  },
+  {
+   "eventId": "9",
+   "eventTime": "2026-12-23T19:57:30.291476Z",
+   "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
+   "workflowTaskCompletedEventAttributes": {
+    "scheduledEventId": "7",
+    "startedEventId": "8"
+   }
+  },
+  {
+   "eventId": "10",
+   "eventTime": "2026-12-23T19:57:30.291504Z",
+   "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED",
+   "workflowExecutionCompletedEventAttributes": {
+    "result": {
+     "payloads": [
+      {
+       "metadata": {
+        "encoding": "anNvbi9wbGFpbg=="
+       },
+       "data": "eyJjbGFzcyI6ICJUZW1wb3JhbFxcRXhjZXB0aW9uXFxGYWlsdXJlXFxOZXh1c09wZXJhdGlvbkZhaWx1cmUiLCAib3JpZ2luYWxNZXNzYWdlIjogIm5leHVzIG9wZXJhdGlvbiBjb21wbGV0ZWQgdW5zdWNjZXNzZnVsbHkiLCAicHJldmlvdXMiOiB7ImNsYXNzIjogIlRlbXBvcmFsXFxOZXh1c1xcRXhjZXB0aW9uXFxIYW5kbGVyRXhjZXB0aW9uIiwgIm9yaWdpbmFsTWVzc2FnZSI6ICJiYWQiLCAicHJldmlvdXMiOiBudWxsfX0="
+      }
+     ]
+    },
+    "workflowTaskCompletedEventId": "9"
+   }
+  }
+ ]
+}

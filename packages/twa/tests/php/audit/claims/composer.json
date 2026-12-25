@@ -1,0 +1,10 @@
+{
+    "autoload": {
+        "psr-4": {
+            "Example\\Claims\\": "src"
+        },
+        "files": [
+            "helpers.php"
+        ]
+    }
+}

@@ -1,0 +1,11 @@
+bind/callee_absent_before_arguments.php	the output
+bind/callee_before_arguments.php	the output
+bind/callee_value_before_arguments.php	the output
+bind/constant_float_key.php	the output
+bind/method_of_no_object.php	an exception
+bind/new_absent_before_arguments.php	the output
+bind/reference_of_call.php	the output
+bind/static_method_of_no_object.php	the output
+bind/static_method_of_trait.php	the output
+bind/this_reference.php	the output
+lower/callee_name_before_arguments.php	the output

@@ -1,0 +1,51 @@
+[workspace]
+members = ["crates/twa-ir", "crates/twa-php", "crates/twa-model", "crates/interpreter", "crates/phpt"]
+default-members = [".", "crates/twa-ir", "crates/twa-php", "crates/twa-model"]
+
+[package]
+name = "twa"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Temporal workflow analyzer: checks Temporal PHP workflows with TLA+ models"
+publish = false
+
+[dependencies]
+indexmap = { version = "2", features = ["serde"] }
+libc = "0.2"
+mago-allocator = "=1.69.1"
+mago-database = "=1.69.1"
+mago-extension = "=1.69.1"
+mago-names = "=1.69.1"
+mago-span = "=1.69.1"
+mago-syntax = "=1.69.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+sha2 = "0.11"
+twa-ir = { path = "crates/twa-ir" }
+twa-model = { path = "crates/twa-model" }
+twa-php = { path = "crates/twa-php" }
+
+[features]
+oracle = []
+
+[build-dependencies]
+mago-codex = "=1.69.1"
+mago-database = "=1.69.1"
+mago-prelude = { version = "=1.69.1", features = ["build"] }
+
+[dev-dependencies]
+mago-linter = { version = "=1.69.1", features = ["serde"] }
+mago-php-version = "=1.69.1"
+mago-reporting = "=1.69.1"
+twa = { path = ".", features = ["oracle"] }
+
+[lints.rust]
+warnings = "deny"
+
+[profile.dev]
+lto = "off"
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2

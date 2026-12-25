@@ -1,0 +1,37 @@
+[package]
+name = "twa-php"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "PHP source to a control flow graph"
+publish = false
+
+[dependencies]
+indexmap = "2"
+mago-allocator = "=1.69.1"
+mago-database = "=1.69.1"
+mago-names = "=1.69.1"
+mago-php-version = "=1.69.1"
+mago-phpdoc-syntax = "=1.69.1"
+mago-semantics = "=1.69.1"
+mago-span = "=1.69.1"
+mago-syntax = "=1.69.1"
+serde_json = "1"
+twa-ir = { path = "../twa-ir" }
+
+[build-dependencies]
+mago-codex = "=1.69.1"
+mago-database = "=1.69.1"
+mago-prelude = { version = "=1.69.1", features = ["build"] }
+mago-php-version = "=1.69.1"
+mago-span = "=1.69.1"
+
+[lints.rust]
+warnings = "deny"
+
+[dev-dependencies]
+strum = { version = "0.28", features = ["derive"] }
+
+[[test]]
+name = "language"
+path = "tests/language/main.rs"
