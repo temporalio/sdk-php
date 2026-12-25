@@ -1,8 +1,10 @@
 use super::carbon::infection_of_carbon;
+use super::client::infection_of_the_client;
 use super::row::{Row, covers, is_a_group};
-use super::{CARBON, Kind, rows};
+use super::{Kind, rows};
 use crate::graph::FunctionId;
 use crate::php::{CleanWith, Project};
+use crate::temporal::closed::is_closed;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -28,7 +30,8 @@ pub fn infection(name: &str) -> Option<(Kind, &'static Row)> {
     };
     let group = || Some(SEARCH.groups.iter().find(has)?.1);
     let function = SEARCH.functions.get(name).copied().or_else(group);
-    function.or_else(|| infection_of_carbon(name))
+    let of_a_package = || infection_of_carbon(name).or_else(|| infection_of_the_client(name));
+    function.or_else(of_a_package)
 }
 
 pub fn clean_with(function: &str) -> Option<CleanWith> {
@@ -47,7 +50,7 @@ pub fn infected(project: &Project) -> Vec<FunctionId> {
     let functions = project.graph.functions().iter().enumerate();
     let in_the_table = functions.filter(|(_, function)| {
         let place = function.place.as_ref();
-        place.is_none_or(|place| place.file.starts_with(CARBON)) && is_infected(&function.name)
+        place.is_none_or(|place| is_closed(&place.file)) && is_infected(&function.name)
     });
     let with_a_copy_of_a_package = in_the_table.flat_map(|(row, function)| {
         let is_a_method = function.name.contains("::");

@@ -1,13 +1,11 @@
 use super::borders::Borders;
 use super::callees::Callees;
 use super::functions::Functions;
+use super::parameter::{takes_a_closure, takes_a_function};
 use super::site::Site;
-use super::types::atoms;
 use super::written::Written;
 use crate::graph::ParameterId;
 use mago_codex::metadata::CodebaseMetadata;
-use mago_codex::metadata::parameter::FunctionLikeParameterMetadata;
-use mago_codex::ttype::atomic::TAtomic;
 
 pub fn calls_of_parameters(
     codebase: &CodebaseMetadata,
@@ -30,7 +28,8 @@ pub fn calls_of_parameters(
             continue;
         }
         for (position, parameter) in metadata.parameters.iter().enumerate() {
-            if is_callable(parameter) {
+            let is_of_a_package = place.is_some();
+            if takes_a_function(parameter) || is_of_a_package && takes_a_closure(parameter) {
                 sites.push(Site {
                     caller: function,
                     name: parameter.name.0.to_string(),
@@ -46,12 +45,4 @@ pub fn calls_of_parameters(
         }
     }
     sites
-}
-
-fn is_callable(parameter: &FunctionLikeParameterMetadata) -> bool {
-    parameter.type_metadata.as_ref().is_some_and(|metadata| {
-        atoms(&metadata.type_union)
-            .iter()
-            .any(|atomic| matches!(atomic, TAtomic::Callable(callable) if !callable.is_closure()))
-    })
 }

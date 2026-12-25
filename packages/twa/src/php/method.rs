@@ -24,6 +24,9 @@ impl<'c, 'arena> Body<'c, 'arena> {
         let Some(names) = self.method_names(selector) else {
             return Callees::unknown(ANY_METHOD);
         };
+        if self.is_a_clean_object(object) {
+            return Callees::nothing();
+        }
         if let Expression::Instantiation(new) = object.unparenthesized()
             && let [Ok(Owner::Exactly(class))] = self.owners(new.class).as_slice()
         {

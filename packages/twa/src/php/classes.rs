@@ -130,6 +130,11 @@ impl<'c> Classes<'c> {
         }
     }
 
+    pub fn is_closed(&self, function: FunctionId) -> bool {
+        let place = self.functions.row(function).place.as_ref();
+        place.is_some_and(|place| (self.borders.is_closed)(&place.file))
+    }
+
     pub fn is_static(&self, method: FunctionId) -> bool {
         let name = self.functions.name_of(method);
         let metadata = name.and_then(|name| self.codebase.function_likes.get(name));

@@ -1,4 +1,5 @@
 mod carbon;
+mod client;
 mod database;
 mod file;
 mod host;
@@ -14,7 +15,6 @@ mod shared_state;
 mod time;
 mod wait;
 
-pub use carbon::CARBON;
 pub use kind::Kind;
 pub use row::{Row, covers, is_a_group};
 pub use search::{clean_with, infected, infection, kind_of};

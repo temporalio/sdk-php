@@ -98,11 +98,16 @@ does not examine its code. The class of your project that extends `Carbon` has t
 | `$date->diffInDays($other)`, `Carbon::parse('2026-10-01')`, `CarbonInterval::seconds(5)` | Green |
 | `Carbon::parse($text)`, a macro | Undecided |
 
+The client of the SDK sends requests to the server, so it is infected in a workflow: `WorkflowClient::start()`,
+`WorkflowClient::newWorkflowStub()`, `ScheduleHandle::trigger()`. Use `Workflow::newChildWorkflowStub()` or an activity.
+
 The infection stops at these places:
 
 - a call of an activity or of a different workflow through its stub
 - the function in `Workflow::sideEffect()`
-- the functions of the SDK and of Carbon, but a function that you give to them is called
+- the other functions of the SDK, of Carbon and of `React\Promise`, but a function that you give to them is called:
+  `Promise::map($items, fn($item) => uniqid($item))` is red
+- the logger in `Workflow::getLogger()->info()`. A logger in a variable or in a property is examined
 
 ## Baseline
 

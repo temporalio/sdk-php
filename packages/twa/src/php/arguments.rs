@@ -1,11 +1,15 @@
 use super::body::Body;
 use super::callees::Callees;
+use super::parameter::{takes_a_closure, takes_a_function};
 use super::reason::UNPACKED;
 use super::site::Given;
+use super::types::atoms;
 use super::written::{Arguments, Written};
 use mago_codex::metadata::parameter::FunctionLikeParameterMetadata;
+use mago_codex::ttype::atomic::TAtomic;
 use mago_syntax::cst::{
-    self, ArgumentList, NamedArgument, PartialArgument, PartialArgumentList, PositionalArgument,
+    self, ArgumentList, Expression, NamedArgument, PartialArgument, PartialArgumentList,
+    PositionalArgument,
 };
 
 enum Passed<'a> {
@@ -58,7 +62,10 @@ impl<'arena> Body<'_, 'arena> {
                 }
                 Passed::Positional(argument) => {
                     let position = variadic(parameters).map_or(index, |last| last.min(index));
-                    arguments.push(given(position, self.value(argument.value)));
+                    arguments.push(given(
+                        position,
+                        self.given_value(target, position, argument.value),
+                    ));
                     written.add(position, self.content(self.kind(argument.value)));
                 }
                 Passed::Named(argument) => {
@@ -71,7 +78,10 @@ impl<'arena> Body<'_, 'arena> {
                         .position(is_named)
                         .or(variadic(parameters))
                     {
-                        arguments.push(given(position, self.value(argument.value)));
+                        arguments.push(given(
+                            position,
+                            self.given_value(target, position, argument.value),
+                        ));
                         written.add(position, self.content(self.kind(argument.value)));
                     }
                 }
@@ -82,6 +92,41 @@ impl<'arena> Body<'_, 'arena> {
             given: arguments,
             written,
         }
+    }
+
+    fn given_value(
+        &self,
+        target: &Callees,
+        position: usize,
+        value: &'arena Expression<'arena>,
+    ) -> Callees {
+        if self.takes_only_a_closure(target, position) && !self.can_be_a_closure(value) {
+            Callees::nothing()
+        } else {
+            self.value(value)
+        }
+    }
+
+    fn takes_only_a_closure(&self, target: &Callees, position: usize) -> bool {
+        let is_closed = target
+            .first()
+            .is_some_and(|function| self.classes.is_closed(function));
+        let parameter = self.parameters(target).get(position);
+        is_closed
+            && parameter
+                .is_some_and(|parameter| takes_a_closure(parameter) && !takes_a_function(parameter))
+    }
+
+    fn can_be_a_closure(&self, value: &'arena Expression<'arena>) -> bool {
+        self.kind(value).is_none_or(|kind| {
+            let mut kinds = atoms(kind).into_iter();
+            kinds.any(|atomic| {
+                !matches!(
+                    atomic,
+                    TAtomic::Scalar(_) | TAtomic::Array(_) | TAtomic::Null
+                )
+            })
+        })
     }
 
     fn parameters(&self, target: &Callees) -> &[FunctionLikeParameterMetadata] {

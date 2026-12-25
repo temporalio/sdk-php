@@ -2,8 +2,6 @@ use super::Kind;
 use super::row::{Row, row};
 use crate::php::CleanWith::{AbsoluteText, Argument, CompleteFormat, Date, NotKnown};
 
-pub const CARBON: &str = "vendor/nesbot/carbon/";
-
 const NAMESPACE: &str = "Carbon\\";
 const TRAITS: &str = "Traits\\";
 const MACRO: &str = "the class does not have the method, it can be a macro";

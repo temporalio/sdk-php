@@ -8,6 +8,7 @@ use mago_codex::metadata::function_like::FunctionLikeMetadata;
 pub struct Borders {
     pub is_closed: fn(&str) -> bool,
     pub keeps_the_result: fn(&FunctionLikeMetadata) -> bool,
+    pub gives_a_clean_object: fn(&str) -> bool,
     pub runs_elsewhere: fn(&ClassLikeMetadata) -> bool,
     pub clean_with: fn(&str) -> Option<CleanWith>,
     pub methods_of_start: fn(&CodebaseMetadata) -> Vec<Name>,

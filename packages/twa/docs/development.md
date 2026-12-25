@@ -35,14 +35,18 @@ The dependency goes in one direction: `temporal` → `php` → `graph`.
 - A method of an interface or of a class with children has several targets.
 - `rows.rs` makes a second row for an inherited method when the class of the object is exact, so `$this->x()` has one target.
 - `development.rs` reads `composer.json` and `vendor/composer/installed.json`. A test class is not a target for the code of the program.
-- `native.rs`: a built-in function calls its `callable` parameters. A function of a closed package (`Borders::is_closed`) does the
-  same, and its body is not examined.
+- `native.rs`: a built-in function calls its `callable` parameters. A function of a closed package (`Borders::is_closed`) calls its
+  `callable` and `\Closure` parameters, and its body is not examined. The closed packages are in `src/temporal/closed.rs`.
+- `parameter.rs` looks at the documented type and at the declared type. The documented type can be an alias, which hides the
+  `callable`.
+- `clean_object.rs`: a method is clean when its object is directly the call of a function in `Borders::gives_a_clean_object`.
 - A `@method` line of a closed package is a function, so `$date->isCurrentMonth()` has a name in the table and not `__call`.
 - `static_access.rs` collects each read and each write of a static property or a static variable in the code of the project.
   `static_state.rs` makes a function without a body for each one with a write, and a call of it for each read. The class that
   declares the property gives the name. A static variable of a closure is not shared, because each closure object has its own.
 - Do not follow values: no value of a property, no return value, no branch.
-- Do not write a rule for one framework or for one project. Carbon is the exception, because the SDK installs it.
+- Do not write a rule for one framework or for one project. Carbon and `React\Promise` are the exceptions, because the SDK installs
+  them.
 
 ## Infected functions
 
@@ -67,6 +71,10 @@ A test makes sure that each name exists in PHP and that no name is there two tim
 `carbon.rs` is the table of Carbon 2 and 3. A row has the names of the methods without a class, because `Carbon`,
 `CarbonImmutable`, `Factory` and the traits have the same methods. A method that is not in the table is clean. No test compares
 these names with Carbon: when you change the table, read the source of Carbon.
+
+`client.rs` is the table of the client of the SDK. A function that connects, sends, or makes a stub of a workflow is infected. A
+test reads the public functions of the clients in `src/Client`: a new function must go into the table or into the list of the clean
+functions in the test.
 
 ## Tests
 

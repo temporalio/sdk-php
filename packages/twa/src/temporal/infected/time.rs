@@ -1,5 +1,5 @@
 use super::row::{Row, row};
-use crate::php::CleanWith::{AbsoluteText, AbsoluteTextOrArgument, Argument};
+use crate::php::CleanWith::{AbsoluteText, AbsoluteTextOrArgument, Argument, CompleteFormat};
 
 pub const ROWS: &[Row] = &[
     row("time microtime hrtime gettimeofday"),
@@ -9,6 +9,9 @@ pub const ROWS: &[Row] = &[
     row("mktime gmmktime").clean_with(Argument(5)),
     row("DateTime::__construct DateTimeImmutable::__construct").clean_with(AbsoluteText),
     row("date_create date_create_immutable").clean_with(AbsoluteText),
+    row("DateTime::createFromFormat DateTimeImmutable::createFromFormat")
+        .clean_with(CompleteFormat),
+    row("date_create_from_format date_create_immutable_from_format").clean_with(CompleteFormat),
     row("date_default_timezone_get"),
     row("IntlCalendar::getNow intlcal_get_now"),
     row("IntlCalendar::createInstance intlcal_create_instance"),

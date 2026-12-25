@@ -138,6 +138,33 @@ fn a_text_that_is_not_a_literal_is_not_known() {
 }
 
 #[test]
+fn a_format_that_gives_the_date_and_the_time_is_clean() {
+    all_are(
+        Green,
+        &[
+            "return DateTimeImmutable::createFromFormat('!Y-m-d', $x);",
+            "return DateTime::createFromFormat('Y-m-d|', $x);",
+            "return DateTime::createFromFormat('Y-m-d H:i:s', $x);",
+            "return DateTimeImmutable::createFromFormat('U.u', $x);",
+            "return date_create_from_format('!Y-m-d', $x);",
+            "return date_create_immutable_from_format('U', $x);",
+        ],
+    );
+    all_are(
+        Red,
+        &[
+            "return DateTimeImmutable::createFromFormat('Y-m-d', $x);",
+            "return DateTime::createFromFormat('H:i', $x);",
+            "return date_create_from_format('Y-m-d', $x);",
+        ],
+    );
+    all_are(
+        NotKnown,
+        &["return DateTimeImmutable::createFromFormat($x, '2026-10-01');"],
+    );
+}
+
+#[test]
 fn a_given_time_is_clean() {
     all_are(
         Green,

@@ -1,11 +1,16 @@
 mod borders;
 mod by_hand;
 mod carbon;
+mod client;
 mod colour;
 mod constructs;
 mod copies;
 mod dates;
 mod folder;
+mod given;
+mod logger;
+mod promises;
+mod real_sdk;
 mod report;
 mod roots;
 mod rows;
