@@ -1,0 +1,192 @@
+outside Temporal\Activity::* an activity calls it
+outside Temporal\Activity\ActivityCancellationDetails::* an activity reads it
+outside Temporal\Activity\ActivityContextInterface::* an activity calls it
+outside Temporal\Activity\ActivityInfo::* an activity reads it
+data Temporal\Activity\ActivityInterface::__construct an attribute, the index reads it
+data Temporal\Activity\ActivityMethod::__construct an attribute, the index reads it
+body Temporal\Activity\ActivityOptions::__construct
+outside Temporal\Activity\ActivityOptions::mergeWith a stub calls it to add the attributes of the method
+body Temporal\Activity\ActivityOptions::withActivityId
+body Temporal\Activity\ActivityOptions::withCancellationType
+body Temporal\Activity\ActivityOptions::withHeartbeatTimeout
+body Temporal\Activity\ActivityOptions::withPriority
+body Temporal\Activity\ActivityOptions::withRetryOptions
+body Temporal\Activity\ActivityOptions::withScheduleToCloseTimeout
+body Temporal\Activity\ActivityOptions::withScheduleToStartTimeout
+body Temporal\Activity\ActivityOptions::withStartToCloseTimeout
+body Temporal\Activity\ActivityOptions::withSummary
+body Temporal\Activity\ActivityOptions::withTaskQueue
+outside Temporal\Activity\ActivityOptionsInterface::mergeWith a stub calls it to add the attributes of the method
+body Temporal\Activity\LocalActivityOptions::__construct
+outside Temporal\Activity\LocalActivityOptions::mergeWith a stub calls it to add the attributes of the method
+body Temporal\Activity\LocalActivityOptions::withRetryOptions
+body Temporal\Activity\LocalActivityOptions::withScheduleToCloseTimeout
+body Temporal\Activity\LocalActivityOptions::withStartToCloseTimeout
+body Temporal\Activity\LocalActivityOptions::withSummary
+outside Temporal\Client\* a client calls it outside of a workflow
+data Temporal\Common\CronSchedule::__construct an attribute, the index reads it
+body Temporal\Common\CronSchedule::__toString
+outside Temporal\Common\EnvConfig\* a client reads it
+data Temporal\Common\MethodRetry::__construct an attribute, the index reads it
+outside Temporal\Common\PayloadLimitOptions::* the worker reads it
+body Temporal\Common\Priority::new
+outside Temporal\Common\Priority::toProto the worker or a client converts a message with it
+body Temporal\Common\Priority::withFairnessKey
+body Temporal\Common\Priority::withFairnessWeight
+body Temporal\Common\Priority::withPriorityKey
+outside Temporal\Common\RetryOptions::mergeWith a stub calls it to add the attributes of the method
+outside Temporal\Common\RetryOptions::toWorkflowRetryPolicy the worker or a client converts a message with it
+body Temporal\Common\RetryOptions::withBackoffCoefficient
+body Temporal\Common\RetryOptions::withInitialInterval
+body Temporal\Common\RetryOptions::withMaximumAttempts
+body Temporal\Common\RetryOptions::withMaximumInterval
+body Temporal\Common\RetryOptions::withNonRetryableExceptions
+outside Temporal\Common\SdkVersion::* the worker calls it
+body Temporal\Common\SearchAttributes\SearchAttributeKey::for
+body Temporal\Common\SearchAttributes\SearchAttributeKey::forBool
+body Temporal\Common\SearchAttributes\SearchAttributeKey::forDatetime
+body Temporal\Common\SearchAttributes\SearchAttributeKey::forFloat
+body Temporal\Common\SearchAttributes\SearchAttributeKey::forInteger
+body Temporal\Common\SearchAttributes\SearchAttributeKey::forKeyword
+body Temporal\Common\SearchAttributes\SearchAttributeKey::forKeywordList
+body Temporal\Common\SearchAttributes\SearchAttributeKey::forText
+body Temporal\Common\SearchAttributes\SearchAttributeKey::getName
+body Temporal\Common\SearchAttributes\SearchAttributeKey::getType
+body Temporal\Common\SearchAttributes\SearchAttributeKey::valueUnset
+body Temporal\Common\SearchAttributes\SearchAttributeKey\BoolValue::getType
+body Temporal\Common\SearchAttributes\SearchAttributeKey\BoolValue::valueSet
+body Temporal\Common\SearchAttributes\SearchAttributeKey\DatetimeValue::getType
+body Temporal\Common\SearchAttributes\SearchAttributeKey\DatetimeValue::valueSet
+body Temporal\Common\SearchAttributes\SearchAttributeKey\FloatValue::getType
+body Temporal\Common\SearchAttributes\SearchAttributeKey\FloatValue::valueSet
+body Temporal\Common\SearchAttributes\SearchAttributeKey\IntValue::getType
+body Temporal\Common\SearchAttributes\SearchAttributeKey\IntValue::valueSet
+body Temporal\Common\SearchAttributes\SearchAttributeKey\KeywordListValue::getType
+body Temporal\Common\SearchAttributes\SearchAttributeKey\KeywordListValue::valueSet
+body Temporal\Common\SearchAttributes\SearchAttributeKey\KeywordValue::getType
+body Temporal\Common\SearchAttributes\SearchAttributeKey\KeywordValue::valueSet
+body Temporal\Common\SearchAttributes\SearchAttributeKey\TextValue::getType
+body Temporal\Common\SearchAttributes\SearchAttributeKey\TextValue::valueSet
+body Temporal\Common\SearchAttributes\SearchAttributeUpdate::valueSet
+body Temporal\Common\SearchAttributes\SearchAttributeUpdate::valueUnset
+outside Temporal\Common\SearchAttributes\ValueType::fromMetadata the worker or a client converts a message with it
+body Temporal\Common\SideEffectOptions::withSummary
+outside Temporal\Common\TaskQueue\* the worker calls it
+outside Temporal\Common\TypedSearchAttributes::fromCollection the worker or a client converts a message with it
+outside Temporal\Common\TypedSearchAttributes::fromJsonArray the worker or a client converts a message with it
+body Temporal\Common\TypedSearchAttributes::getIterator
+body Temporal\Common\Uuid::nil
+body Temporal\Common\Uuid::v4
+outside Temporal\Common\Versioning\* the worker and a client read it
+outside Temporal\Common\WorkerVersionStamp::* a client reads it
+outside Temporal\DataConverter\* the worker calls it to convert payloads
+outside Temporal\Exception\Client\* a client gets it
+body Temporal\Exception\CompensationException::addSuppressed
+body Temporal\Exception\CompensationException::getSuppressed
+outside Temporal\Exception\DoNotCompleteOnResultException::* an activity throws it
+outside Temporal\Exception\ExceptionInterceptor::* the worker calls it
+outside Temporal\Exception\ExceptionInterceptorInterface::* the worker calls it
+outside Temporal\Exception\Failure\ActivityFailure::__construct the worker makes it from a message
+outside Temporal\Exception\Failure\ApplicationFailure::setDataConverter the worker calls it
+absent Temporal\Exception\Failure\ApplicationFailure::setNextRetryDelay the model does not change a failure after its creation
+absent Temporal\Exception\Failure\ApplicationFailure::setNonRetryable the model does not change a failure after its creation
+outside Temporal\Exception\Failure\CanceledFailure::setDataConverter the worker calls it
+outside Temporal\Exception\Failure\ChildWorkflowFailure::__construct the worker makes it from a message
+outside Temporal\Exception\Failure\FailureConverter::* the worker calls it
+outside Temporal\Exception\Failure\NexusOperationFailure::__construct the worker makes it from a message
+outside Temporal\Exception\Failure\ServerFailure::__construct the worker makes it from a message
+outside Temporal\Exception\Failure\TemporalFailure::__construct the worker makes it from a message
+absent Temporal\Exception\Failure\TemporalFailure::__toString the model does not know the stack trace
+outside Temporal\Exception\Failure\TemporalFailure::bindSerializationContext the worker calls it
+outside Temporal\Exception\Failure\TemporalFailure::getFailure the worker calls it
+outside Temporal\Exception\Failure\TemporalFailure::getSerializationContext the worker calls it
+outside Temporal\Exception\Failure\TemporalFailure::setDataConverter the worker calls it
+outside Temporal\Exception\Failure\TemporalFailure::setFailure the worker calls it
+outside Temporal\Exception\Failure\TemporalFailure::setOriginalStackTrace the worker calls it
+outside Temporal\Exception\Failure\TemporalFailure::setSerializationContext the worker calls it
+outside Temporal\Exception\Failure\TerminatedFailure::__construct the worker makes it from a message
+outside Temporal\Exception\Failure\TimeoutFailure::__construct the worker makes it from a message
+outside Temporal\Exception\Failure\TimeoutFailure::setDataConverter the worker calls it
+outside Temporal\Exception\WorkflowExecutionFailedException::* a client gets it
+outside Temporal\Interceptor\* the worker calls it around the workflow code
+outside Temporal\Internal\* the public API hides it
+outside Temporal\Nexus\* the handler of a Nexus operation calls it
+outside Temporal\Plugin\* the worker calls it at its start
+outside Temporal\WorkerFactory::* the worker calls it
+outside Temporal\Worker\* the worker calls it
+body Temporal\Workflow::runLocked
+body Temporal\Workflow\AwaitOptions::__construct
+body Temporal\Workflow\AwaitOptions::new
+body Temporal\Workflow\AwaitOptions::withInterval
+body Temporal\Workflow\AwaitOptions::withTimerOptions
+body Temporal\Workflow\ChildWorkflowOptions::__construct
+outside Temporal\Workflow\ChildWorkflowOptions::mergeWith a stub calls it to add the attributes of the method
+body Temporal\Workflow\ChildWorkflowOptions::withChildWorkflowCancellationType
+body Temporal\Workflow\ChildWorkflowOptions::withCronSchedule
+body Temporal\Workflow\ChildWorkflowOptions::withMemo
+body Temporal\Workflow\ChildWorkflowOptions::withNamespace
+body Temporal\Workflow\ChildWorkflowOptions::withParentClosePolicy
+body Temporal\Workflow\ChildWorkflowOptions::withPriority
+body Temporal\Workflow\ChildWorkflowOptions::withRetryOptions
+body Temporal\Workflow\ChildWorkflowOptions::withSearchAttributes
+body Temporal\Workflow\ChildWorkflowOptions::withStaticDetails
+body Temporal\Workflow\ChildWorkflowOptions::withStaticSummary
+body Temporal\Workflow\ChildWorkflowOptions::withTaskQueue
+body Temporal\Workflow\ChildWorkflowOptions::withWorkflowExecutionTimeout
+body Temporal\Workflow\ChildWorkflowOptions::withWorkflowId
+body Temporal\Workflow\ChildWorkflowOptions::withWorkflowIdReusePolicy
+body Temporal\Workflow\ChildWorkflowOptions::withWorkflowRunTimeout
+body Temporal\Workflow\ChildWorkflowOptions::withWorkflowTaskTimeout
+outside Temporal\Workflow\CompletionCallback::* a client reads it
+body Temporal\Workflow\ContinueAsNewOptions::__construct
+body Temporal\Workflow\ContinueAsNewOptions::new
+body Temporal\Workflow\ContinueAsNewOptions::withTaskQueue
+body Temporal\Workflow\ContinueAsNewOptions::withWorkflowRunTimeout
+body Temporal\Workflow\ContinueAsNewOptions::withWorkflowTaskTimeout
+body Temporal\Workflow\Mutex::isLocked
+body Temporal\Workflow\Mutex::lock
+body Temporal\Workflow\Mutex::tryLock
+body Temporal\Workflow\Mutex::unlock
+outside Temporal\Workflow\NexusOperationHandle::__construct the worker makes it
+body Temporal\Workflow\NexusOperationOptions::__construct
+body Temporal\Workflow\NexusOperationOptions::withCancellationType
+body Temporal\Workflow\NexusOperationOptions::withEndpoint
+body Temporal\Workflow\NexusOperationOptions::withScheduleToCloseTimeout
+body Temporal\Workflow\NexusOperationOptions::withScheduleToStartTimeout
+body Temporal\Workflow\NexusOperationOptions::withService
+body Temporal\Workflow\NexusOperationOptions::withStartToCloseTimeout
+body Temporal\Workflow\NexusOperationOptions::withSummary
+outside Temporal\Workflow\PendingActivityInfo::* a client reads it
+outside Temporal\Workflow\PendingActivityOptions::* a client reads it
+outside Temporal\Workflow\PendingActivityPauseInfo::* a client reads it
+outside Temporal\Workflow\PendingActivityPauseInfoManual::* a client reads it
+outside Temporal\Workflow\PendingActivityPauseInfoRule::* a client reads it
+outside Temporal\Workflow\PendingActivityRetryPolicy::* a client reads it
+outside Temporal\Workflow\ProcessInterface::* the worker calls it
+data Temporal\Workflow\QueryMethod::__construct an attribute, the index reads it
+outside Temporal\Workflow\ResetPointInfo::* a client reads it
+data Temporal\Workflow\ReturnType::__construct an attribute, the index reads it
+body Temporal\Workflow\Saga::addCompensation
+body Temporal\Workflow\Saga::compensate
+body Temporal\Workflow\Saga::setContinueWithError
+body Temporal\Workflow\Saga::setParallelCompensation
+data Temporal\Workflow\SignalMethod::__construct an attribute, the index reads it
+body Temporal\Workflow\TimerOptions::new
+outside Temporal\Workflow\UpdateContext::__construct the worker makes it
+outside Temporal\Workflow\UpdateContext::fromInput the worker calls it
+data Temporal\Workflow\UpdateMethod::__construct an attribute, the index reads it
+data Temporal\Workflow\UpdateValidatorMethod::__construct an attribute, the index reads it
+outside Temporal\Workflow\WorkflowContextInterface::complete the SDK calls it
+outside Temporal\Workflow\WorkflowContextInterface::panic the SDK calls it
+outside Temporal\Workflow\WorkflowContextInterface::request the SDK calls it
+body Temporal\Workflow\WorkflowExecution::__construct
+body Temporal\Workflow\WorkflowExecution::getID
+body Temporal\Workflow\WorkflowExecution::getRunID
+outside Temporal\Workflow\WorkflowExecution::toProtoWorkflowExecution the worker or a client converts a message with it
+outside Temporal\Workflow\WorkflowExecutionConfig::* a client reads it
+outside Temporal\Workflow\WorkflowExecutionInfo::* a client reads it
+outside Temporal\Workflow\WorkflowInfo::__construct the worker makes it
+data Temporal\Workflow\WorkflowMethod::__construct an attribute, the index reads it
+outside Temporal\Workflow\WorkflowRunInterface::* a client calls it
+outside Temporal\Workflow\WorkflowStub::* a client calls it
+data Temporal\Workflow\WorkflowVersioningBehavior::__construct an attribute, the index reads it

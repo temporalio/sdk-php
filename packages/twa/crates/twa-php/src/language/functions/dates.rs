@@ -1,0 +1,76 @@
+use super::super::types::Types;
+use super::fact::{Fact, Gives, row};
+use super::when::When::{
+    self, Always, Both, Given, LocalDate, LocalFormat, Missing, NoneOf, OddDate, OddInterval, OddModifier, OddZone, RelativeDate, RelativeFormat,
+};
+use twa_ir::effect::Read::{self, Clock, TimeZone};
+
+const CLOCK: &[(When, Read)] = &[(RelativeDate(0), Clock), (Both(&LocalDate(0), &Missing(1)), TimeZone)];
+const STYLES: &[i64] = &[-1, 0, 1, 2, 3];
+const STYLED: &[(When, Read)] = &[(NoneOf(1, STYLES), Clock), (NoneOf(2, STYLES), Clock), (Missing(3), TimeZone)];
+const CALENDAR: &[(When, Read)] = &[(Missing(2), Clock), (Missing(2), TimeZone)];
+const FORMAT: &[(When, Read)] = &[(RelativeFormat(0), Clock), (Both(&LocalFormat(0), &Missing(2)), TimeZone)];
+
+pub const ROWS: &[Fact] = &[
+    row("dateinterval::__construct").raises(&[(OddInterval(0), "Exception")]),
+    row("dateinterval::createfromdatestring").before(3).may_give(Types::FALSE),
+    row("dateinterval::createfromdatestring").since(3).raises(&[(OddModifier(0), "Exception")]),
+    row("dateinterval::format"),
+    row("datetime::__construct").raises(&[(OddDate(0), "Exception")]).reads(CLOCK),
+    row("datetime::add").gives(Gives::Receiver),
+    row("datetime::createfromformat").raises(&[(Always, "ValueError")]).reads(FORMAT),
+    row("datetime::createfromimmutable"),
+    row("datetime::createfrominterface"),
+    row("datetime::diff"),
+    row("datetime::format"),
+    row("datetime::getoffset"),
+    row("datetime::gettimestamp"),
+    row("datetime::gettimezone"),
+    row("datetime::modify").gives(Gives::Receiver).raises(&[(OddModifier(0), "Exception")]).may_give(Types::FALSE),
+    row("datetime::setdate").gives(Gives::Receiver),
+    row("datetime::setisodate").gives(Gives::Receiver),
+    row("datetime::settime").gives(Gives::Receiver),
+    row("datetime::settimestamp").gives(Gives::Receiver),
+    row("datetime::settimezone").gives(Gives::Receiver),
+    row("datetime::sub").gives(Gives::Receiver).raises(&[(Always, "Exception")]),
+    row("datetimeimmutable::__construct").raises(&[(OddDate(0), "Exception")]).reads(CLOCK),
+    row("datetimeimmutable::add"),
+    row("datetimeimmutable::createfromformat").raises(&[(Always, "ValueError")]).reads(FORMAT),
+    row("datetimeimmutable::createfrominterface"),
+    row("datetimeimmutable::createfrommutable"),
+    row("datetimeimmutable::diff"),
+    row("datetimeimmutable::format"),
+    row("datetimeimmutable::getoffset"),
+    row("datetimeimmutable::gettimestamp"),
+    row("datetimeimmutable::gettimezone"),
+    row("datetimeimmutable::modify").raises(&[(OddModifier(0), "Exception")]).may_give(Types::FALSE),
+    row("datetimeimmutable::setdate"),
+    row("datetimeimmutable::setisodate"),
+    row("datetimeimmutable::settime"),
+    row("datetimeimmutable::settimestamp"),
+    row("datetimeimmutable::settimezone"),
+    row("datetimeimmutable::sub").raises(&[(Always, "Exception")]),
+    row("datetimeinterface::diff"),
+    row("datetimeinterface::format"),
+    row("datetimeinterface::getoffset"),
+    row("datetimeinterface::gettimestamp"),
+    row("datetimeinterface::gettimezone"),
+    row("datetimezone::__construct").raises(&[(OddZone(0), "Exception"), (Missing(0), "Exception")]),
+    row("datetimezone::getname"),
+    row("datetimezone::getoffset"),
+    row("date_create").reads(CLOCK),
+    row("date_create_from_format").raises(&[(Always, "ValueError")]).reads(FORMAT),
+    row("date_create_immutable").reads(CLOCK),
+    row("date_create_immutable_from_format").raises(&[(Always, "ValueError")]).reads(FORMAT),
+    row("datefmt_create").can_raise_anything().reads(STYLED),
+    row("intlcal_from_date_time").raises(&[(OddDate(0), "Exception")]).reads(CLOCK),
+    row("intlcalendar::createinstance").before(5).reads(&[(Always, Clock)]),
+    row("intlcalendar::createinstance").since(5).reads(&[(Always, Clock)]).raises(&[(Given(0), "Throwable")]),
+    row("intlcalendar::fromdatetime").raises(&[(OddDate(0), "Exception")]).reads(CLOCK),
+    row("intlcalendar::getnow").reads(&[(Always, Clock)]),
+    row("intldateformatter::__construct").can_raise_anything().reads(STYLED),
+    row("intldateformatter::create").can_raise_anything().reads(STYLED),
+    row("intlgregcal_create_instance").can_raise_anything().reads(CALENDAR),
+    row("intlgregoriancalendar::__construct").reads(CALENDAR),
+    row("mongodb\\bson\\utcdatetime::__construct").can_raise_anything().reads(&[(Missing(0), Clock)]),
+];

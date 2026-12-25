@@ -1,0 +1,63 @@
+use super::super::class::{CLOCK, ENVIRONMENT, PAUSE, PURE, SHARED_STATE};
+use super::super::group::{Group, Rows};
+
+pub const GROUP: Group = Group {
+    extensions: &["standard"],
+    functions: Rows {
+        other: None,
+        rows: &[
+            (PURE, &["ini_parse_quantity", "sapi_windows_cp_conv"]),
+            (CLOCK, &["gettimeofday"]),
+            (PAUSE, &["time_sleep_until"]),
+            (
+                ENVIRONMENT,
+                &[
+                    "cli_get_process_title",
+                    "get_cfg_var",
+                    "get_current_user",
+                    "get_include_path",
+                    "get_resource_id",
+                    "getlastmod",
+                    "getmygid",
+                    "getmyinode",
+                    "getmyuid",
+                    "getopt",
+                    "getrusage",
+                    "ini_get_all",
+                    "localeconv",
+                    "nl_langinfo",
+                    "parse_ini_string",
+                    "php_ini_loaded_file",
+                    "php_ini_scanned_files",
+                    "php_uname",
+                    "sapi_windows_cp_get",
+                    "sapi_windows_cp_is_utf8",
+                    "sys_getloadavg",
+                ],
+            ),
+            (
+                SHARED_STATE,
+                &[
+                    "assert_options",
+                    "cli_set_process_title",
+                    "dl",
+                    "error_clear_last",
+                    "ini_alter",
+                    "ini_restore",
+                    "ini_set",
+                    "memory_reset_peak_usage",
+                    "putenv",
+                    "register_shutdown_function",
+                    "register_tick_function",
+                    "sapi_windows_cp_set",
+                    "sapi_windows_set_ctrl_handler",
+                    "sapi_windows_vt100_support",
+                    "set_include_path",
+                    "set_time_limit",
+                    "unregister_tick_function",
+                ],
+            ),
+        ],
+    },
+    constants: Rows { other: None, rows: &[(ENVIRONMENT, &["SID"])] },
+};

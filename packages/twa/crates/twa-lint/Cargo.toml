@@ -1,0 +1,19 @@
+[package]
+name = "twa-lint"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The rules that find nondeterminism in a workflow"
+publish = false
+
+[dependencies]
+twa-ir = { path = "../twa-ir" }
+twa-php = { path = "../twa-php" }
+twa-temporal = { path = "../twa-temporal" }
+
+[lints.rust]
+warnings = "deny"
+
+[[test]]
+name = "suite"
+path = "tests/suite/main.rs"

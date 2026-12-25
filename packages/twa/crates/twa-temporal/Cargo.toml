@@ -1,0 +1,19 @@
+[package]
+name = "twa-temporal"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "The meaning of the Temporal PHP SDK: its methods, the workflow classes and their entries"
+publish = false
+
+[dependencies]
+serde_json = "1"
+twa-ir = { path = "../twa-ir" }
+twa-php = { path = "../twa-php" }
+
+[lints.rust]
+warnings = "deny"
+
+[[test]]
+name = "suite"
+path = "tests/suite/main.rs"

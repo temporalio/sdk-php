@@ -1,0 +1,48 @@
+use super::super::class::SETTING;
+use super::super::group::{Group, Rows};
+
+pub const GROUP: Group = Group {
+    extensions: &["standard"],
+    functions: Rows { other: None, rows: &[] },
+    constants: Rows {
+        other: None,
+        rows: &[(
+            SETTING,
+            &[
+                "ABDAY_*",
+                "ABMON_*",
+                "ALT_DIGITS",
+                "AM_STR",
+                "CODESET",
+                "CRNCYSTR",
+                "CURRENCY_SYMBOL",
+                "DAY_*",
+                "DECIMAL_POINT",
+                "D_FMT",
+                "D_T_FMT",
+                "ERA",
+                "ERA_*",
+                "FRAC_DIGITS",
+                "GROUPING",
+                "INT_CURR_SYMBOL",
+                "INT_FRAC_DIGITS",
+                "LC_*",
+                "MON_*",
+                "NEGATIVE_SIGN",
+                "NOEXPR",
+                "NOSTR",
+                "N_*",
+                "PM_STR",
+                "POSITIVE_SIGN",
+                "P_*",
+                "RADIXCHAR",
+                "THOUSANDS_SEP",
+                "THOUSEP",
+                "T_FMT",
+                "T_FMT_AMPM",
+                "YESEXPR",
+                "YESSTR",
+            ],
+        )],
+    },
+};

@@ -1,0 +1,71 @@
+use super::super::class::{ENVIRONMENT, INPUT, OUTPUT, PURE, SHARED_STATE};
+use super::super::group::{Group, Rows};
+
+pub const GROUP: Group = Group {
+    extensions: &["zend", "zend-utils"],
+    functions: Rows {
+        other: Some(INPUT),
+        rows: &[
+            (PURE, &["zend_obfuscate_class_name", "zend_obfuscate_function_name"]),
+            (
+                OUTPUT,
+                &[
+                    "monitor_custom_event",
+                    "monitor_httperror_event",
+                    "monitor_pass_error",
+                    "output_cache_output",
+                    "output_cache_put",
+                    "zend_send_buffer",
+                    "zend_send_file",
+                    "zendapi_job::addjobtoqueue",
+                    "zendapi_queue::addjob",
+                    "zendapi_queue::removejob",
+                    "zendapi_queue::requeuejob",
+                    "zendapi_queue::resumejob",
+                    "zendapi_queue::resumequeue",
+                    "zendapi_queue::suspendjob",
+                    "zendapi_queue::suspendqueue",
+                    "zendapi_queue::updatejob",
+                ],
+            ),
+            (
+                ENVIRONMENT,
+                &[
+                    "jobqueue_license_info",
+                    "monitor_license_info",
+                    "zem_get_*",
+                    "zend_current_obfuscation_level",
+                    "zend_get_id",
+                    "zend_is_configuration_changed",
+                    "zend_loader_current_file",
+                    "zend_loader_enabled",
+                    "zend_loader_file_encoded",
+                    "zend_loader_file_licensed",
+                    "zend_optimizer_version",
+                ],
+            ),
+            (
+                SHARED_STATE,
+                &[
+                    "accelerator_set_status",
+                    "java_last_exception_clear",
+                    "java_last_exception_get",
+                    "java_set_encoding",
+                    "java_set_ignore_case",
+                    "java_throw_exceptions",
+                    "monitor_set_aggregation_hint",
+                    "output_cache_disable",
+                    "output_cache_disable_compression",
+                    "output_cache_stop",
+                    "register_event_handler",
+                    "set_job_failed",
+                    "unregister_event_handler",
+                    "zend_loader_install_license",
+                    "zend_runtime_obfuscate",
+                    "zend_set_configuration_changed",
+                ],
+            ),
+        ],
+    },
+    constants: Rows { other: Some(PURE), rows: &[] },
+};

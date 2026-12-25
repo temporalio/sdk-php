@@ -1,0 +1,29 @@
+[workspace]
+members = ["crates/twa-ir", "crates/twa-php", "crates/twa-temporal", "crates/twa-lint"]
+default-members = [".", "crates/twa-ir", "crates/twa-php", "crates/twa-temporal", "crates/twa-lint"]
+
+[package]
+name = "twa"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Temporal workflow analyzer: finds nondeterminism in Temporal PHP workflows"
+publish = false
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+twa-lint = { path = "crates/twa-lint" }
+
+[[test]]
+name = "suite"
+path = "tests/suite/main.rs"
+
+[lints.rust]
+warnings = "deny"
+
+[profile.dev]
+lto = "off"
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
