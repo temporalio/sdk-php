@@ -34,7 +34,7 @@ fn standard(class: &str) -> Value {
 
 #[test]
 fn class_with_the_name_of_a_module_of_the_checker() {
-    for name in ["PhpValues", "WorkflowRuntime", "Sequences"] {
+    for name in ["Values", "PhpValues", "Choices", "Server", "WorkflowRuntime", "Sequences"] {
         let directory = output(name);
         let class = format!("App\\Names\\{name}");
         let (code, outcomes) = check(&class, &json!({"standard": true}), &directory);

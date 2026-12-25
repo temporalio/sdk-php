@@ -21,7 +21,7 @@ final class StuckSubscription
             while (true) {
                 yield Workflow::timer(10);
                 try {
-                    yield Workflow::executeActivity('charge', [], ActivityOptions::new()->withStartToCloseTimeout(10), 'void');
+                    yield Workflow::executeActivity('charge', [], ActivityOptions::new()->withScheduleToCloseTimeout(60), 'void');
                 } catch (ActivityFailure) {
                     yield Workflow::await(static fn() => false);
                 }

@@ -23,6 +23,7 @@ mod strings;
 mod unpacked_lists;
 
 use crate::ast::{At, Class, Expr, Node};
+use crate::callable_place::Caller;
 use crate::error::{Action, Error, Result, read_file};
 use constants::collect_constants;
 use invalid::{class_spans, contains, invalid_offsets};
@@ -34,6 +35,7 @@ use mago_syntax::cst::{self};
 use mago_syntax::parser::parse_file;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -57,6 +59,8 @@ struct Lowering<'a> {
     expanding: RefCell<Vec<String>>,
     unpacked: RefCell<HashMap<String, usize>>,
     named: RefCell<HashMap<String, Vec<Expr>>>,
+    callers: RefCell<HashMap<String, Caller>>,
+    hidden: RefCell<(String, HashSet<String>)>,
     texts: RefCell<HashMap<String, Expr>>,
     has_unknown_name: Cell<bool>,
     statics: RefCell<Vec<String>>,
@@ -105,6 +109,8 @@ pub fn parse_text(content: Vec<u8>, path: &Path, project: &Path) -> Result<(Vec<
         expanding: RefCell::default(),
         unpacked: RefCell::default(),
         named: RefCell::default(),
+        callers: RefCell::default(),
+        hidden: RefCell::default(),
         texts: RefCell::default(),
         has_unknown_name: Cell::default(),
         statics: RefCell::default(),

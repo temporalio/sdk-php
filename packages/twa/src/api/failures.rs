@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::routine::Frame;
 use crate::tla;
 use crate::types::Kind as TypeKind;
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -318,6 +318,7 @@ impl Questions {
     }
 
     pub fn world_of(&self, observed: &Observed, failures: &[Given], limits: &Limits, is_a: IsA) -> Result<Option<String>> {
+        let limits = &limits.of_any_implementation();
         let lost = observed.is_lost.then(|| (a_timeout(), lost(limits)));
         let listed = failures.iter().filter(|given| observed.is_listed(given)).map(|given| (given.clone(), accepted(given, limits)));
         for (given, kinds) in lost.into_iter().chain(listed) {
@@ -343,7 +344,24 @@ fn lost(limits: &Limits) -> Vec<Kind> {
     if kinds.is_empty() { vec![timeout(START_TO_CLOSE, message(limits.operation, START_TO_CLOSE))] } else { kinds }
 }
 
+pub fn assumption(limits: &Limits) -> Option<String> {
+    let kinds = kinds::permitted(limits);
+    if kinds.iter().any(|kind| kind.need.is_none()) {
+        return None;
+    }
+    let needs: Vec<_> = kinds
+        .into_iter()
+        .filter(|kind| matches!(kind.shape, Shape::Application(_)))
+        .filter_map(|kind| kind.need)
+        .collect::<IndexSet<_>>()
+        .into_iter()
+        .collect();
+
+    Some(format!("An ApplicationFailure needs {}.", needs.join(", or ")))
+}
+
 fn accepted(given: &Given, limits: &Limits) -> Vec<Kind> {
+    let limits = &if given.is_open() { limits.clone() } else { limits.of_any_implementation() };
     if limits.operation == Operation::Child && given.is_a_failed_start() {
         return vec![application(false).filled(given)];
     }

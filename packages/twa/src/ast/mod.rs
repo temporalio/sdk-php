@@ -1,5 +1,5 @@
 mod class;
-mod expression;
+pub(crate) mod expression;
 mod function;
 mod hint;
 mod search;

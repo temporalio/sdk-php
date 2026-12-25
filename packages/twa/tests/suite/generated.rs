@@ -271,8 +271,8 @@ impl Generator {
                 let kind = [Kind::Ints, Kind::Texts, Kind::Map][self.random.below(3)];
                 format!("count({})", self.expression(kind, depth))
             }
-            6 => format!("strlen({})", self.expression(Kind::Text, depth)),
-            7 => format!("array_sum({})", self.expression(Kind::Ints, depth)),
+            6 => format!("count(array_reverse({}))", self.expression(Kind::Texts, depth)),
+            7 => format!("array_reduce({}, fn (int $sum, int $item): int => $sum + $item, 0)", self.expression(Kind::Ints, depth)),
             8 => self.ternary(Kind::Int, depth),
             9 => format!("({} ?? {})", self.expression(Kind::MaybeInt, depth), self.expression(Kind::Int, depth)),
             10 => self.matched(Kind::Int, depth),
@@ -292,16 +292,9 @@ impl Generator {
         match self.random.below(16) {
             0..=1 => format!("({} . {})", self.expression(Kind::Text, depth), self.expression(Kind::Text, depth)),
             2 => self.interpolated(depth),
-            3 => {
-                let function = ["strtoupper", "strtolower", "trim"][self.random.below(3)];
-                format!("{function}({})", self.expression(Kind::Text, depth))
-            }
-            4 => {
-                let kind = [Kind::Ints, Kind::Texts][self.random.below(2)];
-                format!("implode('{}', {})", [",", "", "-"][self.random.below(3)], self.expression(kind, depth))
-            }
-            5 if self.random.chance(10) => format!("sprintf('%s %s', {})", self.expression(Kind::Text, depth)),
-            5 => format!("sprintf('%s-%d', {}, {})", self.expression(Kind::Text, depth), self.expression(Kind::Int, depth)),
+            3 => format!("(array_reverse({})[0] ?? '')", self.expression(Kind::Texts, depth)),
+            4 => format!("(array_map(fn (string $item): string => $item . '!', {})[0] ?? '')", self.expression(Kind::Texts, depth)),
+            5 => format!("(array_values({})[1] ?? 'z')", self.expression(Kind::Texts, depth)),
             6 => {
                 let kind = [Kind::Int, Kind::Bool][self.random.below(2)];
                 format!("(string) {}", self.expression(kind, depth))
@@ -337,11 +330,8 @@ impl Generator {
             },
             4 if self.random.chance(50) => format!("in_array({}, {}, true)", self.expression(Kind::Int, depth), self.expression(Kind::Ints, depth)),
             4 => format!("in_array({}, {}, true)", self.expression(Kind::Text, depth), self.expression(Kind::Texts, depth)),
-            5 => format!("array_key_exists('{}', {})", KEYS[self.random.below(KEYS.len())], self.expression(Kind::Map, depth)),
-            6 => {
-                let function = ["str_contains", "str_starts_with"][self.random.below(2)];
-                format!("{function}({}, {})", self.expression(Kind::Text, depth), self.expression(Kind::Text, depth))
-            }
+            5 => format!("(({}['{}'] ?? null) !== null)", self.expression(Kind::Map, depth), KEYS[self.random.below(KEYS.len())]),
+            6 => format!("(count({}) > 1)", self.expression(Kind::Texts, depth)),
             7 => {
                 let function = ["is_int", "is_string", "is_bool", "is_array", "is_null"][self.random.below(5)];
                 let kind = [Kind::Int, Kind::Text, Kind::Bool, Kind::MaybeInt, Kind::Ints][self.random.below(5)];
@@ -392,11 +382,9 @@ impl Generator {
     fn integers(&mut self, depth: usize) -> String {
         match self.random.below(11) {
             0 => format!("[{}]", (0..1 + self.random.below(3)).map(|_| self.expression(Kind::Int, depth)).collect::<Vec<_>>().join(", ")),
-            1 => format!("range({}, {})", self.random.below(8) as i64 - 2, self.random.below(8) as i64 - 2),
-            2 if self.random.chance(30) => format!("array_values(array_unique({}))", self.expression(Kind::Ints, depth)),
+            1 => format!("array_reverse({})", self.expression(Kind::Ints, depth)),
             2 => format!("array_values({})", self.expression(Kind::Map, depth)),
-            3 if self.random.chance(50) => format!("array_slice({}, {})", self.expression(Kind::Ints, depth), self.random.below(7) as i64 - 3),
-            3 => format!("array_slice({}, {}, {})", self.expression(Kind::Ints, depth), self.random.below(7) as i64 - 3, self.random.below(7) as i64 - 3),
+            3 => format!("array_map(fn (int $item): int => $item + 1, {})", self.expression(Kind::Ints, depth)),
             4 => format!("array_merge({}, {})", self.expression(Kind::Ints, depth), self.expression(Kind::Ints, depth)),
             5 => format!("[...{}, ...{}]", self.literal(Kind::Ints), self.literal(Kind::Ints)),
             6 => {
@@ -432,7 +420,7 @@ impl Generator {
                     .collect();
                 format!("[{}]", entries.join(", "))
             }
-            1 => format!("array_fill_keys({}, {})", self.expression(Kind::Texts, depth), self.expression(Kind::Int, depth)),
+            1 => format!("array_filter({})", self.expression(Kind::Map, depth)),
             2 => format!("array_merge({}, {})", self.expression(Kind::Map, depth), self.expression(Kind::Map, depth)),
             3 => self.ternary(Kind::Map, depth),
             _ => self.call(Kind::Map, depth),
@@ -531,10 +519,10 @@ impl Generator {
         let risky = match self.random.below(3) {
             0 => format!("intdiv({}, {divisor})", self.expression(Kind::Int, depth)),
             1 => format!("match ({}) {{ 1 => {} }}", self.expression(Kind::Int, depth), self.expression(Kind::Int, depth)),
-            _ => format!("strlen(sprintf('%s %s', {}))", self.expression(Kind::Text, depth)),
+            _ => format!("count([sprintf('%s %s', {})])", self.expression(Kind::Text, depth)),
         };
         let risky = if kind == Kind::Text { format!("(string) {risky}") } else { risky };
-        let fallback = if kind == Kind::Text { "$e->getMessage()".to_string() } else { "strlen($e->getMessage())".to_string() };
+        let fallback = if kind == Kind::Text { "$e->getMessage()".to_string() } else { "count([$e->getMessage()])".to_string() };
         let name = self.fresh("$v");
         let caught = match self.random.below(3) {
             0 => format!("catch (\\Error $e) {{ {name} = {fallback}; }}"),

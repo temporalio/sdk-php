@@ -7,10 +7,12 @@ use super::shape::{Objects, Type};
 use crate::ast::{Argument, Function, Parameter};
 use crate::compiler::CONSTRUCTOR;
 use crate::error::{Error, Result};
+use crate::types::options::DEEPEST_LEARNED;
 use std::rc::Rc;
 
 const MESSAGE_OF: &str = "message ";
 const MAXIMUM_DEPTH: usize = 16;
+pub(super) const RESULT_OF: &str = "result ";
 
 impl<'a> Types<'a> {
     pub fn learn_parameter(&self, function: &Function, parameter: &Parameter, passed: Type) -> Result<()> {
@@ -45,8 +47,11 @@ impl<'a> Types<'a> {
     pub fn learn_elements(&self, property: &crate::ast::Property, passed: Type) {
         let place = property_key(&property.scope, &property.name);
         let known = self.unknown.borrow().get(&place).cloned();
-        let kind = known.iter().cloned().fold(passed, |passed, known| known.join(passed));
-        if !known.is_some_and(|known| known.is_as_known_as(&kind)) {
+        let joined = known.iter().cloned().fold(passed, |passed, known| known.join(passed));
+        let kind = if joined.depth() > DEEPEST_LEARNED { Type { objects: joined.objects, ..Type::list(Some(Kind::Mixed.into())) } } else { joined };
+        let has_mixed_elements = |kind: &Type| kind.kind == Kind::Array && kind.element.as_ref().is_some_and(|element| element.kind == Kind::Mixed);
+        let says_the_same = |known: &Type| known.nullable == kind.nullable && has_mixed_elements(known) && has_mixed_elements(&kind);
+        if !known.is_some_and(|known| known.is_as_known_as(&kind) || says_the_same(&known)) {
             self.unknown.borrow_mut().insert(place, kind);
             self.found_unknown.set(true);
         }
@@ -54,6 +59,10 @@ impl<'a> Types<'a> {
 
     pub fn learn_message(&self, class: &str) {
         self.learn(format!("{MESSAGE_OF}{class}"), Kind::String.into(), Type::opaque("string"));
+    }
+
+    pub fn learn_result(&self, name: &str) {
+        self.learn(format!("{RESULT_OF}{name}"), Kind::String.into(), Type::opaque("string"));
     }
 
     pub(crate) fn has_unknown_message(&self, caught: &str) -> Result<bool> {

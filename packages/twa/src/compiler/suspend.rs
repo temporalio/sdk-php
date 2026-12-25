@@ -2,7 +2,7 @@ use super::{Compiler, NULL, WORKFLOW_OBJECT, unsupported};
 use crate::api::{self};
 use crate::ast::{Argument, At, Expr, Node};
 use crate::error::{Error, Result};
-use crate::prelude::PRELUDE;
+use crate::library::LIBRARY;
 use crate::routine::Frame;
 use crate::tla;
 use crate::types::{Kind, Type, is_mutex};
@@ -58,8 +58,8 @@ impl<'a> Compiler<'a> {
         let (value, hydrated) = match hydrated {
             Some((class, operation)) => {
                 let promise = self.slot(frame, "promise");
-                self.store(&promise, &value, at)?;
-                (self.load(&promise), Some((class, operation, promise)))
+                self.store_promise(&promise, &value, at)?;
+                (self.load_promise(&promise), Some((class, operation, promise)))
             }
             None => (value, None),
         };
@@ -85,7 +85,7 @@ impl<'a> Compiler<'a> {
     pub(super) fn delegate(&mut self, value: &Expr, leaves: bool, frame: &Rc<Frame>) -> Result<String> {
         if self.types.of(value, &frame.environment)?.kind == Kind::Array {
             let list = Argument { name: None, value: value.clone() };
-            return self.inline_method(PRELUDE, &self.project.method_at(&value.at, PRELUDE, "each")?, WORKFLOW_OBJECT.into(), &[list], frame, &value.at);
+            return self.inline_method(LIBRARY, &self.project.method_at(&value.at, LIBRARY, "each")?, WORKFLOW_OBJECT.into(), &[list], frame, &value.at);
         }
         if let Node::Method { owner, name, arguments } = &value.node {
             let kind = self.types.of(owner, &frame.environment)?;

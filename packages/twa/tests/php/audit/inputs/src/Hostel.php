@@ -30,7 +30,7 @@ final class Hostel
         foreach ($rooms as $room) {
             Workflow::async(function () use ($room) {
                 try {
-                    yield Workflow::executeActivity('book', [$room], ActivityOptions::new()->withStartToCloseTimeout(10), 'void');
+                    yield Workflow::executeActivity('book', [$room], ActivityOptions::new()->withScheduleToCloseTimeout(60), 'void');
                     $this->booked++;
                 } catch (ActivityFailure) {
                     $this->refused++;

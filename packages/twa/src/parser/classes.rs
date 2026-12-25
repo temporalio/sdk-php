@@ -4,6 +4,8 @@ use super::references::reference_parameters;
 use super::source::text;
 use super::{Functions, Lowering};
 use crate::ast::{Alias, Class, ClassKind, Constant, Node, Visibility};
+use crate::callable_place::ClassPlaces;
+use crate::parser::references::hidden_methods;
 use mago_span::{HasSpan, Span};
 use mago_syntax::cst::{self, Modifier};
 use std::collections::HashMap;
@@ -45,6 +47,7 @@ impl Lowering<'_> {
                     let interfaces = class.implements.iter().flat_map(|implements| implements.types.iter());
                     let parents = parents.chain(interfaces).map(|name| self.class_name(name)).collect();
                     let mut found = self.class(ClassKind::Class, class.span(), self.declared(&class.name), &class.attribute_lists, parents, &class.members);
+                    found.base = class.extends.iter().flat_map(|extends| extends.types.iter()).map(|name| self.class_name(name)).next();
                     found.doc_methods = self.doc_methods(class);
                     found.is_abstract = class.modifiers.iter().any(|modifier| matches!(modifier, Modifier::Abstract(_)));
                     found.is_final = class.modifiers.iter().any(|modifier| matches!(modifier, Modifier::Final(_)));
@@ -95,6 +98,7 @@ impl Lowering<'_> {
         let (statics, unpacked) = (self.statics.take(), self.unpacked.take());
         let mut class = self.class(ClassKind::Class, item.span(), (name.clone(), at.line), &item.attribute_lists, parents, &item.members);
         (*self.statics.borrow_mut(), *self.unpacked.borrow_mut()) = (statics, unpacked);
+        class.base = item.extends.iter().flat_map(|extends| extends.types.iter()).map(|name| self.class_name(name)).next();
         class.is_readonly = is_readonly(&item.modifiers);
         if class.is_readonly {
             class.properties.iter_mut().for_each(|property| property.is_readonly = true);
@@ -121,6 +125,8 @@ impl Lowering<'_> {
             kind,
             attributes: self.attributes(attributes),
             parents,
+            base: None,
+            traits: vec![],
             methods: vec![],
             properties: vec![],
             constants: vec![],
@@ -140,6 +146,8 @@ impl Lowering<'_> {
             .collect();
         class.invalid = self.first_invalid(&span, &bodies);
         *self.references.borrow_mut() = reference_parameters(members);
+        let outer_callers = self.callers.take();
+        let hidden = self.hidden.replace((class.name.clone(), hidden_methods(members)));
         let mut traits = vec![];
         let texts = members.iter().filter_map(|member| match member {
             cst::ClassLikeMember::Constant(constant) => Some(constant.items.iter()),
@@ -209,8 +217,21 @@ impl Lowering<'_> {
                 }
             }
         }
+        let uses_traits = !traits.is_empty();
+        class.traits.clone_from(&traits);
         traits.append(&mut class.parents);
         class.parents = traits;
+        let callers = ClassPlaces::of(&class, uses_traits).callers();
+        if !callers.is_empty() {
+            *self.callers.borrow_mut() = callers;
+            let methods = members.iter().filter_map(|member| match member {
+                cst::ClassLikeMember::Method(method) => Some(Rc::new(self.method(method, &class.name, &mut vec![]))),
+                _ => None,
+            });
+            class.methods = methods.collect();
+        }
+        *self.callers.borrow_mut() = outer_callers;
+        *self.hidden.borrow_mut() = hidden;
 
         *self.texts.borrow_mut() = outer;
 

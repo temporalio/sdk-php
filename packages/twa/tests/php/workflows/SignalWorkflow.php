@@ -25,7 +25,7 @@ final class SignalWorkflow
                 return $result;
             }
             $name = \array_shift($this->input);
-            $result[] = \sprintf('Hello, %s!', $name);
+            $result[] = "Hello, {$name}!";
         }
     }
 

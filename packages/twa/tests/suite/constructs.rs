@@ -1,5 +1,5 @@
 use crate::support::everystate::Graph;
-use crate::support::{options, project, replay};
+use crate::support::{assumed, not_run, options, project, replay};
 use serde_json::{Value, json};
 use std::panic::catch_unwind;
 use twa::{Model, Project};
@@ -20,19 +20,13 @@ pub fn check_class(class: &str, settings: Value, distinct: usize, paths: usize, 
     replay(&selected, class, &options.arguments);
 
     assert_eq!(
-        (&report["distinct"], selected.len(), &model.assumptions[..]),
-        (&json!(distinct), paths, &assumptions.iter().map(ToString::to_string).collect::<Vec<_>>()[..])
+        (&report["distinct"], selected.len(), assumed(&model.assumptions, &model.library_calls)),
+        (&json!(distinct), paths, assumptions.iter().map(ToString::to_string).collect())
     );
 }
 
 pub fn unknown(value: &str, place: &str) -> String {
     format!("The tool does not know {value} in {place}. It takes the result as a value that the model does not know.")
-}
-
-fn unknown_array(function: &str, place: &str) -> String {
-    format!(
-        "The tool does not know the value that {function}() gives in {place}. It takes the result as a value that the model does not know and assumes that the call raises no PHP error."
-    )
 }
 
 fn first_execution(place: &str) -> String {
@@ -139,6 +133,7 @@ fn context_of_the_workflow() {
         unknown("the header of the workflow", "ContextWorkflow.php:19"),
         unknown("the object of the input", "ContextWorkflow.php:23"),
         unknown("the result of Workflow::getLastCompletionResult()", "ContextWorkflow.php:23"),
+        not_run("HeaderInterface::getValue()", "ContextWorkflow.php:19"),
     ];
 
     check("Context", json!({ "arguments": ["Ann"] }), 4, 1, &values.each_ref().map(String::as_str));
@@ -156,19 +151,15 @@ fn activity_stub_that_an_array_gets() {
 
 #[test]
 fn unknown_arguments_of_php_functions() {
-    let accepted = [("abs", 20), ("max", 21), ("min", 22), ("array_key_exists", 24), ("intdiv", 25)].map(|(name, line)| {
-        format!(
-            "The tool does not know the value of the argument of {name}() in UnknownArgumentsWorkflow.php:{line}. It assumes that {name}() accepts the value."
-        )
-    });
+    let accepted = [("abs", 20), ("max", 21), ("min", 22), ("array_key_exists", 24), ("intdiv", 25)]
+        .map(|(name, line)| format!("The model did not run {name}() in UnknownArgumentsWorkflow.php:{line}."));
 
     check("UnknownArguments", json!({}), 2, 1, &accepted.each_ref().map(String::as_str));
 }
 
 #[test]
 fn sum_of_an_array_that_has_other_values_than_integers() {
-    let values =
-        [unknown("the sum of values that can be other than integers", "SumOfUnknownWorkflow.php:16"), unknown("the float 1.5", "SumOfUnknownWorkflow.php:16")];
+    let values = [unknown("the float 1.5", "SumOfUnknownWorkflow.php:16")];
 
     check("SumOfUnknown", json!({ "arguments": [3] }), 2, 1, &values.each_ref().map(String::as_str));
 }
@@ -227,8 +218,8 @@ fn text_of_a_long_number_to_an_integer() {
 
 #[test]
 fn random_values() {
-    let accepted = |name| format!("The tool does not know the function {name}() in RandomWorkflow.php:19. It assumes that the call raises no PHP error.");
-    let values = [accepted("mt_rand"), accepted("rand"), unknown("the result of uniqid()", "RandomWorkflow.php:19")];
+    let accepted = |name| format!("The model did not run {name}() in RandomWorkflow.php:19.");
+    let values = [unknown("the result of uniqid()", "RandomWorkflow.php:19"), accepted("mt_rand"), accepted("rand")];
 
     check("Random", json!({}), 3, 1, &values.each_ref().map(String::as_str));
 }
@@ -422,7 +413,7 @@ fn yield_with_a_key() {
 
 #[test]
 fn short_ternary() {
-    check("ShortTernary", json!({ "arguments": [null, { "size": 0 }] }), 3, 1, &[]);
+    check("ShortTernary", json!({ "arguments": [null, { "size": 0 }] }), 4, 2, &[]);
 }
 
 #[test]
@@ -437,18 +428,12 @@ fn heredoc_with_values() {
 
 #[test]
 fn sprintf_with_widths_and_positions() {
-    check("Sprintf", json!({ "arguments": [42, "Ann", null] }), 3, 1, &[]);
+    check("Sprintf", json!({ "arguments": [42, "Ann", null] }), 3, 1, &[&not_run("sprintf()", "SprintfWorkflow.php:22")]);
 }
 
 #[test]
 fn sprintf_with_a_text_that_the_model_does_not_know() {
-    check(
-        "SprintfUnknown",
-        json!({ "arguments": [42, "%d"] }),
-        3,
-        1,
-        &["The tool does not know the text of sprintf() in SprintfUnknownWorkflow.php:19. It assumes that the arguments fit the format."],
-    );
+    check("SprintfUnknown", json!({ "arguments": [42, "%d"] }), 3, 1, &["The model did not run sprintf() in SprintfUnknownWorkflow.php:19."]);
 }
 
 #[test]
@@ -458,28 +443,33 @@ fn array_functions_with_a_callback() {
 
 #[test]
 fn array_functions_that_change_a_variable() {
-    check("Sorted", json!({ "arguments": [[3, 1, 2]] }), 3, 1, &[&unknown_array("usort", "SortedWorkflow.php:24")]);
+    check(
+        "Sorted",
+        json!({ "arguments": [[3, 1, 2]] }),
+        3,
+        1,
+        &[&not_run("usort()", "SortedWorkflow.php:24"), &not_run("array_chunk()", "SortedWorkflow.php:30")],
+    );
 }
 
 #[test]
-fn array_chunk_with_a_wrong_length() {
-    check("ChunkError", json!({ "arguments": [0] }), 3, 1, &[]);
+fn reversed_steps_start_in_the_reversed_order() {
+    check("ReversedUndo", json!({ "results": { "Hello.compose": ["Hi"] } }), 5, 1, &[]);
+}
+
+#[test]
+fn library_functions_give_unknown_data_and_raise_no_error() {
+    check("LibraryResults", json!({ "arguments": [["b", "a"]] }), 3, 1, &[]);
+}
+
+#[test]
+fn array_chunk_with_a_length_that_can_be_wrong() {
+    check("ChunkError", json!({ "arguments": [2] }), 3, 1, &[&not_run("array_chunk()", "ChunkErrorWorkflow.php:19")]);
 }
 
 #[test]
 fn arrays_with_an_order_that_the_model_does_not_know() {
-    check(
-        "SortedTexts",
-        json!({}),
-        3,
-        1,
-        &[
-            &unknown_array("sort", "SortedTextsWorkflow.php:19"),
-            &unknown_array("preg_match", "SortedTextsWorkflow.php:22"),
-            "The tool does not know the function preg_match() in SortedTextsWorkflow.php:22. It assumes that the call raises no PHP error.",
-            &unknown("the float M_PI", "SortedTextsWorkflow.php:24"),
-        ],
-    );
+    check("SortedTexts", json!({}), 3, 1, &[&unknown("the float M_PI", "SortedTextsWorkflow.php:24"), &not_run("preg_match()", "SortedTextsWorkflow.php:22")]);
 }
 
 #[test]
@@ -490,6 +480,12 @@ fn enum_from_a_known_value() {
 #[test]
 fn enum_from_a_value_without_a_case() {
     check("EnumLookup", json!({ "arguments": ["x"] }), 3, 1, &[]);
+}
+
+#[test]
+fn enum_that_can_be_null() {
+    check("NullableEnum", json!({ "arguments": ["h"], "results": { "ask": ["s"] } }), 3, 1, &[]);
+    check("NullableEnum", json!({ "arguments": [null], "results": { "ask": ["s"] } }), 3, 1, &[]);
 }
 
 #[test]
@@ -520,10 +516,10 @@ fn array_functions_with_an_array_that_the_model_does_not_know() {
         3,
         1,
         &[
-            "The tool does not know the function json_decode() in UnknownArraysWorkflow.php:18. It assumes that the call raises no PHP error.",
-            &unknown_array("array_map", "UnknownArraysWorkflow.php:19"),
-            &unknown_array("usort", "UnknownArraysWorkflow.php:20"),
-            &unknown_array("reset", "UnknownArraysWorkflow.php:22"),
+            "The model did not run json_decode() in UnknownArraysWorkflow.php:18.",
+            &not_run("array_map()", "UnknownArraysWorkflow.php:19"),
+            &not_run("usort()", "UnknownArraysWorkflow.php:20"),
+            &not_run("reset()", "UnknownArraysWorkflow.php:22"),
         ],
     );
 }
@@ -731,7 +727,7 @@ fn numeric_text_in_arithmetic() {
 
 #[test]
 fn sort_with_a_callback_that_gives_a_bool() {
-    check("SortedByBool", json!({ "arguments": [[13, 21, 3, 42, 11]] }), 3, 1, &[&unknown_array("usort", "SortedByBoolWorkflow.php:18")]);
+    check("SortedByBool", json!({ "arguments": [[13, 21, 3, 42, 11]] }), 3, 1, &[&not_run("usort()", "SortedByBoolWorkflow.php:18")]);
 }
 
 #[test]
@@ -742,20 +738,16 @@ fn right_side_that_the_model_does_not_know() {
         3,
         1,
         &[
-            "The tool does not know the function json_decode() in UnknownDivisorWorkflow.php:19. It assumes that the call raises no PHP error.",
             "The tool does not know the right side of the operator << in UnknownDivisorWorkflow.php:19. It assumes that the value is not negative.",
             "The tool does not know the operands of the operator << in UnknownDivisorWorkflow.php:19. It assumes that the operation raises no PHP error.",
+            "The model did not run json_decode() in UnknownDivisorWorkflow.php:19.",
         ],
     );
 }
 
 #[test]
 fn names_of_a_variable() {
-    let assumptions = [
-        "The tool does not know the items of the argument unpacking in DynamicNamesWorkflow.php:25. It assumes that the items fit the parameters.",
-        "The tool does not know the operands of the operator * in DynamicNamesWorkflow.php:53. It assumes that the operation raises no PHP error.",
-        "The tool does not know the function explode() in DynamicNamesWorkflow.php:33. It assumes that the call raises no PHP error.",
-    ];
+    let assumptions = ["The model did not run strlen() in DynamicNamesWorkflow.php:24.", "The model did not run explode() in DynamicNamesWorkflow.php:33."];
 
     check("DynamicNames", json!({ "arguments": [3] }), 4, 1, &assumptions);
 }
@@ -782,12 +774,13 @@ fn clone_with_a_clone_method() {
 
 #[test]
 fn unpacked_array() {
-    let mapped = unknown_array("array_map", "UnpackedItemsWorkflow.php:22");
+    let mapped = not_run("array_map()", "UnpackedItemsWorkflow.php:22");
     let assumptions = [
-        "The tool does not know the function explode() in UnpackedItemsWorkflow.php:20. It assumes that the call raises no PHP error.",
         "The tool does not know the items of the argument unpacking in UnpackedItemsWorkflow.php:22. It assumes that the items fit the parameters.",
         "The tool does not know the value of the result of App\\Constructs\\UnpackedItemsWorkflow::first() in UnpackedItemsWorkflow.php:37. It assumes that the value fits the type int.",
+        "The model did not run explode() in UnpackedItemsWorkflow.php:20.",
         &mapped,
+        "The model did not run array_merge() in UnpackedItemsWorkflow.php:22.",
     ];
 
     check("UnpackedItems", json!({ "arguments": ["a,b"] }), 3, 1, &assumptions);
@@ -817,7 +810,7 @@ fn yield_from_a_method_that_gives_an_array() {
 
 #[test]
 fn unpacked_values_of_a_format() {
-    check("FormattedText", json!({ "arguments": [3] }), 3, 1, &[]);
+    check("FormattedText", json!({ "arguments": [3] }), 3, 1, &["The model did not run sprintf() in FormattedTextWorkflow.php:24."]);
 }
 
 #[test]
@@ -840,7 +833,7 @@ fn static_property_that_a_class_outside_the_project_directory_changes() {
 }
 
 #[test]
-fn splice_of_a_known_array() {
+fn batches_of_a_known_array() {
     check("KnownBatch", json!({}), 5, 1, &[]);
 }
 
@@ -851,13 +844,7 @@ fn sort_by_the_keys() {
 
 #[test]
 fn sort_by_keys_with_an_order_that_the_model_does_not_know() {
-    check(
-        "SortedMixedKeys",
-        json!({}),
-        3,
-        1,
-        &[19, 21, 23].map(|line| unknown_array("ksort", &format!("SortedMixedKeysWorkflow.php:{line}"))).each_ref().map(String::as_str),
-    );
+    check("SortedMixedKeys", json!({}), 3, 1, &[&not_run("ksort()", "SortedMixedKeysWorkflow.php:23")]);
 }
 
 #[test]
@@ -877,7 +864,7 @@ fn first_and_last_key_of_an_array() {
 
 #[test]
 fn unknown_value_beside_each_kind_of_list() {
-    let reversed = "The tool does not know the function strrev() in UnknownBesideWorkflow.php:28. It assumes that the call raises no PHP error.";
+    let reversed = "The model did not run strrev() in UnknownBesideWorkflow.php:28.";
 
     for form in ["keys", "nested", "order", "enum", "object", "appended"] {
         check("UnknownBeside", json!({ "arguments": [form] }), 3, 1, &[reversed]);

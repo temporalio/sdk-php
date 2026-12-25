@@ -21,7 +21,7 @@ pub(crate) fn repeated(operations: &[(&str, &str)], positions: &Positions) -> Op
     Some(operations[count - period..].iter().map(|(kind, name)| with_place(kind, name, positions)).collect::<Vec<_>>().join(", "))
 }
 
-fn with_place(kind: &str, name: &str, positions: &Positions) -> String {
+pub(super) fn with_place(kind: &str, name: &str, positions: &Positions) -> String {
     let shown = if name.is_empty() { kind } else { name };
     let command = match kind {
         "activity" => "ExecuteActivity",

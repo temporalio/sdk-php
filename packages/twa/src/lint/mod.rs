@@ -9,7 +9,7 @@ mod environment;
 mod file;
 mod index;
 mod input_output;
-mod lost_message;
+pub(crate) mod lost_message;
 mod output;
 mod process_end;
 mod random_value;

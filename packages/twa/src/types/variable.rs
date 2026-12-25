@@ -1,14 +1,13 @@
-use super::arithmetic::sums_integers;
+use super::Types;
+use super::UNTYPED;
 use super::environment::Environment;
 use super::expression::is_unknown_array;
 use super::kind::Kind;
 use super::shape::Type;
 use super::syntax::{expressions, statements};
-use super::{INTEGER_SORTS, Types, UNTYPED};
 use crate::ast::{ClassKind, Expr, Function, Kind as StatementKind, Node, Shape, Statement};
 use crate::compiler::{base, is_write};
 use crate::error::Result;
-use crate::prelude::PRELUDE;
 use std::rc::Rc;
 
 #[derive(Clone, Copy)]
@@ -102,14 +101,11 @@ impl<'a> Types<'a> {
             return Ok(assigned);
         }
 
+        let is_given =
+            function.reference.is_none() && !environment.parameters.contains_key(name) && function.parameters.iter().any(|parameter| parameter.name == name);
         let result = result.join(assigned);
-        let is_sorted = |expression: &Expr| {
-            matches!(&expression.node, Node::Assign(target, value) if matches!(&target.node, Node::Variable(other) if other == name)
-                && matches!(&value.node, Node::StaticMethod { class, name, .. } if class == PRELUDE && INTEGER_SORTS.contains(&name.as_str())))
-        };
-        let is_exact = result.kind != Kind::Array || sums_integers(&result);
 
-        Ok(if !is_exact && statements(&function.body).into_iter().flat_map(expressions).any(is_sorted) { Type::opaque("array") } else { result })
+        Ok(if is_given { result.with_unknown_elements() } else { result })
     }
 
     pub(super) fn assigned(&self, body: &[Statement], environment: &Rc<Environment>, target: Target) -> Result<Type> {

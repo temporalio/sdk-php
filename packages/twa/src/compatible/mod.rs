@@ -19,9 +19,6 @@ use std::path::Path;
 
 pub(crate) use compare::undetermined;
 
-const VALUES: &str = include_str!("../../runtime/PhpValues.tla");
-const RUNTIME: &str = include_str!("../../runtime/WorkflowRuntime.tla");
-
 #[derive(serde::Deserialize)]
 struct Earlier {
     options: ModelOptions,

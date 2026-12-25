@@ -5,6 +5,9 @@ use crate::error::{Action, Error, Result};
 use crate::routine::{Frame, Place};
 use crate::tla;
 use crate::types::{Kind, Type, check_type, of_value};
+use crate::unknown_data::holds_unknown;
+use crate::unknown_data::is_unknown;
+use crate::unknown_data::unknown_text;
 use serde_json::Value;
 use std::rc::Rc;
 
@@ -47,7 +50,7 @@ impl<'a> Compiler<'a> {
             [] => crate::model::object_alternatives(self.types, class, self.types.breadth())?,
             values => values.to_vec(),
         };
-        let given = format!("promises[Origin({}, {})].value", self.state(), self.load(promise));
+        let given = format!("promises[Origin({}, {})].value", self.state(), self.load_promise(promise));
         self.store(into, &format!("{}.{given}", self.state()), at)?;
         let first = self.next(frame, at);
         self.branch(&format!("HasObject({})", self.load(into)), &end, &first, &first, at)?;
@@ -58,7 +61,7 @@ impl<'a> Compiler<'a> {
             self.source = "\"results\"";
             self.hydrate(class, value, &format!("result of {operation}"), into, at, frame)?;
             let state = self.state();
-            self.step(&format!("[{state} EXCEPT !.promises[Origin({state}, {})].value = {}]", self.load(promise), self.load(into)), at)?;
+            self.step(&format!("[{state} EXCEPT !.promises[Origin({state}, {})].value = {}]", self.load_promise(promise), self.load(into)), at)?;
             self.jump(&end, &otherwise, at)?;
         }
 
@@ -128,6 +131,11 @@ impl<'a> Compiler<'a> {
             self.assume_unknown(&format!("the float in the property {class}::${name}"), at);
             self.types.learn_property(class, property, Type::opaque("float"))?;
             return Ok(Field::Literal(OPAQUE.into()));
+        }
+        let declared = self.types.declared(property.hint.as_ref())?;
+        if holds_unknown(value) && declared.kind != Kind::Object {
+            self.types.learn_property(class, property, if is_unknown(value) { unknown_text(&declared) } else { of_value(value) })?;
+            return Ok(literal);
         }
         let fits = match (hint, value) {
             (None, _) => check_type(&self.types.property(class, name)?, &of_value(value), at).is_ok(),

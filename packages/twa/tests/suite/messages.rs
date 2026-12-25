@@ -1,6 +1,6 @@
 use crate::engines::{checked, compare};
 use crate::support::everystate::{Graph, Specification};
-use crate::support::{options, project, replay};
+use crate::support::{assumed, options, project, replay};
 use serde_json::{Value, json};
 use twa::{Model, Project, Verdict};
 
@@ -17,8 +17,8 @@ fn check(name: &str, settings: Value, distinct: usize, paths: usize, assumptions
     replay(&selected, &class, &options.arguments);
 
     assert_eq!(
-        (&report["distinct"], selected.len(), &model.assumptions[..]),
-        (&json!(distinct), paths, &assumptions.iter().map(ToString::to_string).collect::<Vec<_>>()[..])
+        (&report["distinct"], selected.len(), assumed(&model.assumptions, &model.library_calls)),
+        (&json!(distinct), paths, assumptions.iter().map(ToString::to_string).collect())
     );
 }
 
@@ -96,6 +96,7 @@ fn update_id_in_the_handlers() {
         4,
         &[
             "The tool does not know the result of Workflow::getUpdateContext() in UpdateIdWorkflow.php:28. It takes the result as a value that the model does not know.",
+            "The model did not run UpdateContext::getUpdateId() in UpdateIdWorkflow.php:28.",
         ],
     );
 }

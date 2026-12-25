@@ -6,6 +6,8 @@ use super::{BEFORE_THE_BOUND, HEADER, MEMORY_LIMIT, Model, NO_CHECKER, NO_PROGRE
 use crate::cache::{self, Stop};
 use crate::children::{self, charge, spent};
 use crate::error::{Error, Result};
+use crate::model::merged;
+use crate::model::outcome::GAME_IS_OPEN;
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -76,7 +78,9 @@ impl Model {
         arguments: &[String],
     ) -> io::Result<std::result::Result<Finished, &'static str>> {
         let config = format!("{name}.cfg");
-        let text = format!("{HEADER}{lines}");
+        let specification = if name == GAME_IS_OPEN { "Game_Spec" } else { "Spec" };
+        let closes = if self.merged { format!("INVARIANT {}\n", merged::CLOSES) } else { String::new() };
+        let text = format!("SPECIFICATION {specification}\n{HEADER}{closes}{lines}");
         std::fs::write(directory.join(&config), &text)?;
         let Some(memory) = self.checker_memory() else {
             return Ok(Err(NO_CHECKER));
@@ -124,7 +128,7 @@ impl Model {
         Ok(output)
     }
 
-    fn checker(
+    pub(super) fn checker(
         &self,
         directory: &Path,
         config: &str,
@@ -139,6 +143,13 @@ impl Model {
     }
 
     pub(crate) fn start_checker(&self, directory: &Path, arguments: &[String]) -> io::Result<std::result::Result<Finished, &'static str>> {
+        match self.start_once(directory, arguments)? {
+            Err(NO_PROGRESS) => self.start_once(directory, arguments),
+            output => Ok(output),
+        }
+    }
+
+    fn start_once(&self, directory: &Path, arguments: &[String]) -> io::Result<std::result::Result<Finished, &'static str>> {
         let budget = self.budget();
         if budget == Some(Duration::ZERO) {
             return Ok(Err(TIME_LIMIT));
@@ -161,7 +172,9 @@ impl Model {
                     false => children::makes_no_progress(started, used).then_some(NO_PROGRESS),
                 };
                 if let Some(stop) = stop {
-                    charge(used);
+                    if stop != NO_PROGRESS {
+                        charge(used);
+                    }
                     children::kill(&mut child);
                     return Ok(Err(stop));
                 }
@@ -185,10 +198,15 @@ impl Model {
             return Some(report);
         }
 
-        match whole_trace {
-            true => read_json(&output.stdout).ok(),
-            false => read_json::<WithTheLastState>(&output.stdout).ok().map(|report| Value::Object(report.0)),
+        let mut report: Value = match whole_trace {
+            true => read_json(&output.stdout).ok()?,
+            false => Value::Object(read_json::<WithTheLastState>(&output.stdout).ok()?.0),
+        };
+        if report["name"] == merged::CLOSES {
+            report["status"] = merged::OPEN.into();
         }
+
+        Some(report)
     }
 }
 

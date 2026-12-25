@@ -1,4 +1,5 @@
 use crate::engines::checked;
+use crate::support::assumed;
 use serde_json::{Value, json};
 use twa::Verdict;
 
@@ -18,7 +19,7 @@ fn check_unknown_order(class: &str, assumption: &str) {
 
     assert_eq!(never_ships(class, json!({}), "run").verdict, Verdict::Violated);
     assert_eq!(model.verdict, Verdict::Possible);
-    assert_eq!(model.assumptions[0], assumption);
+    assert_eq!(assumed(&[], &model.library_calls)[0], assumption);
 }
 
 fn check_same_verdict(class: &str, settings: Value, verdict: Verdict) {
@@ -36,26 +37,21 @@ fn check_refused_generator(class: &str, line: u32) {
 
 #[test]
 fn usort_gives_items_that_the_model_does_not_know() {
-    check_unknown_order(
-        "UnstableSortWorkflow",
-        "The tool does not know the value that usort() gives in UnstableSortWorkflow.php:18. It takes the result as a value that the model does not know and assumes that the call raises no PHP error.",
-    );
+    check_unknown_order("UnstableSortWorkflow", "The model did not run usort() in UnstableSortWorkflow.php:18.");
 }
 
 #[test]
 fn uasort_gives_an_array_that_the_model_does_not_know() {
-    check_unknown_order(
-        "SortedStockWorkflow",
-        "The tool does not know the value that uasort() gives in SortedStockWorkflow.php:18. It takes the result as a value that the model does not know and assumes that the call raises no PHP error.",
-    );
+    check_unknown_order("SortedStockWorkflow", "The model did not run uasort() in SortedStockWorkflow.php:18.");
 }
 
 #[test]
 fn sort_of_texts_gives_an_array_that_the_model_does_not_know() {
-    check_unknown_order(
-        "SortedNamesWorkflow",
-        "The tool does not know the value that sort() gives in SortedNamesWorkflow.php:18. It takes the result as a value that the model does not know and assumes that the call raises no PHP error.",
-    );
+    let model = never_ships("SortedNamesWorkflow", json!({}), "model");
+
+    assert_eq!(never_ships("SortedNamesWorkflow", json!({}), "run").verdict, Verdict::Violated);
+    assert_eq!(model.verdict, Verdict::Possible);
+    assert_eq!(model.assumptions, Vec::<String>::new());
 }
 
 #[test]
@@ -64,7 +60,7 @@ fn array_map_of_an_unknown_value_assumes_that_the_call_raises_no_error() {
 
     assert_eq!(
         assumptions[0],
-        "The tool does not know the value of the argument $items of Twa\\Prelude::array_map() in CountedRowsWorkflow.php:22. It assumes that the value fits the type array and that the call raises no PHP error."
+        "The tool does not know the value of the argument $items of Twa\\Library::array_map() in CountedRowsWorkflow.php:22. It assumes that the value fits the type array and that the call raises no PHP error."
     );
 }
 

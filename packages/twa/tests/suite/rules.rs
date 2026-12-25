@@ -180,6 +180,16 @@ fn rule_name_in_use_by_the_values_module() {
 }
 
 #[test]
+fn rule_name_in_use_by_the_module_of_the_shared_values() {
+    let error = convert(json!({ "Same": { "eventually": "finished" } }));
+
+    assert_eq!(
+        error,
+        Some(Error::Project("The rule name Same is already in use, because the module Values of the model defines it. Give the rule another name.".into()))
+    );
+}
+
+#[test]
 fn rule_name_in_use_by_a_derived_check() {
     let error = convert(json!({ "Done": { "when": { "condition": "finished", "then": "finished" } }, "DoneApplies": { "eventually": "finished" } }));
 
@@ -1685,10 +1695,14 @@ fn unknown_time(settings: Value) -> (Option<i32>, Value) {
     (output.status.code(), serde_json::from_slice(&output.stdout).unwrap())
 }
 
+fn seconds_of_now() -> Value {
+    json!([{ "call": "DateTimeInterface::getTimestamp()", "file": "workflows/Defects/UnknownTimeWorkflow.php", "line": 19 }])
+}
+
 fn compares_time() -> Value {
     json!({
         "class": "App\\Defects\\UnknownTimeWorkflow", "rule": "ComparesTime", "check": "ComparesTime", "passed": false, "verdict": "error",
-        "message": "The rule ComparesTime compares a value that the model does not know: {\"property\":[\"time\"]}. The value comes from `$this->time = Workflow::now()->getTimestamp();` in UnknownTimeWorkflow.php:19.", "trace": []
+        "message": "The rule ComparesTime compares a value that the model does not know: {\"property\":[\"time\"]}. The value comes from `$this->time = Workflow::now()->getTimestamp();` in UnknownTimeWorkflow.php:19.", "trace": [], "libraryCalls": seconds_of_now()
     })
 }
 
@@ -1710,7 +1724,7 @@ fn error_of_one_rule_keeps_the_violation_of_another_rule() {
                 "status": "completed", "events": [{"event": "reply", "id": 1, "ok": true, "value": []}],
                 "commands": [{"at": ["workflows/Defects/UnknownTimeWorkflow.php:22"], "command": "CompleteWorkflow", "id": 2, "result": 1}]
             }
-        ],
+        ], "libraryCalls": seconds_of_now()
     });
 
     assert_eq!(unknown_time(json!({"rules": rules})), (Some(1), json!([violated, compares_time()])));
@@ -1729,7 +1743,7 @@ fn exit_code_for_an_error_with_an_undetermined_check() {
     let undetermined = json!({
         "class": "App\\Defects\\UnknownTimeWorkflow", "rule": "NeverFails", "check": "NeverFails", "passed": false, "verdict": "undetermined",
         "message": "The check NeverFails found no violation before the bound maxOperations = 0 stopped a run. Give a larger maxOperations.",
-        "trace": []
+        "trace": [], "libraryCalls": seconds_of_now()
     });
 
     assert_eq!(unknown_time(json!({"maxOperations": 0, "rules": rules})), (Some(2), json!([undetermined, compares_time()])));

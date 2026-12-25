@@ -1,8 +1,10 @@
+use crate::model::LibraryCall;
 use crate::options::Standard;
 use crate::{Arguments, Error, ModelOptions, Outcome, Project, Step, Verdict, model, rules};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
+pub(crate) const NOT_RUN: &str = "The model did not run these library calls";
 const ONE_EVENT: &str = " with one event in a batch";
 const FINISHED: [&str; 5] = ["completed", "failed", "cancelled", "continued", "stuck"];
 
@@ -40,6 +42,14 @@ pub fn report(class: &str, options: &ModelOptions, outcomes: &[Outcome]) -> Stri
         line("Assumptions:".into());
         for assumption in assumptions {
             line(format!("  {assumption}"));
+        }
+    }
+    let library_calls = outcomes.first().map_or(&[][..], |outcome| outcome.library_calls.as_slice());
+    if !library_calls.is_empty() {
+        line(String::new());
+        line(format!("{NOT_RUN}. It assumes that they send no command, change no workflow state and raise no PHP error:"));
+        for LibraryCall { call, file, line: number } in library_calls {
+            line(format!("  {call} in {file}:{number}"));
         }
     }
     let [hold, violated, undetermined, vacuous, errors, possible] = counts;
@@ -208,6 +218,9 @@ fn stays(outcome: &Outcome, start: usize, case: &ModelOptions) -> String {
     let task = start + 1;
     if FINISHED.contains(&outcome.trace[start].status.as_str().unwrap_or_default()) {
         return format!("      (the run ends in workflow task {task})");
+    }
+    if task < outcome.trace.len() {
+        return format!("      (the run repeats the workflow tasks {task} to {} for ever)", outcome.trace.len());
     }
     let events = outcome.trace.iter().flat_map(|step| step.events.as_array().into_iter().flatten());
     let messages = events.filter(|event| matches!(event["event"].as_str(), Some("signal" | "update"))).count();

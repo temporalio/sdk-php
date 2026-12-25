@@ -1,4 +1,8 @@
+use super::callback_loops::{self, CallbackLoop};
 use super::effects;
+use super::moves::{self, Elements};
+use super::order::{self, Order};
+use super::takes::{self, Takes};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -15,6 +19,7 @@ const LAST_CALLBACKS: [(&str, usize); 10] = [
     ("array_uintersect_assoc", 1),
     ("array_uintersect_uassoc", 2),
 ];
+const GIVES_ELEMENTS: [&str; 6] = ["array_chunk", "array_fill_keys", "array_slice", "array_unique", "end", "reset"];
 const LATER_CALLBACKS: [&str; 10] = [
     "header_register_callback",
     "ob_start",
@@ -108,6 +113,26 @@ impl Facts<'_> {
         self.row.is_some_and(|row| !row.lists_of_callbacks.is_empty())
     }
 
+    pub fn elements(&self, arguments: usize) -> Option<Elements> {
+        moves::elements(self.name).filter(|elements| *elements == Elements::Joined || arguments <= 1)
+    }
+
+    pub fn order(&self) -> Option<Order> {
+        order::order(self.name)
+    }
+
+    pub fn callback_loop(&self) -> Option<&'static CallbackLoop> {
+        callback_loops::callback_loop(self.name)
+    }
+
+    pub fn takes(&self) -> Option<&'static [Takes]> {
+        takes::takes(self.name)
+    }
+
+    pub fn gives_elements(&self) -> bool {
+        GIVES_ELEMENTS.contains(&self.name)
+    }
+
     pub fn effect(&self) -> Option<&'static str> {
         effects::category(self.name)
     }
@@ -149,5 +174,19 @@ mod tests {
     #[test]
     fn optional_argument_that_the_function_changes_is_an_effect() {
         assert_eq!([3, 4].map(|arguments| facts("str_replace").has_no_effect(arguments)), [true, false]);
+    }
+
+    #[test]
+    fn function_that_moves_elements_tells_which_elements_stay() {
+        assert!(facts("array_shift").elements(1) == Some(Elements::AllButTheFirst));
+        assert!(facts("array_pop").elements(1) == Some(Elements::AllButTheLast));
+        assert!(facts("array_reverse").elements(1) == Some(Elements::Reversed));
+        assert!(facts("array_merge").elements(3) == Some(Elements::Joined));
+    }
+
+    #[test]
+    fn second_argument_of_a_function_that_moves_elements_makes_the_result_unknown() {
+        assert!(facts("array_reverse").elements(2).is_none());
+        assert!(facts("array_keys").elements(2).is_none());
     }
 }

@@ -36,7 +36,7 @@ impl<'a> Types<'a> {
             hint => self.declared(hint)?,
         };
         let unknown = self.unknown.borrow().get(&property_key(&property.scope, name)).cloned();
-        if declared.is(&[Kind::Object, Kind::Throwable, Kind::Logger, Kind::Scope, Kind::Enum]) {
+        if declared.is(&[Kind::Object, Kind::Throwable, Kind::Logger, Kind::Enum]) {
             return Ok(unknown.unwrap_or(declared));
         }
         let key = format!("{class}::{name}");
@@ -68,6 +68,11 @@ impl<'a> Types<'a> {
             Ok(match result.kind {
                 _ if result.is_opaque() => documented.unwrap_or(result),
                 _ if declared.is(&[Kind::Int, Kind::String, Kind::Bool]) => declared.clone(),
+                _ if declared.kind == Kind::Scope && result.kind != Kind::Scope => declared.clone(),
+                Kind::Array if result.element.is_none() => match &property.doc {
+                    Some(doc) => result.join(self.documented_list(doc)?),
+                    None => result,
+                },
                 Kind::Never => documented.unwrap_or_else(|| Kind::Mixed.into()),
                 Kind::Array if result.element.is_none() => {
                     let list = property.doc.as_ref().map(|doc| documented_list(self, doc)).transpose()?.flatten();

@@ -73,7 +73,7 @@ fn world_names_the_signal_argument_without_a_value() {
 
 #[test]
 fn list_result_has_an_element_of_the_documented_type() {
-    assert_eq!(class_report("TownsResult")["world"]["results"]["towns"], json!([[], ["towns"]]));
+    assert_eq!(class_report("TownsResult")["world"]["results"]["towns"], json!([[], ["a value that the model does not know"]]));
 }
 
 #[test]

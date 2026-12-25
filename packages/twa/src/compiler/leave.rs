@@ -3,6 +3,7 @@ use super::suspend::holds_object;
 use super::{Compiler, NULL, unsupported};
 use crate::ast::{At, Expr, Function, Hint, Kind as StatementKind, Node, Shape};
 use crate::error::{Action, Error, Result};
+use crate::routine::Place;
 use crate::routine::{Control, Frame};
 use crate::tla;
 use crate::types::{Kind, WORKFLOW};
@@ -109,8 +110,24 @@ impl<'a> Compiler<'a> {
             return self.finish_return(result, follows, frame, at);
         }
         let slot = self.slot(frame, "result");
-        self.store(&slot, &result, at)?;
-        self.unwind(frame, 0, &mut |compiler| compiler.finish_return(compiler.load(&slot), follows, frame, at))
+        if !follows {
+            self.store(&slot, &result, at)?;
+            return self.unwind(frame, 0, &mut |compiler| compiler.finish_return(compiler.load(&slot), follows, frame, at));
+        }
+        self.store_promise(&slot, &result, at)?;
+        self.unwind(frame, 0, &mut |compiler| compiler.finish_return(compiler.load_promise(&slot), follows, frame, at))
+    }
+
+    pub(super) fn store_promise(&mut self, place: &Place, value: &str, at: &At) -> Result<()> {
+        let stored = if self.merged { tla::record(&[("promise", value.to_string())]) } else { value.to_string() };
+
+        self.store(place, &stored, at)
+    }
+
+    pub(super) fn load_promise(&self, place: &Place) -> String {
+        let value = self.load(place);
+
+        if self.merged { format!("{value}.promise") } else { value }
     }
 
     fn starts_operation(&self, expression: &Expr, frame: &Frame) -> Result<bool> {

@@ -2,7 +2,7 @@ use super::host::{Host, Launch, State, both, canceled, is_answered};
 use crate::api::given::{APPLICATION_FAILURE, CHILD_EXISTS, Given};
 use crate::ast::{ClassKind, Hint, Node};
 use crate::check::with_checks;
-use crate::checks::{self, Facts, starts};
+use crate::checks::{self, Facts, finishes_after_cancel, starts};
 use crate::compiler::CANCEL_EXTERNAL;
 use crate::error::{Action, Error, Result};
 use crate::model::{self, Model, Outcome, Step, sorted};
@@ -41,7 +41,16 @@ struct Task {
 struct Progress {
     failure: Option<(usize, Option<usize>, Vec<Step>)>,
     values: Vec<String>,
+    is_lost_by_the_sdk: bool,
     witnessed: bool,
+}
+
+impl Progress {
+    fn is_better_than(&self, other: &Self) -> bool {
+        let order = |progress: &Self| progress.failure.as_ref().map(|(index, ..)| (progress.is_lost_by_the_sdk, *index));
+
+        order(self).is_some_and(|new| order(other).is_none_or(|old| new < old))
+    }
 }
 
 #[derive(Default)]
@@ -95,7 +104,7 @@ pub fn explore(project: &Project, class: &str, options: &ModelOptions, limit: us
     reserved.extend(tla::KEYWORDS.split_whitespace());
     let module = model::module_name(class);
     reserved.insert(&module);
-    for module in [include_str!("../../src/specification.tla"), include_str!("../../runtime/PhpValues.tla")] {
+    for module in [include_str!("../../src/specification.tla"), include_str!("../../runtime/PhpValues.tla"), include_str!("../../runtime/Values.tla")] {
         reserved.extend(module.lines().filter(|line| line.contains("==") && !line.starts_with(' ')).filter_map(|line| line.split([' ', '(']).next()));
     }
     for name in options.rules.keys() {
@@ -247,9 +256,8 @@ fn search(project: &Project, class: &str, options: &ModelOptions, world: &ModelO
         }
         for (watch, progress) in watches.into_iter().zip(&mut progress) {
             progress.witnessed |= watch.progress.witnessed;
-            if let Some(failure) = watch.progress.failure.filter(|(index, ..)| progress.failure.as_ref().is_none_or(|(other, ..)| index < other)) {
-                progress.failure = Some(failure);
-                progress.values = watch.progress.values;
+            if watch.progress.is_better_than(progress) {
+                *progress = Progress { witnessed: progress.witnessed, ..watch.progress };
             }
         }
     }
@@ -390,6 +398,8 @@ fn outcome(check: &Check, progress: &Progress, cut: Option<usize>, stop: Option<
         (Verdict::Holds, None)
     } else if !check.holds && cut.is_some() {
         (Verdict::Undetermined, Some(model::looped(check.failure.message(&check.rule, cut), repeats)))
+    } else if check.name == finishes_after_cancel::NAME && progress.is_lost_by_the_sdk && stop.is_none() {
+        (check.verdict, Some(format!("{} {}", check.failure.message(&check.rule, None), finishes_after_cancel::LOST_BY_THE_SDK)))
     } else {
         (check.verdict, Some(check.failure.message(&check.rule, None)))
     };
@@ -400,7 +410,20 @@ fn outcome(check: &Check, progress: &Progress, cut: Option<usize>, stop: Option<
     };
     let unreached = check.test.unreached().filter(|_| !passed && (decided || (stop.is_none() && !check.holds)));
 
-    Outcome { rule: check.rule.clone(), check: check.name.clone(), passed, verdict, message, values, unreached, trace, r#loop, assumptions: vec![] }
+    Outcome {
+        rule: check.rule.clone(),
+        check: check.name.clone(),
+        passed,
+        verdict,
+        message,
+        values,
+        unreached,
+        trace,
+        r#loop,
+        assumptions: vec![],
+        library_calls: vec![],
+        open: None,
+    }
 }
 
 fn copy(step: &Step) -> Step {
@@ -415,6 +438,7 @@ fn visit(checks: &[Check], watches: &mut [Watch], path: &mut Vec<Task>, node: Ta
         {
             watch.progress.failure = Some((index, r#loop, path[1..=index].iter().map(step).collect()));
             watch.progress.values = values(&check.test, state, None);
+            watch.progress.is_lost_by_the_sdk = state.loses_completion();
         }
     }
 }

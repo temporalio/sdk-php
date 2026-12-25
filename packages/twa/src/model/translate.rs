@@ -1,4 +1,5 @@
 use super::alternatives::many_cases;
+use super::assumed_failures::{AssumedFailures, assumed_failures, read_implementations};
 use super::check::Check;
 use super::chosen::chosen_results;
 use super::files::{config, has_start_values};
@@ -9,16 +10,19 @@ use super::reachable::reachable;
 use super::results::results;
 use super::start::arguments_of;
 use super::tables::{cases, errors, events, lost_errors, message, method, public_enums, subclasses, throwables, variants};
-use super::{ENUM_CASES, Model, Results, VALUES};
+use super::{ENUM_CASES, Model, Results};
 use crate::api::getters;
+use crate::checks::starts;
 use crate::checks::{self, Facts, cleanup_runs_after_cancel};
 use crate::children::spent;
 use crate::class_names::subclasses_named;
 use crate::compiler::{Compiler, FORGOTTEN_BY_CONDITIONS, OPAQUE};
 use crate::error::{Error, Result};
+use crate::model::merged;
 use crate::options::{Alternatives, Arguments, ModelOptions, Standard};
 use crate::property_values::missing_values;
 use crate::rules::{self, Call, Expression, Names, Test, Verdict};
+use crate::runtime;
 use crate::sites::{Definitions, Sites};
 use crate::types::{Kind, Objects, Type, Types, variadic};
 use crate::{api, tla};
@@ -52,6 +56,11 @@ pub(crate) const MEMORY: u32 = 1024;
 pub(crate) const CANCELED_FAILURE: &str = "Temporal\\Exception\\Failure\\CanceledFailure";
 type Translated = (Model, Option<Sites>, BTreeSet<String>);
 const ARRAY_INPUT: &str = "other elements of an array input";
+const MERGED_INSTANCE: &str = "INSTANCE MergedRuntime";
+const INSTANCE: &str = "INSTANCE WorkflowRuntime";
+const MERGED_INITIAL: &str = "Runtime!Fresh";
+const GAME_RUN: &str = "Game_Run";
+const GAME: &str = include_str!("game.tla");
 
 impl Model {
     pub(crate) fn translate(types: &Types, class: &str, options: &ModelOptions, world: Option<&Results>, name: &str, replay: bool) -> Result<Translated> {
@@ -59,7 +68,7 @@ impl Model {
         project.concrete(class)?;
         let deadline = options.seconds.map(|seconds| spent() + Duration::from_secs(seconds));
         let workflow = project.workflow(class)?;
-        let mut compiler = Compiler::new(project, types, replay);
+        let mut compiler = Compiler::new(project, types, replay, options.merged.is_some());
         compiler.questions = options.questions.clone();
 
         if let Some(name) = options.properties.keys().next().filter(|_| options.max_operations.is_some()) {
@@ -98,13 +107,25 @@ impl Model {
         let mut handlers = vec![];
         let arguments = arguments_of(types, class, options)?;
         for (tuple, arguments) in arguments.tuples() {
-            let main = compiler.workflow(class, &workflow.handler, arguments)?;
+            let main = compiler.workflow(class, &workflow.handler, arguments).inspect_err(|_| {
+                let mut learner = Compiler::new(project, types, replay, false);
+                for (kind, handlers, known, messages) in
+                    [("signal", &workflow.signals, &signals, &options.signals), ("update", &workflow.updates, &updates, &options.updates)]
+                {
+                    for (name, arguments) in variants(messages) {
+                        if let Ok(Some(method)) = method(handlers, known, name, kind) {
+                            _ = learner.handler(class, method, arguments, kind);
+                        }
+                    }
+                }
+            })?;
             let condition = match tuple {
                 Some(name) => format!("kind = \"workflow\" /\\ message.arguments = {}", tla::string(name)),
                 None => "kind = \"workflow\"".into(),
             };
             handlers.push((condition, main));
         }
+        let starts: Vec<String> = handlers.iter().map(|(_, main)| main.clone()).collect();
         let mut validators = vec![];
         let late = || deadline.is_some_and(|deadline| spent() >= deadline);
         for (name, arguments) in variants(&options.signals) {
@@ -134,6 +155,9 @@ impl Model {
         let is_standard = options.standard == Standard::Switch(true);
         let mut unproven = if is_standard { compiler.mark_unproven() } else { vec![] };
         let blocks = reachable(&mut compiler);
+        if !replay && options.merged.is_none() {
+            merged::clear_dead_slots(&mut compiler, &blocks);
+        }
         compiler.check_arrays()?;
         let fields = compiler.fields(class)?;
         let (results, unknown, assumed) = results(types, class, &compiler, options, world)?;
@@ -230,6 +254,10 @@ impl Model {
         if let Some(name) = &options.minimum_versions {
             standard.retain(|check| check.name == *name);
         }
+        if let Some(names) = &options.merged {
+            rule_checks.retain(|check| names.contains(&check.name));
+            standard.retain(|check| names.contains(&check.name));
+        }
         let mut queries = vec![];
         let mut observed = vec![];
         for (number, call) in (1..).zip(rules::queried(&rule_checks)) {
@@ -278,14 +306,15 @@ impl Model {
             specification = specification.replacen(PREPARED, &format!("Prepared(s) == {prepared}"), 1);
         }
         if compiler.chooses {
-            initial = format!("Runtime!Guessing({initial})");
+            initial = format!("[Runtime!Guessing({initial}) EXCEPT !.remembered = [answer \\in {} |-> FALSE]]", compiler.known_in_the_first_task());
             specification = specification.replacen(DELIVER, DELIVER_EACH_GUESS, 1);
             run = GUESSED_RUN;
         }
         specification = specification.replacen(INITIAL, &initial, 1);
+        let delivered = if observed.is_empty() { run.into() } else { format!("Observed({run})") };
         if !observed.is_empty() {
             queries.push(format!("Observed(s) == [queries |-> {}] @@ s", observed.join(" @@ ")));
-            specification = specification.replacen(&initial, &format!("Observed({initial})"), 1).replacen(run, &format!("Observed({run})"), 1);
+            specification = specification.replacen(&initial, &format!("Observed({initial})"), 1).replacen(run, &delivered, 1);
         }
         let mut parts = vec![format!("---- MODULE {name} ----\nEXTENDS PhpValues"), "VARIABLES state, batch\nRECURSIVE Recorded(_)".into()];
         parts.extend(subclasses(project, &compiler)?);
@@ -296,6 +325,11 @@ impl Model {
             )
         ));
         parts.push(DESCRIBED.into());
+        types
+            .absent_tests
+            .borrow()
+            .iter()
+            .try_for_each(|absent| throwables(&compiler).values().try_for_each(|class| project.decided_is_a(class, absent).map(drop)))?;
         if compiler.chooses {
             parts.push(format!("{FORGOTTEN_BY_CONDITIONS} == {}", compiler.forgotten_by_conditions()));
         }
@@ -312,10 +346,16 @@ impl Model {
         let values = results.iter().map(|(name, values)| (format!("name = {}", tla::string(name)), tla::set(values.iter().map(tla::literal))));
         let values = values.chain(unknown.iter().map(|name| (format!("name = {}", tla::string(name)), format!("{{{OPAQUE}}}"))));
         parts.push(format!("Results(name) ==\n    {}", cases(values, Some("{}"))));
-        parts.push(format!(
-            "Errors(name, limits) ==\n    {}",
-            cases(errors(project, options, &mut compiler, results.keys().chain(&unknown).chain(&externals))?, Some("{}"))
-        ));
+        read_implementations(project, &mut compiler.limits)?;
+        let failures = assumed_failures(options, &compiler.limits);
+        let mut errors_without = |assumed| {
+            let errors = errors(project, options, &mut compiler, results.keys().chain(&unknown).chain(&externals), assumed)?;
+
+            Ok::<_, Error>(format!("Errors(name, limits) ==\n    {}", cases(errors, Some("{}"))))
+        };
+        let (all_errors, certain_errors) = (errors_without(&[])?, errors_without(&failures)?);
+        let assumed_failures = (!failures.is_empty()).then(|| AssumedFailures { failures, errors: all_errors.clone(), certain_errors });
+        parts.push(all_errors);
         parts.push(format!("LostErrors(name, limits) ==\n    {}", cases(lost_errors(project, options, &compiler)?, Some("{}"))));
         parts.push(format!("Heap == {}", tla::sequence([tla::fields(&fields)])));
         parts.push(format!("Tuples == {}", tla::set(arguments.tuples().into_iter().filter_map(|(tuple, _)| tuple.map(tla::string)))));
@@ -336,13 +376,25 @@ impl Model {
         );
         parts.push(format!("Cut(s) == {}", if compiler.chooses { format!("s.cut /= {{}} \\/ ({past_the_bound})") } else { past_the_bound }));
         parts.extend(queries);
+        if options.merged.is_some() {
+            let named: Vec<&str> = standard.iter().filter_map(|check| check.name.strip_prefix(starts::PREFIX)).collect();
+            parts.push(merged::definitions(&compiler, &blocks, &named, &starts));
+            let clean = format!("Runtime!Clean(state, {run})");
+            for (plain, merged) in [(INSTANCE, MERGED_INSTANCE), (INITIAL, MERGED_INITIAL), (run, &clean)] {
+                assert_eq!(specification.matches(plain).count(), 1, "The specification has {plain} one time.");
+                specification = specification.replacen(plain, merged, 1);
+            }
+        }
         parts.push(specification);
+        if options.merged.is_some() {
+            parts.push(format!("PlainStart == {initial}"));
+        }
         parts.push("Recorded(s) == Runtime!Recorded(s)".into());
         if compiler.names_classes {
             parts.insert(2, subclasses_named(project, &throwables(&compiler), &parts)?);
         }
         let text = parts.join("\n");
-        let mut defined = defined_names(&[&text, VALUES]);
+        let mut defined = defined_names(&[&text, runtime::VALUES, runtime::PHP_VALUES]);
         defined.insert(name.into());
         let owners: HashMap<String, String> =
             standard.iter().flat_map(|check| [(check.name.clone(), check.name.clone()), (check.definition.clone(), check.name.clone())]).collect();
@@ -356,7 +408,8 @@ impl Model {
                 }
                 _ => None,
             };
-            let without_a_guess = compiler.chooses.then(|| check.without_a_guess());
+            let broken = check.broken().filter(|_| compiler.chooses);
+            let without_a_guess = check.without_a_guess().filter(|_| compiler.chooses);
             checks.push(Check {
                 rule: check.rule,
                 name: check.name,
@@ -367,6 +420,7 @@ impl Model {
                 verdict: check.verdict,
                 started,
                 test: Some(check.test),
+                broken,
                 without_a_guess,
             });
         }
@@ -389,7 +443,8 @@ impl Model {
                     verdict: Verdict::Violated,
                     started: None,
                     test: None,
-                    without_a_guess: compiler.chooses.then(|| rules::or_guessed(name, temporal)),
+                    broken: (compiler.chooses && !temporal && !formula.contains("batch")).then(|| format!("~{name}")),
+                    without_a_guess: (compiler.chooses && temporal).then(|| rules::or_guessed(name)),
                 });
             }
         }
@@ -427,19 +482,24 @@ impl Model {
             replay_errors: compiler.replay_errors,
             foreign_ids: compiler.foreign_ids.iter().map(|at| (at.file.to_string(), at.line)).collect(),
             assumptions: compiler.assumptions.iter().chain(&assumed).cloned().collect(),
+            library_calls: compiler.library_calls,
             cancels,
             handles_cancellation: compiler.scopes || compiler.handles_cancellation,
             capped,
             fixed_inputs,
             chosen,
             found_operations: compiler.found_operations,
+            assumed_calls: compiler.assumed_calls,
             versioned: compiler.versioned,
             minimum_versions: options.minimum_versions.is_some(),
+            merged: options.merged.is_some(),
             start_values,
             endless: endless(project, class)?,
             chooses: compiler.chooses,
+            game: GAME.replace(GAME_RUN, &delivered),
             questions: compiler.questions,
             limits: compiler.limits,
+            assumed_failures,
             bounded_loops: compiler.bounded_loops,
             definitions: Definitions::default(),
             never_waits: options.signals.is_empty() && options.updates.is_empty(),

@@ -19,9 +19,19 @@ pub fn single_return(method: &Function) -> Option<&Expr> {
 }
 
 pub(super) fn single_assignment<'e>(function: &'e Function, name: &str) -> Option<&'e Expr> {
-    if function.parameters.iter().any(|parameter| parameter.name == name) {
-        return None;
+    match assignments(function, name)?[..] {
+        [value] if function.parameters.iter().all(|parameter| parameter.name != name) => {
+            (!value.any(&mut |node| matches!(node, Node::Variable(other) if other == name))).then_some(value)
+        }
+        _ => None,
     }
+}
+
+pub fn is_unchanged(function: &Function, name: &str) -> bool {
+    assignments(function, name).is_some_and(|values| values.is_empty())
+}
+
+fn assignments<'e>(function: &'e Function, name: &str) -> Option<Vec<&'e Expr>> {
     let is_variable = |expression: &Expr| matches!(&expression.node, Node::Variable(other) if other == name);
     let mentions = |expression: &Expr| expression.any(&mut |node| matches!(node, Node::Variable(other) if other == name));
     let mut values = vec![];
@@ -44,10 +54,7 @@ pub(super) fn single_assignment<'e>(function: &'e Function, name: &str) -> Optio
         }
     }
 
-    match values[..] {
-        [value] if !is_changed && !mentions(value) => Some(value),
-        _ => None,
-    }
+    (!is_changed).then_some(values)
 }
 
 pub fn constant<'e>(expression: &'e Expr, function: &'e Function) -> &'e Expr {

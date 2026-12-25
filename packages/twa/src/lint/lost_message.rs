@@ -1,5 +1,8 @@
 use super::Finding;
 use crate::ast::{Expr, Function, Kind, Node, Shape, Statement};
+use crate::carried;
+use crate::carried::Carried;
+use crate::carried::continues;
 use crate::error::Result;
 use crate::project::Project;
 use std::cell::Cell;
@@ -15,6 +18,7 @@ struct State {
     unseen: HashSet<String>,
     assigned: HashSet<String>,
     erased: HashMap<String, Rc<Expr>>,
+    carried: carried::State,
 }
 
 #[derive(Default)]
@@ -40,6 +44,7 @@ struct Search<'a> {
     loops: Vec<Loop>,
     returns: Vec<Vec<State>>,
     found: Vec<Finding>,
+    carried: Carried<'a>,
 }
 
 pub(crate) fn message_methods(project: &Project, class: &str) -> Result<Vec<Rc<Function>>> {
@@ -56,11 +61,24 @@ pub(super) fn lost_messages(project: &Project, class: &str, messages: &[Rc<Funct
         accesses(project, class, method, &mut HashSet::new(), &mut handlers)?;
     }
     let guards = handlers.reads.difference(&handlers.writes).cloned().collect();
-    let mut search =
-        Search { project, class, written: handlers.writes, values: handlers.values, guards, active: vec![], loops: vec![], returns: vec![], found: vec![] };
-    if let Some(method) = project.method(class, &workflow.handler)?.filter(|_| !search.written.is_empty()) {
+    let carried = Carried::new(project, class, messages)?;
+    let mut search = Search {
+        project,
+        class,
+        written: handlers.writes,
+        values: handlers.values,
+        guards,
+        active: vec![],
+        loops: vec![],
+        returns: vec![],
+        found: vec![],
+        carried,
+    };
+    if let Some(method) = project.method(class, &workflow.handler)? {
         search.call(&method, State::default())?;
     }
+
+    search.found.extend(search.carried.findings());
 
     Ok(search.found)
 }
@@ -131,7 +149,7 @@ fn written_constant(node: &Node) -> Option<String> {
     }
 }
 
-fn is_empty_value(expression: &Expr) -> bool {
+pub(crate) fn is_empty_value(expression: &Expr) -> bool {
     match &expression.node {
         Node::Null | Node::Bool(_) | Node::Int(_) | Node::String(_) | Node::ClassConstant { .. } => true,
         Node::Array(items) => items.is_empty(),
@@ -144,6 +162,7 @@ fn joined(states: impl IntoIterator<Item = State>) -> Option<State> {
         first.unseen.extend(other.unseen);
         first.assigned.extend(other.assigned);
         first.erased.extend(other.erased);
+        first.carried.join(other.carried);
         first
     })
 }
@@ -151,7 +170,7 @@ fn joined(states: impl IntoIterator<Item = State>) -> Option<State> {
 impl Search<'_> {
     fn call(&mut self, function: &Function, state: State) -> Result<State> {
         if self.active.iter().any(|active| active.eq_ignore_ascii_case(&function.name)) {
-            return Ok(self.suspended());
+            return Ok(self.suspended(state.carried));
         }
         self.active.push(function.name.clone());
         self.returns.push(vec![]);
@@ -164,8 +183,8 @@ impl Search<'_> {
         Ok(joined(returns.into_iter().chain(end)).unwrap_or_default())
     }
 
-    fn suspended(&self) -> State {
-        State { unseen: self.written.clone(), ..State::default() }
+    fn suspended(&self, carried: carried::State) -> State {
+        State { unseen: self.written.clone(), carried: self.carried.after_wait(carried), ..State::default() }
     }
 
     fn statements(&mut self, body: &[Statement], state: State) -> Result<Option<State>> {
@@ -199,6 +218,9 @@ impl Search<'_> {
                 let mut ends = vec![];
                 for (condition, body) in clauses {
                     self.expression(condition, &mut state)?;
+                    if let Some(function) = self.active.last() {
+                        self.carried.test(condition, &mut state.carried, function)?;
+                    }
                     ends.extend(self.statements(body, state.clone())?);
                 }
                 ends.extend(self.statements(otherwise, state)?);
@@ -215,15 +237,16 @@ impl Search<'_> {
                     },
                     body,
                     advance,
+                    true,
                 )
             }
             Kind::Foreach { array, body, .. } => {
                 self.expression(array, &mut state)?;
-                self.repeat(state, |_, state| Ok(Some(state.clone())), body, &[])
+                self.repeat(state, |_, state| Ok(Some(state.clone())), body, &[], continues(body))
             }
             Kind::DoWhile { body, condition } => {
                 let is_first = Cell::new(true);
-                self.repeat(state, |_, state| Ok((!is_first.replace(false)).then(|| state.clone())), body, std::slice::from_ref(condition))
+                self.repeat(state, |_, state| Ok((!is_first.replace(false)).then(|| state.clone())), body, std::slice::from_ref(condition), true)
             }
             Kind::Break(levels) | Kind::Continue(levels) => {
                 let index = self.loops.len().checked_sub(*levels);
@@ -273,6 +296,7 @@ impl Search<'_> {
         enter: impl Fn(&mut Self, &mut State) -> Result<Option<State>>,
         body: &[Statement],
         advance: &[Expr],
+        repeats_until_the_end: bool,
     ) -> Result<Option<State>> {
         let mut head = Some(state);
         let mut exits = vec![];
@@ -285,6 +309,9 @@ impl Search<'_> {
             exits.extend(level.exits);
             if let Some(mut next) = joined(end.into_iter().chain(level.rounds)) {
                 self.expressions(advance, &mut next)?;
+                if repeats_until_the_end {
+                    next.carried.next_round();
+                }
                 head = Some(next);
             }
         }
@@ -300,6 +327,15 @@ impl Search<'_> {
     }
 
     fn expression(&mut self, expression: &Expr, state: &mut State) -> Result<()> {
+        if let (Node::Yield(Some(operation)) | Node::YieldFrom(operation), Some(function)) = (&expression.node, self.active.last()) {
+            self.carried.start(operation, &state.carried, function)?;
+        }
+        self.evaluate(expression, state)?;
+
+        self.carried.follow(expression, &mut state.carried, &self.active)
+    }
+
+    fn evaluate(&mut self, expression: &Expr, state: &mut State) -> Result<()> {
         match &expression.node {
             Node::Assign(target, value) => {
                 self.expression(value, state)?;
@@ -346,7 +382,7 @@ impl Search<'_> {
                     accesses(self.project, self.class, &condition, &mut HashSet::new(), &mut seen)?;
                 }
                 self.report(state, &seen.reads);
-                *state = self.suspended();
+                *state = self.suspended(std::mem::take(&mut state.carried));
                 state.unseen.retain(|name| !seen.reads.contains(name));
             }
             Node::Closure(function) if function.shape != Shape::Arrow => {}

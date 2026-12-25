@@ -1,5 +1,7 @@
 use super::{MEMORY_LIMIT, Model, NO_CHECKER, NO_PROGRESS, TIME_LIMIT};
 use crate::children::spent;
+use crate::model::merged;
+use crate::open::Open;
 use serde_json::Value;
 use std::sync::PoisonError;
 use std::thread;
@@ -26,9 +28,10 @@ impl Model {
                 self.smallest_memory()
             );
         }
-        let stop = match report["status"] == TIME_LIMIT {
-            true => format!("time limit of {} seconds", self.seconds.unwrap_or_default()),
-            false => format!("memory limit of {} MB", self.memory),
+        let stop = match report["status"].as_str() {
+            Some(TIME_LIMIT) => format!("time limit of {} seconds", self.seconds.unwrap_or_default()),
+            Some(merged::OPEN) => format!("depth limit of {} workflow tasks", merged::LARGEST_DEPTH),
+            _ => format!("memory limit of {} MB", self.memory),
         };
         let sampled = sampled.map_or_else(String::new, |(runs, depth)| format!(" {runs} sampled runs to the depth {depth} found no violation."));
 
@@ -58,8 +61,12 @@ pub(crate) fn limit_text(stop: &str, sampled: &str) -> String {
     format!("{STOPPED}{stop}.{sampled} Give the option maxOperations or a smaller world.")
 }
 
+pub(super) fn open_after(report: &Value) -> Open {
+    if report["status"] == NO_PROGRESS { Open::NoProgress } else { Open::Limit }
+}
+
 pub(crate) fn is_limit(report: &Value) -> bool {
-    [MEMORY_LIMIT, TIME_LIMIT, NO_CHECKER, NO_PROGRESS].iter().any(|status| report["status"] == *status)
+    [MEMORY_LIMIT, TIME_LIMIT, NO_CHECKER, NO_PROGRESS, merged::OPEN].iter().any(|status| report["status"] == *status)
 }
 
 pub(crate) fn units(memory: u32, jobs: usize) -> usize {

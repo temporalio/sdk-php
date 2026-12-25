@@ -21,6 +21,7 @@
 {"arguments":{"ann":["Ann"]},"results":{"Child":["done"]},"rules":{"testSignalGoesToTheChild":{"when":{"condition":{"status":"completed"},"then":{"equals":[{"sentSignals":{"name":"unblock","arguments":["go"],"child":"Child"}},{"value":1}]}}}}}
 {"arguments":{"ann":["Ann"]},"results":{"Child":["done"]},"rules":{"testNoSignalGoesToAnExternalWorkflow":{"always":{"equals":[{"sentSignals":{"name":"unblock","workflow":"other"}},{"value":0}]}}}}
 {"signals":{"start":[[]]},"rules":{"testFinishedRunReceivedTheSignal":{"when":{"condition":"finished","then":{"equals":[{"received":"start"},{"value":1}]}}}}}
+{"results":{"Offer":["accepted"]},"cancellable":true,"rules":{"testCancelledRunCompletes":{"reachable":{"and":["cancelRequested",{"status":"completed"}]}}}}
 {"arguments":{"anna":["Anna"]},"failures":{"bookFlight":["full"],"cancelCar":["busy"]},"rules":{"testFailedTripCancelsTheHotel":{"when":{"condition":{"status":"failed"},"then":{"implies":[{"completed":"bookHotel"},{"started":"cancelHotel"}]}}}}}
 {"arguments":{"anna":["Anna"]},"failures":{"bookFlight":["full"],"cancelCar":["busy"]},"rules":{"testHotelIsCancelledOnlyAfterTheBooking":{"never":{"and":[{"started":"cancelHotel"},{"not":{"completed":"bookHotel"}}]}}}}
 {"arguments":{"anna":["Anna"]},"failures":{"bookFlight":["full"],"cancelCar":["busy"]},"rules":{"testFailedFlightLeadsToTheCancelOfTheCar":{"leadsTo":{"from":{"failed":"bookFlight"},"to":{"started":"cancelCar"}}}}}

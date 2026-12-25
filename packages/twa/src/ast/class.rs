@@ -12,6 +12,8 @@ pub struct Class {
     pub kind: ClassKind,
     pub attributes: Vec<Attribute>,
     pub parents: Vec<String>,
+    pub base: Option<String>,
+    pub traits: Vec<String>,
     pub methods: Vec<Rc<Function>>,
     pub properties: Vec<Property>,
     pub constants: Vec<Constant>,

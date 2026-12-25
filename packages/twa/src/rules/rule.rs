@@ -72,7 +72,6 @@ pub enum Expression {
     HandlerRunning,
     #[serde(skip)]
     PhpError,
-    #[serde(skip)]
     CancelRequested,
 }
 

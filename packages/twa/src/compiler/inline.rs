@@ -1,5 +1,6 @@
-use super::{CONSTRUCTOR, Compiler, NO_CATCH, NULL, REFERENCE_ARGUMENT, WORKFLOW_OBJECT, place, unsupported};
+use super::{CONSTRUCTOR, Compiler, NO_CATCH, NULL, REFERENCE_ARGUMENT, WORKFLOW_OBJECT, unsupported};
 use crate::ast::{Argument, At, Function};
+use crate::compiler::statements::demand_body;
 use crate::error::{Action, Error, INSTALL, Result};
 use crate::php::is_php_data;
 use crate::routine::{Frame, Link, Place};
@@ -18,6 +19,7 @@ impl<'a> Compiler<'a> {
         link: Link,
     ) -> Result<String> {
         let function = environment.function.clone();
+        demand_body(&environment.class, &function, at)?;
         if caller.runs(&function) {
             return unsupported(at, "recursion");
         }
@@ -95,6 +97,7 @@ impl<'a> Compiler<'a> {
         frame: &Rc<Frame>,
         at: &At,
     ) -> Result<String> {
+        demand_body(class, method, at)?;
         if method.is_generator() {
             let binds_this = owner != WORKFLOW_OBJECT;
             let is_split = binds_this && self.splits(arguments, frame);
@@ -127,7 +130,7 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    pub(super) fn foreign_call(&mut self, call: &str, class: &str, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
+    pub(super) fn foreign_call(&mut self, call: &str, class: &str, arguments: &[Argument], frame: &Rc<Frame>) -> Result<String> {
         let (source, action) = match is_php_data(class) {
             true => ("is a class of PHP that the model does not contain", Action::None),
             false => ("has no source in the project", INSTALL),
@@ -139,15 +142,22 @@ impl<'a> Compiler<'a> {
                 return Err(Error::refused(&argument.value.at, reason, &action));
             }
         }
-        let place = place(self.shown(at));
-        self.assume_no_error(
-            format!(
-                "The class {class} of the call {call}() in {place} {source}. The model takes the result of the call as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error."
-            ),
-            format!("the call of {call}() in {place} raises no PHP error"),
-        );
 
         self.passed_to_unknown_code(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame)
+    }
+
+    pub(super) fn without_null(&mut self, value: &str, message: &str, frame: &Rc<Frame>, at: &At) -> Result<String> {
+        if self.pure || !self.is_strict(at)? {
+            return unsupported(at, "argument of from() or tryFrom() that can be null");
+        }
+        let place = self.slot(frame, "value");
+        self.store(&place, value, at)?;
+        let (failed, passed) = (self.next(frame, at), self.next(frame, at));
+        self.branch(&format!("{} = Null", self.load(&place)), &failed, &passed, &failed, at)?;
+        self.type_error(message, frame, at)?;
+        self.jump(&passed, &passed, at)?;
+
+        Ok(self.load(&place))
     }
 
     fn promote(&mut self, constructor: &Function, frame: &Rc<Frame>) -> Result<()> {

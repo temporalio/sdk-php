@@ -36,6 +36,7 @@ use Temporal\Interceptor\WorkflowInbound\QueryInput;
 use Temporal\Interceptor\WorkflowInbound\UpdateInput;
 use Temporal\Interceptor\WorkflowInbound\WorkflowInput;
 use Temporal\Interceptor\WorkflowInboundCallsInterceptor;
+use Temporal\Interceptor\WorkflowOutboundCalls\CompleteInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteActivityInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteLocalActivityInput;
 use Temporal\Interceptor\WorkflowOutboundCalls\ExecuteNexusOperationInput;
@@ -65,7 +66,7 @@ use Temporal\Workflow\WorkflowExecution;
 
 require $argv[1] . '/vendor/autoload.php';
 
-$reports = \fopen('php://fd/3', 'w');
+$reports = \fopen('php://fd/0', 'w');
 $signalHasHeader = \property_exists(SignalQueueItem::class, 'header');
 if (!$signalHasHeader) {
     report(['refusal' => 'The PHP worker of the tool needs temporal/sdk 2.22 or later, but the project has no temporal/sdk or an older one. Install the version of temporal/sdk that this package belongs to.']);
@@ -88,6 +89,7 @@ final class Observer implements WorkflowInboundCallsInterceptor, WorkflowOutboun
     private array $versions = [];
     private array $returnTypes = [];
     public ?string $error = null;
+    private bool $completes = false;
     public bool $old = false;
     public array $nexus = [];
 
@@ -107,6 +109,13 @@ final class Observer implements WorkflowInboundCallsInterceptor, WorkflowOutboun
             $header,
         ));
         $next($input);
+    }
+
+    public function complete(CompleteInput $input, callable $next): PromiseInterface
+    {
+        $this->completes = true;
+
+        return $next($input);
     }
 
     public function handleUpdate(UpdateInput $input, callable $next): mixed
@@ -220,6 +229,7 @@ final class Observer implements WorkflowInboundCallsInterceptor, WorkflowOutboun
             'workflow' => $this->context === null ? null : properties($this->context->getInstance()),
             'handlers' => $this->context === null || !interruptsHandlers($this->context),
             'error' => $this->error,
+            'completes' => $this->completes,
             'results' => (object) $this->results,
             'types' => (object) $this->returnTypes,
         ];

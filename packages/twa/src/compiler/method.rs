@@ -88,10 +88,7 @@ impl<'a> Compiler<'a> {
         }
         if let Some(class) = holder.class.as_ref().filter(|class| is_php_data(class) && kind.is_untyped()) {
             self.passed_to_unknown_code(&[owner], frame)?;
-            return self.foreign_call(&format!("{}->{name}", short_name(class)), class, arguments, frame, at);
-        }
-        if holder.class.as_ref().is_some_and(|class| !self.project.is_own(class)) {
-            self.assume_library_call(name, arguments, frame, at)?;
+            return self.foreign_call(&format!("{}->{name}", short_name(class)), class, arguments, frame);
         }
         self.passed_to_unknown_code(&call_parts(owner, arguments), frame)
     }

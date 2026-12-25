@@ -1,7 +1,7 @@
 use super::{CONSTRUCTOR, Compiler, unsupported};
 use crate::ast::{At, Expr, Hint, Shape};
 use crate::error::{Error, Result};
-use crate::prelude::PRELUDE_FILE;
+use crate::library::LIBRARY_FILE;
 use crate::routine::Frame;
 use crate::types::{ACTIVITY_PROXY, CHILD_PROXY, Kind, NEXUS_HANDLE, NEXUS_PROXY, NUMBER, Type};
 use std::rc::Rc;
@@ -63,7 +63,7 @@ impl<'a> Compiler<'a> {
     }
 
     pub(super) fn is_strict(&self, at: &At) -> Result<bool> {
-        if &*at.file == PRELUDE_FILE {
+        if &*at.file == LIBRARY_FILE {
             return Ok(true);
         }
         let path = self.project.directory.join(&*at.file);

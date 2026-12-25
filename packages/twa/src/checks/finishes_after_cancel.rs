@@ -3,6 +3,8 @@ use super::finishes::goal;
 use crate::rules::{Check, Expression, Failure, Test};
 
 pub const NAME: &str = "StandardFinishesAfterCancel";
+pub const LOSES_COMPLETION: &str = "<>Runtime!LosesCompletion(state)";
+pub const LOST_BY_THE_SDK: &str = "The cause is not in the workflow: its method ends, but the PHP SDK removes the completion when a cancellation request is in the same workflow task, and the run stays open.";
 
 pub const CHECK: StandardCheck = StandardCheck {
     name: NAME,

@@ -1,13 +1,19 @@
 use super::Results;
 use super::alternatives::{alternatives, default_value, object_alternatives, object_default};
 use super::constants::{Input, compared_constants, with_constants};
+use crate::ast::Hint;
 use crate::breadth::Breadth;
 use crate::compiler::Compiler;
 use crate::error::{Action, Error, Result};
+use crate::model::alternatives::largest_cases;
 use crate::options::{Alternatives, ModelOptions};
 use crate::project::Project;
+use crate::property_values::element_value;
 use crate::property_values::list_value;
 use crate::types::{Kind, Type, Types};
+use crate::unknown_data::unknown_elements;
+use crate::unknown_data::unknown_value;
+use crate::unknown_data::without_texts;
 use indexmap::{IndexMap, IndexSet};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -38,7 +44,7 @@ pub(super) fn results(
     for (name, kinds) in &compiler.results {
         let values = match options.operation(&options.results, name) {
             Some(values) => values.clone(),
-            None if kinds.iter().all(|kind| kind.kind == Kind::Opaque) => {
+            None if kinds.iter().all(|kind| kind.kind == Kind::Opaque && !(kind.nullable && kind.tells_null())) => {
                 if unvalued.contains(name)
                     && let Some((at, _)) = compiler.result_sites.iter().find(|(_, site)| site == name)
                 {
@@ -54,6 +60,9 @@ pub(super) fn results(
                 let constants = compared_constants(project, class, &compiler.result_sites)?;
                 let mut values = vec![];
                 for kind in kinds {
+                    if kind.kind == Kind::String && !constants.contains_key(&Input::Result(name.clone())) && !compiler.backing_values.contains_key(name) {
+                        types.learn_result(name);
+                    }
                     for value in with_constants(result_alternatives(types, name, kind, options.breadth)?, kind, constants.get(&Input::Result(name.clone()))) {
                         if !values.contains(&value) {
                             values.push(value);
@@ -61,10 +70,15 @@ pub(super) fn results(
                     }
                 }
                 let value_kinds: HashSet<_> = values.iter().filter(|value| !value.is_null()).map(std::mem::discriminant).collect();
-                if value_kinds.len() > 1 {
+                if value_kinds.len() > 1 && kinds.iter().any(|kind| kind.kind != Kind::Array) {
                     return Err(different_result_types(name));
                 }
-                values
+                let Some(known) = compiler.backing_values.get(name) else {
+                    result.insert(name.clone(), values);
+                    continue;
+                };
+                let kept = values.into_iter().filter(|value| known.others || value.is_null());
+                kept.chain(largest_cases(known.values.iter().cloned().collect())).collect::<IndexSet<_>>().into_iter().collect()
             }
             None => {
                 let shape = format!("\"results\": {{\"{name}\": [<result>]}}");
@@ -120,6 +134,9 @@ fn chosen_values(types: &Types, name: &str, kind: &Type) -> Result<Option<Vec<Va
 }
 
 fn result_alternatives(types: &Types, name: &str, kind: &Type, breadth: Breadth) -> Result<Vec<Value>> {
+    if kind.kind == Kind::Opaque && kind.class.as_deref() == Some("string") {
+        return Ok(kind.nullable.then_some(Value::Null).into_iter().chain([unknown_value()]).collect());
+    }
     if kind.kind == Kind::Array && breadth.is_wide() {
         return array_result_alternatives(types, name, kind, breadth);
     }
@@ -134,8 +151,13 @@ fn result_alternatives(types: &Types, name: &str, kind: &Type, breadth: Breadth)
 fn array_result_alternatives(types: &Types, name: &str, kind: &Type, breadth: Breadth) -> Result<Vec<Value>> {
     let mut values = alternatives(types.project, name, kind, breadth)?;
     let doc = types.documented_results.borrow().get(name).cloned();
-    if let (Some(documented), Some(list)) = (doc.map(|doc| list_value(types, name, Some(&doc), breadth)).transpose()?.flatten(), values.last_mut()) {
-        *list = documented;
+    let documented = match &doc {
+        Some(shape @ Hint::Shape(_)) => element_value(types, name, shape, breadth)?,
+        Some(doc) => list_value(types, name, Some(doc), breadth)?.filter(|_| !matches!(doc, Hint::Name(_))),
+        None => None,
+    };
+    if let Some(list) = values.last_mut() {
+        *list = documented.map_or_else(|| unknown_elements(list), |documented| without_texts(&documented));
     }
 
     Ok(values)

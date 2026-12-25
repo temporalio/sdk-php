@@ -103,7 +103,7 @@ The model has only integers from -2147483647 to 2147483647. A larger integer in 
 `updates` or `rules` stops the command with exit code 2. A float in `results` or `rules` does the same.
 A float in `arguments`, `signals` or `updates` is a value that the model does not know.
 A constant expression in the workflow code with a value outside this range stops the conversion. An addition, a
-subtraction, a multiplication, `++`, `--`, `+=`, `-=`, `*=` or `array_sum()` with a result outside this range stops the
+subtraction, a multiplication, `++`, `--`, `+=`, `-=` or `*=` with a result outside this range stops the
 check with the verdict `error`. The message names the file and the line of the expression. PHP gives a larger integer or
 a float there.
 
@@ -166,7 +166,8 @@ slow or loaded computer gives the same verdicts. When the time ends or a run pas
 of the model does not start, because it examines the same states. One exception applies to `memory`, see [Runs of the model checker](#runs-of-the-model-checker):
 each invariant of the group of invariants that must hold gets its own run. A run that passes `seconds` does not run again.
 
-A wall time limit stops a run that uses almost no processor time: 30 seconds plus 200 times its processor time. The check
+A wall time limit stops a run that uses almost no processor time: 30 seconds plus 200 times its processor time. The tool
+starts the same run one more time, and the stopped run does not count in `seconds`. When the second run also stops, the check
 gets the verdict `undetermined` with the message
 `The check stopped at the wall time limit, because the model checker used almost no processor time. Stop other programs on this computer, then run the command again.`
 
@@ -288,7 +289,8 @@ replacement:
 | A missing or wrong value in `arguments`, `signals`, `updates`, `results` or `failures` | `Give the option ...` with the option and its JSON shape, for example `"arguments" with a value for $x, for example "arguments": [<value>]` |
 | A value without a declared type, an array without a declared item type, an activity ID that a foreign builder makes | `Write ... in its place, because the tool reads that construct.` with the construct, for example `an activity stub from Workflow::newActivityStub()` |
 | A call on a class or `new` of a class that has no source in the project, with an argument that is not data | `Run composer install so that vendor/composer/installed.json lists its package, or add its source to autoload in composer.json.` |
-| `new` of a `Temporal\` class in a project without the Temporal PHP SDK in `vendor` | `Run composer install in the project directory, so that vendor contains the package temporal/sdk.` The reason is `The project has no Temporal PHP SDK, so the class <class> does not exist` |
+| A class with a parent that has no source in the project, when the code catches it or tests it with `instanceof`, or throws it | The reason names the class and the absent parent. The same `Run composer install ...` sentence. |
+| A workflow class with a parent, a trait or an interface that has no source in the project, or a call of a method whose body is in such a parent | The reason names the class. The same `Run composer install ...` sentence. |
 | A class that PHP cannot load: a method with `yield` and a return type such as `void`, or a parameter type that is different from the type in the interface | `Declare the return type \Generator.` or `Declare the same parameter type, or import the class with use.` |
 | A call on the result of a method that returns a class with no source in the project | The same `Run composer install ...` sentence. |
 | Another read of a value that the model does not know, for example a call of a method on it | The action of the source of the value: the sentences in this table for a class, a function or a method without source or return type, else no sentence |

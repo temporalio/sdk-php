@@ -17,7 +17,7 @@ pub fn with_attribute(project: &Project, class: &str, method: &str, mut options:
             options.limits.attempts = Attempts::of(Some(options.attempts));
         }
     }
-    options.limits.has_final_exceptions |= argument(&retry.arguments, 4, "nonRetryableExceptions").is_some_and(|value| !is_empty(value));
+    options.limits.final_exceptions.extend(argument(&retry.arguments, 4, "nonRetryableExceptions").into_iter().flat_map(|value| names(project, value, class)));
 
     Ok(options)
 }
@@ -28,14 +28,19 @@ fn argument<'a>(arguments: &'a [Argument], position: usize, name: &str) -> Optio
     named.or_else(|| arguments.get(position).filter(|argument| argument.name.is_none())).map(|argument| &argument.value)
 }
 
-pub fn has_final_exceptions(expression: &Expr) -> bool {
+pub fn final_exceptions(project: &Project, expression: &Expr, scope: &str) -> Vec<Option<String>> {
     match &expression.node {
-        Node::Method { name, arguments, .. } if name == "withNonRetryableExceptions" => arguments.first().is_some_and(|argument| !is_empty(&argument.value)),
-        Node::Method { owner, .. } => has_final_exceptions(owner),
-        _ => false,
+        Node::Method { name, arguments, .. } if name == "withNonRetryableExceptions" => {
+            arguments.first().map_or_else(Vec::new, |argument| names(project, &argument.value, scope))
+        }
+        Node::Method { owner, .. } => final_exceptions(project, owner, scope),
+        _ => vec![],
     }
 }
 
-fn is_empty(value: &Expr) -> bool {
-    matches!(&value.node, Node::Array(items) if items.is_empty())
+fn names(project: &Project, value: &Expr, scope: &str) -> Vec<Option<String>> {
+    match &value.node {
+        Node::Array(items) => items.iter().map(|item| item.as_ref().and_then(|item| project.text(&item.value, scope).ok())).collect(),
+        _ => vec![None],
+    }
 }

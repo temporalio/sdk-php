@@ -13,7 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const STOP_TIME: Duration = Duration::from_secs(2);
-pub(crate) const START_TIME: Duration = Duration::from_secs(30);
+pub(crate) const START_TIME: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 30 });
 const WALL_TIME_OF_CPU_TIME: u32 = 200;
 const POLL: Duration = Duration::from_millis(5);
 const STOP_SIGNALS: [i32; 3] = [libc::SIGINT, libc::SIGTERM, libc::SIGHUP];

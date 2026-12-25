@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use twa::oracle::Host;
-use twa::{Arguments, Model, ModelOptions, Project};
+use twa::{Arguments, LibraryCall, Model, ModelOptions, Project};
 
 const WORKERS: usize = 8;
 const BACKSTOP: Duration = Duration::from_secs(300);
@@ -34,6 +34,16 @@ pub fn specification(class: &str, options: &ModelOptions) -> Specification {
     let project = Project::open(&project()).unwrap();
 
     Specification::new(&Model::convert(&project, class, options).unwrap())
+}
+
+pub fn assumed(assumptions: &[String], calls: &[LibraryCall]) -> Vec<String> {
+    let calls = calls.iter().map(|LibraryCall { call, file, line }| not_run(call, &format!("{}:{line}", file.rsplit('/').next().unwrap())));
+
+    assumptions.iter().cloned().chain(calls).collect()
+}
+
+pub fn not_run(call: &str, place: &str) -> String {
+    format!("The model did not run {call} in {place}.")
 }
 
 pub fn options(value: Value) -> ModelOptions {

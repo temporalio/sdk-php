@@ -1,5 +1,5 @@
 use crate::branches::{answers_at, check_both_answers, check_both_answers_in};
-use crate::support::project;
+use crate::support::{assumed, not_run, project};
 use twa::{Error, Model, ModelOptions, Project};
 
 const NO_ACTION: &str = "";
@@ -22,7 +22,11 @@ fn check_with(name: &str, options: &ModelOptions, reason: &str, line: u32, actio
 fn check_assumptions(name: &str, assumptions: &[&str]) {
     let model = Model::convert(&Project::open(&project()).unwrap(), &format!("App\\Unsupported\\{name}"), &ModelOptions::default()).unwrap();
 
-    assert_eq!(model.assumptions, assumptions);
+    assert_eq!(assumed(&model.assumptions, &model.library_calls), assumptions);
+}
+
+fn check_library_call(name: &str, function: &str, line: u32) {
+    check_assumptions(name, &[&not_run(&format!("{function}()"), &format!("{name}.php:{line}"))]);
 }
 
 #[test]
@@ -49,12 +53,7 @@ fn change_id_with_no_type() {
 
 #[test]
 fn class_without_source_is_an_unknown_value() {
-    check_assumptions(
-        "AbsentClassWorkflow",
-        &[
-            "The class Vendor\\Absent\\Helper of the call new Helper() in AbsentClassWorkflow.php:16 has no source in the project. The model takes the result of the call as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error.",
-        ],
-    );
+    check_assumptions("AbsentClassWorkflow", &["The model did not run new Helper() in AbsentClassWorkflow.php:16."]);
 }
 
 #[test]
@@ -93,12 +92,12 @@ fn change_of_a_variable_in_a_later_argument() {
 
 #[test]
 fn range_of_texts() {
-    check("TextRangeWorkflow", "Unsupported argument of range() that is not an integer", 16);
+    check_library_call("TextRangeWorkflow", "range", 16);
 }
 
 #[test]
 fn integer_conversion_of_a_text_in_sprintf() {
-    check("TextNumberWorkflow", "Unsupported conversion of the type string to an integer", 16);
+    check_assumptions("TextNumberWorkflow", &[]);
 }
 
 #[test]
@@ -123,12 +122,12 @@ fn nested_element_of_a_typed_property_without_a_value() {
 
 #[test]
 fn text_function_with_an_integer() {
-    check("TextArgumentWorkflow", "Unsupported argument of trim() that is not a string", 16);
+    check_library_call("TextArgumentWorkflow", "trim", 16);
 }
 
 #[test]
 fn implode_of_objects() {
-    check("ObjectImplodeWorkflow", "Unsupported element of the type object in implode()", 16);
+    check_library_call("ObjectImplodeWorkflow", "implode", 16);
 }
 
 #[test]
@@ -210,12 +209,7 @@ fn call_on_the_result_of_a_function_without_a_source() {
 
 #[test]
 fn static_call_with_an_unknown_result() {
-    check_assumptions(
-        "UnknownStaticCallWorkflow",
-        &[
-            "The class Acme\\Billing\\Payments of the call Payments::charge() in UnknownStaticCallWorkflow.php:16 has no source in the project. The model takes the result of the call as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error.",
-        ],
-    );
+    check_assumptions("UnknownStaticCallWorkflow", &["The model did not run Payments::charge() in UnknownStaticCallWorkflow.php:16."]);
 }
 
 #[test]
@@ -489,8 +483,18 @@ fn promise_in_an_array_of_data() {
 }
 
 #[test]
+fn slice_of_an_array_with_promises() {
+    check("SlicedPromisesWorkflow", "Unsupported array_slice() of an array with values that are not data", 18);
+}
+
+#[test]
+fn sort_of_an_array_with_promises() {
+    check("SortedPromisesWorkflow", "Unsupported sort() of an array with values that are not data", 18);
+}
+
+#[test]
 fn named_argument_of_a_built_in_function() {
-    check("NamedBuiltInArgumentWorkflow", "Unsupported named argument of a call", 16);
+    check_library_call("NamedBuiltInArgumentWorkflow", "str_contains", 16);
 }
 
 #[test]
@@ -608,8 +612,8 @@ fn text_interval_outside_the_range_of_milliseconds() {
 #[test]
 fn unknown_value_as_the_result_of_a_method() {
     let assumptions = [
-        "The tool does not know the function json_decode() in UnknownPropertyValueWorkflow.php:18. It assumes that the call raises no PHP error.",
         "The tool does not know the value of the property App\\Unsupported\\UnknownPropertyValueWorkflow::$label in UnknownPropertyValueWorkflow.php:18. It assumes that the value fits the type string.",
+        "The model did not run json_decode() in UnknownPropertyValueWorkflow.php:18.",
     ];
 
     check_assumptions("UnknownPropertyValueWorkflow", &assumptions);
@@ -731,9 +735,7 @@ fn absolute_value_of_a_text() {
 
 #[test]
 fn sum_of_texts() {
-    let assumption = "The tool does not know the sum of values that can be other than integers in SumOfTextsWorkflow.php:18. It takes the result as a value that the model does not know.";
-
-    check_assumptions("SumOfTextsWorkflow", &[assumption]);
+    check_assumptions("SumOfTextsWorkflow", &[]);
 }
 
 fn tail_check(arguments: serde_json::Value, reason: &str) {
@@ -766,8 +768,7 @@ fn this_in_a_static_closure() {
 
 #[test]
 fn unknown_argument_of_a_described_function() {
-    let assumption =
-        "The tool does not know the value of the argument of strlen() in UntypedLengthWorkflow.php:21. It assumes that strlen() accepts the value.";
+    let assumption = "The model did not run strlen() in UntypedLengthWorkflow.php:21.";
 
     check_assumptions("UntypedLengthWorkflow", &[assumption]);
 }

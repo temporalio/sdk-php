@@ -1,26 +1,21 @@
-use super::arithmetic::sums_integers;
+use super::Types;
+use super::UNTYPED;
 use super::bind::{argument, is_place};
 use super::environment::Environment;
 use super::kind::Kind;
 use super::shape::{Objects, Type};
-use super::syntax::constant;
-use super::{INTEGER_SORTS, Types, UNTYPED};
-use crate::ast::{Argument, At, Expr, Function, Node};
+use crate::ast::{Argument, Expr, Function, Node};
 use crate::error::{Error, Result};
-use crate::format::{Piece, pieces};
+use crate::functions;
+use crate::php::Elements;
 use crate::php::facts;
-use crate::prelude::PRELUDE;
-use crate::{functions, key_order};
+use crate::types::expression::is_unknown_array;
+use crate::types::membership::membership;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-const SPLICED: [&[Kind]; 3] = [&[Kind::Int], &[Kind::Int, Kind::Null], &[Kind::Array]];
-
 impl<'a> Types<'a> {
-    pub(super) fn function(&self, at: &At, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
-        if self.chunks(name, arguments, environment)? {
-            return self.user_method(at, PRELUDE, name, arguments, environment);
-        }
+    pub(super) fn function(&self, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
         if let Some(read) = self.key_read(name, arguments, environment)? {
             return Ok(read.kind);
         }
@@ -29,104 +24,41 @@ impl<'a> Types<'a> {
         }
         let mut types = vec![];
         for argument in arguments {
-            let kind = self.of(&argument.value, environment)?;
-            types.push(if name == "sprintf" && self.has_unknown_text(&kind)? { Type::opaque("string") } else { kind });
+            types.push(self.of(&argument.value, environment)?);
         }
         if let ("count", Some(counted)) = (name, types.first())
             && self.has_unknown_count(counted)?
         {
             return Ok(Type::opaque("int"));
         }
-        if name == "sprintf" && self.format(arguments, environment).is_none() {
-            return Ok(Type::opaque("string"));
-        }
-        if matches!(name, "array_shift" | "array_pop")
+        if facts(name).elements(types.len()).is_some_and(Elements::changes_the_argument)
             && let Some(element) = types.first().map(|list| self.unknown_element(list)).transpose()?.flatten()
         {
             return Ok(element);
         }
-        if let Some(function) = functions::find(name) {
-            return Ok((function.result)(&types));
+        if let Some(elements) = facts(name).elements(types.len()) {
+            return Ok(moved_type(elements, &types));
+        }
+        if let Some(result) = functions::find(name).and_then(|function| function.result) {
+            return Ok(result(&types));
+        }
+        if let ("in_array", [needle, array, ..]) = (name, &types[..])
+            && membership(arguments, needle, array).is_some()
+        {
+            return Ok(Kind::Bool.into());
+        }
+        if facts(name).takes().is_some() {
+            return self.safe_function(name, arguments, &types);
         }
 
         self.unknown_function(name, arguments, &types)
     }
 
-    pub fn format(&self, arguments: &[Argument], environment: &Rc<Environment>) -> Option<Vec<Piece>> {
-        let format = constant(&arguments.first()?.value, &environment.function);
-        let text = self.project.text(format, environment.constant_scope(format)).ok()?;
-
-        pieces(&text).filter(|pieces| !pieces.contains(&Piece::Unknown))
-    }
-
-    pub fn unknown_array(&self, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Option<Type>> {
-        let mut kinds = vec![];
-        for argument in arguments {
-            kinds.push(self.of(&argument.value, environment)?);
-        }
-        let array = &kinds[usize::from(name == "array_map")];
-        if array.kind == Kind::Never {
-            return Ok(Some(match name {
-                "usort" => Type::list(Some(Type::opaque(UNTYPED))),
-                "uasort" | "uksort" | "shuffle" | "natsort" => Type::opaque("array"),
-                _ if INTEGER_SORTS.contains(&name) && arguments.len() > 1 => Type::opaque("array"),
-                _ => array.clone(),
-            }));
-        }
-        let mut is_passive = true;
-        for closure in kinds.iter().flat_map(|kind| &kind.closures) {
-            let returned = self.returned(closure)?;
-            let gives_data = name != "array_map" || returned.is(&[Kind::Mixed]) || returned.is_plain() || self.is_data(&returned)?;
-            is_passive &= gives_data && self.is_passive_body(closure, &mut vec![])?;
-        }
-        let has_closure = kinds.iter().any(|kind| !kind.closures.is_empty());
-        if key_order::is_exact(name, arguments, array) {
-            return Ok(Some(array.clone()));
-        }
-        let is_unknown = match name {
-            "array_splice" if array.kind == Kind::Array && kinds[1..].iter().zip(SPLICED).all(|(given, kinds)| given.is(kinds)) => false,
-            "ksort" | "krsort" | "shuffle" | "natsort" | "array_splice" if array.kind == Kind::Array && array.element.is_some() && !array.is_plain() => {
-                return Err(Error::at(&arguments[0].value.at, format!("Unsupported {name}() of an array with values that are not data")));
-            }
-            "usort" | "uasort" | "uksort" if !self.is_sortable(array)? => {
-                return Err(Error::at(&arguments[0].value.at, format!("Unsupported {name}() of an array with values that are not data")));
-            }
-            "usort" | "uasort" | "uksort" if !is_passive || !has_closure => {
-                return Err(Error::at(&arguments[1].value.at, format!("Unsupported callback of {name}() that can have an effect or throw an exception")));
-            }
-            "usort" if array.kind == Kind::Array && !array.nullable => {
-                return Ok(Some(Type::list(array.element.as_deref().map(Type::unknown))));
-            }
-            "ksort" | "krsort" | "usort" | "uasort" | "uksort" | "shuffle" | "natsort" | "array_splice" | "preg_match" | "preg_match_all" => true,
-            _ if INTEGER_SORTS.contains(&name) => (arguments.len() > 1 || !sums_integers(array)) && (array.is_plain() || array.is_opaque()),
-            _ if array.kind == Kind::Opaque => is_passive && (has_closure || matches!(name, "end" | "reset" | "array_filter_true")),
-            _ => false,
-        };
-        let result = match name {
-            "array_reduce" => Kind::Opaque.into(),
-            _ if array.kind == Kind::Opaque && !self.is_data(array)? => Kind::Opaque.into(),
-            "end" | "reset" => Type::opaque(UNTYPED),
-            _ => Type::opaque("array"),
-        };
-
-        Ok(is_unknown.then_some(result))
-    }
-
-    fn is_sortable(&self, kind: &Type) -> Result<bool> {
+    pub(super) fn is_sortable(&self, kind: &Type) -> Result<bool> {
         match &kind.element {
             Some(element) if kind.kind == Kind::Array && !kind.holds_data() => self.is_sortable(element),
             _ => Ok(kind.holds_data() || self.is_data(kind)?),
         }
-    }
-
-    pub fn chunks(&self, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<bool> {
-        let ("array_chunk", [array, length]) = (name, arguments) else { return Ok(false) };
-        if array.name.is_some() || length.name.is_some() || [array, length].iter().any(|argument| matches!(argument.value.node, Node::Unpack(_))) {
-            return Ok(false);
-        }
-        let (array, length) = (self.of(&array.value, environment)?, self.of(&length.value, environment)?);
-
-        Ok(array.kind == Kind::Array && !array.nullable && length.kind == Kind::Int && !length.nullable)
     }
 
     pub(super) fn unknown_function(&self, name: &str, arguments: &[Argument], types: &[Type]) -> Result<Type> {
@@ -154,22 +86,14 @@ impl<'a> Types<'a> {
                 if let Some(callback) = given.find(|callback| !is_built_in_callback(callback) && !has_built_in_callbacks(name, callback)) {
                     return Err(Error::at(&callback.at, format!("Unsupported callback of {name}() that the model does not know")));
                 }
-                match facts(name).result() {
-                    Some(result @ ("int" | "string" | "bool" | "float" | "array")) => Type::opaque(result),
-                    Some("true" | "false") => Type::opaque("bool"),
-                    _ => Type::opaque(UNTYPED),
-                }
+                declared_result(name)
             }
         })
     }
 }
 
 pub fn is_described_function(name: &str) -> bool {
-    functions::find(name).is_some()
-}
-
-pub(crate) fn has_distinct_texts(array: &Type) -> bool {
-    array.kind == Kind::Array && array.element.as_ref().is_none_or(|element| element.is(&[Kind::Int, Kind::String, Kind::Bool, Kind::Null, Kind::Never]))
+    facts(name).elements(0).is_some() || functions::find(name).is_some_and(|function| function.result.is_some())
 }
 
 pub fn item_callback(callback: &Rc<Function>, item: Type, environment: &Rc<Environment>) -> Rc<Environment> {
@@ -191,4 +115,34 @@ fn has_built_in_callbacks(name: &str, callbacks: &Expr) -> bool {
         Node::Array(items) if facts(name).has_a_list_of_callbacks() => items.iter().flatten().all(|item| is_built_in_callback(&item.value)),
         _ => false,
     }
+}
+
+fn moved_type(elements: Elements, types: &[Type]) -> Type {
+    let first = types.first().cloned().unwrap_or_else(|| Kind::Mixed.into());
+    let has_unknown_objects = types.iter().any(|kind| matches!(kind.objects, Objects::Keys(_) | Objects::Unknown));
+    match elements {
+        Elements::AllButTheFirst | Elements::AllButTheLast => first.without_keys().at_key(None, 0),
+        Elements::Keys if is_unknown_array(&first) => Type::opaque("array"),
+        Elements::Keys => Type::list(Some(Type::data_mix())),
+        _ if has_unknown_objects => Type { objects: Objects::Unknown, ..first }.without_keys(),
+        Elements::All | Elements::Reversed => first.without_keys(),
+        Elements::Joined if types.iter().any(Type::is_opaque) => Type::opaque("array"),
+        Elements::Joined => {
+            let merged = types.iter().cloned().reduce(Type::join).unwrap_or_else(|| Type::list(None));
+            let is_renumbered = merged.keys.iter().any(|keys| keys.iter().any(|(key, _)| key.parse::<i64>().is_ok()));
+            if is_renumbered { merged.without_keys() } else { merged }
+        }
+    }
+}
+
+pub(super) fn declared_result(name: &str) -> Type {
+    match facts(name).result() {
+        Some(result @ ("int" | "string" | "bool" | "float" | "array")) => Type::opaque(result),
+        Some("true" | "false") => Type::opaque("bool"),
+        _ => Type::opaque(UNTYPED),
+    }
+}
+
+pub fn is_known_function(name: &str) -> bool {
+    is_described_function(name) || facts(name).takes().is_some()
 }

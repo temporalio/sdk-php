@@ -197,6 +197,10 @@ impl Type {
             || self.keys.iter().flat_map(|keys| keys.iter()).any(|(_, kind)| kind.kind == Kind::Ambiguous || kind.holds_handle())
     }
 
+    pub(super) fn is_a_nullable_enum(&self) -> bool {
+        self.kind == Kind::Enum && self.nullable
+    }
+
     pub fn without_keys(self) -> Self {
         Self { keys: None, ..self }
     }
@@ -240,7 +244,16 @@ impl Type {
     }
 
     pub(super) fn depth(&self) -> usize {
-        self.element.as_ref().map_or(0, |element| 1 + element.depth())
+        let keys = self.keys.iter().flat_map(|keys| keys.iter().map(|(_, kind)| kind.depth())).max();
+
+        self.element.iter().map(|element| element.depth()).chain(keys).max().map_or(0, |depth| depth + 1)
+    }
+
+    pub(super) fn with_unknown_elements(self) -> Self {
+        match self.kind {
+            Kind::Array if self.element.is_none() => Self { element: Some(Rc::new(Kind::Mixed.into())), ..self },
+            _ => self,
+        }
     }
 
     pub fn input(values: Option<Rc<Vec<Value>>>) -> Self {

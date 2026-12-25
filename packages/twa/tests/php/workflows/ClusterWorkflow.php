@@ -79,10 +79,10 @@ final class ClusterWorkflow
 
             $free = \array_keys(\array_filter($this->state->nodes, static fn($owner) => $owner === null));
             if (\count($free) < $count) {
-                throw new ApplicationFailure(\sprintf('Cannot assign %d nodes', $count), 'CannotAssign', true);
+                throw new ApplicationFailure("Cannot assign {$count} nodes", 'CannotAssign', true);
             }
 
-            $nodes = \array_slice($free, 0, $count);
+            $nodes = \array_filter($free, static fn($index): bool => $index < $count, \ARRAY_FILTER_USE_KEY);
             yield Workflow::executeActivity(
                 'assign_nodes',
                 [$nodes, $job],

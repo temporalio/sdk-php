@@ -1,14 +1,20 @@
 use crate::promises::check;
+use crate::support::not_run;
 use serde_json::json;
 
 #[test]
 fn each_option_in_a_chain() {
-    let interval =
-        "The tool does not know the value of new DateInterval() in ActivityOptionsWorkflow.php:30. It assumes that the constructor raises no PHP error.";
-    check("App\\Options\\ActivityOptionsWorkflow", json!({}), 3, 1, &[interval]);
-    for (class, distinct, paths) in
-        [("LocalActivityOptionsWorkflow", 3, 1), ("ChildOptionsWorkflow", 5, 2), ("ContinueAsNewOptionsWorkflow", 3, 1), ("NexusOptionsWorkflow", 5, 2)]
-    {
+    let calls = [
+        ("new DateInterval()", 30),
+        ("Priority::new()", 42),
+        ("Priority::withPriorityKey()", 42),
+        ("Priority::withFairnessKey()", 42),
+        ("Priority::withFairnessWeight()", 42),
+    ]
+    .map(|(call, line)| not_run(call, &format!("ActivityOptionsWorkflow.php:{line}")));
+    check("App\\Options\\ActivityOptionsWorkflow", json!({}), 3, 1, &calls.each_ref().map(String::as_str));
+    check("App\\Options\\ChildOptionsWorkflow", json!({}), 5, 2, &["The model did not run Priority::new() in ChildOptionsWorkflow.php:38."]);
+    for (class, distinct, paths) in [("LocalActivityOptionsWorkflow", 3, 1), ("ContinueAsNewOptionsWorkflow", 3, 1), ("NexusOptionsWorkflow", 5, 2)] {
         check(&format!("App\\Options\\{class}"), json!({}), distinct, paths, &[]);
     }
 }
@@ -20,9 +26,7 @@ fn arguments_of_the_options_run_in_their_order() {
 
 #[test]
 fn options_of_a_timer_an_await_and_a_side_effect() {
-    let assumptions = [
-        "The tool does not know the duration of the timer in SmallOptionsWorkflow.php:23. It assumes that the duration is not negative and that the operation raises no PHP error.",
-    ];
+    let assumptions = ["The tool does not know the duration of the timer in SmallOptionsWorkflow.php:23. It assumes that the duration is not negative."];
     check("App\\Options\\SmallOptionsWorkflow", json!({}), 4, 1, &assumptions);
 }
 

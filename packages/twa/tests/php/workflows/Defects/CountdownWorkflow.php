@@ -13,6 +13,6 @@ final class CountdownWorkflow
     #[WorkflowMethod]
     public function run(int $from)
     {
-        return [\range($from, 1), \range($from, $from), \range(1, $from), \range(-1, -$from)];
+        return [\array_reverse([1, 2, $from]), \array_reverse([$from]), \array_reverse(['a' => 1, 5 => $from]), \array_reverse([])];
     }
 }

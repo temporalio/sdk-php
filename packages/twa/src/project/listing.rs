@@ -2,6 +2,7 @@ use super::Project;
 use crate::ast::At;
 use crate::error::{Error, Result};
 use crate::parser;
+use crate::types::WORKFLOW;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -52,6 +53,12 @@ impl Project {
         Ok(fallback.unwrap_or(name).to_ascii_lowercase())
     }
 
+    pub fn is_in_the_sdk(&self, at: &At) -> Result<bool> {
+        let facade = self.find(WORKFLOW)?;
+
+        Ok(facade.as_ref().and_then(|facade| Path::new(&*facade.file).parent()).is_some_and(|sources| Path::new(&*at.file).starts_with(sources)))
+    }
+
     pub fn has_conditional_function(&self, name: &str) -> bool {
         self.listing().conditional_functions.contains(name)
     }
@@ -70,7 +77,9 @@ pub(super) fn listing(listed: &[(PathBuf, bool)], directory: &Path) -> Listing {
         for (part, thread) in parts {
             for ((path, is_own), (classes, functions)) in part.iter().zip(thread.join().unwrap()) {
                 listing.functions.extend(functions.listed);
-                listing.conditional_functions.extend(functions.conditional);
+                if *is_own {
+                    listing.conditional_functions.extend(functions.conditional);
+                }
                 for key in classes {
                     if *is_own {
                         listing.own.insert(key.clone());

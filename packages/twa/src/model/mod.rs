@@ -1,4 +1,5 @@
 mod alternatives;
+mod assumed_failures;
 mod cases;
 mod check;
 mod checker;
@@ -8,6 +9,7 @@ mod files;
 mod host;
 mod limits;
 mod loops;
+pub(crate) mod merged;
 mod messages;
 mod names;
 mod outcome;
@@ -25,12 +27,14 @@ mod translate;
 
 use crate::api::failures;
 use crate::api::limits::Limits;
+use crate::assumed_calls::AssumedCalls;
 use crate::error::{Error, Result};
 use crate::found_names::FoundOperations;
 use crate::options::{Arguments, ModelOptions};
 use crate::project::Project;
 use crate::sites::Definitions;
 use crate::types::Types;
+use assumed_failures::AssumedFailures;
 use check::Check;
 use constants::Input;
 use indexmap::IndexMap;
@@ -52,7 +56,7 @@ pub(crate) use checker::model_message;
 pub(crate) use files::{has_start_values, write_start_values};
 #[cfg(feature = "oracle")]
 pub(crate) use limits::limit_text;
-pub(crate) use limits::{STOPPED, cores, is_limit, units};
+pub(crate) use limits::{cores, is_limit, units};
 pub(crate) use loops::{cut_loops, cut_of};
 #[cfg(feature = "oracle")]
 pub(crate) use loops::{endless, looped};
@@ -62,7 +66,7 @@ pub(crate) use messages::declared_messages;
 pub(crate) use names::module_name;
 #[cfg(feature = "oracle")]
 pub(crate) use names::{name_in_use, owner, rule_of, standard_in_use};
-pub use outcome::Outcome;
+pub use outcome::{LibraryCall, Outcome};
 #[cfg(feature = "oracle")]
 pub(crate) use places::repeated;
 pub(crate) use results::has_value;
@@ -77,8 +81,7 @@ pub(crate) use trace::read_json;
 pub(crate) use trace::sorted;
 pub(crate) use translate::{CANCELED_FAILURE, MEMORY};
 
-const VALUES: &str = include_str!("../../runtime/PhpValues.tla");
-const HEADER: &str = "SPECIFICATION Spec\nCONSTANTS\n    Null = PhpNull\n    Opaque = Opaque\n    Uninitialized = Uninitialized\n";
+const HEADER: &str = "CONSTANTS\n    Null = PhpNull\n    Opaque = Opaque\n    Uninitialized = Uninitialized\n";
 pub(crate) const BEFORE_THE_BOUND: &str = "BeforeTheBound";
 const VIEW: &str = "VIEW StateKey\n";
 const SAMPLED_REPORT: &str = "sampled.json";
@@ -108,19 +111,24 @@ pub struct Model {
     pub(crate) foreign_ids: Vec<(String, u32)>,
     replay_errors: Vec<Error>,
     pub assumptions: Vec<String>,
+    pub library_calls: Vec<LibraryCall>,
     pub(crate) cancels: bool,
     pub(crate) handles_cancellation: bool,
     pub(crate) capped: Vec<String>,
     pub(crate) fixed_inputs: Vec<String>,
     pub(crate) chosen: Vec<String>,
     found_operations: FoundOperations,
+    pub(crate) assumed_calls: AssumedCalls,
     pub(crate) versioned: bool,
     minimum_versions: bool,
+    pub(crate) merged: bool,
     start_values: bool,
     endless: bool,
     pub(crate) chooses: bool,
+    pub(crate) game: String,
     pub(crate) questions: failures::Questions,
     pub(crate) limits: IndexMap<String, Vec<Limits>>,
+    assumed_failures: Option<AssumedFailures>,
     pub(crate) bounded_loops: Vec<String>,
     pub(crate) definitions: Definitions,
     never_waits: bool,

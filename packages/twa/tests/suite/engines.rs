@@ -1,5 +1,5 @@
 use crate::branches::check_both_answers;
-use crate::support::{options, project, specification};
+use crate::support::{assumed, options, project, specification};
 use indexmap::IndexMap;
 use serde_json::{Value, json};
 use twa::oracle::{self, PATHS, explore};
@@ -227,6 +227,29 @@ fn transfer_rules() {
 
     compare(TRANSFER, transfer(json!({}), rules.clone()), &[]);
     compare(TRANSFER, transfer(json!({ "failures": { "deposit": ["closed"] } }), rules), &[]);
+}
+
+fn charge_after_a_cancellation(class: &str) -> Value {
+    let no_charge = json!({ "not": { "started": "charge" } });
+    let rule = json!({ "step": { "from": { "and": ["cancelRequested", no_charge.clone()] }, "to": no_charge } });
+    let results = json!({ "Offer": ["accepted"], "charge": [null] });
+    let settings = json!({ "results": results, "cancellable": true, "rules": { "NoCharge": rule } });
+    let [model, run] = ["model", "run"].map(|engine| {
+        let outcomes = checked(class, &settings, engine).unwrap();
+        assert_eq!(outcomes.len(), 2);
+        json!([outcomes[0].verdict, outcomes[0].values, outcomes[1].verdict])
+    });
+    assert_eq!(model, run);
+
+    model
+}
+
+#[test]
+fn success_of_an_operation_after_a_cancellation_request() {
+    let values = json!(["cancellation request = true", "started(charge) = true"]);
+
+    assert_eq!(charge_after_a_cancellation("App\\Scopes\\ChargedAfterCancelWorkflow"), json!(["violated", values, "holds"]));
+    assert_eq!(charge_after_a_cancellation("App\\Scopes\\ReleasedAfterCancelWorkflow"), json!(["holds", [], "holds"]));
 }
 
 #[test]
@@ -2001,12 +2024,12 @@ fn variable_operand_is_read_after_the_other_operand() {
 }
 
 #[test]
-fn descending_range() {
-    result_reachable("App\\Defects\\CountdownWorkflow", json!({ "arguments": [3] }), &[], json!([[3, 2, 1], [3], [1, 2, 3], [-1, -2, -3]]), Verdict::Holds);
+fn reversed_list() {
+    result_reachable("App\\Defects\\CountdownWorkflow", json!({ "arguments": [3] }), &[], json!([[3, 2, 1], [3], { "0": 3, "a": 1 }, []]), Verdict::Holds);
 }
 
 #[test]
-fn integer_conversion_of_sprintf() {
+fn text_of_an_integer_conversion() {
     result_reachable("App\\Defects\\ReferenceWorkflow", json!({ "arguments": [null, -7] }), &[], json!(["0", "-7|-7", "0"]), Verdict::Holds);
 }
 
@@ -2144,7 +2167,7 @@ fn enum_argument_with_a_case_name() {
 
 #[test]
 fn function_with_an_outside_effect_gives_an_unknown_value() {
-    let assumption = "The tool does not know the function file_put_contents() in OutsideEffectWorkflow.php:16. It assumes that the call raises no PHP error.";
+    let assumption = "The model did not run file_put_contents() in OutsideEffectWorkflow.php:16.";
 
     unknown_value("App\\Run\\OutsideEffectWorkflow", json!({}), json!({}), &[assumption]);
 }
@@ -2196,7 +2219,7 @@ fn sent_signals() {
 }
 
 #[test]
-fn implode_gives_a_text() {
+fn texts_of_plain_values() {
     result_reachable("App\\Defects\\ImplodeWorkflow", json!({}), &[], json!(["5", "", "1,", "", "1-a"]), Verdict::Holds);
 }
 
@@ -2423,14 +2446,10 @@ fn local_activity_and_unpacking_with_unicode_names() {
 fn function_without_source_is_an_assumption() {
     let rules = json!({ "Done": { "reachable": { "equals": [{ "result": [] }, { "value": "done" }] } } });
     let outcomes = checked("App\\Run\\ConfigFunctionWorkflow", &json!({ "arguments": ["name"], "rules": rules }), "model").unwrap();
-    let assumption = |line: u32| {
-        format!(
-            "The function config() in ConfigFunctionWorkflow.php:{line} has no source in the project. The model takes its result as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error."
-        )
-    };
+    let assumption = |line: u32| format!("The model did not run config() in ConfigFunctionWorkflow.php:{line}.");
 
     assert_eq!(
-        outcomes.into_iter().map(|outcome| (outcome.check, outcome.verdict, outcome.assumptions)).collect::<Vec<_>>(),
+        outcomes.into_iter().map(|outcome| (outcome.check, outcome.verdict, assumed(&outcome.assumptions, &outcome.library_calls))).collect::<Vec<_>>(),
         vec![("Done".to_string(), Verdict::Holds, vec![assumption(18), assumption(19)])]
     );
 }
@@ -2464,26 +2483,27 @@ fn typed_places_give_the_type_error_of_php() {
 fn unobserved_option_with_an_unknown_float() {
     let coefficient = "The tool does not know the value of the argument $coefficient of Temporal\\Common\\RetryOptions::withBackoffCoefficient() in UnobservedOptionWorkflow.php:33. It assumes that the value fits the type float.";
 
-    check_unknown_option("UnobservedOptionWorkflow", coefficient);
+    check_unknown_option("UnobservedOptionWorkflow", coefficient, &Verdict::Undetermined);
 }
 
 #[test]
 fn observed_retry_limit_from_an_unknown_value() {
     let limit = "The tool does not know the retry limit of the activity withdraw in ObservedOptionWorkflow.php:26. It checks every count of lost attempts that the option lostAttempts permits.";
 
-    check_unknown_option("ObservedOptionWorkflow", limit);
+    check_unknown_option("ObservedOptionWorkflow", limit, &Verdict::Holds);
 }
 
-fn check_unknown_option(name: &str, assumption: &str) {
+fn check_unknown_option(name: &str, assumption: &str, error: &Verdict) {
     let outcomes = checked(&format!("App\\Run\\{name}"), &json!({ "standard": true, "lostAttempts": 1 }), "model").unwrap();
-    let config = format!(
-        "The function config() in {name}.php:33 has no source in the project. The model takes its result as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error."
-    );
-    let expected = |check: &str| if check == "StandardNoPhpError" { Verdict::Undetermined } else { Verdict::Holds };
+    let config = format!("The model did not run config() in {name}.php:33.");
+    let expected = |check: &str| if check == "StandardNoPhpError" { error } else { &Verdict::Holds };
 
     assert_eq!(outcomes.len(), 6);
     for outcome in outcomes {
-        assert_eq!((outcome.verdict, outcome.assumptions), (expected(&outcome.check), vec![config.clone(), assumption.to_string()]));
+        assert_eq!(
+            (&outcome.verdict, assumed(&outcome.assumptions, &outcome.library_calls)),
+            (expected(&outcome.check), vec![assumption.to_string(), config.clone()])
+        );
     }
 }
 
@@ -2548,23 +2568,35 @@ fn object_identity_never_equals_a_value() {
 fn object_that_other_code_writes_to_an_array_property_leaves_the_model() {
     let reached = |exit: i64, rule: Value| json!({ "arguments": [exit], "results": { "record": [null], "Child": [null] }, "updates": { "show": [[]] }, "rules": { "Seen": { "reachable": rule } } });
     let drafts = json!([{ "size": 1 }]);
+    let hidden = "The rule Seen compares an object that the model cannot show.";
+    let unknown = |value: &str| format!("The rule Seen compares a value that the model does not know: {value}.");
     let cases = [
-        reached(0, json!({ "equals": [{ "result": [] }, { "value": drafts }] })),
-        reached(1, json!({ "calledWith": { "name": "record", "arguments": [drafts] } })),
-        reached(2, json!({ "calledWith": { "name": "Child", "arguments": [drafts] } })),
-        reached(3, json!({ "equals": [{ "continuation": ["0"] }, { "value": drafts }] })),
-        reached(4, json!({ "equals": [{ "query": "drafts" }, { "value": drafts }] })),
-        reached(4, json!({ "equals": [{ "updateResults": { "name": "show", "result": drafts } }, { "value": 1 }] })),
-        reached(0, json!({ "equals": [{ "property": ["folder", "drafts"] }, { "value": [{ "title": null, "size": 1 }] }] })),
+        (reached(0, json!({ "equals": [{ "result": [] }, { "value": drafts }] })), hidden.into()),
+        (reached(1, json!({ "calledWith": { "name": "record", "arguments": [drafts] } })), unknown("the arguments [[{\"size\":1}]] of record")),
+        (reached(2, json!({ "calledWith": { "name": "Child", "arguments": [drafts] } })), unknown("the arguments [[{\"size\":1}]] of Child")),
+        (reached(3, json!({ "equals": [{ "continuation": ["0"] }, { "value": drafts }] })), hidden.into()),
+        (reached(4, json!({ "equals": [{ "query": "drafts" }, { "value": drafts }] })), unknown("{\"query\":\"drafts\"}")),
+        (
+            reached(4, json!({ "equals": [{ "updateResults": { "name": "show", "result": drafts } }, { "value": 1 }] })),
+            unknown("the result [{\"size\":1}] of the update show"),
+        ),
+        (reached(0, json!({ "equals": [{ "property": ["folder", "drafts"] }, { "value": [{ "title": null, "size": 1 }] }] })), hidden.into()),
     ];
-    for settings in cases {
-        let verdicts = |engine: &str| {
-            crate::rules::verdicts(&checked("App\\Defects\\OutsideObjectWorkflow", &settings, engine).unwrap())
+    for (settings, message) in cases {
+        let verdicts = |class: &str, engine: &str| {
+            crate::rules::verdicts(&checked(class, &settings, engine).unwrap())
                 .into_iter()
                 .map(|(_, verdict, _, message)| (verdict, message.map(String::from)))
                 .collect::<Vec<_>>()
         };
-        assert_eq!([verdicts("model"), verdicts("run")], [vec![(Verdict::Holds, None)], vec![(Verdict::Holds, None)]], "{settings}");
+        let holds = vec![(Verdict::Holds, None)];
+        let mixed = match checked("App\\Defects\\MixedObjectWorkflow", &settings, "model") {
+            Ok(_) => verdicts("App\\Defects\\MixedObjectWorkflow", "model"),
+            Err(error) => vec![(Verdict::Error, Some(error.to_string()))],
+        };
+        assert_eq!(mixed, vec![(Verdict::Error, Some(message))], "{settings}");
+        let class = "App\\Defects\\OutsideObjectWorkflow";
+        assert_eq!([verdicts(class, "model"), verdicts(class, "run")], [holds.clone(), holds], "{settings}");
     }
 }
 
@@ -2985,15 +3017,13 @@ fn built_in_function_that_the_model_does_not_describe_is_an_assumption() {
             .into_iter()
             .find(|outcome| outcome.check == "StandardNoPhpError")
             .unwrap();
-        (outcome.verdict, outcome.assumptions)
+        (outcome.verdict, assumed(&outcome.assumptions, &outcome.library_calls))
     };
-    let assumption = |name: &str, line: u32| {
-        format!("The tool does not know the function {name}() in UnknownFunctionsWorkflow.php:{line}. It assumes that the call raises no PHP error.")
-    };
+    let assumption = |name: &str, line: u32| format!("The model did not run {name}() in UnknownFunctionsWorkflow.php:{line}.");
 
     assert_eq!(
         (error("model"), error("run")),
-        ((Verdict::Undetermined, vec![assumption("str_rot13", 16), assumption("ucfirst", 17), assumption("str_rot13", 17)]), (Verdict::Holds, vec![]))
+        ((Verdict::Holds, vec![assumption("str_rot13", 16), assumption("str_rot13", 17), assumption("ucfirst", 17)]), (Verdict::Holds, vec![]))
     );
 }
 
@@ -3069,6 +3099,14 @@ fn docblock_array_with_string_keys_gives_the_class_of_its_objects() {
 fn docblock_nullable_list_gives_the_class_of_its_objects() {
     for engine in ["model", "run"] {
         assert_eq!(sent_lines(engine, "optional"), json!(["violated", [[{ "items": [{ "amount": 3 }] }], [{ "items": null }]]]), "{engine}");
+    }
+}
+
+#[test]
+fn docblock_list_of_lists_gives_arrays() {
+    let settings = json!({ "arguments": [{ "pages": [] }], "rules": { "Completes": { "eventually": { "status": "completed" } } } });
+    for engine in ["model", "run"] {
+        assert_eq!(checked("App\\Docblock\\PagesWorkflow", &settings, engine).unwrap()[0].verdict, Verdict::Holds, "{engine}");
     }
 }
 
@@ -3344,11 +3382,11 @@ fn variable_at_a_parameter_that_is_not_by_reference_is_an_assumption() {
     let error = |engine: &str| {
         let outcome =
             checked("App\\Run\\ReplacedTextWorkflow", &settings, engine).unwrap().into_iter().find(|outcome| outcome.check == "StandardNoPhpError").unwrap();
-        (outcome.verdict, outcome.assumptions)
+        (outcome.verdict, assumed(&outcome.assumptions, &outcome.library_calls))
     };
-    let assumption = "The tool does not know the function preg_replace() in ReplacedTextWorkflow.php:16. It assumes that the call raises no PHP error.";
+    let assumption = "The model did not run preg_replace() in ReplacedTextWorkflow.php:16.";
 
-    assert_eq!((error("model"), error("run")), ((Verdict::Undetermined, vec![assumption.to_string()]), (Verdict::Holds, vec![])));
+    assert_eq!((error("model"), error("run")), ((Verdict::Holds, vec![assumption.to_string()]), (Verdict::Holds, vec![])));
 }
 
 #[test]
@@ -3444,7 +3482,7 @@ fn timer_with_a_static_string_property_sends_its_interval() {
 fn array_filter_without_a_callback_keeps_the_true_values_with_their_keys() {
     let settings = json!({ "arguments": ["a", "0", "b"] });
 
-    result_reachable("App\\Run\\FilteredWithoutCallbackWorkflow", settings, &[], json!([{ "0": "a", "2": "b" }, "a b"]), Verdict::Holds);
+    result_reachable("App\\Run\\FilteredWithoutCallbackWorkflow", settings, &[], json!([{ "0": "a", "2": "b" }, [0, 2]]), Verdict::Holds);
 }
 
 #[test]
@@ -3474,7 +3512,7 @@ fn unknown_value(class: &str, model: Value, run: Value, assumptions: &[&str]) {
             command.as_object_mut().unwrap().remove("args");
             command.as_object_mut().unwrap().remove("at");
         }
-        (outcome.verdict, commands, outcome.assumptions)
+        (outcome.verdict, commands, assumed(&outcome.assumptions, &outcome.library_calls))
     };
     let (model, run) = (path(model, "model"), path(run, "run"));
 
@@ -3516,8 +3554,8 @@ fn unknown_value_fits_the_declared_type_of_its_place() {
     let assumptions = [
         assumption("the property App\\Run\\UnknownTypedValueWorkflow::$count", 20, "int"),
         assumption("the argument $value of App\\Run\\UnknownTypedValueWorkflow::twice()", 21, "int"),
-        "The tool does not know the function json_decode() in UnknownTypedValueWorkflow.php:28. It assumes that the call raises no PHP error.".to_string(),
         assumption("the result of App\\Run\\UnknownTypedValueWorkflow::twice()", 28, "string"),
+        "The model did not run json_decode() in UnknownTypedValueWorkflow.php:28.".to_string(),
     ];
 
     unknown_value("App\\Run\\UnknownTypedValueWorkflow", json!({}), json!({ "results": { "load": [4] } }), &assumptions.each_ref().map(String::as_str));
@@ -3561,10 +3599,7 @@ fn constant_that_the_tool_does_not_evaluate_is_an_unknown_value() {
 
 #[test]
 fn count_of_an_unknown_value_is_an_unknown_value() {
-    let assumptions = [
-        "The tool does not know the value of the argument of count() in UnknownCountWorkflow.php:26. It assumes that count() accepts the value.",
-        "The tool does not know the function json_decode() in UnknownCountWorkflow.php:26. It assumes that the call raises no PHP error.",
-    ];
+    let assumptions = ["The model did not run json_decode() in UnknownCountWorkflow.php:26.", "The model did not run count() in UnknownCountWorkflow.php:26."];
 
     unknown_value("App\\Run\\UnknownCountWorkflow", json!({}), json!({}), &assumptions);
 }
@@ -3588,7 +3623,7 @@ fn array_with_an_unknown_key_is_an_unknown_value() {
 }
 
 #[test]
-fn result_with_sorted_keys_and_the_first_key() {
+fn result_with_keys_in_an_order_and_the_first_key() {
     let is = |path: Value, value: Value| json!({ "reachable": { "equals": [{ "result": path }, { "value": value }] } });
     let rules = json!({
         "Sorted": is(json!(["0"]), json!({ "C": 3, "a": 1, "b": 1 })),

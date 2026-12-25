@@ -16,7 +16,7 @@ final class Copies
     #[WorkflowMethod]
     public function run(Letter $letter)
     {
-        $activities = Workflow::newUntypedActivityStub(ActivityOptions::new()->withStartToCloseTimeout(5));
+        $activities = Workflow::newUntypedActivityStub(ActivityOptions::new()->withScheduleToCloseTimeout(60));
         $letters = [];
         foreach ($letter->readers as $reader) {
             $letters[] = $activities->execute('send', [$reader]);

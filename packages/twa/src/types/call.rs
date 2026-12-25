@@ -6,6 +6,8 @@ use super::shape::{Type, settled};
 use super::syntax::{expressions, statements};
 use super::{ACTIVITY_PROXY, CHILD_PROXY, Types, UNTYPED};
 use crate::ast::{Argument, At, Expr, Function, Hint, Kind as StatementKind, Node, Parameter, Shape, Statement};
+use crate::callable_value::is_optional_callable;
+use crate::compiler::CONSTRUCTOR;
 use crate::error::Result;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -13,6 +15,7 @@ use std::rc::Rc;
 impl<'a> Types<'a> {
     pub fn call(&self, class: &str, method: &Rc<Function>, arguments: &[Argument], caller: &Rc<Environment>) -> Result<Rc<Environment>> {
         let is_recursive = self.active.borrow().contains(&call_key(class, method));
+        let arguments = &self.with_closures(&method.scope, method, arguments, caller)?;
         let bound = bind(&method.parameters, arguments).unwrap_or_default();
         let mut parameters = HashMap::new();
         for (position, parameter) in method.parameters.iter().enumerate() {
@@ -48,7 +51,7 @@ impl<'a> Types<'a> {
                     None if is_refined => passed,
                     None => declared,
                 };
-                parameters.insert(parameter.name.clone(), kind);
+                parameters.insert(parameter.name.clone(), self.with_passed_options(kind, value, caller));
             } else if matches!(parameter.default.as_ref().map(|default| &default.node), Some(Node::Null)) {
                 parameters.insert(parameter.name.clone(), Kind::Null.into());
             }
@@ -90,7 +93,7 @@ impl<'a> Types<'a> {
     pub(super) fn passed(&self, parameter: &Parameter, position: usize, environment: &Rc<Environment>) -> Result<Type> {
         let function = &environment.function;
         if let Some(unknown) = self.unknown.borrow().get(&parameter_key(function, parameter)) {
-            return Ok(unknown.clone());
+            return Ok(if is_optional_callable(parameter) { unknown.clone().or_null() } else { unknown.clone() });
         }
         if let (Some(array), Some(parent)) = (&parameter.element_of, &environment.parent) {
             let array = self.of(array, parent)?;
@@ -99,7 +102,13 @@ impl<'a> Types<'a> {
         if function.reference.is_some() && parameter.variadic {
             return Ok(Type::list(None));
         }
-        let declared = self.parameter(parameter)?;
+        let declared = match function.shape {
+            Shape::Method => self.parameter(parameter)?.with_unknown_elements(),
+            _ => self.parameter(parameter)?,
+        };
+        if is_optional_callable(parameter) && function.name == CONSTRUCTOR {
+            return Ok(Kind::Null.into());
+        }
         if declared.kind != Kind::Closure || parameter.variadic || function.is_public || function.shape != Shape::Method {
             return Ok(declared);
         }
@@ -134,7 +143,7 @@ impl<'a> Types<'a> {
                 if !name.eq_ignore_ascii_case(&function.name) {
                     continue;
                 }
-                result = match argument(arguments, position, &parameter.name) {
+                result = match argument(&self.with_closures(&caller.scope, function, arguments, caller)?, position, &parameter.name) {
                     Some(value) => result.join(self.of(value, caller)?),
                     None => result.join(Kind::Closure.into()),
                 };

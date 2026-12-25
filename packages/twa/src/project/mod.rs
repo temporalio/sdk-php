@@ -5,11 +5,13 @@ mod classes;
 mod composer;
 mod constants;
 mod files;
+mod implementations;
 mod listing;
 mod methods;
 mod missing;
 mod nexus;
 mod own;
+mod own_texts;
 mod parents;
 mod php_classes;
 mod properties;
@@ -28,10 +30,12 @@ use crate::error::{Error, Result};
 use crate::lookup::Lookup;
 use crate::unlisted::Unlisted;
 use composer::{collect, list, read};
+use implementations::Implementations;
 use indexmap::IndexMap;
 use listing::Listing;
 use methods::Methods;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -79,6 +83,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("UnhandledMatchError", "Error"),
 ];
 type Workflows = BTreeMap<String, (PathBuf, Option<Error>)>;
+type OwnText<'a> = (Cow<'a, [u8]>, Option<PathBuf>);
 type StaticWrites = Rc<Vec<StaticWrite>>;
 type StaticWrite = (Option<String>, String, At);
 type PropertyTable = Rc<IndexMap<String, Property>>;
@@ -106,6 +111,7 @@ pub(crate) struct ProjectIndex {
     unlisted: OnceLock<Unlisted>,
     listing: OnceLock<Listing>,
     workflows: OnceLock<Result<Workflows>>,
+    implementations: OnceLock<Result<Implementations>>,
 }
 
 impl Project {
@@ -141,6 +147,7 @@ impl Project {
             unlisted: OnceLock::new(),
             listing: OnceLock::new(),
             workflows: OnceLock::new(),
+            implementations: OnceLock::new(),
         })))
     }
 

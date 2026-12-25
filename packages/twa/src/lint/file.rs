@@ -28,6 +28,11 @@ pub(super) struct Scan<'a> {
 
 pub(super) fn parse(index: &Arc<ProjectIndex>, path: &Path, shown: &str) -> Result<Parsed> {
     let content = std::fs::read(path).map_err(|error| Error::Project(format!("Unable to read {}: {error}.", path.display())))?;
+
+    parse_text(index, content, shown)
+}
+
+pub(super) fn parse_text(index: &Arc<ProjectIndex>, content: Vec<u8>, shown: &str) -> Result<Parsed> {
     let arena = LocalArena::new();
     let file = File::ephemeral(shown.as_bytes().to_vec().into(), content.into());
     let program = parse_file(&arena, &file);

@@ -29,7 +29,6 @@ pub enum Action<'a> {
 pub const ACTIVITY_STUB: Action = Action::Change("an activity stub from Workflow::newActivityStub()");
 pub const INSTALL: Action =
     Action::Do("Run composer install so that vendor/composer/installed.json lists its package, or add its source to autoload in composer.json");
-pub const INSTALL_SDK: Action = Action::Do("Run composer install in the project directory, so that vendor contains the package temporal/sdk");
 pub const DECLARE_RETURN: Action = Action::Do("Declare a return type that names the class of the value");
 pub const CANNOT_CHECK: Action = Action::Do("The tool cannot check this construct yet");
 pub const SHORTER_NESTING: Action = Action::Change("a variable or a method for a part of the code");

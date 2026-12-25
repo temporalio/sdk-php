@@ -104,7 +104,8 @@ impl<'a> Types<'a> {
             Node::Property { owner, name, nullsafe: false } if let Some(read) = self.hooked_read(at, owner, name, environment)? => of(&read)?,
             Node::Property { owner, name, nullsafe } => {
                 let kind = self.fetch(at, owner, name, environment)?;
-                if *nullsafe { kind.or_null() } else { kind }
+                let is_null_too = *nullsafe || of(owner)?.is_a_nullable_enum();
+                if is_null_too { kind.or_null() } else { kind }
             }
             Node::Index { array, key } => {
                 let array = of(array)?;
@@ -210,7 +211,10 @@ impl<'a> Types<'a> {
                 self.join_all(live.into_iter().chain(default.as_deref()), environment)?
             }
             Node::Throw(_) => Kind::Never.into(),
-            Node::Closure(function) => Type { closures: vec![environment.child(function)], ..Kind::Closure.into() },
+            Node::Closure(function) => {
+                let called = self.referenced_method(function, environment)?.unwrap_or_else(|| environment.child(function));
+                Type { closures: vec![called], ..Kind::Closure.into() }
+            }
             Node::New { class, arguments } => {
                 self.learn_promoted(class, arguments, environment)?;
                 self.created(at, class, environment)?
@@ -228,9 +232,7 @@ impl<'a> Types<'a> {
             Node::StaticMethod { class, name, arguments } => {
                 self.built(expression, self.static_method(at, class, name, arguments, environment)?, environment)?
             }
-            Node::Function { name, fallback, arguments } => {
-                self.function(at, &self.project.function(at, name, fallback.as_deref())?, arguments, environment)?
-            }
+            Node::Function { name, fallback, arguments } => self.function(&self.project.function(at, name, fallback.as_deref())?, arguments, environment)?,
             Node::Invoke { callee, arguments } => {
                 let callee = of(callee)?;
                 if let (Kind::Object, Some(class)) = (callee.kind, &callee.class) {
@@ -245,7 +247,10 @@ impl<'a> Types<'a> {
                 }
                 let mut returned = Type::from(Kind::Never);
                 for closure in &callee.closures {
-                    returned = returned.join(self.returned(closure)?);
+                    returned = returned.join(match self.call_of_reference(&closure.function, arguments, expression) {
+                        Some(call) => of(&call)?,
+                        None => self.returned(closure)?,
+                    });
                 }
                 if generators != 0 { Type::containing(Kind::Generator, Some(returned)) } else { returned }
             }

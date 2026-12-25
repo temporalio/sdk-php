@@ -11,8 +11,9 @@ pub const TYPED_ATTRIBUTES: &str = "Temporal\\Common\\TypedSearchAttributes";
 const INFO: &str = "Temporal\\Workflow\\WorkflowInfo";
 const TYPE: &str = "Temporal\\Workflow\\WorkflowType";
 const UUID: &str = "Ramsey\\Uuid\\UuidInterface";
-const ATTRIBUTE_KEY: &str = "Temporal\\Common\\SearchAttributes\\SearchAttributeKey";
-const CHANGING_FIELDS: [&str; 6] = ["historyLength", "historySize", "shouldContinueAsNew", "memo", "searchAttributes", "typedSearchAttributes"];
+pub const ATTRIBUTE_KEY: &str = "Temporal\\Common\\SearchAttributes\\SearchAttributeKey";
+const CHANGING_FIELDS: [&str; 3] = ["memo", "searchAttributes", "typedSearchAttributes"];
+const FIELDS_OF_A_TASK: [&str; 3] = ["historyLength", "historySize", "shouldContinueAsNew"];
 
 struct Entry {
     field: &'static str,
@@ -43,6 +44,14 @@ pub fn type_name(compiler: &Compiler, owner: &Type, name: &str) -> Result<Option
 
 pub fn keeps_its_value(owner: &Type, name: &str) -> bool {
     owner.class.as_deref() != Some(INFO) || !CHANGING_FIELDS.contains(&name)
+}
+
+pub fn changes_between_tasks(owner: &Type, name: &str) -> bool {
+    owner.class.as_deref() == Some(INFO) && FIELDS_OF_A_TASK.contains(&name)
+}
+
+pub fn is_suggestion(owner: &Type, name: &str) -> bool {
+    owner.class.as_deref() == Some(INFO) && name == "shouldContinueAsNew"
 }
 
 pub fn is_fixed(kind: &Type) -> bool {

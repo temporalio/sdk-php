@@ -1,3 +1,4 @@
+use crate::unknown_data::is_unknown;
 use serde_json::{Number, Value};
 
 pub const KEYWORDS: &str = "ACTION ALIAS ASSUME ASSUMPTION AXIOM BY CASE CHECK_DEADLOCK CHOOSE CONSTANT CONSTANTS COROLLARY DEF DEFINE DEFS DOMAIN \
@@ -64,6 +65,7 @@ pub fn literal(value: &Value) -> String {
         Value::Number(number) => number.to_string(),
         Value::String(value) => string(value),
         Value::Array(items) => sequence(items.iter().enumerate().map(|(key, item)| entry(&key.to_string(), &literal(item)))),
+        value if is_unknown(value) => "Opaque".into(),
         Value::Object(fields) => sequence(fields.iter().map(|(name, item)| entry(&key(name), &literal(item)))),
     }
 }

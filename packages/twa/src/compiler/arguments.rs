@@ -2,9 +2,13 @@ use super::text_in::referenced;
 use super::{Compiler, OPAQUE, REFERENCE_ARGUMENT, unsupported};
 use crate::api::{self};
 use crate::ast::{Argument, At, Expr, Function, Node};
+use crate::callable_value::UNKNOWN_CALLABLE;
+use crate::callable_value::is_optional_callable;
+use crate::compiler::CONSTRUCTOR;
 use crate::error::{Error, Result};
 use crate::routine::{Frame, cell};
 use crate::tla;
+use crate::types::Kind;
 use crate::types::{Misbinding, Type, argument, bind, is_unpacked};
 use std::rc::Rc;
 
@@ -22,6 +26,7 @@ impl<'a> Compiler<'a> {
         at: &At,
     ) -> Result<Option<Vec<(String, String)>>> {
         self.callers.insert(frame.environment.class.clone());
+        let arguments = &self.types.with_closures(scope, method, arguments, &frame.environment)?;
         let bound = match bind(&method.parameters, arguments) {
             Ok(bound) => bound,
             Err(Misbinding::Repeated(name) | Misbinding::Overwrites(name)) => return self.overwrites(&name, frame, at).map(|_| None),
@@ -76,13 +81,21 @@ impl<'a> Compiler<'a> {
                 result.push((parameter.name.clone(), rest));
                 continue;
             }
+            let is_unknown_callable =
+                |passed: &Type| method.name == CONSTRUCTOR && is_optional_callable(parameter) && passed.kind != Kind::Null && passed.closures.is_empty();
             let value = match (bound[position], &parameter.default) {
                 (Some(index), _) if is_unpacked(&arguments[index]) => {
+                    if is_unknown_callable(&self.types.given(&arguments[index].value, &frame.environment)?) {
+                        return unsupported(&arguments[index].value.at, UNKNOWN_CALLABLE);
+                    }
                     self.types.learn_parameter(method, parameter, self.types.given(&arguments[index].value, &frame.environment)?)?;
                     OPAQUE.into()
                 }
                 (Some(index), _) => {
                     let passed = self.types.of(&arguments[index].value, &frame.environment)?;
+                    if is_unknown_callable(&passed) {
+                        return unsupported(&arguments[index].value.at, UNKNOWN_CALLABLE);
+                    }
                     if let Some(hint) = &parameter.hint
                         && !nullable.contains(&index)
                         && !self.fits(hint, &passed, scope)?

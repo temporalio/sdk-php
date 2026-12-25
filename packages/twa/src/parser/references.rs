@@ -1,9 +1,11 @@
 use super::Lowering;
 use super::source::{text, variable};
 use crate::ast::{Argument, Expr, Kind, Node, Statement};
+use crate::parser::members::is_public;
 use mago_span::HasSpan;
 use mago_syntax::cst::{self};
 use std::collections::HashMap;
+use std::collections::HashSet;
 
 pub const REFERENCE_KEY: &str = "reference_";
 
@@ -81,4 +83,13 @@ pub(super) fn reference_parameters(members: &cst::Sequence<cst::ClassLikeMember>
         })
         .filter(|(_, names)| names.iter().any(Option::is_some))
         .collect()
+}
+
+pub(super) fn hidden_methods(members: &cst::Sequence<cst::ClassLikeMember>) -> HashSet<String> {
+    let hidden = members.iter().filter_map(|member| match member {
+        cst::ClassLikeMember::Method(method) if !is_public(&method.modifiers) => Some(text(method.name.value).to_ascii_lowercase()),
+        _ => None,
+    });
+
+    hidden.collect()
 }

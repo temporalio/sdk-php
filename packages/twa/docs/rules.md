@@ -32,6 +32,7 @@ An expression is one of these objects:
 | Expression | Value |
 |---|---|
 | `{"status": S}`, `"finished"` | the status of the run is `S`, the run finished |
+| `"cancelRequested"` | the run got a cancellation request. It needs `"cancellable": true`. Use it for a sentence such as "after the customer cancels, the workflow takes no money": `{"step": {"from": {"and": ["cancelRequested", {"not": {"started": "charge"}}]}, "to": {"not": {"started": "charge"}}}}` |
 | `{"started": N}`, `{"completed": N}`, `{"failed": N}`, `{"cancelled": N}` | some operation with the name `N` started, completed, failed, got a cancellation |
 | `{"open": N}` | some operation with the name `N` has no result yet |
 | `{"executed": N}` | the number of successful replies and lost attempts for operations with the name `N` |
@@ -111,13 +112,14 @@ An expression is one of these objects:
 | `unreached` | for a `reachable`, `eventually` or `leadsTo` rule that does not pass: the part of the rule that never becomes true |
 | `trace` | the steps that show a violation. A command gets `at` with the PHP lines that send it, as `path:line` relative to the project. A command without a known line has no `at`. An initial violation or a failed search for a state gives `[]` |
 | `loop` | if the trace has a loop, the index of its first step. If this is the last index, the last step repeats forever |
-| `assumptions` | each assumption that the model makes in place of code that it does not know, for example a function without source or a retry limit that is not constant. `--text` shows them once under `Assumptions:`, and `audit` gives them for each class. Without an assumption there is no field |
+| `assumptions` | each assumption that the model makes in place of code that it does not know, for example an operation on an unknown value or a retry limit that is not constant. `--text` shows them once under `Assumptions:`, and `audit` gives them for each class. Without an assumption there is no field |
+| `libraryCalls` | each library call that the model did not run, as `call`, `file` and `line`. See [Model](model.md#model) for the assumption about them. `--text` shows them once under `The model did not run these library calls.` Without such a call there is no field |
 
 | Verdict | Meaning |
 |---|---|
 | `holds` | the check passes in the world of the options, with the bounds and the assumptions of the report. See [What a verdict claims](#what-a-verdict-claims) |
 | `violated` | a run breaks the rule or no run satisfies an existence check such as `reachable` or `StandardCanFinish` |
-| `possible` | a run breaks the rule or satisfies the existence check, and each such run makes a [choice](model.md#unknown-conditions) on data that the model does not know. A run without a choice gives no answer. `passed` is `false`. The outcome has the trace, and the message names each choice and the option that gives the data |
+| `possible` | a run breaks the rule or satisfies the existence check, and this run makes a [choice](model.md#unknown-conditions) on data that the model does not know, or needs an [assumed failure](model.md#failures-of-operations) of an activity. The tool found no proof that the same result occurs for each answer and without the failure. `passed` is `false`. The outcome has the trace, and the message names each choice and the option that gives the data |
 | `vacuous` | the condition of a `when`, `leadsTo` or `step` rule never holds, or the goal of a bounded rule holds in no state (`<rule>Reaches`). With `maxOperations`, the bound stops no run. The check fails: `passed` is `false` and the exit code is 1. The message names the condition and the options that can make it hold, for example `The condition of the rule FailedRunWithdraws never holds: {"status":"failed"}. Give the options that make it hold: "signals", "failures", "results" or "cancellable" for more events, or a larger "maxOperations".` |
 | `undetermined` | the bound hides the answer: the check `<rule>Applies`, `<rule>Reaches`, a `reachable` rule, `StandardCanFinish` or `StandardStarts_<name>` fails, and the bound stops a run. Or another check finds no violation, and the bound stops a run. The bound is `maxOperations` or the [bound of a loop on unknown data](model.md#unknown-conditions). Or the run of the model checker passed the limit of `seconds` or `memory`. The path limit can also prevent a decision. A run that is open after `maxMessages` messages and an assumption about a PHP error also give this verdict, see [What a verdict claims](#what-a-verdict-claims) |
 | `error` | the check stops with an error that belongs to it, for example `The rule <name> compares a value that the model does not know: <value>. The value comes from <source line> in <file>:<line>.` The message is the error |
@@ -126,7 +128,7 @@ An expression is one of these objects:
 
 A verdict is a claim about the world of the options, not about each possible run of the program. This table gives the claim:
 
-| What the check looks for | No run shows it | A run without a choice shows it | Only runs with a [choice](model.md#unknown-conditions) show it |
+| What the check looks for | No run shows it | A run shows it for [each answer](model.md#unknown-conditions) on unknown data | A run shows it only with a [choice](model.md#unknown-conditions) |
 |---|---|---|---|
 | a run that breaks the check: `always`, `never`, `when`, `step`, `eventually`, `leadsTo`, `StandardFinishes`, `StandardNo...`, `StandardHandlersFinishAtTheEnd` | `holds` | `violated` | `possible` |
 | a run that satisfies the check: `reachable`, `StandardCanFinish`, `StandardStarts_<name>` | `violated` | `holds` | `possible` |
@@ -139,7 +141,7 @@ A verdict is a claim about the world of the options, not about each possible run
 | `maxOperations` stops a run, or the time, memory or path limit stops the search | `undetermined` for each check |
 | the [bound of a loop on unknown data](model.md#unknown-conditions) stops a run at the third round | `undetermined` for each check. `assumptions` names the loop |
 | a run is open after `maxMessages` messages and can only wait for one more message | `undetermined` for `StandardCanFinish`, and for `StandardFinishes` when the second search does not give `holds` (see [Standard checks](#standard-checks)). Each other check tells about runs with at most `maxMessages` messages |
-| a run gets to code that the model does not know, and the model assumes that this code raises no PHP error | `undetermined` for `StandardNoPhpError`, and the message names each such code as a condition of the answer. Each other check keeps its verdict under this assumption. `assumptions` names it |
+| a run gets to an operation of the workflow code on an unknown value or to code of the project that the model skips, and the model assumes that it raises no PHP error | `undetermined` for `StandardNoPhpError`, and the message names each such code as a condition of the answer. Each other check keeps its verdict under this assumption. `assumptions` names it |
 
 A lost attempt of an activity with a retry limit that the tool does not know is a choice.
 A violation is a run of the model. The world decides which events occur, so make sure that the server can give this order of events.
@@ -192,6 +194,14 @@ The last four checks exist only when they can say something:
 - A loop that catches each `CanceledFailure` and waits again never leaves the workflow task, because a cancelled scope
   rejects each wait at once. `StandardFinishesAfterCancel` then has the verdict `error` with the text
   `exceeded the maximum recursion depth`.
+- A cancellation request in the same workflow task as `start` can reach a workflow method that already returned. The
+  SDK then removes its own `CompleteWorkflow` command from the queue, and the run stays open. It occurs on a real server
+  when a client starts and cancels a workflow before a worker takes the first task. `StandardFinishesAfterCancel` is
+  `violated` for such a run, because this is what the SDK does. When each run that breaks the check is of this kind, the
+  message has a second sentence: `The cause is not in the workflow: its method ends, but the PHP SDK removes the completion
+  when a cancellation request is in the same workflow task, and the run stays open.` When a different run also breaks the
+  check, the trace shows that run, and the message has no second sentence. A cancellation request after the end of the
+  run has no effect.
 
 With `maxOperations`, a check that finds no violation is `undetermined` when the bound stops a run, see
 [Limits of a run](usage.md#limits-of-a-run). `StandardCanFinish` and `StandardStarts_<name>` keep `holds` when a run before the bound
@@ -203,6 +213,8 @@ In `audit`, `StandardFinishes` also holds for a workflow that only a cancellatio
 `([]<>~CanDeliver \/ []<><<HasDelivered>>_(DeliveryProgress(state))) => (<>(...) \/ <>[](...))`. The first part is the weak
 fairness of the delivery of a batch without a cancellation. It is not a `WF_` formula, because the checker then compares two
 whole states. The checker stops with an error when one field holds a text in one state and an object in the other state.
+In `audit`, a class that the first round does not decide has no such formula. The tool searches the closed graph of the
+states, and a loop with a way out gives an entry in `assumptions`. See decision 37 in [design.md](design.md).
 `DeliveryProgress(state)` is the part of the state that each delivery changes. Use it as the subscript in your own `properties`.
 A rule name must not be equal to the name of a standard check, also with `"standard": {"given": {...}}`.
 

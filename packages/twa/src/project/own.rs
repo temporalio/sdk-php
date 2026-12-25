@@ -1,7 +1,7 @@
 use super::Project;
 use super::php_classes::is_built_in;
 use crate::error::Result;
-use crate::prelude::PRELUDE;
+use crate::library::LIBRARY;
 use std::path::PathBuf;
 
 impl Project {
@@ -9,7 +9,7 @@ impl Project {
         if is_built_in(name) {
             return false;
         }
-        if name == PRELUDE {
+        if name == LIBRARY {
             return true;
         }
         match self.locate(name) {

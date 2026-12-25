@@ -29,7 +29,7 @@ pub fn goal(facts: &Facts) -> String {
     if facts.bounded { format!("({FINISHED}) \\/ Cut(state)") } else { format!("({FINISHED})") }
 }
 
-fn read(audited: &Audited, outcome: &mut Outcome) -> Result<()> {
+fn read(audited: &mut Audited, outcome: &mut Outcome) -> Result<()> {
     if outcome.verdict == Verdict::Violated && !audited.left_out.is_empty() && outcome.trace.last().is_some_and(|step| step.status == RUNNING) {
         outcome.verdict = Verdict::Undetermined;
         outcome.message = Some(format!("A run of the workflow does not finish in the world of the audit.{}", without(audited.left_out)));

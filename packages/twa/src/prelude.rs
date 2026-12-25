@@ -1,16 +1,13 @@
 use crate::ast::{Argument, Arm, At, Cast, Expr, Function, Item, Kind, Node, Operator, Parameter, Shape, Statement};
+use crate::callable_value::as_closure;
 use crate::function_reference::function_reference;
+use crate::library::{LIBRARY, callback_position};
 use crate::php::facts;
 use crate::types::WORKFLOW;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-mod removed;
-
-pub const PRELUDE: &str = "Twa\\Prelude";
-pub const PRELUDE_FILE: &str = "Prelude.php";
 pub const CALLABLE: &str = "callable";
-pub const SOURCE: &str = include_str!("../runtime/Prelude.php");
 
 const YIELDED: &str = "yielded";
 const FILTER_BY_KEY: i64 = 2;
@@ -24,33 +21,28 @@ pub fn rewritten(node: Node, at: &At) -> Node {
     }
     let values: Vec<&Expr> = arguments.iter().map(|argument| &argument.value).collect();
     let rewritten = match (function.as_str(), &values[..]) {
-        ("array_map", [callback, array]) => {
-            callable(callback, 1).map(|callback| with_elements(callback, array, &[0])).map(|callback| prelude("array_map", vec![callback, (*array).clone()]))
-        }
         ("array_filter", [Expr { node: Node::Array(items), .. }]) if items.is_empty() => Some(Node::Array(vec![])),
-        ("array_filter", [array]) => Some(prelude("array_filter_true", vec![(*array).clone()])),
-        ("array_filter", [array, callback]) => {
-            callable(callback, 1).map(|callback| with_elements(callback, array, &[0])).map(|callback| prelude("array_filter", vec![(*array).clone(), callback]))
-        }
-        ("array_filter", [array, callback, Expr { node: Node::Int(FILTER_BY_KEY), .. }]) => {
-            callable(callback, 1).map(|callback| prelude("array_filter_by_key", vec![(*array).clone(), callback]))
-        }
-        ("array_filter", [array, callback, Expr { node: Node::Int(FILTER_BY_BOTH), .. }]) => callable(callback, 2)
-            .map(|callback| with_elements(callback, array, &[0]))
-            .map(|callback| prelude("array_filter_by_both", vec![(*array).clone(), callback])),
-        ("array_reduce", [array, callback, initial @ ..]) => callable(callback, 2)
-            .map(|callback| with_elements(callback, array, &[1]))
-            .map(|callback| prelude("array_reduce", [(*array).clone(), callback].into_iter().chain(initial.iter().copied().cloned()).collect())),
+        ("array_filter", [array]) => Some(library("array_filter_true", vec![(*array).clone()])),
+        ("array_filter", [array, callback, Expr { node: Node::Int(FILTER_BY_KEY), .. }]) => looped("array_filter_by_key", &[array, callback]),
+        ("array_filter", [array, callback, Expr { node: Node::Int(FILTER_BY_BOTH), .. }]) => looped("array_filter_by_both", &[array, callback]),
+        ("array_map" | "array_filter", [_, _]) | ("array_reduce", [_, _] | [_, _, _]) => looped(&function, &values),
         ("intval", [value]) => Some(Node::Cast(Cast::Int, Box::new((*value).clone()))),
         ("strval", [value]) => Some(Node::Cast(Cast::String, Box::new((*value).clone()))),
         ("boolval", [value]) => Some(Node::Cast(Cast::Bool, Box::new((*value).clone()))),
         ("floatval" | "doubleval", [value]) => Some(Node::Cast(Cast::Float, Box::new((*value).clone()))),
-        ("end" | "reset", [array]) => Some(prelude(&function, vec![(*array).clone()])),
         ("call_user_func", [callback, rest @ ..]) => called(callback, rest.iter().copied().cloned().map(positional).collect()),
         ("call_user_func_array", [callback, Expr { node: Node::Array(items), .. }]) if items.iter().flatten().all(|item| item.key.is_none()) => {
             called(callback, items.iter().flatten().map(|item| positional(item.value.clone())).collect())
         }
-        ("array_splice", [array, rest @ ..]) if values.iter().all(|value| crate::parser::is_repeatable(value)) => Some(removed::by_splice(array, rest, at)),
+        ("array_splice", [array, _, ..]) if values.iter().all(|value| crate::parser::is_repeatable(value)) => {
+            let given: Vec<Expr> = values.iter().copied().cloned().collect();
+            let removed = Node::Function { name: "array_slice".into(), fallback: None, arguments: given.iter().take(3).cloned().map(positional).collect() };
+            Some(Node::Match {
+                subject: Box::new(assigned(array, library("array_splice", given), at)),
+                arms: vec![],
+                default: Some(Box::new(Expr { at: at.clone(), node: removed })),
+            })
+        }
         ("preg_match" | "preg_match_all", [pattern, subject, matches]) => {
             let call = Node::Function {
                 name: name.clone(),
@@ -58,7 +50,7 @@ pub fn rewritten(node: Node, at: &At) -> Node {
                 arguments: vec![positional((*pattern).clone()), positional((*subject).clone())],
             };
             Some(Node::Match {
-                subject: Box::new(assigned(matches, prelude(&function, vec![(*pattern).clone(), (*subject).clone()]), at)),
+                subject: Box::new(assigned(matches, library(&function, vec![(*pattern).clone(), (*subject).clone()]), at)),
                 arms: vec![],
                 default: Some(Box::new(Expr { at: at.clone(), node: call })),
             })
@@ -80,19 +72,15 @@ pub fn statement(expression: Expr) -> Kind {
     let array = &array.value;
     let others: Vec<Expr> = rest.iter().map(|argument| argument.value.clone()).collect();
     let changed = match (function.as_str(), &others[..]) {
-        ("usort" | "uasort", [callback]) => {
-            callable(callback, 2).map(|callback| with_elements(callback, array, &[0, 1])).map(|callback| prelude(&function, vec![array.clone(), callback]))
-        }
-        ("uksort", [callback]) => callable(callback, 2).map(|callback| prelude("uksort", vec![array.clone(), callback])),
-        ("sort" | "rsort" | "asort" | "arsort" | "ksort" | "krsort" | "shuffle" | "natsort", _) => {
-            Some(prelude(&function, std::iter::once(array.clone()).chain(others).collect()))
-        }
-        ("array_splice", [_, ..]) => Some(removed::rest(std::iter::once(array.clone()).chain(others).collect(), at)),
         ("array_walk", [callback]) => {
-            let walked = callable(callback, 2).map(|callback| with_elements(callback, array, &[0]));
-            let call = walked.map(|callback| prelude(&function, vec![array.clone(), callback]));
-            return Kind::Expression(call.map_or_else(|| expression.clone(), |node| Expr { at: at.clone(), node }));
+            let node = looped(&function, &[array, callback]).unwrap_or_else(|| expression.node.clone());
+            return Kind::Expression(Expr { at: at.clone(), node });
         }
+        ("usort" | "uasort" | "uksort", [callback]) => {
+            let positions: &[usize] = if function == "uksort" { &[] } else { &[0, 1] };
+            callable(callback, 2).map(|callback| library(&function, vec![array.clone(), with_elements(callback, array, positions)]))
+        }
+        ("usort" | "uasort" | "uksort" | "preg_match" | "preg_match_all", _) => None,
         ("array_unshift", _) => {
             let first = others.into_iter().map(|value| Some(Item { key: None, value })).collect();
             let merged = vec![positional(Expr { at: at.clone(), node: Node::Array(first) }), positional(array.clone())];
@@ -103,6 +91,7 @@ pub fn statement(expression: Expr) -> Kind {
             let pushes = others.into_iter().map(|value| Statement { at: at.clone(), kind: Kind::Expression(assigned(&target, value.node, at)) });
             return Kind::Block(pushes.collect());
         }
+        _ if facts(&function).order().is_some() => Some(library(&function, std::iter::once(array.clone()).chain(others).collect())),
         _ => None,
     };
 
@@ -360,10 +349,6 @@ pub fn static_callable(at: &At, class: String, method: String) -> Expr {
 }
 
 pub fn reference(at: &At, target: Expr) -> Node {
-    if matches!(&target.node, Node::Array(items) if matches!(&items[0], Some(Item { value: Expr { node: Node::ClassConstant { class, .. }, .. }, .. }) if class == WORKFLOW))
-    {
-        return target.node;
-    }
     if let Some(function) = function_reference(&target) {
         return Node::Closure(Rc::new(Function { reference: Some(Box::new(target)), ..function }));
     }
@@ -430,19 +415,32 @@ pub fn names(value: &Expr) -> Option<Vec<Expr>> {
     }
 }
 
-pub fn callbacks(method: &str, mut arguments: Vec<Argument>) -> Vec<Argument> {
+pub fn callbacks(method: &str, mut arguments: Vec<Argument>, is_hidden: impl Fn(&Expr) -> bool) -> Vec<Argument> {
+    let starts_scope = matches!(method, "async" | "asyncDetached" | "runLocked" | "addCompensation");
     let arity = match method {
         "then" | "catch" | "otherwise" => 1,
-        "finally" | "always" | "async" | "asyncDetached" | "sideEffect" | "await" | "awaitWithTimeout" | "runLocked" => 0,
+        "finally" | "always" | "sideEffect" | "await" | "awaitWithTimeout" => 0,
+        _ if starts_scope => 0,
         _ => return arguments,
     };
-    for argument in &mut arguments {
+    for argument in arguments.iter_mut().filter(|argument| !is_hidden(&argument.value)) {
         let is_name = match &argument.value.node {
             Node::String(name) => name.contains("::") || facts(name).is_known(),
-            Node::Array(_) => true,
+            Node::Array(_) | Node::MethodReference { .. } => true,
             _ => referenced(&argument.value).is_some(),
         };
-        let method = from_callable(&argument.value).filter(|node| arity == 0 && matches!(node, Node::MethodReference { .. }));
+        if starts_scope && !is_library_callable(&argument.value) {
+            argument.value = as_closure(argument.value.clone());
+            continue;
+        }
+        let method = from_callable(&argument.value).filter(|node| arity == 0 && matches!(node, Node::MethodReference { .. })).map(|node| match node {
+            Node::MethodReference { owner, name }
+                if matches!(method, "await" | "awaitWithTimeout" | "sideEffect") && matches!(owner.node, Node::Variable(_)) =>
+            {
+                arrow(&argument.value.at, "", 0, |arguments| Node::Method { owner, name, arguments })
+            }
+            node => node,
+        });
         if let Some(node) = method.or_else(|| callable(&argument.value, arity).map(|callback| callback.node)).filter(|_| is_name) {
             argument.value.node = node;
         }
@@ -451,12 +449,31 @@ pub fn callbacks(method: &str, mut arguments: Vec<Argument>) -> Vec<Argument> {
     arguments
 }
 
+fn is_library_callable(value: &Expr) -> bool {
+    match applied(value, vec![]) {
+        Some(Node::StaticMethod { class, .. }) => class == WORKFLOW,
+        Some(Node::Function { .. }) => true,
+        _ => false,
+    }
+}
+
 fn positional(value: Expr) -> Argument {
     Argument { name: None, value }
 }
 
-fn prelude(name: &str, values: Vec<Expr>) -> Node {
-    Node::StaticMethod { class: PRELUDE.into(), name: name.into(), arguments: values.into_iter().map(positional).collect() }
+fn library(name: &str, values: Vec<Expr>) -> Node {
+    Node::StaticMethod { class: LIBRARY.into(), name: name.into(), arguments: values.into_iter().map(positional).collect() }
+}
+
+fn looped(name: &str, values: &[&Expr]) -> Option<Node> {
+    let call = facts(name).callback_loop()?;
+    let position = callback_position(name);
+    let positions: Vec<usize> = call.element().into_iter().collect();
+    let callback = with_elements(callable(values[position], call.arity())?, values[1 - position], &positions);
+    let mut values: Vec<Expr> = values.iter().copied().cloned().collect();
+    values[position] = callback;
+
+    Some(library(name, values))
 }
 
 pub fn assigned(target: &Expr, value: Node, at: &At) -> Expr {

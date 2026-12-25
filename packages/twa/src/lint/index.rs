@@ -2,6 +2,8 @@ use super::body::{Body, Receiver, Unit};
 use super::file::parse;
 use super::{CONSTRUCTOR, HANDLERS, WORKFLOW_METHOD};
 use crate::error::{Error, Result};
+use crate::lint::body::Parsed;
+use crate::lint::file::parse_text;
 use crate::project::{Project, extends_itself};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -63,11 +65,13 @@ impl Index<'_> {
             return Ok(Some(unit));
         }
         let key = name.to_ascii_lowercase();
-        if !self.members.contains_key(&key)
-            && let Some(path) = self.project.path(name)?
-        {
-            let shown = path.strip_prefix(self.directory).unwrap_or(&path).display().to_string();
-            for unit in parse(&self.project.index(), &path, &shown)?.units {
+        if !self.members.contains_key(&key) {
+            let parsed = match (self.project.path(name)?, self.project.own_source(name)) {
+                (Some(path), _) => parse(&self.project.index(), &path, &path.strip_prefix(self.directory).unwrap_or(&path).display().to_string())?,
+                (None, Some(source)) => parse_text(&self.project.index(), source.text.into(), &source.path.display().to_string())?,
+                _ => Parsed::default(),
+            };
+            for unit in parsed.units {
                 self.members.insert(unit.name.to_ascii_lowercase(), Some(Rc::new(unit)));
             }
         }

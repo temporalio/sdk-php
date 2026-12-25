@@ -23,12 +23,9 @@ impl<'a> Compiler<'a> {
             (Kind::Throwable, _) => return self.create_throwable(class, arguments, frame, at),
             (Kind::Object, Some(class)) => class,
             (Kind::Opaque, _) if is_php_data(class) && !TIME_CLASSES.contains(&class) || self.project.has_no_source(class)? => {
-                return self.foreign_call(&format!("new {}", short_name(class)), class, arguments, frame, at);
+                return self.foreign_call(&format!("new {}", short_name(class)), class, arguments, frame);
             }
             (Kind::Opaque, _) => {
-                if !arguments.is_empty() {
-                    self.assume_safe(&format!("the value of new {class}()"), "the constructor raises no PHP error", &format!("new {class}()"), at);
-                }
                 return self.passed_to_unknown_code(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame);
             }
             _ => return unsupported(at, "new object"),
@@ -40,7 +37,13 @@ impl<'a> Compiler<'a> {
                 Some(values) => values,
                 None => return Ok(NULL.into()),
             },
-            None => vec![],
+            None => {
+                if let Some(absent) = self.project.absent_code(class)? {
+                    self.foreign_call(&format!("new {}", short_name(class)), &absent.class, arguments, frame)?;
+                    self.list_library_call(format!("new {}()", short_name(class)), at)?;
+                }
+                vec![]
+            }
         };
         let mut places = vec![];
         for (name, value) in values {

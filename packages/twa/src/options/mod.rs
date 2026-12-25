@@ -64,6 +64,8 @@ pub struct ModelOptions {
     #[serde(skip)]
     pub(crate) minimum_versions: Option<String>,
     #[serde(skip)]
+    pub merged: Option<Vec<String>>,
+    #[serde(skip)]
     pub(crate) only_checks: Option<Vec<String>>,
     pub matcher_keys: bool,
 }
@@ -130,6 +132,7 @@ impl Default for ModelOptions {
             breadth: Breadth::Wide,
             questions: Questions::default(),
             minimum_versions: None,
+            merged: None,
             only_checks: None,
             matcher_keys: false,
         }

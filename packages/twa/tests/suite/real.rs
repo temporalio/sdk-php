@@ -6,12 +6,15 @@ use serde_json::{Value, json};
 use twa::{Model, Project, Verdict};
 
 fn results_of(class: &str, settings: Value) -> Vec<String> {
-    let class = format!("App\\Real\\{class}");
+    results_of_class(&format!("App\\Real\\{class}"), settings)
+}
+
+pub fn results_of_class(class: &str, settings: Value) -> Vec<String> {
     let options = options(settings);
-    let specification = specification(&class, &options);
+    let specification = specification(class, &options);
     let graph = specification.graph();
     let paths = graph.paths();
-    replay(&paths, &class, &options.arguments);
+    replay(&paths, class, &options.arguments);
 
     let end = |state: &State| {
         state.commands.iter().flat_map(|frame| frame.as_array().unwrap()).rfind(|command| command["command"] != "Ack").unwrap()["result"].to_string()
@@ -58,10 +61,7 @@ fn private_helper_of_a_parent_gives_the_class_of_the_stub() {
 
 #[test]
 fn private_helper_of_a_parent_in_the_options_has_an_effect() {
-    let outcomes = checked("App\\Real\\HiddenHelpersWorkflow", &json!({ "arguments": [true], "standard": true }), "model").unwrap();
-    let starts = outcomes.into_iter().find(|outcome| outcome.check == "StandardStarts_order").unwrap();
-
-    assert_eq!(starts.verdict, Verdict::Possible);
+    assert_eq!(results_of("HiddenHelpersWorkflow", json!({ "arguments": [true] })), ["1"]);
 }
 
 #[test]

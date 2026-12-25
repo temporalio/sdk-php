@@ -15,6 +15,6 @@ final class FilteredWithoutCallbackWorkflow
     {
         $kept = \array_filter([$first, $second, $third]);
 
-        return [$kept, \implode(' ', $kept)];
+        return [$kept, \array_keys($kept)];
     }
 }

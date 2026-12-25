@@ -83,15 +83,6 @@ impl<'a> Types<'a> {
     }
 }
 
-pub fn sums_integers(array: &Type) -> bool {
-    let is_integer = |element: &Type| match element.kind {
-        Kind::Opaque => element.class.as_deref() == Some("int"),
-        kind => kind == Kind::Int || kind == Kind::Never,
-    };
-
-    array.kind == Kind::Array && array.element.as_ref().is_none_or(|element| !element.nullable && is_integer(element))
-}
-
 fn is_small_number(text: &str) -> bool {
     let number = text.trim_start_matches([' ', '\t', '\n', '\r', '\x0c']);
     let end = |from: usize| number[from..].find(|symbol: char| !symbol.is_ascii_digit()).map_or(number.len(), |count| from + count);

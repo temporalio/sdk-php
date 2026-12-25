@@ -3,9 +3,10 @@ use super::guesses::Question;
 use super::order::is_write;
 use super::{Compiler, MOST_ROUNDS, NULL, OPAQUE, place, unsupported};
 use crate::ast::{At, Expr, Kind as StatementKind, Node, Statement};
+use crate::compiler::guesses::AT_MOST;
 use crate::error::{Action, CANNOT_CHECK, Error, Result, UNTYPED_RESULT};
+use crate::library::LIBRARY_FILE;
 use crate::parser::REFERENCE_KEY;
-use crate::prelude::PRELUDE_FILE;
 use crate::routine::{Control, Frame, Place};
 use crate::tla;
 use crate::types::{Kind, Type};
@@ -69,7 +70,7 @@ impl<'a> Compiler<'a> {
     }
 
     pub(super) fn loop_condition(&mut self, conditions: &[Expr], is_suspended: bool, frame: &Rc<Frame>, at: &At) -> Result<(String, Option<Rounds>)> {
-        let outer = (std::mem::replace(&mut self.looping, &*at.file != PRELUDE_FILE), self.rounds.take());
+        let outer = (std::mem::replace(&mut self.looping, &*at.file != LIBRARY_FILE), self.rounds.take());
         let spinning = std::mem::replace(&mut self.spinning, !is_suspended);
         let mut condition = tla::boolean(true).to_string();
         for expression in conditions {
@@ -104,7 +105,9 @@ impl<'a> Compiler<'a> {
         if !self.bounded_loops.contains(&rounds) {
             self.bounded_loops.push(rounds);
         }
-        self.assume(format!("The model runs at most {MOST_ROUNDS} rounds of the loop in {}{reason}.", place(at)));
+        if !self.merged {
+            self.assume(format!("{AT_MOST} {MOST_ROUNDS} rounds of the loop in {}{reason}.", place(at)));
+        }
     }
 
     pub(super) fn looped(&mut self, body: &[Statement], exit: &str, next: &str, frame: &Rc<Frame>) -> Result<()> {
@@ -213,7 +216,11 @@ impl<'a> Compiler<'a> {
     }
 
     pub(super) fn new_rounds(&mut self, frame: &Frame) -> Rounds {
-        Rounds { count: self.slot(frame, "rounds"), asked: self.slot(frame, "asked") }
+        let rounds = Rounds { count: self.slot(frame, "loop rounds"), asked: self.slot(frame, "loop asked") };
+        self.counters.push((tla::identifier(&rounds.count.slot), "0"));
+        self.counters.push((tla::identifier(&rounds.asked.slot), tla::boolean(false)));
+
+        rounds
     }
 
     fn iterate_list(&mut self, (array, kind): (&str, &Type), key: Option<&Expr>, value: &Expr, body: &[Statement], frame: &Rc<Frame>, at: &At) -> Result<()> {
@@ -249,24 +256,39 @@ fn more_rounds(at: &At) -> String {
 }
 
 pub(super) fn suspends_each_round(body: &[Statement]) -> bool {
+    let mut spins = false;
+
+    suspends_or_leaves(body, &mut spins) && !spins
+}
+
+fn suspends_or_leaves(body: &[Statement], spins: &mut bool) -> bool {
     for statement in body {
-        let ends_round = match &statement.kind {
-            StatementKind::Expression(Expr { node: Node::Assign(_, value), .. }) => matches!(value.node, Node::Yield(_)),
-            StatementKind::Expression(expression) => matches!(expression.node, Node::Yield(_)),
+        let is_done = match &statement.kind {
+            StatementKind::Expression(Expr { node: Node::Assign(_, value), .. }) => is_yield(value),
+            StatementKind::Expression(expression) => is_yield(expression),
             StatementKind::Return(_) | StatementKind::Break(_) => true,
-            StatementKind::Block(inner) => suspends_each_round(inner),
-            StatementKind::If { clauses, otherwise } => clauses.iter().all(|(_, inner)| suspends_each_round(inner)) && suspends_each_round(otherwise),
-            _ => false,
+            StatementKind::Continue(_) => {
+                *spins = true;
+                true
+            }
+            StatementKind::Block(inner) => suspends_or_leaves(inner, spins),
+            StatementKind::If { clauses, otherwise } => {
+                let ends: Vec<bool> = clauses.iter().map(|(_, inner)| inner).chain([otherwise]).map(|inner| suspends_or_leaves(inner, spins)).collect();
+                !ends.contains(&false)
+            }
+            _ => {
+                statement.walk(&mut |inner| *spins |= matches!(inner.kind, StatementKind::Continue(_)));
+                false
+            }
         };
-        if ends_round {
+        if is_done {
             return true;
-        }
-        let mut continues = false;
-        statement.walk(&mut |inner| continues |= matches!(inner.kind, StatementKind::Continue(_)));
-        if continues {
-            return false;
         }
     }
 
     false
+}
+
+fn is_yield(expression: &Expr) -> bool {
+    matches!(expression.node, Node::Yield(_) | Node::YieldFrom(_))
 }

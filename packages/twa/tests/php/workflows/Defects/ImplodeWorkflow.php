@@ -13,6 +13,6 @@ final class ImplodeWorkflow
     #[WorkflowMethod]
     public function run()
     {
-        return [\implode(',', [5]), \implode(',', [null]), \implode(',', [true, false]), \implode(',', []), \implode('-', [1, 'a'])];
+        return [(string) 5, (string) null, (string) true . ',' . (string) false, \strval(null), 1 . '-' . 'a'];
     }
 }

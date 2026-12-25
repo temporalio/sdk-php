@@ -1,32 +1,30 @@
-use super::{Compiler, NULL, OPAQUE, place, unsupported};
+use super::{Compiler, NULL, unsupported};
 use crate::ast::{Argument, At, Expr, Node};
 use crate::error::Result;
-use crate::prelude::{self, PRELUDE};
+use crate::library::LIBRARY;
+use crate::php::Order;
+use crate::php::facts;
+use crate::prelude;
 use crate::routine::Frame;
 use crate::types::Kind;
-use crate::{key_order, tla};
+use crate::types::is_unknown_array;
 use std::rc::Rc;
 
 impl<'a> Compiler<'a> {
     pub(super) fn library(&mut self, name: &str, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
-        if let (Some(operator), [array]) = (key_order::operator(name), arguments)
-            && key_order::is_exact(name, arguments, &self.types.of(&array.value, &frame.environment)?)
-        {
-            return Ok(format!("{operator}({})", self.expression(&array.value, frame)?));
-        }
         if let Some(unknown) = self.types.unknown_array(name, arguments, &frame.environment)? {
-            let place = place(at);
-            self.assume_no_error(
-                format!("The tool does not know the value that {name}() gives in {place}. It takes the result as a value that the model does not know and assumes that the call raises no PHP error."),
-                format!("the call of {name}() in {place} raises no PHP error"),
-            );
-            let read = if matches!(name, "usort" | "uasort" | "uksort") { 1 } else { arguments.len() };
+            let order = facts(name).order();
+            let read = if order.is_some() && !name.starts_with("preg_match") { 1 } else { arguments.len() };
             let values: Vec<_> = arguments.iter().take(read).map(|argument| &argument.value).collect();
-            if unknown.kind != Kind::Array {
+            let array = self.types.of(values[0], &frame.environment)?;
+            if order.is_none() || arguments.len() > 1 || array.nullable || !array.is(&[Kind::Array, Kind::Never]) && !is_unknown_array(&array) {
+                self.list_library_call(format!("{}()", name.trim_end_matches("_true")), at)?;
+            }
+            if unknown.kind != Kind::Array || order != Some(Order::List) {
                 return self.opaque(&values, frame);
             }
             let values = self.operands(&values, frame)?;
-            return Ok(format!("[position \\in DOMAIN {} |-> {}]", values[0], tla::entry("position - 1", OPAQUE)));
+            return Ok(format!("UnorderedArray({})", values[0]));
         }
         if let ("array_filter_true", [array]) = (name, arguments)
             && let Node::Closure(same) = prelude::arrow(at, "", 1, |arguments| arguments[0].value.node.clone())
@@ -48,6 +46,6 @@ impl<'a> Compiler<'a> {
             return unsupported(at, format_args!("callback of {name}()"));
         }
 
-        self.user_method(PRELUDE, name, NULL.into(), arguments, frame, at)
+        self.user_method(LIBRARY, name, NULL.into(), arguments, frame, at)
     }
 }

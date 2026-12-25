@@ -1,11 +1,9 @@
 use super::attributes::attribute;
-use super::files::walk;
 use super::short_name::short_name;
-use super::{Project, WORKFLOW_INTERFACE, Workflows};
+use super::{OwnText, Project, WORKFLOW_INTERFACE, Workflows};
 use crate::ast::ClassKind;
 use crate::error::{Error, Result, read_file};
 use crate::parser;
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -18,18 +16,8 @@ impl Project {
     }
 
     fn read_workflows(&self) -> Result<Workflows> {
-        let vendor = self.directory.join("vendor");
-        let mut paths = BTreeSet::new();
-        for (_, root) in &self.index.own {
-            paths.extend(walk(root)?.into_iter().filter(|path| !path.starts_with(&vendor) && path.extension().is_some_and(|ext| ext == "php")));
-        }
-        paths.extend(self.index.listed.iter().filter(|(path, is_own)| *is_own && !path.starts_with(&vendor)).map(|(path, _)| path.clone()));
-        let mut files = Vec::new();
-        for path in paths {
-            files.push((Cow::Owned(read_file(&path)?), Some(path)));
-        }
+        let mut files = self.own_texts()?;
         let unlisted = self.unlisted();
-        files.extend(unlisted.texts().iter().map(|(path, text)| (Cow::Borrowed(text.as_slice()), Some(path.clone()))));
         let mut names = vec![short_name(WORKFLOW_INTERFACE).to_string()];
         let mut candidates = Vec::new();
         let mut declared: HashMap<String, BTreeSet<PathBuf>> = HashMap::new();
@@ -151,7 +139,7 @@ impl Project {
         Err(Error::Project(message))
     }
 
-    fn workflows_of_packages(&self, files: &[(Cow<[u8]>, Option<PathBuf>)]) -> Vec<String> {
+    fn workflows_of_packages(&self, files: &[OwnText]) -> Vec<String> {
         let mut names = vec![];
         for path in files
             .iter()

@@ -435,31 +435,6 @@ fn output_directory_that_leads_into_vendor_through_a_parent_step_is_refused() {
     );
 }
 
-#[test]
-fn project_without_the_sdk_needs_composer_install() {
-    let directory = twa::temp_directory("without-sdk").unwrap();
-    fs::create_dir_all(directory.join("src")).unwrap();
-    fs::write(directory.join("composer.json"), r#"{"autoload": {"psr-4": {"App\\": "src"}}}"#).unwrap();
-    fs::write(
-        directory.join("src/LoneWorkflow.php"),
-        "<?php\n\nnamespace App;\n\nuse Temporal\\Workflow\\WorkflowInterface;\nuse Temporal\\Workflow\\WorkflowMethod;\n\n#[WorkflowInterface]\nfinal class LoneWorkflow\n{\n    #[WorkflowMethod]\n    public function run()\n    {\n        return new \\Temporal\\Workflow\\Saga();\n    }\n}\n",
-    )
-    .unwrap();
-
-    let error = twa::Model::convert(&Project::open(&directory).unwrap(), "App\\LoneWorkflow", &twa::ModelOptions::default()).err();
-    fs::remove_dir_all(&directory).unwrap();
-
-    assert_eq!(
-        error,
-        Some(twa::Error::Unsupported {
-            reason: "The project has no Temporal PHP SDK, so the class Temporal\\Workflow\\Saga does not exist".into(),
-            file: "LoneWorkflow.php".into(),
-            line: 14,
-            action: "Run composer install in the project directory, so that vendor contains the package temporal/sdk.".into()
-        })
-    );
-}
-
 const MISPLACED: &str =
     "Composer cannot load the class Rev\\Simple from src/Other.php. Move the class to src/Simple.php, or add src/Other.php to autoload in composer.json.\n";
 

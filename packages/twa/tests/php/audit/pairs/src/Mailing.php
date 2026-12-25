@@ -16,7 +16,7 @@ final class Mailing
     #[WorkflowMethod]
     public function run(array $readers)
     {
-        $activities = Workflow::newUntypedActivityStub(ActivityOptions::new()->withStartToCloseTimeout(5));
+        $activities = Workflow::newUntypedActivityStub(ActivityOptions::new()->withScheduleToCloseTimeout(60));
         $letters = [];
         foreach ($readers as $reader) {
             $letters[] = $activities->execute('send', [$reader]);

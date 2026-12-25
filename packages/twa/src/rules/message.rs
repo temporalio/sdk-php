@@ -6,6 +6,7 @@ const MAKE_IT_HOLD: &str =
     "Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\".";
 pub const BOUND_ADVICE: &str = " Give a larger maxOperations.";
 pub const MESSAGES_ADVICE: &str = " A larger maxMessages helps only when a fixed number of messages ends the run.";
+pub const DEPENDS_ON_NO_ANSWER: &str = "The defect does not depend on the data that the model does not know.";
 
 pub enum Failure {
     Message(String),
@@ -45,10 +46,12 @@ pub fn choice_text(choice: &Value) -> String {
     format!("{} is {} in {}:{}", text("condition"), choice["answer"], text("file"), choice["line"])
 }
 
-pub fn possible(failure: &Failure, holds: bool, check: &str, choices: &[&Value]) -> String {
+pub fn possible(failure: &Failure, holds: bool, check: &str, choices: &[&Value], needs: Option<String>) -> String {
     let found = if holds { failure.message("", None) } else { format!("A run gets to the state that the check {check} looks for.") };
 
-    format!("{found} {}", guessed(choices))
+    let guess = (!choices.is_empty()).then(|| guessed(choices));
+
+    std::iter::once(found).chain(guess).chain(needs).collect::<Vec<_>>().join(" ")
 }
 
 pub fn stopped(loops: &[String]) -> String {

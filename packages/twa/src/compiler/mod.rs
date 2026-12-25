@@ -22,7 +22,7 @@ mod failure_questions;
 mod flow;
 mod forget;
 mod function;
-mod guesses;
+pub(crate) mod guesses;
 mod handler_home;
 mod hydrate;
 mod initialized;
@@ -33,6 +33,8 @@ mod items;
 mod known_element;
 mod leave;
 mod library;
+mod library_calls;
+mod library_result;
 mod loop_exit;
 mod loops;
 mod method;
@@ -66,9 +68,12 @@ mod workflow_method;
 
 use crate::api::failures::Questions;
 use crate::api::limits::Limits;
+use crate::assumed_calls::AssumedCalls;
 use crate::ast::{At, Expr, Function};
+use crate::compiler::choices::BackingValues;
 use crate::error::{Error, Result};
 use crate::found_names::FoundOperations;
+use crate::model::LibraryCall;
 use crate::project::Project;
 use crate::routine::{Block, Frame, Place, Routine};
 use crate::sites::Sites;
@@ -95,7 +100,7 @@ pub(crate) use flow::falls_through;
 pub(crate) use guesses::Missing;
 pub(crate) use interval::{constant_interval, seconds_interval};
 pub use leave::RESULT_ORIGIN;
-pub(crate) use operators::{outside_the_range, range_message};
+pub(crate) use operators::outside_the_range;
 pub(crate) use order::is_write;
 pub(crate) use variables::into;
 
@@ -121,9 +126,11 @@ pub struct Compiler<'a> {
     pub(crate) project: &'a Project,
     pub types: &'a Types<'a>,
     replay: bool,
+    merged: bool,
     pub blocks: IndexMap<String, Block>,
     block_numbers: HashMap<String, usize>,
     pub routines: Vec<Routine>,
+    pub counters: Vec<(String, &'static str)>,
     pub conditions: IndexMap<String, String>,
     pub results: IndexMap<String, Vec<Type>>,
     pub children: HashSet<String>,
@@ -133,8 +140,11 @@ pub struct Compiler<'a> {
     pub replay_errors: Vec<Error>,
     pub unnamed: BTreeSet<String>,
     pub found_operations: FoundOperations,
+    pub assumed_calls: AssumedCalls,
     pub assumptions: Vec<String>,
+    pub library_calls: Vec<LibraryCall>,
     pub result_sites: Vec<(At, String)>,
+    pub backing_values: IndexMap<String, BackingValues>,
     pub versioned: bool,
     pub caught: IndexMap<String, String>,
     log_guards: HashSet<*const Expr>,
@@ -196,11 +206,12 @@ pub struct Compiler<'a> {
 }
 
 impl<'a> Compiler<'a> {
-    pub fn new(project: &'a Project, types: &'a Types<'a>, replay: bool) -> Self {
+    pub fn new(project: &'a Project, types: &'a Types<'a>, replay: bool, merged: bool) -> Self {
         Self {
             project,
             types,
             replay,
+            merged,
             blocks: IndexMap::new(),
             block_numbers: HashMap::new(),
             routines: vec![],
@@ -213,8 +224,11 @@ impl<'a> Compiler<'a> {
             replay_errors: vec![],
             unnamed: BTreeSet::new(),
             found_operations: FoundOperations::default(),
+            assumed_calls: AssumedCalls::default(),
             assumptions: vec![],
+            library_calls: vec![],
             result_sites: vec![],
+            backing_values: IndexMap::new(),
             versioned: false,
             caught: IndexMap::new(),
             log_guards: HashSet::new(),
@@ -263,6 +277,7 @@ impl<'a> Compiler<'a> {
             has_unknown_items: false,
             unknown_write: None,
             bounded_loops: vec![],
+            counters: vec![],
             library_call: None,
             callers: BTreeSet::new(),
             sites: types.options.matcher_keys.then(Sites::default),

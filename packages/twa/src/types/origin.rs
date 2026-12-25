@@ -6,9 +6,10 @@ use crate::ast::{Argument, Expr, Hint, Node};
 use crate::error::{Action, DECLARE_RETURN, INSTALL, NO_RESULT, Result, UNTYPED_RESULT};
 use crate::php::{facts, is_php_data};
 use crate::project::{is_built_in, short_name};
+use crate::types::shape::Type;
 use std::rc::Rc;
 
-const UNTYPED_CHILD: &str = "newUntypedChildWorkflowStub";
+pub(super) const UNTYPED_CHILD: &str = "newUntypedChildWorkflowStub";
 const UNKNOWN_CHILD_NAME: &str = "the model does not know the name of the child workflow";
 const ORIGIN_DEPTH: usize = 8;
 
@@ -155,9 +156,16 @@ impl<'a> Types<'a> {
             },
             Node::Yield(Some(value)) => {
                 let promise = self.of(value, environment)?;
-                Ok(promise.class.filter(|_| promise.kind == Kind::Promise))
+                Ok(promise.class.filter(|_| matches!(promise.kind, Kind::Promise | Kind::Scope)))
             }
             _ => Ok(None),
         }
+    }
+
+    pub(crate) fn returned_operation(&self, callback: Option<&Expr>, environment: &Rc<Environment>) -> Result<Option<String>> {
+        let callback = callback.map(|callback| self.of(callback, environment)).transpose()?;
+        let Some(closure) = callback.as_ref().and_then(Type::closure) else { return Ok(None) };
+
+        single_return(&closure.function).map_or(Ok(None), |value| self.operation_name(value, closure))
     }
 }

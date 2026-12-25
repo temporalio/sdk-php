@@ -120,6 +120,7 @@ A case can only remove alternatives. `twa` refuses a case that adds an alternati
   Thus the status `continued` also needs the compensation.
 - `Run::status(string $status): Expression` tests the workflow status.
 - `Run::finished(): Expression` tests whether the run has finished.
+- `Run::cancelRequested(): Expression` tests whether the run got a cancellation request.
 - `Run::result(string ...$path): Expression` reads the result or a part of it.
 - `Run::property(string ...$path): Expression` reads a workflow property or a part of it.
 - `Run::continuation(string ...$path): Expression` reads an argument of continue-as-new, for example `Run::continuation('0')`.
@@ -172,7 +173,8 @@ The name of the rule is the name of the test method that calls the assertion. Ea
 assertions in one test method have the same rule name. A rule name and the names `<rule>Applies` and `<rule>Reaches` must not
 be equal to a name of the model, for example `BatchSize`, to the name of the model module, for example
 `MoneyTransferWorkflow`, or to a TLA+ keyword, for example `LET`. A rule name must not start with `WF_` or `SF_`.
-The refusal names the owner of the name: a TLA+ keyword, the module `PhpValues` of the model (for example `Max`), the
+The refusal names the owner of the name: a TLA+ keyword, the module `PhpValues` (for example `Max`) or
+`Values` (for example `Same`) of the model, the
 model, a standard check, or the rule that defines `<rule>Applies` or `<rule>Reaches`, for example
 `The rule name Max is already in use, because the module PhpValues of the model defines it. Give the rule another name.`
 

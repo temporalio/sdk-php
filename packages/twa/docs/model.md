@@ -28,7 +28,11 @@
   and from the assignments in the methods of the class and in the other code that the workflow runs. A private method
   without attributes, which no code of the class names in a call, in a callable or in a text, gives no type: PHP never
   runs it.
-- `runtime/WorkflowRuntime.tla` describes the coroutines, promises, scopes and cancellation of the SDK.
+- `runtime/WorkflowRuntime.tla` describes the coroutines, promises, scopes and cancellation of the SDK, and the order rules
+  of the RoadRunner plugin.
+- `runtime/Server.tla` describes the server: the operations, their results, the messages and the events that can come next.
+- `runtime/Choices.tla` describes the answers on unknown data.
+- `runtime/Values.tla` describes the values that all languages share.
 - `runtime/PhpValues.tla` describes the PHP arrays and functions.
 - A batch has the order of the RoadRunner plugin: signals and cancellation, then results, then updates.
   The plugin groups the updates of one batch by name, so updates of one name stay together. The order of the names is free.
@@ -95,6 +99,14 @@
   that makes it. When more than one closure can reach a call, the model runs each of them. The set of closures at a call
   does not follow the order of the code, so a call can run a closure that PHP never gives there. The converter refuses a
   generator closure that another method calls and does not yield at once.
+- A callable array, a text such as `'App\Prices::round'` and the name of a PHP function are the same as a closure that
+  calls this method or this function. This applies when the code puts the value in a local variable or in a `private`
+  property, also after `??`, or gives it to a `callable` parameter of an own method. The code can only call the value,
+  compare it with `null`, copy it to such a place, or give it to `array_map()`, to a promise or to `Workflow`. When the
+  code reads the value in a different way, for example with `is_array()`, the value stays an array or a text, and the
+  converter refuses the call. A method of the facade also works: `[Workflow::class, 'newActivityStub']` gives the stub of the
+  class in the argument of the call. The SDK and another class cannot call a method that is not public through an
+  array or a text, so the converter refuses such a value there. It also refuses a name that it does not know.
 - Each call of a method or a closure starts without the values of an earlier call. This is true also in a loop: a
   local variable that has no value yet is `null`, and `isset()` of it is `false`.
 - A `use` by reference shares one variable between the closure and the function that makes it. Each call of this function
@@ -112,6 +124,10 @@
   because PHP does not load the class for the test. The converter does not convert the branch that this test excludes:
   an `if` branch, the right side of `&&`, a ternary branch and a `match (true)` arm. For a value that the model does not
   know, the answer is unknown.
+- When a parent of the class of the value has no source, the answer of `instanceof` and of `catch` is unknown. The model
+  runs both branches for an object. The converter refuses an exception, unless a known parent gives the answer.
+- When the model assumes that a call raises no PHP error and the code has a `catch`, "No run starts x" is undetermined,
+  because an exception of this call can go to the `catch` that starts x.
 - A read of a static property of a project class gives its default value when no project code changes the property.
   A static property that project code changes lives longer than one run. Its read gives an unknown value, and
   `assumptions` names the place. The model does not follow the writes of the run. A change is an assignment, `++`, `--`, `unset()`, a reference, and a pass to a parameter by reference or to a call
@@ -281,10 +297,13 @@
   closure when it changes a property, a variable that it uses by reference, or an object.
 - A default value of a parameter comes from the class that declares the method.
 - A constant of the same file, from `const` or `define()`, is its value.
-- The text functions `trim`, `strtolower`, `strtoupper`, `strlen` and `mb_strlen` know only ASCII text.
-  The check stops with an error for another text. `trim` uses no second argument.
-- `in_array` without the argument `true` compares integers, texts, booleans and `null` as `==` of PHP does. The check
-  stops with an error for a text that can be a number and is not equal to the other value.
+- The library of PHP has no exact text result. `sprintf`, `implode`, `trim`, `strtolower`, `range`, `array_sum`,
+  `array_slice`, `array_unique`, `array_chunk`, `end`, `reset` and the other functions of `src/php/takes.rs` give an
+  unknown value of the type that PHP declares. They raise no PHP error when the types of the arguments fit.
+  For other arguments, `assumptions` says that the call raises no PHP error.
+- `in_array` compares the value with each element. With the argument `true` it compares as `===`. Without it, it
+  compares integers, texts, booleans and `null` as `==` of PHP does. The check stops with an error for a text that can
+  be a number and is not equal to the other value. For other elements the answer is unknown.
 - `++` of `null` gives `1`, and `--` of `null` gives `null`, as in PHP.
 - `is_array`, `is_string`, `is_int` and `is_bool` are exact for a value with a known type and for an element of a list with
   mixed items. For a value that the model does not know, they make a choice.
@@ -313,34 +332,35 @@
   more than nine digits gives an unknown integer. The check stops with an error when the workflow itself joins texts to
   such a number.
 - `min` and `max` of other values than integers give an unknown value.
-- The converter refuses `abs` and `intdiv` with an argument that is not an integer, and `count`,
-  `array_values`, `array_keys`, `array_slice`, `array_shift`, `array_pop`, `array_filter`, `array_fill_keys`, `array_unique`,
-  `in_array` and `array_key_exists` with an argument that is not an array. PHP raises a `TypeError` for some of these
-  values, and the model does not convert the others. `array_sum` of an array that is not an array of integers gives an
-  unknown number.
+- The converter refuses `abs` and `intdiv` with an argument that is not an integer, and `count`, `array_values`,
+  `array_keys`, `array_reverse`, `array_shift`, `array_pop` and `array_filter` with an argument that is not an array.
+  PHP raises a `TypeError` for some of these values, and the model does not convert the others.
+- The functions that move elements keep the elements, also promises and objects. `src/php/moves.rs` has one row for each
+  function: `array_values`, `array_shift`, `array_pop`, `array_reverse`, `array_merge` and `array_keys`. `array_push` and
+  `array_unshift` as a statement add their values to the array.
 - `array_key_first`, `array_key_last` and `array_is_list` are exact for each array that the model knows, also with unknown
   values in it. For an unknown array they give an unknown value.
 - An array literal can hold an unknown value beside integers, texts, booleans, `null`, enum cases, objects and arrays of these. The
   converter refuses such an array as a result when it also holds a closure, a promise or an exception.
-- `array_unique` with one argument is exact for an array of integers, texts, booleans and `null`. With a flag or with other
-  elements it gives an unknown array.
-- `array_shift`, `array_pop` and `array_splice` of an unknown array give an unknown value, and the array stays unknown. A
-  loop such as `while ($item = array_shift($queue))` then follows [Unknown conditions](#unknown-conditions). The
-  converter refuses the result of `array_splice` when its arguments contain a call.
-- A PHP function that the model describes gives an unknown value for an argument that the model does not know, and
-  `assumptions` says that the function accepts the value.
-- `runtime/Prelude.php` contains the PHP code of `array_map` with one array, `array_filter`,
-  `array_reduce`, `array_chunk`, `array_walk`, `sort`, `rsort`, `asort`, `arsort`, `end` and `reset`.
-  The converter reads this code as a class of the project, so a callback can start operations. The four sort functions
-  are exact for an array of integers without flags. `ksort` and `krsort` without flags are exact when the keys are
-  integers, or ASCII texts that cannot be numbers, also with values that the model does not know. The check stops with an
-  error for other keys that the code computes. `array_splice` is exact for a known array with integers and an array as
-  arguments. Another sort, `shuffle` and the matches of `preg_match` give an unknown array. An unknown array with a
-  callback that has no effect also gives an
-  unknown value. With a callback that can have an effect, the callback runs for zero, one or two unknown items.
-- `usort` of a known array gives an array of the same length with unknown items. `uasort` and `uksort` give an unknown
-  array. The converter refuses a callback of these three functions that can have an effect or throw an exception, because
-  the model does not know which items PHP compares. It also refuses an array of objects.
+- `array_shift` and `array_pop` of an unknown array give an unknown value, and the array stays unknown. A loop such as
+  `while ($item = array_shift($queue))` then follows [Unknown conditions](#unknown-conditions).
+- A call of library code that the model does not run gives an unknown value: a PHP function, a method or `new` of a PHP
+  class, and code of an installed package. The model assumes that the call sends no command, changes no workflow state
+  and raises no PHP error. The field `libraryCalls` of the outcome names each such call with its file and line, also
+  a call with known arguments, for example `CarbonInterval::seconds(5)->divide(0)`. Such a call never changes the
+  verdict of `StandardNoPhpError`, which tells about the code that the model ran. The list does not contain a call in a
+  file of the SDK, a duration that the model knows, a PHP function without arguments, and a PHP function that the model
+  describes when the types of its arguments are correct.
+- `array_map` with one array, `array_filter`, `array_reduce` and `array_walk` use one common loop of `src/library.rs`. It
+  calls the callback one time for each element, in the order of the array, so a callback can start operations.
+  `src/php/callback_loops.rs` tells what the callback gets and what the result is. An unknown array with a callback that
+  has no effect gives an unknown value. With a callback that can have an effect, the callback runs for zero, one or two
+  unknown items.
+- A sort function does not know the order. `sort`, `rsort`, `usort` and `shuffle` of a known array give an array of the
+  same length with unknown items. `ksort`, `asort`, `uasort` and the other sorts that keep the keys, `array_splice` and
+  the matches of `preg_match` give an unknown array. The converter refuses these functions for an array with promises
+  or objects. It also refuses a callback of a sort that can have an effect or throw an exception, because the model does
+  not know which items PHP compares.
 - `echo` and `print` have no effect in the model.
 - A read of a property with a `get` hook runs the hook. The hook can read other properties and call methods. The converter
   refuses a hook that writes a value or reads its own property, a write to a property with a hook, and a property with
@@ -350,27 +370,23 @@
 - `goto` works for a label in the same statement list or in a statement list around it. Another `goto` is a refusal.
 - `from()` and `tryFrom()` of an enum are exact for a known value. `from()` with no case raises the `ValueError` of PHP
   with an unknown message. A method of an enum runs as a method of a class.
+  With `strict_types`, `null` raises the `TypeError` of PHP. A property of an enum variable that is `null` gives `null`.
 - A statement `$this->x = ...` at the top level of the constructor creates the property `x` when the class does not
   declare it.
 - The doc comment `@var list<Parcel>` or `@param list<Parcel> $parcels` of an array property gives the class of each
   element when the model does not know the array. `assumptions` names the loop that uses the class, because the JSON
   converter of the SDK gives arrays as elements. Only a data converter of the project gives the objects.
-- `$case->value` and `$case->name` of an enum that can be `null` stop the check with an error when the value is `null`
-  in a run.
 - `null` in arithmetic is `0`, as in PHP. A comparison of `null` with an integer compares two booleans, as in PHP.
   For example, `null < -1` is `true`.
-- `sprintf` with fewer arguments than conversions raises the `ArgumentCountError` of PHP. `%s`, `%d` and `%%` are exact,
-  with a position, a width, a fill and `-`. A format with another conversion or a format that is not constant gives an
-  unknown text.
+- `sprintf` with fewer arguments than conversions raises the `ArgumentCountError` of PHP.
 - A call of a function that the project, its installed packages and PHP do not define, for example `config()` of a
-  framework that is not installed, gives a value that the model does not know. The model assumes that the function
-  sends no command, changes no workflow state and raises no PHP error, and each outcome names the call in
-  `assumptions`. A function that a file defines in an `if` statement, for example `if (! function_exists('config'))`,
-  follows the same rule, because the tool does not read its source. The list of PHP
+  framework that is not installed, gives a value that the model does not know, and `libraryCalls` names it. A function
+  that a file of the project defines in an `if` statement, for example `if (! function_exists('config'))`, also gives
+  such a value, because the tool does not read its source. This is code of the project, so `assumptions` names the call
+  and `StandardNoPhpError` is `undetermined` when a run gets to it. The list of PHP
   functions comes from the stubs of the crate `mago-prelude`. `build.rs` reads them during the build.
 - `new` and a static call of a class with no source in the project give a value that the model does not know, for example
-  `Yii::error('text')` when the package of `Yii` is not installed. The model assumes that the call sends no command,
-  changes no workflow state and raises no PHP error, and each outcome names the call in `assumptions`. The converter
+  `Yii::error('text')` when the package of `Yii` is not installed. `libraryCalls` names the call. The converter
   refuses the call when an argument is an object of the project, a closure, a promise, a scope, a stub or a `mixed`
   value. An activity or a child workflow with no source is a refusal.
 - `new`, a method and a static method of a class of PHP that the model does not describe, for example `ReflectionClass` or
@@ -378,10 +394,8 @@
 - A PHP function that the model does not know gives a value that the model does not know. For example, the model takes
   the value of `time()` as an unknown `int`. The type comes from the return type in the stubs, so a method with the
   return type `int` can return `time()`. `lint` reports such a call as a `wall clock` value. Such a function can raise
-  a PHP `\Error`, for example a `TypeError` for an argument of an incorrect type. Each outcome
-  names each call place in `assumptions`: `The tool does not know the function <name>() in <File>.php:<line>. It
-  assumes that the call raises no PHP error.` When a run gets to a call with an argument and no run raises an error, `StandardNoPhpError`
-  is `undetermined`. The converter refuses such a
+  a PHP `\Error`, for example a `TypeError` for an argument of an incorrect type, and `libraryCalls` names each call with
+  an argument. The converter refuses such a
   call when an argument is an object, a closure or a `mixed` value, and when a variable, a property or an array element
   goes to a parameter by reference. The positions of the parameters by reference come from the same stubs. A function of the project or of an installed package
   stays a refusal, also when the call has no namespace.
@@ -438,7 +452,8 @@
   `$isUrgent ? 'fast' : 'slow'`, is also no branch. The model uses `withActivityId()`, `withWorkflowId()`, `withCancellationType()` and
   `withMaximumAttempts()` in `withRetryOptions()`. It reads them also through a method of the workflow or a static
   method with one `return` statement that returns the options or the retry options. The options can also be in a
-  property that only one statement of the constructor sets, when the property is not public or is `readonly`. A fluent builder of a package
+  property that only one statement of the constructor sets, when the property is not public or is `readonly`, or in a
+  parameter that the method does not change. A fluent builder of a package
   with `@method self with...()` setters gives these options to the stub that its documented method makes. This
   includes a builder that a static method of the project returns.
 - The SDK does not support the cancellation type `Abandon` of an activity and the types `WaitCancellationRequested` and
@@ -464,7 +479,10 @@
   that the model does not know.` A condition on such a read takes both branches, also when the run set the value.
 - `Workflow::getInfo()->type->name` is the name of the workflow type. The other fields of `Workflow::getInfo()` are
   unknown. A condition gets the same answer at each read of a field that does not change during a run, and of a
-  `Workflow::uuid()` value. `historyLength`, `historySize` and `shouldContinueAsNew` get a new answer.
+  `Workflow::uuid()` value. `historyLength`, `historySize` and `shouldContinueAsNew` keep their answer until the end
+  of the workflow task, and the next task gets a new answer. The first task of a run never has
+  `shouldContinueAsNew`, because the history of the run is new.
+  A task that reads such an answer more than 200 times stops with an error, because its loop has no end.
 - `Workflow::getCurrentDetails()` gives the value of the last `Workflow::setCurrentDetails()` of the run, and `null`
   before it.
 - A nullsafe method call `$x?->m()` on a variable or a property gives `null` when the value is `null`. Another value
@@ -490,11 +508,9 @@
 - A text with an interpolated value that the model does not know, and the result of a method with a declared `int`,
   `string` or `bool` type that returns a value that the model does not know, is a value that the model does not know.
 - `new DateTimeZone`, `new DateInterval` and `new DateTimeImmutable` give an object that the model does not know.
-  PHP raises an exception for an incorrect text. `assumptions` names each constructor that has an argument: `The tool
-  does not know the value of new <class>() in <File>.php:<line>. It assumes that the constructor raises no PHP error.`
+  PHP raises an exception for an incorrect text. `libraryCalls` names each constructor.
 - A call of a method or a static method of a library class that the model does not convert can raise an exception, for
-  example `$day->modify($text)`. When an argument is unknown, `assumptions` names the call: `The tool does not know the
-  operands of the call <name>() in <File>.php:<line>. It assumes that the call raises no PHP error.`
+  example `$day->modify($text)`. `libraryCalls` names the call.
 - A variable that holds objects of different classes, for example a variable that the workflow uses again for another
   result, allows a read of a property that each of the classes declares.
 - An array literal with only text keys keeps the type of each key. A read with a constant text key gets the type of
@@ -520,9 +536,12 @@ one kind, the first line of the table whose options agree with the call decides 
 
 | Operation | Class of the cause | Options | The kind is | Proof |
 |---|---|---|---|---|
-| Activity | `ApplicationFailure`, `isNonRetryable()` is `true` | each | certain | history `a-application` |
+| Activity | `ApplicationFailure`, `isNonRetryable()` is `true` | The implementation throws it | certain | history `a-application` |
+| Activity | `ApplicationFailure`, `isNonRetryable()` is `true` | The tool reads the whole implementation, and it does not throw it | impossible | server `retry_policy.go` |
+| Activity | `ApplicationFailure`, `isNonRetryable()` is `true` | other | possible, needs an implementation that throws it with nonRetryable | server `retry_policy.go` |
 | Activity | `ApplicationFailure`, `isNonRetryable()` is `false` | `maximumAttempts` is above 0 | certain | history `a-plain`, `a-absent`, `a-exit`, `a-retry-twice` |
 | Activity | `ApplicationFailure`, `isNonRetryable()` is `false` | ScheduleToClose is set | certain | history `r-window-ends` |
+| Activity | `ApplicationFailure`, `isNonRetryable()` is `false` | `nonRetryableExceptions` names a class or a type that the implementation throws | certain | server `retry_policy.go` |
 | Activity | `ApplicationFailure`, `isNonRetryable()` is `false` | `nonRetryableExceptions` is not empty | possible, needs an exception of nonRetryableExceptions | server `mutable_state_impl.go` |
 | Activity | `ApplicationFailure`, `isNonRetryable()` is `false` | other | possible, needs a run timeout of the client | history `r-run-ends` |
 | Activity | `TimeoutFailure`, type 1 | StartToClose is not set, or ScheduleToClose is not longer | impossible | history `r-start-over`, `r-start-equal`, `a-window-only-once` |
@@ -541,7 +560,9 @@ one kind, the first line of the table whose options agree with the call decides 
 | Activity | `TimeoutFailure`, type 4 | `maximumAttempts` is 1, or ScheduleToClose is not set | certain | history `a-heartbeat-once` |
 | Activity | `TimeoutFailure`, type 4 | other | possible, needs attempts that all end in the ScheduleToClose timeout | server `workflow/retry.go` |
 | Activity | `ServerFailure` | each | possible, needs a failure or a result above the size limit of the server | history `a-large` |
-| Local activity | `ApplicationFailure`, `isNonRetryable()` is `true` | each | certain | history `l-application` |
+| Local activity | `ApplicationFailure`, `isNonRetryable()` is `true` | The implementation throws it | certain | history `l-application` |
+| Local activity | `ApplicationFailure`, `isNonRetryable()` is `true` | The tool reads the whole implementation, and it does not throw it | impossible | Go SDK `internal_task_handlers.go` |
+| Local activity | `ApplicationFailure`, `isNonRetryable()` is `true` | other | possible, needs an implementation that throws it with nonRetryable | Go SDK `internal_task_handlers.go` |
 | Local activity | `ApplicationFailure`, `isNonRetryable()` is `false` | each | certain | history `l-plain` |
 | Local activity | `TimeoutFailure`, type 1 | StartToClose is set, and ScheduleToClose is longer or not set | certain | history `l-s2c`, `l-both` |
 | Local activity | `TimeoutFailure`, type 1 | other | impossible | history `l-window` |
@@ -586,6 +607,15 @@ heartbeat. StartToClose is the option of `withStartToCloseTimeout()`, and the ot
   one. The kinds that need it are thus possible.
 - When the option `failures` names the class, the class is certain. With `type` and `nonRetryable`, these values are certain
   too. When a call cannot give a named failure, but another call of the same operation can, this call does not get it.
+- The failure `{}` of an activity is an assumption when no line of the table is certain for the options of the call. The
+  activity then has no end of its retries, and the tool does not see an implementation that ends them. A violation that
+  needs such a failure is `possible`. The message names the activity and what the failure needs. A failure with a message
+  or a class in the option `failures` is not an assumption.
+- The tool reads the implementations of an activity in the project. An implementation throws a final failure when it
+  throws an `ApplicationFailure` with `nonRetryable`. A call that the tool cannot read, a `catch` that can take the
+  failure and an activity without an implementation in the project leave the answer open. The message names the place.
+- The server compares `nonRetryableExceptions` with the exact class name of the exception. The name of a parent class or
+  of an interface does not end the retries.
 - The code of the operation decides the value of `isNonRetryable()` and the cause of a cause. A violation that needs such a
   value is `possible`, when the option `failures` does not give the value.
 - An activity that throws `TimeoutFailure`, `ServerFailure` or `TerminatedFailure` does not give this class to the
@@ -766,7 +796,7 @@ The table comes from the units in `src/api/facade`. A test compares it with the 
 - An interval can be a static property of a string type that no code changes. The model reads its default value as
   a text interval, for example `'4 hour'`.
 - A timer with an unknown duration is a timer that runs. `assumptions` names it: `The tool does not know the duration of
-  the timer in <File>.php:<line>. It assumes that the duration is not negative and that the operation raises no PHP error.`
+  the timer in <File>.php:<line>. It assumes that the duration is not negative.`
 - The SDK reads a negative integer interval in its own way: `Workflow::timer(-1)` sends `-90061` seconds. The model
   sends the same value for a constant. For a variable, the model takes the value as seconds. Thus the failure message
   of the model is different from the message of the SDK.
@@ -811,4 +841,14 @@ When the model does not know the answer of a condition, it makes a choice: one r
 - A trace shows each choice as an event of the task that makes it:
   `{"event": "choice", "condition": "$price > 99.5", "file": "workflows/PriceWorkflow.php", "line": 18, "answer": true, "give": "the option \"results\": {\"price\": [<result>]}"}`.
 
-A check whose answer depends on a choice gets the verdict [`possible`](rules.md).
+When the run that a check finds makes a choice, the tool looks for a plan of events that gives the same defect for each
+answer (see [decision 57](design.md#57-a-defect-that-each-answer-gives-is-certain)).
+
+- With such a plan the verdict is `violated`, or `holds` for a check that looks for a run. The trace is the first run that
+  the check found, with its answers. The message says that the defect does not depend on the data.
+- Without such a plan the verdict is [`possible`](rules.md). This is also the verdict when the search stops with an error or
+  uses more than 3 seconds of processor time, when each plan needs a third round of an unknown loop, and when it needs a
+  kind of failure that the code does not tell.
+- The search examines the states of a run. A rule about steps or about a full run, for example `step`, `eventually` and
+  `leadsTo`, gets `violated` only from a run without a choice. For `StandardFinishes` the search also looks for a run
+  that stands still.

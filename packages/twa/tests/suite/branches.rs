@@ -419,6 +419,19 @@ fn endless_loop_without_a_yield_ends_with_an_answer() {
     );
 }
 
+#[test]
+fn endless_loop_on_an_answer_that_does_not_change_in_a_task_ends_with_an_answer() {
+    let outcomes = checked("App\\State\\EndlessSuggestionWorkflow", &json!({ "standard": true }), "model").unwrap();
+
+    assert_eq!(outcomes[0].verdict, Verdict::Error);
+    assert_eq!(
+        outcomes[0].message.as_deref(),
+        Some(
+            "The check StandardCanFinish of the rule StandardCanFinish stops with an error: One workflow task reads data that does not change in a task more than 200 times. Make sure that each loop of the task has an end."
+        )
+    );
+}
+
 pub fn assumptions(class: &str) -> Vec<String> {
     checked(&format!("App\\Branches\\{class}"), &json!({ "standard": true }), "model").unwrap().remove(0).assumptions
 }
@@ -480,13 +493,13 @@ fn violation_in_one_branch_is_possible() {
 }
 
 #[test]
-fn violation_that_a_run_without_a_choice_also_gives_is_violated() {
+fn violation_that_each_answer_gives_is_violated() {
     let outcomes = checked("App\\Branches\\RefundWorkflow", &never(refunded()), "model").unwrap();
     let choices = outcomes[0].trace.iter().flat_map(|step| step.events.as_array().unwrap()).filter(|event| event["event"] == "choice").count();
 
     assert_eq!(outcomes[0].verdict, Verdict::Violated);
-    assert_eq!(outcomes[0].message.as_deref(), Some("The rule Rule is violated."));
-    assert_eq!(choices, 0);
+    assert_eq!(outcomes[0].message.as_deref(), Some("The rule Rule is violated. The defect does not depend on the data that the model does not know."));
+    assert_eq!(choices, 1);
 }
 
 #[test]
@@ -509,7 +522,7 @@ fn state_in_one_branch_is_possible() {
 }
 
 #[test]
-fn state_that_a_run_without_a_choice_also_has_is_reachable() {
+fn state_that_each_answer_has_is_reachable() {
     assert_eq!(verdict("RefundWorkflow", &reachable(refunded())), Verdict::Holds);
 }
 
@@ -837,7 +850,7 @@ fn twa(arguments: &[&str]) -> (Option<i32>, String) {
 }
 
 #[test]
-fn audit_names_a_possible_verdict_and_the_bound_of_a_loop() {
+fn audit_names_a_possible_verdict_and_the_way_out_of_a_loop() {
     let (code, report) = twa(&["audit", "tests/php/audit/branches", "target/audit-branches"]);
     let report: Value = serde_json::from_str(&report).unwrap();
     let class = &report["classes"][0];
@@ -846,11 +859,12 @@ fn audit_names_a_possible_verdict_and_the_bound_of_a_loop() {
     assert_eq!(code, Some(3));
     assert_eq!(sell["verdict"], "possible");
     assert_eq!(report["summary"]["possible"], 1);
-    assert_eq!(class["uncovered"], json!(["more than 2 rounds of the loop in Selling.php:20"]));
+    assert_eq!(class["uncovered"], json!([]));
+    assert_eq!(class["assumptions"][3], "Each loop of the workflow ends, because $price < 99.5 is false in src/Selling.php:20 at some time.");
 }
 
 #[test]
-fn audit_text_names_a_possible_verdict_and_the_bound_of_a_loop() {
+fn audit_text_names_a_possible_verdict_and_the_way_out_of_a_loop() {
     let (code, text) = twa(&["audit", "--text", "tests/php/audit/branches", "target/audit-branches-text"]);
 
     assert_eq!(code, Some(3));
@@ -858,23 +872,19 @@ fn audit_text_names_a_possible_verdict_and_the_bound_of_a_loop() {
         text,
         r#"Example\Branches\Selling   src/Selling.php
   World: start(); sell returns null or fails; price returns a value that the model does not know or fails
-  Not covered: more than 2 rounds of the loop in Selling.php:20
-  undetermined  StandardFinishes: The check StandardFinishes found no violation. The model does not run more than 2 rounds of the loop in Selling.php:20.
-  undetermined  StandardNoOpenOperationAtTheEnd: The check StandardNoOpenOperationAtTheEnd found no violation. The model does not run more than 2 rounds of the loop in Selling.php:20.
-  undetermined  StandardNoPhpError: The check StandardNoPhpError found no violation. The model does not run more than 2 rounds of the loop in Selling.php:20.
-  undetermined  StandardHandlersFinishAtTheEnd: The check StandardHandlersFinishAtTheEnd found no violation. The model does not run more than 2 rounds of the loop in Selling.php:20.
+  Not covered: nothing
   possible      StandardStarts_sell: A run gets to the state that the check StandardStarts_sell looks for. The run takes a branch on data that the model does not know: $price < 99.5 is false in src/Selling.php:20, $price > 199.5 is true in src/Selling.php:23. Give the option "arguments", "results", "signals" or "updates" that sets this data.
       1. start()
          -> ExecuteActivity price() at src/Selling.php:19 or src/Selling.php:21
       2. the result {"constant":"Opaque"} of price, $price < 99.5 is false in src/Selling.php:20, $price > 199.5 is true in src/Selling.php:23
          -> ExecuteActivity sell() at src/Selling.php:24
-  2 checks hold
+  6 checks hold
   assumption: The tool does not know the float 99.5 in Selling.php:20. It takes the result as a value that the model does not know.
-  assumption: The model runs at most 2 rounds of the loop in Selling.php:20 in which its condition uses a value that the model does not know.
   assumption: The tool does not know the float 199.5 in Selling.php:23. It takes the result as a value that the model does not know.
   assumption: The tool has no value for the result of price in Selling.php:19. It takes the result as a value that the model does not know.
+  assumption: Each loop of the workflow ends, because $price < 99.5 is false in src/Selling.php:20 at some time.
 
-1 classes: 1 checked, 0 refused, 0 findings, 0 violated, 4 undetermined, 1 possible
+1 classes: 1 checked, 0 refused, 0 findings, 0 violated, 0 undetermined, 1 possible
 "#
     );
 }

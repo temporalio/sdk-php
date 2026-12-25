@@ -9,6 +9,7 @@ use crate::types::{Environment, Kind};
 use std::rc::Rc;
 
 const SHARED: usize = usize::MAX;
+pub const AT_MOST: &str = "The model runs at most";
 
 pub(crate) struct Missing {
     pub(crate) give: String,
@@ -38,7 +39,7 @@ impl<'a> Compiler<'a> {
             return self.guess_in_condition(question, frame, at);
         }
         self.chooses = true;
-        let reads = if question.lasts && !self.spinning { self.reads(&question.parts, frame)? } else { None };
+        let reads = if question.lasts { self.reads(&question.parts, frame)?.filter(|reads| !self.spinning || reads.task) } else { None };
         let key = reads.map(|reads| self.answer(&question.text, reads, frame));
         let is_known = question.normal.as_ref().map_or(tla::boolean(false).into(), |normal| format!("{normal} /= Opaque"));
         let mut answers: Vec<(String, String)> = question.normal.iter().map(|normal| (format!("{normal} /= Opaque"), normal.clone())).collect();
@@ -79,6 +80,7 @@ impl<'a> Compiler<'a> {
         } else {
             let is_shared = reads.as_ref().is_some_and(|reads| reads.captured.is_empty());
             let lasts = is_shared || self.decides && reads.is_some();
+            let task = reads.as_ref().is_some_and(|reads| reads.task);
             let answer = match reads {
                 Some(reads) if is_shared => self.shared_answer(text, reads, frame),
                 reads => self.new_answer((SHARED, format!("{text} {}", self.answers.len())), reads.unwrap_or_default()),
@@ -87,6 +89,7 @@ impl<'a> Compiler<'a> {
                 ("name", tla::string(&answer)),
                 ("shared", tla::boolean(is_shared).into()),
                 ("lasts", tla::boolean(lasts).into()),
+                ("task", tla::boolean(task).into()),
                 ("place", self.choice_place(text, &self.missing_option(&question.parts, &frame.environment)?, at)),
             ]);
             let guesses = self.guesses.get_or_insert_default();
@@ -101,12 +104,13 @@ impl<'a> Compiler<'a> {
     }
 
     pub(super) fn answer(&mut self, text: &str, reads: Reads, frame: &Frame) -> String {
+        let task = tla::boolean(reads.task);
         if reads.variables.is_empty() {
-            return format!("<<0, {}>>", tla::string(&self.shared_answer(text, reads, frame)));
+            return format!("<<0, {}, {task}>>", tla::string(&self.shared_answer(text, reads, frame)));
         }
         let key = (frame.routine, format!("{text} {}", reads.variables.join(" ")));
 
-        format!("<<c, {}>>", tla::string(&self.new_answer(key, reads)))
+        format!("<<c, {}, {task}>>", tla::string(&self.new_answer(key, reads)))
     }
 
     fn shared_answer(&mut self, text: &str, reads: Reads, frame: &Frame) -> String {

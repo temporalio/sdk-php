@@ -36,6 +36,13 @@ impl<'a> Compiler<'a> {
                     && let Some(property) = self.project.property(&class, name)?
                 {
                     self.types.learn_property(&class, &property, kind.clone())?;
+                    if !matches!(&owner.node, Node::Variable(name) if name == "this")
+                        && kind.kind == Kind::Array
+                        && self.types.declared(property.hint.as_ref())?.kind == Kind::Array
+                        && !self.types.documents_elements(&property)?
+                    {
+                        self.types.learn_elements(&property, kind.clone());
+                    }
                 }
                 self.check_write(owner, name, frame, at)?;
                 let owner = self.object(owner, frame)?;

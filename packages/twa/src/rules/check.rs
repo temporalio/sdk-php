@@ -1,6 +1,7 @@
 use super::STEP_END;
 use super::message::Failure;
 use super::rule::{Call, Expression};
+use crate::rules::expression::FINISHED;
 use serde::{Deserialize, Serialize};
 
 pub struct Check {
@@ -57,14 +58,21 @@ impl Check {
         }
     }
 
+    pub fn broken(&self) -> Option<String> {
+        match self.test {
+            Test::Finishes => Some(format!("~CanDeliver /\\ ~({FINISHED}) /\\ ~Cut(state) /\\ ~WaitsForAMessage")),
+            _ => (!self.temporal).then(|| format!("~{}", self.definition)),
+        }
+    }
+
     pub fn standard(name: &str, formula: String, temporal: bool, holds: bool, failure: Failure, test: Test) -> Self {
         Self { formula, ..Self::new(name, name.into(), temporal, holds, failure, Verdict::Violated, test) }
     }
 
-    pub fn without_a_guess(&self) -> String {
+    pub fn without_a_guess(&self) -> Option<String> {
         match self.formula.strip_prefix("[][").and_then(|text| text.strip_suffix(STEP_END)).filter(|_| matches!(self.test, Test::Step(..))) {
-            Some(step) => format!("[][state'.guessed \\/ ({step}){STEP_END}"),
-            None => or_guessed(&self.definition, self.temporal),
+            Some(step) => Some(format!("[][state'.guessed \\/ ({step}){STEP_END}")),
+            None => self.temporal.then(|| or_guessed(&self.definition)),
         }
     }
 }
@@ -79,6 +87,6 @@ impl Test {
     }
 }
 
-pub fn or_guessed(formula: &str, temporal: bool) -> String {
-    if temporal { format!("<>(state.guessed) \\/ ({formula})") } else { format!("state.guessed \\/ ({formula})") }
+pub fn or_guessed(formula: &str) -> String {
+    format!("<>(state.guessed) \\/ ({formula})")
 }

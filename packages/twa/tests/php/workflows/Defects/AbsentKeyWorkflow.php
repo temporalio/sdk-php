@@ -22,7 +22,7 @@ final class AbsentKeyWorkflow
             'v' . \array_merge([2 => 'x'])[2],
             -$numbers[3],
             ['' => 4][$texts[3]],
-            \sprintf('%s|%d', $texts[3], $numbers[3]),
+            "{$texts[3]}|" . (int) $numbers[3],
             $numbers[3],
             $numbers[1],
         ];

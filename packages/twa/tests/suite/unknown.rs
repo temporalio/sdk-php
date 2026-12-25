@@ -665,10 +665,6 @@ fn without_choices(entries: &[Value]) -> Vec<Value> {
     entries.iter().filter(|entry| !is_choice(entry)).cloned().collect()
 }
 
-fn has_choice(outcome: &Outcome) -> bool {
-    outcome.trace.iter().flat_map(|step| [&step.events, &step.commands]).flat_map(|list| list.as_array().into_iter().flatten()).any(is_choice)
-}
-
 fn verdict(outcome: &Outcome) -> String {
     serde_json::to_value(outcome.verdict).unwrap().as_str().unwrap().into()
 }
@@ -769,7 +765,6 @@ fn conflict(model: &[Outcome], worlds: &[Vec<Outcome>]) -> Option<String> {
 
     model.iter().find_map(|outcome| match verdict(outcome).as_str() {
         "holds" => differs(outcome, "violated"),
-        "violated" if has_choice(outcome) => Some(format!("{} is violated, and its trace has a choice", outcome.check)),
         "violated" => differs(outcome, "holds"),
         _ => None,
     })

@@ -1,7 +1,7 @@
 use crate::engines::checked;
 use crate::support::options;
 use serde_json::{Value, json};
-use twa::{Model, Outcome, Project, Verdict};
+use twa::{LibraryCall, Model, Outcome, Project, Verdict};
 
 const NO_ERROR: &str = "StandardNoPhpError";
 const CAN_FINISH: &str = "StandardCanFinish";
@@ -30,37 +30,50 @@ fn unproven(assumption: &str) -> (Verdict, Option<String>) {
     (Verdict::Undetermined, Some(message))
 }
 
+fn library_calls(outcome: &Outcome) -> Vec<String> {
+    outcome.library_calls.iter().map(|LibraryCall { call, file, line }| format!("{call} {file}:{line}")).collect()
+}
+
 #[test]
-fn call_that_can_raise_an_error_leaves_the_error_check_undetermined() {
+fn library_call_that_the_model_does_not_run_is_in_the_list_and_keeps_the_error_check() {
     let real = outcome_of(NO_ERROR, "App\\Claims\\ChunkWorkflow", json!({ "arguments": [true], "results": { "order": ["abc"] } }), "run");
     let model = outcome_of(NO_ERROR, "App\\Claims\\ChunkWorkflow", json!({ "arguments": [true] }), "model");
 
     assert_eq!(real.verdict, Verdict::Violated);
-    assert_eq!(answer(model), unproven("the call of array_chunk() in ChunkWorkflow.php:20 raises no PHP error"));
+    assert_eq!(library_calls(&model), ["array_chunk() workflows/Claims/ChunkWorkflow.php:20"]);
+    assert_eq!(answer(model), (Verdict::Holds, None));
 }
 
 #[test]
-fn call_that_no_run_reaches_keeps_the_error_check() {
-    let outcome = outcome_of(NO_ERROR, "App\\Claims\\ChunkWorkflow", json!({ "arguments": [false] }), "model");
+fn operation_that_no_run_reaches_keeps_the_error_check() {
+    let outcome = outcome_of(NO_ERROR, "App\\Claims\\AssumedErrorsWorkflow", json!({ "arguments": ["none"] }), "model");
 
-    assert_eq!(outcome.assumptions.len(), 1);
     assert_eq!(answer(outcome), (Verdict::Holds, None));
 }
 
 #[test]
-fn call_that_can_raise_an_error_keeps_the_other_checks() {
-    let outcome = outcome_of(FINISHES, "App\\Claims\\ChunkWorkflow", json!({ "arguments": [true] }), "model");
+fn operation_that_can_raise_an_error_keeps_the_other_checks() {
+    let outcome = outcome_of(FINISHES, "App\\Claims\\AssumedErrorsWorkflow", json!({ "arguments": ["binary"] }), "model");
 
-    assert_eq!(outcome.assumptions.len(), 1);
     assert_eq!(answer(outcome), (Verdict::Holds, None));
 }
 
 #[test]
-fn call_without_source_leaves_the_error_check_undetermined() {
+fn call_without_source_is_in_the_list_and_keeps_the_error_check() {
     let outcome = outcome_of(NO_ERROR, "App\\Run\\ConfigFunctionWorkflow", json!({ "arguments": ["name"] }), "model");
 
-    let assumptions = [18, 19].map(|line| format!("the call of config() in ConfigFunctionWorkflow.php:{line} raises no PHP error"));
-    assert_eq!(answer(outcome), unproven(&listed(&assumptions)));
+    assert_eq!(library_calls(&outcome), ["config() workflows/Run/ConfigFunctionWorkflow.php:18", "config() workflows/Run/ConfigFunctionWorkflow.php:19"]);
+    assert_eq!(answer(outcome), (Verdict::Holds, None));
+}
+
+#[test]
+fn list_of_library_calls_has_known_arguments_no_code_of_the_sdk_and_no_equal_calls() {
+    let outcome = outcome_of(NO_ERROR, "App\\Claims\\LibraryCallsWorkflow", json!({}), "model");
+
+    assert_eq!(
+        library_calls(&outcome),
+        ["CarbonInterval::divide() workflows/Claims/LibraryCallsWorkflow.php:19", "config() workflows/Claims/LibraryCallsWorkflow.php:22"]
+    );
 }
 
 #[test]
@@ -73,18 +86,18 @@ fn unknown_value_in_a_typed_place_leaves_the_error_check_undetermined() {
 }
 
 #[test]
-fn call_in_an_await_leaves_the_error_check_undetermined() {
-    let outcome = outcome_of(NO_ERROR, "App\\Claims\\AwaitedChunkWorkflow", json!({}), "model");
+fn operation_in_an_await_leaves_the_error_check_undetermined() {
+    let outcome = outcome_of(NO_ERROR, "App\\Claims\\AwaitedTotalWorkflow", json!({}), "model");
 
-    assert_eq!(answer(outcome), unproven("the call of array_chunk() in AwaitedChunkWorkflow.php:19 raises no PHP error"));
+    assert_eq!(answer(outcome), unproven("the operator + in AwaitedTotalWorkflow.php:19 raises no PHP error"));
 }
 
 #[test]
-fn call_in_a_query_leaves_the_error_check_undetermined() {
-    let rules = json!({ "Rule": { "never": { "equals": [{ "query": "chunks" }, { "value": 1 }] } } });
-    let outcome = outcome_of(NO_ERROR, "App\\Claims\\QueriedChunkWorkflow", json!({ "rules": rules }), "model");
+fn operation_in_a_query_leaves_the_error_check_undetermined() {
+    let rules = json!({ "Rule": { "never": { "equals": [{ "query": "total" }, { "value": 1 }] } } });
+    let outcome = outcome_of(NO_ERROR, "App\\Claims\\QueriedTotalWorkflow", json!({ "rules": rules }), "model");
 
-    assert_eq!(answer(outcome), unproven("the call of array_chunk() in QueriedChunkWorkflow.php:26 raises no PHP error"));
+    assert_eq!(answer(outcome), unproven("the operator + in QueriedTotalWorkflow.php:26 raises no PHP error"));
 }
 
 #[test]
@@ -117,14 +130,12 @@ fn error_in_an_argument_of_the_options_stops_the_run() {
 
 #[test]
 fn unknown_argument_of_the_options_leaves_the_error_check_undetermined() {
-    let assumptions = [
-        "the call of config() in UnknownOptionWorkflow.php:22 raises no PHP error",
-        "the call of config() in UnknownOptionWorkflow.php:23 raises no PHP error",
-        "the value of the argument $taskQueue of Temporal\\Activity\\ActivityOptions::withTaskQueue() in UnknownOptionWorkflow.php:23 fits the type ?string",
-    ];
+    let assumption =
+        "the value of the argument $taskQueue of Temporal\\Activity\\ActivityOptions::withTaskQueue() in UnknownOptionWorkflow.php:23 fits the type ?string";
 
     let outcome = outcome_of(NO_ERROR, "App\\Claims\\UnknownOptionWorkflow", json!({}), "model");
-    assert_eq!(answer(outcome), unproven(&listed(&assumptions.map(String::from))));
+    assert_eq!(library_calls(&outcome), ["config() workflows/Claims/UnknownOptionWorkflow.php:22", "config() workflows/Claims/UnknownOptionWorkflow.php:23"]);
+    assert_eq!(answer(outcome), unproven(assumption));
 }
 
 #[test]
@@ -146,8 +157,8 @@ fn branch_on_unknown_data_in_the_options_is_an_assumption_only_when_the_code_has
     use Verdict::{Holds, Possible, Undetermined};
 
     assert_eq!(form("pure"), [Holds, Holds, Holds, Undetermined, Holds, Holds]);
-    assert_eq!(form("choice"), [Holds, Holds, Holds, Undetermined, Holds, Holds]);
-    assert_eq!(form("write"), [Holds, Holds, Holds, Undetermined, Holds, Possible]);
+    assert_eq!(form("choice"), [Holds; 6]);
+    assert_eq!(form("write"), [Holds; 6]);
     assert_eq!(form("throw"), [Possible, Possible, Holds, Possible, Holds, Possible]);
     assert_eq!(form("endless"), [Possible, Undetermined, Undetermined, Undetermined, Undetermined, Possible]);
 }
@@ -280,16 +291,7 @@ fn each_form_of_an_assumption_about_an_error_leaves_the_error_check_undetermined
         raises("compound", "the operator *", 31),
         raises("division", "the operator /", 34),
         raises("shift", "the operator <<", 36),
-        raises("constructor", "new DateTimeImmutable()", 38),
-        raises("method", "the call of modify()", 40),
-        raises("static method", "the call of parse()", 42),
-        raises("timer", "the timer", 44),
         raises("unset", "unset()", 47),
-        raises("function", "the call of array_chunk()", 50),
-        raises("no source", "the call of config()", 52),
-        raises("accepted", "the call of strlen()", 54),
-        raises("count", "the call of count()", 56),
-        raises("format", "the call of sprintf()", 58),
         raises("enum", "Suit::from()", 60),
         raises("static number", "the change of the static value", 62),
         raises("static array", "the write to the static value", 65),
@@ -298,13 +300,34 @@ fn each_form_of_an_assumption_about_an_error_leaves_the_error_check_undetermined
         raises("argument", "the operator *", 87),
         fits("callback", "argument $row of a promise callback", 73, "array"),
         raises("object", "the change of the object", 76),
-        raises("class", "the call of new ReflectionClass()", 79),
     ];
     let assumptions = forms.clone().map(|(_, assumption)| assumption);
     for (form, _) in forms {
         let outcome = outcome_of(NO_ERROR, "App\\Claims\\AssumedErrorsWorkflow", json!({ "arguments": [form] }), "model");
 
         assert_eq!(answer(outcome), unproven(&listed(&assumptions)), "{form}");
+    }
+}
+
+#[test]
+fn each_form_of_a_library_call_is_in_the_list_and_keeps_the_error_check() {
+    let calls = [
+        ("constructor", "new DateTimeImmutable()", 38),
+        ("method", "new DateTimeImmutable()", 40),
+        ("method", "DateTimeImmutable::modify()", 40),
+        ("static method", "CarbonImmutable::parse()", 42),
+        ("function", "array_chunk()", 50),
+        ("no source", "config()", 52),
+        ("accepted", "strlen()", 54),
+        ("count", "count()", 56),
+        ("format", "sprintf()", 58),
+        ("class", "new ReflectionClass()", 79),
+    ];
+    for (form, ..) in calls {
+        let outcome = outcome_of(NO_ERROR, "App\\Claims\\AssumedErrorsWorkflow", json!({ "arguments": [form] }), "model");
+
+        assert_eq!(library_calls(&outcome), calls.map(|(_, call, line)| format!("{call} workflows/Claims/AssumedErrorsWorkflow.php:{line}")), "{form}");
+        assert_eq!(answer(outcome), (Verdict::Holds, None), "{form}");
     }
 }
 
@@ -321,11 +344,15 @@ fn each_assumption_of_a_test_workflow_about_an_error_is_in_the_model() {
         }
         let class = file.with_extension("").strip_prefix(directory.join("workflows")).unwrap().to_str().unwrap().replace('/', "\\");
         let Ok(model) = Model::convert(&project, &format!("App\\{class}"), &options(json!({ "standard": true }))) else { continue };
-        if model.assumptions.iter().any(|assumption| assumption.contains("It assumes that") || assumption.contains("and assumes that")) {
+        let is_about_an_error = |assumption: &String| {
+            (assumption.contains("It assumes that") || assumption.contains("and assumes that"))
+                && !assumption.ends_with("It assumes that the duration is not negative.")
+        };
+        if model.assumptions.iter().any(is_about_an_error) {
             is_checked = true;
             assert!(model.module.contains("Assume("), "{class} {:?}", model.assumptions);
         }
-        assert!(!model.assumptions.iter().any(|assumption| assumption.contains("Prelude.php")), "{class} {:?}", model.assumptions);
+        assert!(!model.assumptions.iter().any(|assumption| assumption.contains("Library.php")), "{class} {:?}", model.assumptions);
     }
 
     assert!(is_checked);

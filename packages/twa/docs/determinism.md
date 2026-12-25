@@ -117,6 +117,31 @@ Compute the value in the locked code.
 - It gives no finding when the locked code reads the data again before the write, when the code writes the data between the
   read and the lock, or when no signal or update method can run the code or write the data.
 
+### Values that continue-as-new drops
+
+`lint` finds a value that the run changes in each round and gives to operations, and that the arguments of continue-as-new
+do not contain. The reason is `The run changes this value and gives it to operations. The arguments of continue-as-new do not
+contain it, so the next run starts again with the first value.`
+
+```php
+$this->labels++;
+yield $this->shop->send("$depot-{$this->labels}");
+if (Workflow::getInfo()->shouldContinueAsNew) {
+    return yield Workflow::continueAsNew('Depot', [$depot]);
+}
+```
+
+The next run uses the label `1` again. Give the value to the next run in the arguments of continue-as-new.
+
+- The check knows `Workflow::continueAsNew()` and `Workflow::newContinueAsNewStub()` with the type of the same workflow.
+- It examines the properties of `$this`, the parameters and the variables of the methods. It follows the calls of the methods of
+  the class.
+- It reports a value only when an operation gets it again after an earlier round changed it, and no code sets it to a constant
+  between.
+- It gives no finding for a value that ends the loop or the run, for example `if ($rounds > 100)`, and for a value that the code
+  also sets from an operation or from a different value.
+- It does not examine a value that only a result, a log or a timer uses.
+
 ### Keep replay deterministic
 
 - Random values can change on replay, so use `Workflow::uuid()` for an ID or `Workflow::sideEffect()` to record a value.
@@ -147,8 +172,8 @@ It checks individual names in mixed families such as `fopen` and `fputs`, Sodium
 It uses the resolved class name for library calls, including Carbon, Illuminate, Ramsey and Symfony.
 A name-based UUID, a seeded engine and a hash of data already in memory do not require a random source.
 
-- `strtotime` accepts a fixed date or a supplied non-null base timestamp.
-  Date creation and Carbon parsing use the same fixed date check.
+- `strtotime` accepts a supplied non-null base timestamp. Without it, `strtotime`, date creation and Carbon parsing use
+  the same date check.
   The format check accepts a complete timestamp, a Unix timestamp field, or a reset with `!` or `|`.
 - The replay check follows local variables and project methods in conditions and branches.
   It reports the condition line. It checks `if`, ternary expressions, `match`, `&&` and `||`.
@@ -156,10 +181,10 @@ A name-based UUID, a seeded engine and a hash of data already in memory do not r
   result of the workflow or of a closure, a `switch` and the condition of a loop. It does not report an argument of the
   logger of `Workflow::getLogger()`, an argument of a built-in PHP function and an assignment to a local variable.
   Use `if (!Workflow::isReplaying())` for logging only. A call to `error_log` still has its own `output` finding.
-- The date check reports unknown text and nonconstant values. It accepts a constant Unix timestamp such as `@0`,
-  or a date and time such as `2024-01-01T12:00:00Z`. Use `YYYY-MM-DD`, a space or `T`, hours and minutes,
-  optional seconds and fractions, and `Z`, `UTC`, `GMT` or a numeric offset such as `+02:00`.
-  A separate `DateTimeZone` object can supply the timezone.
+- The date check gives a finding only when the date is sure to use the clock: no argument, `null`, or a constant text
+  without a full date, for example `now`, `today`, `+1 day`, `12:30`, `25 December` or an empty text. A constant text
+  with a full date gives no finding, for example `2024-01-01`, `1 March 2024` or `@0`. A text that the tool does not
+  know gives no finding, because it is usually a date from the data of the run.
 - The check follows static methods of project classes. It uses the static method names in the table only for external classes.
 - The static calls on `Temporal\Workflow` are correct, for example `Workflow::now()` and `Workflow::uuid4()`.
 - The check stops at `return` or `throw` in a block. It skips the body of `if (false)`.

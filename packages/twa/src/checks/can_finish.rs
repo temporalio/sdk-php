@@ -1,9 +1,10 @@
 use super::{Audited, StandardCheck};
-use crate::audit::{RUN_LIMITS_PER_CLASS, deepen, without};
+use crate::audit::{Deepening, RUN_LIMITS_PER_CLASS, without};
 use crate::children::spent;
 use crate::error::Result;
+use crate::open::Open;
 use crate::options::Standard;
-use crate::rules::{Check, Expression, FINISHED, Failure, Kind, MESSAGES_ADVICE, Rule, Test};
+use crate::rules::{Check, Expression, FINISHED, Failure, Kind, Rule, Test};
 use crate::{ModelOptions, Outcome, Verdict};
 use std::time::Duration;
 
@@ -22,13 +23,13 @@ pub const CHECK: StandardCheck = StandardCheck {
     ..StandardCheck::PLAIN
 };
 
-fn read(audited: &Audited, outcome: &mut Outcome) -> Result<()> {
-    let handlers = has_messages(audited.options);
+fn read(audited: &mut Audited, outcome: &mut Outcome) -> Result<()> {
+    let handlers = has_messages(audited.options) && !audited.never_finishes;
     let is_open = outcome.verdict == Verdict::Violated || needs_messages(outcome);
     if !is_open || !handlers && audited.left_out.is_empty() {
         return Ok(());
     }
-    let (messages, finish) = more_messages(audited)?;
+    let (messages, finish) = if audited.never_finishes { (audited.options.max_messages, None) } else { more_messages(audited)? };
     if let Some(finish) = finish {
         *outcome = finish;
     } else {
@@ -41,24 +42,25 @@ fn read(audited: &Audited, outcome: &mut Outcome) -> Result<()> {
 }
 
 pub fn needs_messages(outcome: &Outcome) -> bool {
-    outcome.message.as_ref().is_some_and(|message| message.ends_with(MESSAGES_ADVICE))
+    outcome.open == Some(Open::Messages)
 }
 
 fn has_messages(world: &ModelOptions) -> bool {
     !world.signals.is_empty() || !world.updates.is_empty()
 }
 
-fn more_messages(audited: &Audited) -> Result<(usize, Option<Outcome>)> {
+fn more_messages(audited: &mut Audited) -> Result<(usize, Option<Outcome>)> {
     let started = spent();
     let budget = Duration::from_secs(audited.seconds) * RUN_LIMITS_PER_CLASS;
-    let world = audited.options;
-    let mut messages = world.max_messages;
+    let path = audited.path.join(MESSAGES);
+    let mut messages = audited.options.max_messages;
     let finish = Rule { given: None, kind: Kind::Reachable(Expression::Finished) };
-    let only_finish = ModelOptions { standard: Standard::Switch(false), rules: [(NAME.to_string(), finish)].into(), ..world.clone() };
-    while has_messages(world) && messages < LAST_MESSAGES && spent() - started < budget {
+    while has_messages(audited.options) && messages < LAST_MESSAGES && spent() - started < budget {
         let more = (messages * 2).min(LAST_MESSAGES);
-        let options = ModelOptions { max_messages: more, ..only_finish.clone() };
-        let (_, outcomes) = deepen(audited.project, audited.class, &audited.path.join(MESSAGES), &options, audited.seconds)?;
+        let outcomes =
+            Deepening { worlds: &mut *audited.worlds, first: audited.first, path: &path, is_cut: false, seconds: audited.seconds }.outcomes(|world| {
+                ModelOptions { standard: Standard::Switch(false), rules: [(NAME.to_string(), finish.clone())].into(), max_messages: more, ..world.clone() }
+            })?;
         match outcomes.into_iter().next() {
             Some(outcome) if outcome.verdict == Verdict::Holds => return Ok((more, Some(outcome))),
             Some(outcome) if outcome.verdict == Verdict::Violated => messages = more,

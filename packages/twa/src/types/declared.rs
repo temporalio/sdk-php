@@ -11,6 +11,10 @@ use crate::error::{Error, Result};
 use crate::operation_names::{self};
 use crate::php::is_php_data;
 use crate::project::NOT_CONSTANT;
+use crate::types::learn::RESULT_OF;
+use crate::unknown_data::is_unknown;
+use crate::unknown_data::unknown_items;
+use crate::unknown_data::unknown_text;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -107,6 +111,10 @@ impl<'a> Types<'a> {
                     false => Type::unknown(&declared).decoded(),
                 }
             }
+            None if self.unknown.borrow().contains_key(&format!("{RESULT_OF}{name}")) => unknown_text(&declared),
+            None if declared.kind == Kind::Array && !self.takes_defaults() => {
+                Type { nullable: declared.nullable, ..unknown_items(self, self.documented_results.borrow().get(name))? }
+            }
             _ => declared,
         })
     }
@@ -193,6 +201,7 @@ pub fn of_value(value: &Value) -> Type {
         Value::Number(_) => Kind::Int.into(),
         Value::String(_) => Kind::String.into(),
         Value::Array(items) => list(items.iter()),
+        value if is_unknown(value) => Type::opaque(UNTYPED).decoded(),
         Value::Object(fields) => Type::shape(fields.iter().map(|(key, value)| (key.clone(), of_value(value))).collect()),
     }
 }

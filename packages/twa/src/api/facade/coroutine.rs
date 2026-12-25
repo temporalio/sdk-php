@@ -1,4 +1,5 @@
 use super::{Call, Method, Unit};
+use crate::callable_value::facade_method;
 use crate::compiler::{Compiler, unsupported};
 use crate::error::Result;
 use crate::routine::Frame;
@@ -12,7 +13,12 @@ pub const ASYNC: Unit = Unit {
         model: "Starts a coroutine in a new cancellation scope.",
         sends: false,
         needs_yield: false,
-        result: |types, call, environment| Ok(Type::containing(Kind::Scope, Some(types.result(call.first(), environment)?))),
+        result: |types, call, environment| {
+            Ok(Type {
+                class: types.returned_operation(call.first(), environment)?,
+                ..Type::containing(Kind::Scope, Some(types.result(call.first(), environment)?))
+            })
+        },
     },
     translate: |compiler, call, _, frame| start(compiler, call, false, frame),
 };
@@ -33,6 +39,9 @@ fn start(compiler: &mut Compiler, call: &Call, is_detached: bool, frame: &Rc<Fra
     let callable = compiler.types.of(callback, &frame.environment)?;
     if callable.kind != Kind::Closure {
         return unsupported(call.at, format_args!("coroutine of the type {}", callable.kind));
+    }
+    if let Some(name) = callable.closures.iter().find_map(|closure| facade_method(&closure.function)) {
+        return unsupported(call.at, format_args!("coroutine of Workflow::{name}()"));
     }
     let closure = compiler.expression(callback, frame)?;
     compiler.scopes = true;

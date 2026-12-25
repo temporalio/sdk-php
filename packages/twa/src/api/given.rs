@@ -57,6 +57,10 @@ impl Given {
         serde_json::to_string(self).unwrap_or_default()
     }
 
+    pub fn is_open(&self) -> bool {
+        *self == Self::default()
+    }
+
     pub fn is_a_failed_start(&self) -> bool {
         self.names(APPLICATION_FAILURE) && self.message.as_deref() == Some(CHILD_EXISTS)
     }

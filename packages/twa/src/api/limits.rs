@@ -1,5 +1,6 @@
 use crate::ast::{Expr, Node};
 use crate::compiler::{constant_interval, seconds_interval};
+use crate::implementation::Thrown;
 use crate::project::Project;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,7 +38,8 @@ pub struct Limits {
     pub operation: Operation,
     pub timeouts: BTreeMap<String, Option<i128>>,
     pub attempts: Attempts,
-    pub has_final_exceptions: bool,
+    pub final_exceptions: Vec<Option<String>>,
+    pub thrown: Thrown,
 }
 
 impl Limits {
@@ -63,8 +65,13 @@ impl Limits {
             operation: self.operation,
             timeouts: names.into_iter().map(|name| (name.clone(), same(name))).collect(),
             attempts: if self.attempts == other.attempts { self.attempts } else { Attempts::Unknown },
-            has_final_exceptions: self.has_final_exceptions || other.has_final_exceptions,
+            final_exceptions: if self.final_exceptions == other.final_exceptions { self.final_exceptions.clone() } else { vec![None] },
+            thrown: self.thrown.clone(),
         }
+    }
+
+    pub fn of_any_implementation(&self) -> Self {
+        Self { thrown: Thrown::default(), ..self.clone() }
     }
 
     pub fn get(&self, name: &str) -> Option<i128> {

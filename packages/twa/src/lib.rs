@@ -20,8 +20,9 @@ mod found_names;
 mod function_reference;
 mod functions;
 mod history;
+mod implementation;
 mod jump;
-mod key_order;
+
 mod lint;
 mod loadable;
 mod lookup;
@@ -29,7 +30,7 @@ mod mago;
 mod misuse;
 mod model;
 mod narrowing;
-mod null_read;
+
 mod operation_names;
 mod options;
 mod parser;
@@ -46,6 +47,7 @@ mod returned_stub;
 mod routine;
 mod rules;
 mod runner;
+mod runtime;
 mod sdk;
 mod sites;
 mod start;
@@ -59,9 +61,21 @@ mod unlisted;
 mod uses;
 mod value;
 
+mod absent_ancestors;
+mod assumed_calls;
+mod callable_place;
+mod callable_value;
+mod carried;
+mod dates;
+mod library;
+mod locked_sdk;
+mod open;
 #[cfg(feature = "oracle")]
 #[path = "../tests/oracle/mod.rs"]
 pub mod oracle;
+mod own_sdk;
+mod passed_options;
+mod unknown_data;
 
 pub use api::facade::covered;
 pub use api::kinds::table as kinds_of_failures;
@@ -74,7 +88,7 @@ pub use error::{Error, read_file};
 pub use history::conform;
 pub use lint::{ClassFinding, Finding, Unreadable, lint, lint_project};
 pub use mago::serve as serve_mago;
-pub use model::{Cases, Classed, Model, Outcome, Step};
+pub use model::{Cases, Classed, LibraryCall, Model, Outcome, Step};
 pub use options::{Arguments, ModelOptions, command_line_integer};
 pub use project::Project;
 pub use report::report;

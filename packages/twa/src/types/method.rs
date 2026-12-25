@@ -7,7 +7,8 @@ use crate::api::getters::Getter;
 use crate::api::objects::{self, Receiver};
 use crate::api::{self};
 use crate::ast::{Argument, At, Expr, Node};
-use crate::error::{Error, INSTALL_SDK, Result};
+use crate::error::Error;
+use crate::error::Result;
 use crate::operation_names::{self, Names, SOME_OPERATION};
 use crate::php::{is_php_class, is_php_data};
 use crate::project::is_built_in;
@@ -64,9 +65,6 @@ impl<'a> Types<'a> {
             DEFERRED => Ok(Kind::Deferred.into()),
             _ if TIME_CLASSES.contains(&class) => Ok(Type::opaque(class)),
             _ if is_built_in(class) || self.project.exists(class)? => self.named(class),
-            _ if self.project.lacks_the_sdk_for(class)? => {
-                Err(Error::refused(at, format!("The project has no Temporal PHP SDK, so the class {class} does not exist"), &INSTALL_SDK))
-            }
             _ if is_php_data(class) => Ok(Type::opaque(class)),
             _ if is_php_class(class) => Err(Error::at(at, format!("Unsupported object of the PHP class {class}"))),
             _ => Ok(Type::opaque(UNTYPED)),

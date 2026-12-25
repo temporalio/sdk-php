@@ -1,3 +1,4 @@
+use super::assumed_failures::AssumedFailure;
 use crate::api::failures;
 use crate::api::limits::{self, Limits};
 use crate::compiler::Compiler;
@@ -9,7 +10,7 @@ use crate::types::{Kind, Type, Types};
 use indexmap::IndexMap;
 use serde_json::Value;
 
-type Messages = IndexMap<String, Vec<Vec<Value>>>;
+pub(super) type Messages = IndexMap<String, Vec<Vec<Value>>>;
 
 pub(super) fn method<'a>(handlers: &'a [(String, String)], known: &[&str], name: &str, kind: &str) -> Result<Option<&'a str>> {
     if !known.contains(&name) {
@@ -47,6 +48,7 @@ pub(super) fn errors<'a>(
     options: &ModelOptions,
     compiler: &mut Compiler,
     names: impl Iterator<Item = &'a String>,
+    left_out: &[AssumedFailure],
 ) -> Result<Vec<(String, String)>> {
     compiler.questions.ask_of_catches(compiler.caught.values());
     let mut result = vec![];
@@ -56,6 +58,9 @@ pub(super) fn errors<'a>(
         let mut worlds = vec![vec![]; calls.len()];
         for given in failures {
             for (index, limits) in calls.iter().enumerate() {
+                if given.is_open() && left_out.iter().any(|failure| failure.is_of(name, index)) {
+                    continue;
+                }
                 worlds[index].push(compiler.questions.worlds(given, limits, &|class, target| project.is_a(class, target))?);
             }
             if worlds.iter().all(|worlds| worlds.last().is_some_and(Vec::is_empty)) {
@@ -77,7 +82,7 @@ pub(super) fn subclasses(project: &Project, compiler: &Compiler) -> Result<Vec<S
     for (name, caught) in compiler.caught.iter().chain([(&errors.0, &errors.1)]) {
         let mut names = vec![];
         for (short, class) in &classes {
-            if project.is_a(class, caught)? {
+            if project.decided_is_a(class, caught)? {
                 names.push(tla::string(short));
             }
         }

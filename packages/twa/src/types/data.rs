@@ -50,6 +50,10 @@ impl<'a> Types<'a> {
         }
     }
 
+    pub fn is_unknown_data(&self, kind: &Type) -> Result<bool> {
+        Ok(kind.is_opaque() && self.is_data(kind)?)
+    }
+
     pub fn is_unknown(&self, kind: &Type) -> Result<bool> {
         Ok(kind.is_opaque() && !self.is_data(kind)?)
     }

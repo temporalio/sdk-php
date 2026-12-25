@@ -618,13 +618,33 @@ fn unpacked_timestamp() {
 #[test]
 fn unknown_date() {
     let workflow = "UnknownDate";
+    assert_eq!(findings(workflow), vec![found(workflow, "new DateTimeImmutable()", "wall clock", [16, 9, 256, 303])]);
+}
+
+#[test]
+fn date_from_the_data_of_the_run_is_no_clock() {
+    assert_eq!(findings("GivenDateWorkflow"), vec![]);
+}
+
+#[test]
+fn date_that_depends_on_the_current_time() {
+    let places = findings("CurrentDateWorkflow").into_iter().map(|finding| (finding.construct, finding.reason, finding.line)).collect::<Vec<_>>();
+    let clock = |construct: &str, line: u32| (construct.to_string(), "wall clock".into(), line);
+
     assert_eq!(
-        findings(workflow),
-        vec![
-            found(workflow, "new DateTimeImmutable()", "wall clock", [16, 9, 256, 303]),
-            found(workflow, "new DateTime()", "wall clock", [17, 9, 313, 340]),
-            found(workflow, "date_create()", "wall clock", [18, 9, 350, 361]),
-            found(workflow, "date_create_immutable()", "wall clock", [19, 9, 379, 400])
+        places,
+        [
+            clock("new DateTimeImmutable()", 20),
+            clock("new DateTimeImmutable()", 21),
+            clock("new DateTimeImmutable()", 22),
+            clock("new DateTimeImmutable()", 23),
+            clock("new DateTime()", 24),
+            clock("new DateTime()", 25),
+            clock("date_create()", 26),
+            clock("date_create_immutable()", 27),
+            clock("strtotime()", 28),
+            clock("Carbon\\Carbon::parse()", 29),
+            clock("new Carbon\\Carbon()", 30),
         ]
     );
 }
@@ -1570,6 +1590,22 @@ fn data_that_the_locked_code_reads_again() {
 #[test]
 fn object_that_the_locked_code_asks_again() {
     assert_eq!(findings("WalletWorkflow"), vec![]);
+}
+
+#[test]
+fn value_that_continue_as_new_drops() {
+    let workflow = "RestartedNumberWorkflow";
+    let reason = "The run changes this value and gives it to operations. The arguments of continue-as-new do not contain it, so the next run starts again with the first value.";
+    let in_run = |name: &str| found(workflow, &format!("{name} at continue-as-new"), reason, [33, 30, 930, 982]);
+    let in_ship =
+        |name: &str| found_in(workflow, &format!("{name} at continue-as-new"), reason, [54, 19, 1511, 1584], &["App\\Lint\\RestartedNumberWorkflow::ship"]);
+
+    assert_eq!(findings(workflow), vec![in_run("$day"), in_run("$this->credits"), in_run("$this->parcels"), in_ship("$day"), in_ship("$this->labels")]);
+}
+
+#[test]
+fn value_that_the_next_run_gets_or_does_not_need() {
+    assert_eq!(findings("KeptNumberWorkflow"), vec![]);
 }
 
 #[test]

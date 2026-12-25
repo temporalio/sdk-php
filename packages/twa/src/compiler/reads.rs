@@ -4,9 +4,9 @@ use super::order::is_write;
 use crate::api::{self, getters};
 use crate::ast::{Expr, Node};
 use crate::error::Result;
-use crate::functions;
 use crate::php::facts;
 use crate::routine::Frame;
+use crate::types::function::is_known_function;
 use crate::types::{Kind, WORKFLOW};
 use std::rc::Rc;
 
@@ -16,11 +16,16 @@ pub(super) struct Reads {
     pub(super) captured: Vec<String>,
     pub(super) properties: Vec<String>,
     pub(super) objects: bool,
+    pub(super) task: bool,
+    pub(super) suggests: bool,
 }
 
 impl<'a> Compiler<'a> {
     pub(super) fn reads(&self, parts: &[&Expr], frame: &Rc<Frame>) -> Result<Option<Reads>> {
         let mut reads = Reads::default();
+        if let [Expr { node: Node::Property { owner, name, .. }, .. }] = parts {
+            reads.suggests = api::info::is_suggestion(&self.types.of(owner, &frame.environment)?, name);
+        }
         let mut pending: Vec<(&Expr, bool)> = parts.iter().map(|part| (*part, false)).collect();
         while let Some((part, is_owner)) = pending.pop() {
             if matches!(part.node, Node::Variable(_) | Node::Property { .. }) {
@@ -37,6 +42,7 @@ impl<'a> Compiler<'a> {
                 node if getters::is_read(node) => true,
                 Node::Property { owner, name, .. } => {
                     reads.properties.push(name.clone());
+                    reads.task |= api::info::changes_between_tasks(&self.types.of(owner, &frame.environment)?, name);
                     api::info::keeps_its_value(&self.types.of(owner, &frame.environment)?, name)
                         && self.types.hooked_read(&part.at, owner, name, &frame.environment)?.is_none()
                 }
@@ -44,7 +50,7 @@ impl<'a> Compiler<'a> {
                 Node::StaticMethod { class, name, .. } => class == WORKFLOW && name == "getInfo",
                 Node::Function { name, fallback, arguments } => {
                     let name = fallback.as_deref().unwrap_or(name);
-                    functions::find(name).is_some() && facts(name).has_no_effect(arguments.len())
+                    is_known_function(name) && facts(name).has_no_effect(arguments.len())
                 }
                 Node::Index { key, .. } => key.as_ref().is_some_and(|key| is_constant(key)),
                 Node::Interpolated(_)

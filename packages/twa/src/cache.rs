@@ -125,6 +125,13 @@ pub(crate) fn put(cache: &Path, name: &str, parts: &[&[u8]]) -> io::Result<()> {
 }
 
 fn identity(directory: &Path) -> io::Result<Vec<u8>> {
+    match version(directory) {
+        Err(error) if error.kind() == io::ErrorKind::TimedOut => version(directory),
+        version => version,
+    }
+}
+
+fn version(directory: &Path) -> io::Result<Vec<u8>> {
     let mut hasher = Sha256::new();
     let mut child = children::spawn(Command::new("everystate").arg("-version").current_dir(directory).stdout(Stdio::piped()).stderr(Stdio::piped()))?;
     let deadline = Instant::now() + children::START_TIME;

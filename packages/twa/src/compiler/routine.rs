@@ -2,6 +2,7 @@ use super::closures::Literal;
 use super::flow::falls_through;
 use super::{CONSTRUCTOR, Compiler, NULL, WORKFLOW_OBJECT, unsupported};
 use crate::ast::{At, Function, Node, Shape};
+use crate::compiler::statements::demand_body;
 use crate::error::Result;
 use crate::routine::{Frame, Link, Place, Routine};
 use crate::start::initializes;
@@ -29,6 +30,7 @@ impl<'a> Compiler<'a> {
         initialization: Option<&Initialization>,
     ) -> Result<String> {
         let function = environment.function.clone();
+        demand_body(&environment.class, &function, &function.at)?;
         let outer = (self.block.take(), std::mem::take(&mut self.catch), std::mem::take(&mut self.pure), std::mem::take(&mut self.loops));
 
         let entry = self.block_at(&environment, &function.at);

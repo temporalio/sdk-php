@@ -2,11 +2,13 @@ use super::{Compiler, NULL, OPAQUE, unsupported};
 use crate::api::{self};
 use crate::ast::{Argument, At, Class, Expr, Node};
 use crate::error::Result;
+use crate::library::LIBRARY;
+use crate::library::LIBRARY_FILE;
 use crate::php::is_php_data;
-use crate::prelude::{PRELUDE, PRELUDE_FILE};
 use crate::project::short_name;
 use crate::routine::Frame;
 use crate::tla;
+use crate::types::Kind;
 use crate::types::{PROMISE, Type, WORKFLOW, is_relative, is_replaying};
 use serde_json::Value;
 use std::rc::Rc;
@@ -29,13 +31,12 @@ impl<'a> Compiler<'a> {
             return self.enum_case(&found, &argument.value, name.eq_ignore_ascii_case("tryFrom"), frame, at);
         }
         if (class, name) == ("DateInterval", "createFromDateString") {
-            self.assume_unknown(&format!("the result of {name}()"), at);
             return self.opaque(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame);
         }
-        if class == PRELUDE {
+        if class == LIBRARY {
             let outer = self.library_call.clone();
             self.library_call.get_or_insert_with(|| at.clone());
-            let value = self.library(name, arguments, frame, at).map_err(|error| error.outside(PRELUDE_FILE, at));
+            let value = self.library(name, arguments, frame, at).map_err(|error| error.outside(LIBRARY_FILE, at));
             self.library_call = outer;
             return value;
         }
@@ -48,13 +49,12 @@ impl<'a> Compiler<'a> {
             PROMISE => self.combinator(name, arguments, frame, at),
             WORKFLOW => self.workflow_method(name, arguments, kind, frame, at),
             _ if self.is_foreign(class, frame)? && (is_php_data(class) && kind.is_untyped() || self.project.has_no_source(class)?) => {
-                self.foreign_call(&format!("{}::{name}", short_name(class)), class, arguments, frame, at)
+                self.foreign_call(&format!("{}::{name}", short_name(class)), class, arguments, frame)
             }
             _ if self.is_foreign(class, frame)? && !self.project.is_own(class) => {
                 if self.types.is_unknown(kind)? {
                     return Err(self.unknown_call(at, expression, frame)?);
                 }
-                self.assume_library_call(name, arguments, frame, at)?;
                 self.passed_to_unknown_code(&arguments.iter().map(|argument| &argument.value).collect::<Vec<_>>(), frame)
             }
             _ if self.is_foreign(class, frame)? => {
@@ -82,14 +82,27 @@ impl<'a> Compiler<'a> {
             return Ok(OPAQUE.into());
         }
         let mut cases = vec![];
+        let mut values = vec![];
         for constant in found.constants.iter().filter(|constant| constant.is_case) {
             let case = Expr { at: at.clone(), node: Node::ClassConstant { class: found.name.clone(), name: constant.name.clone() } };
             let Some(backing) = &constant.value else { continue };
             let backing = self.project.evaluate(backing, &found.name)?;
-            if given.nullable || crate::types::of_value(&backing).kind != given.kind {
-                return unsupported(&value.at, "argument of from() or tryFrom() that does not have the type of the enum values");
+            if crate::types::of_value(&backing).kind != given.kind {
+                return unsupported(&value.at, format_args!("argument of the type {} of from() or tryFrom()", self.type_name(&given)));
             }
             cases.push((tla::literal(&backing), self.expression(&case, frame)?));
+            values.push(backing);
+        }
+        if let Some(name) = self.types.operation_name(value, &frame.environment)? {
+            let known = self.backing_values.entry(name).or_default();
+            known.values.extend(values);
+            known.others |= gives_null;
+        }
+        if given.nullable {
+            let call = format!("{}::{}()", found.name, if gives_null { "tryFrom" } else { "from" });
+            let declared = if given.kind == Kind::Int { "int" } else { "string" };
+            let message = format!("{call}: Argument #1 ($value) must be of type {declared}, null given");
+            text = self.without_null(&text, &message, frame, &value.at)?;
         }
         if !gives_null {
             if self.pure {
@@ -121,7 +134,7 @@ impl<'a> Compiler<'a> {
         Ok(self.project.cases(class)?.into_iter().find(matches))
     }
 
-    fn is_foreign(&self, class: &str, frame: &Frame) -> Result<bool> {
+    pub(super) fn is_foreign(&self, class: &str, frame: &Frame) -> Result<bool> {
         Ok(!is_relative(class) && !self.project.is_a(&frame.environment.class, class)?)
     }
 }

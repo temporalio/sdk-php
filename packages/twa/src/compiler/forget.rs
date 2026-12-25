@@ -46,6 +46,12 @@ impl<'a> Compiler<'a> {
         tla::set(stale.map(|answer| tla::string(&answer.name)))
     }
 
+    pub fn known_in_the_first_task(&self) -> String {
+        let suggestions = self.answers.values().filter(|answer| answer.reads.suggests);
+
+        tla::set(suggestions.map(|answer| format!("<<0, {}, TRUE>>", tla::string(&answer.name))))
+    }
+
     pub fn forgotten_by_conditions(&self) -> String {
         self.stale_after(true)
     }

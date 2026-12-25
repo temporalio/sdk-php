@@ -8,15 +8,17 @@ mod declared;
 mod documented;
 mod environment;
 mod expression;
-mod function;
+pub(crate) mod function;
 mod hook;
 mod input;
 mod join;
-mod kind;
+pub(crate) mod kind;
 mod learn;
 mod learned_facts;
+mod library_result;
 mod list_item;
 mod live;
+pub(crate) mod membership;
 mod method;
 mod options;
 mod origin;
@@ -25,9 +27,11 @@ mod passive;
 mod property;
 mod shape;
 mod static_method;
-mod syntax;
+pub(crate) mod syntax;
+mod unknown_array;
 mod variable;
 
+use crate::ast::Expr;
 use crate::ast::{Hint, Node};
 use crate::breadth::Breadth;
 use crate::cycles::Cycles;
@@ -36,18 +40,17 @@ use crate::options::{Alternatives, ModelOptions};
 use crate::project::Project;
 use crate::property_reads::PropertyReads;
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::BTreeSet;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-pub use arithmetic::sums_integers;
 pub use bind::{Misbinding, argument, bind, is_unpacked, variadic};
 pub use data::{can_be_array, is_null_test, settled_item};
 pub use declared::{NEXUS_PROXY, check_type, decodes_objects, has_object, mismatch, of_value};
 pub use documented::DOCUMENTED_LISTS;
 pub use environment::{Environment, Input};
 pub use expression::is_unknown_array;
-pub(crate) use function::has_distinct_texts;
-pub use function::{is_described_function, item_callback};
+pub use function::item_callback;
 pub use join::MIXED_CANCELLATION;
 pub use kind::Kind;
 pub use method::INPUT_METHODS;
@@ -69,7 +72,7 @@ pub const CONTEXT: &str = "Temporal\\Workflow\\WorkflowContextInterface";
 pub const UNTYPED: &str = "mixed";
 pub const NUMBER: &str = "int|float";
 pub const VALUES: [&str; 11] = ["int", "string", "bool", "float", "null", "void", "array", "true", "false", "mixed", NUMBER];
-const INTEGER_SORTS: [&str; 4] = ["sort", "rsort", "asort", "arsort"];
+
 pub const TIME_CLASSES: [&str; 4] = ["DateTimeInterface", "DateTimeImmutable", "DateTimeZone", "DateInterval"];
 pub const ACTIVITY_PROXY: &str = "Temporal\\Internal\\Workflow\\ActivityProxy";
 pub const EXECUTION: &str = "Temporal\\Workflow\\WorkflowExecution";
@@ -88,6 +91,7 @@ pub struct Types<'a> {
     pub documented_results: RefCell<HashMap<String, Hint>>,
     unknown: RefCell<HashMap<String, Type>>,
     found_unknown: Cell<bool>,
+    pub absent_tests: RefCell<BTreeSet<String>>,
     has_unknown_input: Cell<bool>,
     pub options: &'a ModelOptions,
     active: RefCell<HashSet<String>>,
@@ -96,6 +100,7 @@ pub struct Types<'a> {
     properties: RefCell<HashMap<String, Type>>,
     pub(crate) operation_names: FoundNames,
     pub(crate) reachable_methods: OnceCell<Rc<Vec<Rc<Environment>>>>,
+    pub closures: RefCell<HashMap<(*const u8, u32), Expr>>,
 }
 
 impl<'a> Types<'a> {
@@ -110,6 +115,7 @@ impl<'a> Types<'a> {
             documented_results: RefCell::default(),
             unknown: RefCell::default(),
             found_unknown: Cell::new(false),
+            absent_tests: RefCell::default(),
             has_unknown_input: Cell::new(false),
             active: RefCell::default(),
             cycles: Cycles::default(),
@@ -117,6 +123,7 @@ impl<'a> Types<'a> {
             properties: RefCell::default(),
             operation_names: FoundNames::default(),
             reachable_methods: OnceCell::new(),
+            closures: RefCell::default(),
         }
     }
 

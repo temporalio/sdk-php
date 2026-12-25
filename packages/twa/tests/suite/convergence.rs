@@ -152,7 +152,7 @@ fn cluster() {
         "maxOperations": 5
     });
 
-    check_transitions("App\\ClusterWorkflow", settings, 8727, 4308);
+    check_transitions("App\\ClusterWorkflow", settings, 7647, 3912);
 }
 
 #[test]
@@ -308,6 +308,16 @@ fn object_argument_with_a_list_of_texts() {
 fn object_argument_with_a_list_of_arrays_with_named_keys() {
     let lines = json!([{ "name": "a", "units": 1 }, { "name": "b", "units": 2 }]);
     check("App\\Dto\\BasketWorkflow", json!({ "arguments": { "none": [{ "lines": [] }], "two": [{ "lines": lines }] } }), 5, 2);
+}
+
+#[test]
+fn array_of_an_object_that_a_message_of_a_different_class_fills() {
+    check("App\\Dto\\OrderBookWorkflow", json!({ "signals": { "order": [["pen", 2]] }, "maxMessages": 1 }), 3, 1);
+}
+
+#[test]
+fn array_that_a_message_puts_into_itself() {
+    check("App\\Dto\\NestedBookWorkflow", json!({ "signals": { "keep": [[]] }, "maxMessages": 2 }), 4, 1);
 }
 
 #[test]

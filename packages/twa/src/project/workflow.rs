@@ -5,6 +5,8 @@ use super::short_name::short_name;
 use crate::ast::{Function, Hint, Node};
 use crate::error::{Error, INSTALL, Result};
 use crate::loadable::accept_loadable;
+use crate::locked_sdk::accept_locked_sdk;
+use crate::project::WORKFLOW_INTERFACE;
 use crate::sdk::accept_sdk;
 use crate::types::argument;
 
@@ -23,11 +25,15 @@ pub struct Workflow {
 
 impl Project {
     pub fn workflow(&self, class: &str) -> Result<Workflow> {
+        if self.path(WORKFLOW_INTERFACE)?.is_none() {
+            accept_locked_sdk(&self.directory)?;
+        }
         accept_sdk(self)?;
         let lineage = self.lineage(class)?;
         if lineage.is_empty() {
             return Err(Error::Project(format!("The class {class} has no source in the project. {}", INSTALL.text())));
         }
+        self.accept_parents(class)?;
         accept_loadable(self, &lineage)?;
         let missing = |reason: &str| Error::Project(format!("The class {class} has no {reason}."));
         let interface = lineage

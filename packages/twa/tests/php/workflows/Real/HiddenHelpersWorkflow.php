@@ -32,9 +32,7 @@ abstract class ShippedOrder
 
     private function queue(): string
     {
-        if (\is_string(config('queue'))) {
-            ++$this->count;
-        }
+        ++$this->count;
 
         return 'queue';
     }
@@ -48,7 +46,7 @@ final class HiddenHelpersWorkflow extends ShippedOrder
     {
         yield from $this->ship($isQueued);
 
-        return $isQueued ? $this->queue() : $this->activities();
+        return $isQueued ? $this->count : $this->activities();
     }
 
     private function activities(): string
@@ -58,10 +56,6 @@ final class HiddenHelpersWorkflow extends ShippedOrder
 
     private function queue(): string
     {
-        if (\is_string(config('queue'))) {
-            return 'default';
-        }
-
         return 'other';
     }
 }

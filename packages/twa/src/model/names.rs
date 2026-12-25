@@ -1,8 +1,8 @@
-use super::VALUES;
 use crate::checks::{self};
 use crate::error::Error;
 use crate::project::short_name;
 use crate::rules::Rule;
+use crate::runtime;
 use crate::tla;
 use indexmap::IndexMap;
 use std::collections::HashSet;
@@ -41,8 +41,8 @@ const STANDARD_NAMES: [&str; 32] = [
     "TRUE",
     "FALSE",
 ];
-const RESERVED_MODULE_NAMES: &str = "Bags FiniteSets Integers Naturals Randomization Reals Sequences TLC TLCExt PhpValues WorkflowRuntime \
-    BOOLEAN STRING TRUE FALSE BeforeTheBound BeforeTheLastMessage NoErrorIsAssumed Started_Cover conform";
+const RESERVED_MODULE_NAMES: &str = "Bags FiniteSets Integers Naturals Randomization Reals Sequences TLC TLCExt Values PhpValues Choices Server WorkflowRuntime MergedRuntime \
+    BOOLEAN STRING TRUE FALSE Closes PlainStart BeforeTheBound BeforeTheLastMessage NoErrorIsAssumed Started_Cover conform";
 
 pub(crate) fn module_name(class: &str) -> String {
     let name = tla::identifier(short_name(class));
@@ -60,7 +60,9 @@ pub(crate) fn name_in_use(name: &str, owner: &str) -> Error {
 pub(crate) fn owner(name: &str) -> &'static str {
     if tla::KEYWORDS.split_whitespace().any(|keyword| keyword == name) {
         "it is a keyword of TLA+"
-    } else if !STANDARD_NAMES.contains(&name) && defined_names(&[VALUES]).contains(name) {
+    } else if !STANDARD_NAMES.contains(&name) && defined_names(&[runtime::VALUES]).contains(name) {
+        "the module Values of the model defines it"
+    } else if !STANDARD_NAMES.contains(&name) && defined_names(&[runtime::PHP_VALUES]).contains(name) {
         "the module PhpValues of the model defines it"
     } else {
         "the model defines it"

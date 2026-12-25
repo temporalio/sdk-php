@@ -2,6 +2,8 @@ use super::expression_type::is_literal;
 use super::{Compiler, Continuation};
 use crate::ast::{Argument, Expr, Node};
 use crate::error::Result;
+use crate::php::Elements;
+use crate::php::facts;
 use crate::routine::Frame;
 use std::rc::Rc;
 
@@ -73,13 +75,14 @@ impl<'a> Compiler<'a> {
         result
     }
 
-    pub(super) fn assumed(&self) -> (usize, usize) {
-        (self.assumptions.len(), self.unproven.len())
+    pub(super) fn assumed(&self) -> [usize; 3] {
+        [self.assumptions.len(), self.unproven.len(), self.library_calls.len()]
     }
 
-    pub(super) fn forget_assumed(&mut self, (assumptions, unproven): (usize, usize)) {
+    pub(super) fn forget_assumed(&mut self, [assumptions, unproven, library_calls]: [usize; 3]) {
         self.assumptions.truncate(assumptions);
         self.unproven.truncate(unproven);
+        self.library_calls.truncate(library_calls);
     }
 }
 
@@ -88,7 +91,7 @@ pub(crate) fn is_write(node: &Node) -> bool {
         Node::Compound(..) | Node::Increment { .. } | Node::Assign(..) => true,
         Node::Function { name, fallback, .. } => {
             let name = fallback.as_deref().unwrap_or(name).to_ascii_lowercase();
-            ["array_shift", "array_pop"].contains(&name.as_str())
+            facts(&name).elements(1).is_some_and(Elements::changes_the_argument)
         }
         _ => false,
     }

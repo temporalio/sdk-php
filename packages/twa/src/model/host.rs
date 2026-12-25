@@ -54,7 +54,7 @@ pub(super) fn host_state(state: &Value, shown: &[String], positions: &Positions)
         workflow: Value::Object(workflow),
         handlers: !state["scopes"].as_array().into_iter().flatten().any(pending),
         php_error: php_error(&state["phpError"], positions),
-        cancel_requested: false,
+        cancel_requested: state["cancelRequested"] == true,
         received: vec![],
         updates,
         queries: state["queries"].as_object().into_iter().flatten().filter_map(|(label, found)| Some((label.clone(), plain(found.get(0)?)))).collect(),
@@ -73,7 +73,7 @@ fn php_error(error: &Value, positions: &Positions) -> Value {
     })
 }
 
-fn numbered(items: &Value) -> Vec<(u64, &Value)> {
+pub(super) fn numbered(items: &Value) -> Vec<(u64, &Value)> {
     match items {
         Value::Array(items) => (1..).zip(items).collect(),
         Value::Object(items) => items.iter().filter_map(|(id, item)| Some((id.parse().ok()?, item))).collect(),

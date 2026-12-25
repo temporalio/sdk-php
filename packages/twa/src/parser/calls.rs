@@ -29,11 +29,11 @@ impl Lowering<'_> {
                     let (name, arguments) = (text(name.value), self.arguments(&mut call.argument_list.arguments.iter()));
                     let is_this = matches!(&owner.node, Node::Variable(this) if this == "this");
                     let arguments = if is_this { self.with_references(&name, arguments) } else { arguments };
-                    Node::Method { owner, arguments: crate::prelude::callbacks(&name, arguments), name }
+                    Node::Method { owner, arguments: self.callbacks(&name, arguments), name }
                 }
                 method => {
                     let (owner, arguments) = (self.boxed(call.object), self.arguments(&mut call.argument_list.arguments.iter()));
-                    self.selected(method, |name| Node::Method { owner: owner.clone(), arguments: crate::prelude::callbacks(&name, arguments.clone()), name })
+                    self.selected(method, |name| Node::Method { owner: owner.clone(), arguments: self.callbacks(&name, arguments.clone()), name })
                         .unwrap_or(Node::Unsupported("dynamic method"))
                 }
             },
@@ -57,7 +57,7 @@ impl Lowering<'_> {
                 (Some(class), cst::ClassLikeMemberSelector::Identifier(name)) => {
                     let (name, arguments) = (text(name.value), self.arguments(&mut call.argument_list.arguments.iter()));
                     let arguments = if matches!(class.as_str(), "self" | "static") { self.with_references(&name, arguments) } else { arguments };
-                    let arguments = if class == WORKFLOW { crate::prelude::callbacks(&name, arguments) } else { arguments };
+                    let arguments = if class == WORKFLOW { self.callbacks(&name, arguments) } else { arguments };
                     let closure = match &arguments[..] {
                         [argument] if class == "Closure" && name == "fromCallable" => crate::prelude::from_callable(&argument.value),
                         _ => None,
@@ -66,7 +66,7 @@ impl Lowering<'_> {
                 }
                 (Some(class), method) => {
                     let arguments = self.arguments(&mut call.argument_list.arguments.iter());
-                    let arguments = |name: &str| if class == WORKFLOW { crate::prelude::callbacks(name, arguments.clone()) } else { arguments.clone() };
+                    let arguments = |name: &str| if class == WORKFLOW { self.callbacks(name, arguments.clone()) } else { arguments.clone() };
                     self.selected(method, |name| Node::StaticMethod { class: class.clone(), arguments: arguments(&name), name })
                         .unwrap_or(Node::Unsupported("dynamic call"))
                 }

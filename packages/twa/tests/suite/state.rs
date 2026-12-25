@@ -97,6 +97,22 @@ fn same_answer_at_each_read_of_a_value_that_does_not_change() {
 }
 
 #[test]
+fn suggestion_to_continue_does_not_change_in_a_task_and_is_absent_in_the_first_task() {
+    let continues = json!({ "status": "continued" });
+    let received = |count: i64| json!({ "equals": [{ "received": "order" }, { "value": count }] });
+    let rules = json!({
+        "Shipped": { "when": { "condition": { "and": [continues, received(1)] }, "then": { "completed": "ship" } } },
+        "First": { "never": { "and": [continues, received(0)] } },
+    });
+    let outcomes = outcomes("App\\State\\SuggestedEndWorkflow", json!({ "signals": { "order": [["pen"]] }, "maxMessages": 1, "rules": rules }));
+
+    assert_eq!(
+        outcomes.iter().map(|outcome| (outcome.check.as_str(), outcome.verdict)).collect::<Vec<_>>(),
+        [("Shipped", Verdict::Holds), ("ShippedApplies", Verdict::Possible), ("First", Verdict::Holds)]
+    );
+}
+
+#[test]
 fn new_answer_at_each_read_of_a_value_that_changes() {
     let rule = json!({ "reachable": { "equals": [{ "result": [] }, { "value": 1 }] } });
     let outcomes = outcomes("App\\State\\ChangingAnswerWorkflow", json!({ "rules": { "One": rule } }));

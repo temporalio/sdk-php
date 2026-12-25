@@ -23,7 +23,7 @@ impl<'a> Compiler<'a> {
             self.jump(&read, &read, at)?;
             value = self.load(&place);
         }
-        if !self.project.is_a(class, "Throwable")? {
+        if !self.project.decided_is_a(class, "Throwable")? {
             return Ok(tla::boolean(false).into());
         }
 
@@ -41,6 +41,12 @@ impl<'a> Compiler<'a> {
             self.expression(expression, frame)?;
             let text = format!("{} instanceof {class}", self.operand_text(expression));
             return self.guess(&Question { text, parts: vec![expression], normal: None, lasts: true }, frame, &expression.at);
+        }
+        if self.may_be_an_instance(&kind, class)? {
+            let value = self.expression(expression, frame)?;
+            let text = format!("{} instanceof {class}", self.operand_text(expression));
+            let answer = self.guess(&Question { text, parts: vec![expression], normal: None, lasts: true }, frame, &expression.at)?;
+            return Ok(format!("({value} /= Null /\\ {answer})"));
         }
         if kind.kind != Kind::Throwable {
             let mut answers = vec![];
@@ -69,6 +75,16 @@ impl<'a> Compiler<'a> {
         failures::notice(self, &Asked { expression, failure: &value, text, answer: &test, read: Read::Kind }, frame)?;
 
         Ok(test)
+    }
+
+    fn may_be_an_instance(&self, kind: &Type, class: &str) -> Result<bool> {
+        for candidate in kind.class.iter().chain(&kind.classes).filter(|_| kind.kind == Kind::Object) {
+            if self.project.absent_link(candidate, class)?.is_some() {
+                return Ok(true);
+            }
+        }
+
+        Ok(false)
     }
 
     pub(super) fn instance_of_named(&mut self, expression: &Expr, class: &Expr, frame: &Rc<Frame>) -> Result<String> {

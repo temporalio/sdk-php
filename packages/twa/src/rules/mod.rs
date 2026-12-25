@@ -2,7 +2,7 @@ mod check;
 mod compile;
 mod counted;
 mod expression;
-mod message;
+pub(crate) mod message;
 mod names;
 mod rule;
 mod unknown;
@@ -17,7 +17,6 @@ pub use rule::{Call, Expression, Kind, Returned, Rule};
 pub use unknown::unknown_value;
 
 const STEP_END: &str = "]_(DeliveryProgress(state))";
-pub const OPERATIONS_BOUND: &str = "before the bound maxOperations";
 
 pub fn exists(test: &str) -> String {
     format!("(\\E id \\in DOMAIN state.operations : {test})")

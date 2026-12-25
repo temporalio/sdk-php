@@ -1,6 +1,6 @@
 use crate::constructs::{check, unknown};
 use crate::rules::outcomes;
-use crate::support::{options, project};
+use crate::support::{assumed, not_run, options, project};
 use serde_json::{Value, json};
 use twa::{Model, Project, Verdict};
 
@@ -12,12 +12,6 @@ fn verdict(name: &str, mut settings: Value, check: &str) -> Option<Verdict> {
     settings["standard"] = json!(true);
 
     outcomes(&format!("App\\Constructs\\{name}"), settings).into_iter().find(|outcome| outcome.check == check).map(|outcome| outcome.verdict)
-}
-
-fn assumed_call(call: &str, class: &str, source: &str, place: &str) -> String {
-    format!(
-        "The class {class} of the call {call}() in {place} {source}. The model takes the result of the call as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error."
-    )
 }
 
 fn payload(place: &str) -> String {
@@ -57,17 +51,15 @@ fn float_inputs() {
 
     let place = |line: u32| format!("FloatInputWorkflow.php:{line}");
     let property = |name: &str, line: u32| unknown(&format!("the float in the property App\\Constructs\\Position::${name}"), &place(line));
-    let function =
-        |name: &str, line: u32| format!("The tool does not know the function {name}() in {}. It assumes that the call raises no PHP error.", place(line));
     let assumptions = [
         property("angle", 19),
         property("speed", 19),
         unknown("the default value of the property App\\Constructs\\Position::$length", "Position.php:11"),
         unknown("the float in the argument $factor", &place(19)),
         property("angle", 29),
-        function("sin", 32),
-        function("cos", 33),
         unknown("the float in the argument $factor", &place(29)),
+        not_run("sin()", &place(32)),
+        not_run("cos()", &place(33)),
     ];
 
     check("FloatInput", settings, 5, 2, &assumptions.each_ref().map(String::as_str));
@@ -135,14 +127,14 @@ fn option_from_an_object_that_a_call_creates() {
 #[test]
 fn built_in_class_without_a_source() {
     let calls = [
-        ("new ReflectionClass", "ReflectionClass", 16),
-        ("new ArrayObject", "ArrayObject", 17),
-        ("ReflectionClass->getShortName", "ReflectionClass", 19),
-        ("ArrayObject->count", "ArrayObject", 19),
-        ("new ArrayObject", "ArrayObject", 19),
-        ("IntlChar::chr", "IntlChar", 19),
+        ("new ReflectionClass()", 16),
+        ("new ArrayObject()", 17),
+        ("ReflectionClass::getShortName()", 19),
+        ("ArrayObject::count()", 19),
+        ("new ArrayObject()", 19),
+        ("IntlChar::chr()", 19),
     ]
-    .map(|(call, class, line)| assumed_call(call, class, "is a class of PHP that the model does not contain", &format!("BuiltInClassWorkflow.php:{line}")));
+    .map(|(call, line)| not_run(call, &format!("BuiltInClassWorkflow.php:{line}")));
 
     check("BuiltInClass", json!({ "arguments": ["Ann"] }), 2, 1, &calls.each_ref().map(String::as_str));
 }
@@ -168,11 +160,11 @@ fn class_without_a_source_and_data_as_arguments() {
 
     assert_eq!(report["status"], "ok", "{report}");
     assert_eq!(
-        model.assumptions,
+        assumed(&model.assumptions, &model.library_calls),
         [
-            assumed_call("Log::error", "Vendor\\Absent\\Log", "has no source in the project", "AbsentStaticCallWorkflow.php:21"),
-            assumed_call("new Price", "Vendor\\Absent\\Price", "has no source in the project", "AbsentStaticCallWorkflow.php:22"),
-            assumed_call("Price::parse", "Vendor\\Absent\\Price", "has no source in the project", "AbsentStaticCallWorkflow.php:23"),
+            not_run("Log::error()", "AbsentStaticCallWorkflow.php:21"),
+            not_run("new Price()", "AbsentStaticCallWorkflow.php:22"),
+            not_run("Price::parse()", "AbsentStaticCallWorkflow.php:23"),
         ]
     );
 }

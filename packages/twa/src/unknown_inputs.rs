@@ -5,7 +5,7 @@ use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::Value;
 
-const UNKNOWN: &str = "a value that the model does not know";
+pub const UNKNOWN: &str = "a value that the model does not know";
 
 #[derive(Default, PartialEq, Serialize)]
 pub struct UnknownInputs {

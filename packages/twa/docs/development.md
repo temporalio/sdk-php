@@ -49,25 +49,41 @@ One check goes through these steps:
 
 | File | Content |
 |---|---|
+| `runtime/Values.tla` | The values that all languages share: `Null`, `Opaque`, `Throwable` and `Same` |
 | `runtime/PhpValues.tla` | The PHP values and functions: arrays, strings, conversions |
-| `runtime/Prelude.php`, `src/prelude.rs` | The PHP code of array functions with a callback, and the calls that go to it |
+| `src/library.rs`, `src/prelude.rs` | The loop of the array functions with a callback, and the calls that go to it |
 | `src/api` | The Temporal API. One file for each method that registers a handler or reads the input, and one file for each group: promises, scopes, mutex, options, stubs, current details and the information of the run |
+| `build.rs`, `src/own_sdk.rs`, `src/required_packages.php` | The classes of the SDK for a project without `vendor`. The build reads them from `src` of this repository, thus the package does not build outside the repository |
+| `src/locked_sdk.rs` | The refusal of a fork of the SDK in `composer.lock` when the project has no `vendor` |
+| `src/absent_ancestors.rs` | The three answers of "is a" when a parent of a class has no source, and the refusal of a workflow with such a parent |
+| `src/assumed_calls.rs` | The answer "undetermined" when an exception of an unknown call can start an operation |
 | `src/jump.rs` | The conversion of `goto` to loops |
-| `src/format.rs` | The format of `sprintf` |
-| `runtime/WorkflowRuntime.tla` | The behaviour of the SDK and of the server: promises, scopes, timers, signals, cancellation |
+| `src/format.rs` | The number of values that a format of `sprintf` needs |
+| `runtime/Server.tla` | The behaviour of the server, for all languages: operations, results, lost attempts, the order of timers, messages, and all events that can come next. It uses `Values.tla` only |
+| `runtime/Choices.tla` | The answers on data that the model does not know. It uses `Values.tla` only |
+| `runtime/WorkflowRuntime.tla` | The behaviour of the PHP SDK and of the RoadRunner plugin: promises, scopes, cancellation, and the order of the events in one batch |
+| `runtime/MergedRuntime.tla` | The search without a bound on the operations: it removes finished data from the state, so that equal states become one state |
 | `src/check.rs`, `src/state.rs` | The check of one class, and the state that a rule reads |
 | `src/api/objects/` | One unit for each kind of object: the result type and the translation of its methods |
 | `src/api/facade/` | One unit for each method of the `Workflow` facade |
+| `src/implementation` | The failures that the implementation of an activity throws: the walk through its code and the reading of an `ApplicationFailure` |
 | `src/functions/` | One record for each PHP function that the model describes |
-| `src/audit.rs` | The world and the rounds of `audit` |
+| `src/audit.rs` | The report of `audit` and the order of its searches |
+| `src/audit/worlds.rs` | The three worlds of a class, from the strongest to the weakest |
+| `src/audit/ladder.rs` | The order of the rounds and the best answer of each check |
+| `src/audit/deepen.rs` | The rounds of one search with the model checker, and the limits in the message |
 | `build.rs`, `build` | The table of the PHP functions and classes. The build makes it from the stubs of the crate `mago-prelude` |
 | `src/php` | The facts about one PHP function or class: the table, and the lists for the facts that the table does not have |
+| `src/model/game.tla` | The search that tells whether a defect occurs for each answer on unknown data |
 | `src/lint/`, `src/mago.rs` | The determinism check and its Mago worker |
 | `src/lint/lost_message.rs` | The check for data of a message that the workflow erases before it reads it |
 | `src/lint/stale_lock.rs` | The check for data that the workflow reads before a lock and changes under the lock |
+| `src/carried.rs` | The check for values that a run changes and does not give to the next run. It uses the search of `src/lint/lost_message.rs` |
+| `src/dates.rs` | Tells if a constant text names a full date, or if PHP takes a part of the date from the clock |
 | `src/runner/` | The rule files |
 | `src/compatible/`, `src/history/` | The comparison of two versions and of a real history |
 | `src/sites.rs`, `src/definitions.rs` | The digests of the data that a condition reads. Only `compatible` calculates them |
+| `src/open.rs` | The reasons that leave a check open: a limit, no progress, the bound of the operations or of the messages |
 | `src/lookup.rs` | The memory of the class lookup: one question to the disk for each class name |
 | `src/checks/` | One unit for each standard check |
 | `src/children.rs`, `src/cache.rs` | The child processes and the result cache |

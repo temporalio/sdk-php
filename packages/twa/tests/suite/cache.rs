@@ -90,7 +90,8 @@ fn a_search_that_stopped_at_the_memory_limit_starts_again_only_with_another_limi
 #[test]
 fn a_search_that_stopped_at_the_time_limit_starts_again_only_with_a_larger_limit() {
     let options = |seconds: u32| json!({"seconds": seconds, "rules": {"Ends": {"eventually": "finished"}}});
-    let (starts, messages) = starts_of_a_stopped_check("stopped-time", "", "App\\Defects\\EndlessTimerWorkflow", &[options(1), options(1), options(2)]);
+    let (starts, messages) =
+        starts_of_a_stopped_check("stopped-time", "ulimit -t 9; while :; do :; done", "App\\TimerWorkflow", &[options(1), options(1), options(2)]);
     let message = |seconds: u32| json!(format!("The check stopped at the time limit of {seconds} seconds. Give the option maxOperations or a smaller world."));
 
     assert_eq!((starts, messages), (vec![1, 0, 1], vec![message(1), message(1), message(2)]));

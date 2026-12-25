@@ -1,5 +1,5 @@
 use crate::ast::{Argument, At, Expr, Item, Node, Operator, Statement};
-use crate::prelude::PRELUDE;
+use crate::library::LIBRARY;
 use crate::types::{Environment, Types, statements};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -126,7 +126,7 @@ impl<'t, 'a> Search<'t, 'a> {
             Node::Assign(_, value) | Node::YieldFrom(value) | Node::Cast(_, value) => of(value),
             Node::Throw(_) => Origins::default(),
             Node::Method { owner, name, arguments } => self.returned(self.class_of(owner, environment), name, arguments, environment, expression),
-            Node::StaticMethod { class, name, arguments } if class == PRELUDE => self.library(name, arguments, environment),
+            Node::StaticMethod { class, name, arguments } if class == LIBRARY => self.library(name, arguments, environment),
             Node::StaticMethod { class, name, arguments } => {
                 self.returned(self.types.static_class(class, environment).ok(), name, arguments, environment, expression)
             }

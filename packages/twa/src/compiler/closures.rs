@@ -1,6 +1,8 @@
 use super::hydrate::Field;
 use super::{Compiler, NULL, WORKFLOW_OBJECT, unsupported};
 use crate::ast::{Argument, At, Expr, Function, Node};
+use crate::callable_value::facade_entry;
+use crate::callable_value::facade_method;
 use crate::error::{Error, Result};
 use crate::function_reference::refuses_count;
 use crate::routine::{Frame, Link};
@@ -79,6 +81,9 @@ impl<'a> Compiler<'a> {
         if kind.closures.is_empty() {
             return Err(Error::at(at, "The called closure is not known"));
         }
+        if let Some(call) = kind.closure().and_then(|closure| self.types.call_of_reference(&closure.function, arguments, callee)) {
+            return self.expression(&call, frame);
+        }
         let is_local = kind.closure().is_some_and(|closure| closure.parent.as_ref().is_some_and(|parent| Rc::ptr_eq(parent, &frame.environment)));
         let is_generator = kind.closures[0].function.is_generator();
         if is_local && !is_generator {
@@ -106,10 +111,11 @@ impl<'a> Compiler<'a> {
         if rest.is_empty() {
             return self.call_literal(first, closure, arguments, frame, at);
         }
-        let Some(literal) = self.literals.iter().find(|literal| Rc::ptr_eq(&literal.function, &first.function)) else {
-            return unsupported(&first.function.at, "call of a closure before the code that creates it");
+        let entries: Vec<String> = match (facade_method(&first.function), self.literals.iter().find(|literal| Rc::ptr_eq(&literal.function, &first.function))) {
+            (Some(name), _) => vec![facade_entry(&name)],
+            (None, Some(literal)) => literal.entries.iter().map(|entry| tla::string(entry)).collect(),
+            (None, None) => return unsupported(&first.function.at, "call of a closure before the code that creates it"),
         };
-        let entries: Vec<String> = literal.entries.iter().map(|entry| tla::string(entry)).collect();
         let test = format!("{}.pc \\in {{{}}}", self.held(closure), entries.join(", "));
 
         self.choose(
@@ -123,6 +129,9 @@ impl<'a> Compiler<'a> {
 
     fn call_literal(&mut self, environment: &Rc<Environment>, closure: &Field, arguments: &[Argument], frame: &Rc<Frame>, at: &At) -> Result<String> {
         let function = environment.function.clone();
+        if let Some(call) = self.types.call_of_reference(&function, arguments, &Expr { at: at.clone(), node: Node::Null }) {
+            return self.expression(&call, frame);
+        }
         if refuses_count(&function, arguments.len()) {
             return unsupported(at, format_args!("number of arguments of the reference to {}()", function.name));
         }

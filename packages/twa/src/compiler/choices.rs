@@ -6,6 +6,8 @@ use crate::error::Result;
 use crate::routine::{Frame, Place};
 use crate::tla;
 use crate::types::{Kind, Type};
+use indexmap::IndexSet;
+use serde_json::Value;
 use std::rc::Rc;
 
 type Subject<'a> = (&'a Expr, &'a Type, &'a dyn Fn(&str) -> String);
@@ -13,6 +15,12 @@ type Subject<'a> = (&'a Expr, &'a Type, &'a dyn Fn(&str) -> String);
 pub(super) enum Level {
     Pure(String, String),
     Choice(Place, String),
+}
+
+#[derive(Default)]
+pub struct BackingValues {
+    pub values: IndexSet<Value>,
+    pub others: bool,
 }
 
 impl<'a> Compiler<'a> {

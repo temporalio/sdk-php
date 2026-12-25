@@ -92,6 +92,7 @@ fn rule_files_pass() {
         "SentSignalRulesTest::testSignalGoesToTheChild",
         "SentSignalRulesTest::testNoSignalGoesToAnExternalWorkflow",
         "StandardChecksTest::testFinishedRunReceivedTheSignal",
+        "StandardChecksTest::testCancelledRunCompletes",
         "TripBookingRulesTest::testFailedTripCancelsTheHotel",
         "TripBookingRulesTest::testHotelIsCancelledOnlyAfterTheBooking",
         "TripBookingRulesTest::testFailedFlightLeadsToTheCancelOfTheCar",

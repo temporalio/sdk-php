@@ -22,9 +22,13 @@ impl<'a> Types<'a> {
                 let kind = self.of(value, environment)?;
                 let is_known = kind.is(&[Kind::Throwable, Kind::Object, Kind::Enum, Kind::Int, Kind::String, Kind::Bool, Kind::Array, Kind::Null]);
                 for candidate in kind.class.iter().chain(&kind.classes) {
-                    if kind.is(&[Kind::Throwable, Kind::Object, Kind::Enum]) && self.project.is_a(candidate, class)? {
+                    let has_class = kind.is(&[Kind::Throwable, Kind::Object, Kind::Enum]);
+                    if has_class && (self.project.is_a(candidate, class)? || self.project.absent_link(candidate, class)?.is_some()) {
                         return Ok(None);
                     }
+                }
+                if kind.kind == Kind::Throwable {
+                    self.absent_tests.borrow_mut().insert(class.clone());
                 }
                 Ok(is_known.then_some(false))
             }

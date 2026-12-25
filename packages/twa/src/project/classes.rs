@@ -2,9 +2,12 @@ use super::Project;
 use super::php_classes::is_built_in;
 use crate::ast::Class;
 use crate::error::{Error, Result};
+use crate::library;
+use crate::library::LIBRARY;
+use crate::own_sdk::Source;
+use crate::own_sdk::own_source;
 use crate::parser;
-use crate::prelude::{self, PRELUDE};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 impl Project {
@@ -21,8 +24,14 @@ impl Project {
             return readable(class.clone());
         }
         let source = match name {
-            PRELUDE => Some(parser::parse_text(prelude::SOURCE.into(), Path::new(prelude::PRELUDE_FILE), &self.directory)?),
-            _ => self.locate(name).map(|(_, path)| parser::parse(&path, &self.directory)).transpose()?,
+            LIBRARY => Some((vec![library::loops()], parser::Functions::default())),
+            _ => match self.locate(name) {
+                Some((_, path)) => Some(parser::parse(&path, &self.directory)?),
+                None => self
+                    .own_source(name)
+                    .map(|source| parser::parse_text(source.text.into(), &self.directory.join(source.path), &self.directory))
+                    .transpose()?,
+            },
         };
         if let Some((classes, functions)) = source {
             self.functions.borrow_mut().extend(functions.listed);
@@ -54,6 +63,10 @@ impl Project {
 
     pub fn path(&self, name: &str) -> Result<Option<PathBuf>> {
         self.autoloaded(name).map_or_else(|| self.outside(name), |path| Ok(Some(path)))
+    }
+
+    pub fn own_source(&self, name: &str) -> Option<Source> {
+        own_source(name, |sign| !matches!(self.path(sign), Ok(None)))
     }
 }
 

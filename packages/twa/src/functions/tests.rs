@@ -1,4 +1,4 @@
-use super::{Function, computed, first, unsupported_arguments};
+use super::{Function, computed, unsupported_arguments};
 use crate::api::Call;
 use crate::compiler::{Compiler, OPAQUE};
 use crate::error::Result;
@@ -8,40 +8,13 @@ use crate::type_tests::{TypeTest, type_test};
 use crate::types::{Kind, Type};
 use std::rc::Rc;
 
-pub const IS_NULL: Function =
-    Function { name: "is_null", takes_any: Some(0), unpacked: Some(Kind::Bool), result: is_null_result, translate: is_null, ..Function::PLAIN };
-pub const IS_ARRAY: Function = Function {
-    name: "is_array",
-    takes_any: Some(0),
-    unpacked: Some(Kind::Bool),
-    result: |types| is_array_result("is_array", types),
-    translate: is_of_type,
-    ..Function::PLAIN
-};
-pub const IS_STRING: Function = Function {
-    name: "is_string",
-    takes_any: Some(0),
-    unpacked: Some(Kind::Bool),
-    result: |types| is_array_result("is_string", types),
-    translate: is_of_type,
-    ..Function::PLAIN
-};
-pub const IS_INT: Function = Function {
-    name: "is_int",
-    takes_any: Some(0),
-    unpacked: Some(Kind::Bool),
-    result: |types| is_array_result("is_int", types),
-    translate: is_of_type,
-    ..Function::PLAIN
-};
-pub const IS_BOOL: Function = Function {
-    name: "is_bool",
-    takes_any: Some(0),
-    unpacked: Some(Kind::Bool),
-    result: |types| is_array_result("is_bool", types),
-    translate: is_of_type,
-    ..Function::PLAIN
-};
+pub const IS_NULL: Function = Function { name: "is_null", result: Some(is_null_result), translate: is_null, ..Function::PLAIN };
+pub const IS_ARRAY: Function =
+    Function { name: "is_array", result: Some(|types| type_test_result("is_array", types)), translate: is_of_type, ..Function::PLAIN };
+pub const IS_STRING: Function =
+    Function { name: "is_string", result: Some(|types| type_test_result("is_string", types)), translate: is_of_type, ..Function::PLAIN };
+pub const IS_INT: Function = Function { name: "is_int", result: Some(|types| type_test_result("is_int", types)), translate: is_of_type, ..Function::PLAIN };
+pub const IS_BOOL: Function = Function { name: "is_bool", result: Some(|types| type_test_result("is_bool", types)), translate: is_of_type, ..Function::PLAIN };
 
 fn is_null(_: &mut Compiler, call: &Call, values: &[String], _: &Rc<Frame>) -> Result<String> {
     Ok(match values {
@@ -71,8 +44,8 @@ fn is_null_result(types: &[Type]) -> Type {
     computed(Kind::Bool, types)
 }
 
-fn is_array_result(name: &str, types: &[Type]) -> Type {
-    match type_test(name, &first(types)) {
+fn type_test_result(name: &str, types: &[Type]) -> Type {
+    match types.first().map_or(TypeTest::Unknown, |kind| type_test(name, kind)) {
         TypeTest::Unknown => Type::opaque("bool"),
         _ => Kind::Bool.into(),
     }

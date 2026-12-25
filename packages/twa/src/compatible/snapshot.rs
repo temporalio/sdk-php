@@ -1,7 +1,8 @@
 use super::compare::compare;
-use super::{Earlier, RUNTIME, VALUES, earlier_model, later_model, remove_checks};
+use super::{Earlier, earlier_model, later_model, remove_checks};
 use crate::api::failures::Questions;
 use crate::error::{Error, Result, read_file};
+use crate::runtime;
 use crate::{Arguments, ModelOptions, Project};
 use serde_json::{Value, json};
 use std::fs;
@@ -55,6 +56,9 @@ impl Project {
 }
 
 fn runtime_hash() -> String {
-    let hash = VALUES.bytes().chain([0]).chain(RUNTIME.bytes()).fold(0xcbf29ce484222325u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3));
+    let hash = runtime::FILES
+        .iter()
+        .flat_map(|(_, text)| text.bytes().chain([0]))
+        .fold(0xcbf29ce484222325u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3));
     format!("{hash:016x}")
 }

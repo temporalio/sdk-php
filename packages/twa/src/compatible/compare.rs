@@ -1,8 +1,9 @@
+use super::Earlier;
 use super::difference::difference;
-use super::{Earlier, RUNTIME, VALUES};
 use crate::api::{self};
 use crate::error::{Error, Result};
 use crate::model::{BEFORE_THE_BOUND, cut_loops, is_limit};
+use crate::runtime;
 use crate::sites::Definitions;
 use crate::{Model, parse_value, rules, tla};
 use serde_json::{Value, json};
@@ -146,8 +147,7 @@ pub(super) fn compare(earlier: Earlier, mut later: Model, directory: &Path) -> R
     later.start_deadline();
     let positions = (&earlier.positions, &later.positions);
     fs::create_dir_all(directory)?;
-    fs::write(directory.join("PhpValues.tla"), VALUES)?;
-    fs::write(directory.join("WorkflowRuntime.tla"), RUNTIME)?;
+    runtime::save(directory)?;
     fs::write(directory.join("Earlier.cfg"), earlier.config)?;
     let (earlier_start, later_start) = (api::initial("A!", &earlier.module), api::initial("B!", &later.module));
     fs::write(directory.join("Earlier.tla"), earlier.module)?;

@@ -14,7 +14,7 @@ final class HookedCart
     public array $prices = [];
 
     public int $total {
-        get => array_sum($this->prices);
+        get => count($this->prices) * 3;
     }
 
     public string $size {

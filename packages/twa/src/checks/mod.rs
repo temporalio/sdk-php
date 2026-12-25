@@ -10,9 +10,10 @@ pub mod no_open_operation;
 pub mod no_php_error;
 pub mod starts;
 
+use crate::audit::Worlds;
 use crate::error::Result;
 use crate::rules::Check;
-use crate::{Model, ModelOptions, Outcome, Project};
+use crate::{ModelOptions, Outcome};
 use std::path::Path;
 
 pub struct StandardCheck {
@@ -20,7 +21,7 @@ pub struct StandardCheck {
     pub assertion: Option<&'static str>,
     pub exists: fn(&Facts) -> bool,
     pub checks: fn(&Facts) -> Vec<Check>,
-    pub read: fn(&Audited, &mut Outcome) -> Result<()>,
+    pub read: fn(&mut Audited, &mut Outcome) -> Result<()>,
 }
 
 #[derive(Default)]
@@ -35,12 +36,13 @@ pub struct Facts<'a> {
     pub only: Option<&'a [String]>,
 }
 
-pub struct Audited<'a> {
-    pub project: &'a Project,
-    pub class: &'a str,
+pub struct Audited<'a, 'b> {
+    pub worlds: &'a mut Worlds<'b>,
+    pub first: usize,
     pub path: &'a Path,
     pub options: &'a ModelOptions,
-    pub model: &'a Model,
+    pub is_versioned: bool,
+    pub never_finishes: bool,
     pub seconds: u64,
     pub left_out: &'a [String],
     pub uncovered: &'a [String],
@@ -70,7 +72,7 @@ pub fn standard(facts: &Facts) -> Vec<Check> {
     checks.filter(|check| facts.only.is_none_or(|names| names.contains(&check.name))).collect()
 }
 
-pub fn read(audited: &Audited, outcome: &mut Outcome) -> Result<()> {
+pub fn read(audited: &mut Audited, outcome: &mut Outcome) -> Result<()> {
     let named = |check: &&StandardCheck| if check.name == starts::PREFIX { outcome.check.starts_with(check.name) } else { outcome.check == check.name };
 
     CHECKS.iter().find(named).map_or(Ok(()), |check| (check.read)(audited, outcome))

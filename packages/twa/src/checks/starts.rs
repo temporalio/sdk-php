@@ -1,5 +1,5 @@
 use super::{Audited, Facts, StandardCheck};
-use crate::audit::deepen;
+use crate::audit::Deepening;
 use crate::error::Result;
 use crate::operation_names::SOME_OPERATION;
 use crate::rules::{Call, Check, Expression, Failure, Test, exists, listed};
@@ -28,13 +28,15 @@ pub fn is_definition(name: &str) -> bool {
     name.strip_prefix(DEFINITION).is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-fn read(audited: &Audited, outcome: &mut Outcome) -> Result<()> {
+fn read(audited: &mut Audited, outcome: &mut Outcome) -> Result<()> {
     if outcome.verdict != Verdict::Violated {
         return Ok(());
     }
-    if audited.model.versioned {
-        let old = ModelOptions { minimum_versions: Some(outcome.check.clone()), ..audited.options.clone() };
-        let (_, found) = deepen(audited.project, audited.class, &audited.path.join(MINIMUM_VERSIONS), &old, audited.seconds)?;
+    if audited.is_versioned {
+        let name = outcome.check.clone();
+        let Audited { worlds, first, path, seconds, .. } = audited;
+        let found = Deepening { worlds, first: *first, path: &path.join(MINIMUM_VERSIONS), is_cut: false, seconds: *seconds }
+            .outcomes(|world| ModelOptions { minimum_versions: Some(name.clone()), ..world.clone() })?;
         if let Some(found) = found.into_iter().find(|found| found.verdict == Verdict::Holds) {
             *outcome = found;
             return Ok(());

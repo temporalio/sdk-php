@@ -1,7 +1,6 @@
 use super::{Compiler, OPAQUE, unsupported};
-use crate::ast::{Argument, At, Part};
+use crate::ast::{At, Part};
 use crate::error::Result;
-use crate::format::Piece;
 use crate::routine::Frame;
 use crate::tla;
 use crate::types::{Kind, Type};
@@ -36,39 +35,6 @@ impl<'a> Compiler<'a> {
         }
 
         Ok(concatenate(&result))
-    }
-
-    pub(crate) fn sprintf(&mut self, pieces: &[Piece], arguments: &[Argument], values: &[String], frame: &Rc<Frame>) -> Result<String> {
-        let mut parts = vec![];
-        for piece in pieces {
-            let (position, conversion, width, fill, is_left) = match piece {
-                Piece::Text(text) if text.is_empty() => continue,
-                Piece::Text(text) => {
-                    parts.push(tla::string(text));
-                    continue;
-                }
-                Piece::Value { position, conversion, width, fill, is_left } => (position + 1, *conversion, *width, *fill, *is_left),
-                Piece::Unknown => return Ok(OPAQUE.into()),
-            };
-            let (argument, value) = (&arguments[position].value, &values[position]);
-            let kind = self.types.of(argument, &frame.environment)?;
-            let converted = match kind.kind {
-                _ if conversion == 's' => text(value.clone(), &kind, &argument.at)?,
-                _ if kind.is_opaque() => OPAQUE.into(),
-                Kind::Int if kind.nullable => format!("(IF {value} = Null THEN \"0\" ELSE ToString({value}))"),
-                Kind::Int => format!("ToString({value})"),
-                Kind::Null => tla::string("0"),
-                other => return unsupported(&argument.at, format_args!("conversion of the type {other} to an integer")),
-            };
-            parts.push(match width {
-                _ if converted == OPAQUE => converted,
-                0 => converted,
-                _ if conversion == 'd' && fill == '0' => format!("ZeroPadded({converted}, {width})"),
-                _ => format!("Filled({converted}, {width}, {}, {})", tla::string(&fill.to_string()), tla::boolean(is_left)),
-            });
-        }
-
-        Ok(concatenate(&parts))
     }
 }
 

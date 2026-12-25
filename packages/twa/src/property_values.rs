@@ -100,7 +100,7 @@ pub fn list_value(types: &Types, name: &str, doc: Option<&Hint>, breadth: Breadt
     first.map(|first| breadth.list(types.project, &kind, first)).transpose()
 }
 
-fn element_value(types: &Types, name: &str, hint: &Hint, breadth: Breadth) -> Result<Option<Value>> {
+pub fn element_value(types: &Types, name: &str, hint: &Hint, breadth: Breadth) -> Result<Option<Value>> {
     if matches!(hint, Hint::Generic(..)) {
         return list_value(types, name, Some(hint), breadth);
     }

@@ -13,6 +13,6 @@ final class ReferenceWorkflow
     #[WorkflowMethod]
     public function run(?int $code, int $number)
     {
-        return [\sprintf('%d', $code), \sprintf('%d|%s', $number, $number), \sprintf('%d', null)];
+        return [(string) (int) $code, "{$number}|{$number}", (string) (int) null];
     }
 }

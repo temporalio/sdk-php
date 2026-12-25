@@ -1,25 +1,14 @@
-use super::{FIRST_BOUND, deepen};
+use super::deepen::Deepening;
+use super::worlds::Worlds;
 use crate::checks::{can_finish, starts};
 use crate::error::Result;
-use crate::{Cases, ModelOptions, Outcome, Project, Verdict};
-use std::path::PathBuf;
+use crate::{ModelOptions, Outcome, Verdict};
+use std::path::Path;
 
-pub(super) struct SecondWorld<'a> {
-    pub project: &'a Project,
-    pub class: &'a str,
-    pub path: PathBuf,
-    pub is_cut: bool,
-    pub seconds: u64,
-}
+pub(super) fn answers_to_open_checks(worlds: &mut Worlds, path: &Path, seconds: u64, outcomes: &[Outcome]) -> Result<Vec<Outcome>> {
+    let open: Vec<String> = outcomes.iter().filter(|outcome| is_open(outcome)).map(|outcome| outcome.check.clone()).collect();
 
-impl SecondWorld<'_> {
-    pub fn check(&self, world: &ModelOptions) -> Result<Vec<Outcome>> {
-        if self.is_cut {
-            return Cases::convert(self.project, self.class, &ModelOptions { max_operations: Some(FIRST_BOUND), ..world.clone() })?.check(&self.path);
-        }
-
-        Ok(deepen(self.project, self.class, &self.path, world, self.seconds)?.1)
-    }
+    Deepening { worlds, first: 0, path, is_cut: false, seconds }.outcomes(|world| ModelOptions { only_checks: Some(open.clone()), ..world.clone() })
 }
 
 pub(super) fn improve(outcomes: &mut [Outcome], found: Vec<Outcome>) {
@@ -30,12 +19,12 @@ pub(super) fn improve(outcomes: &mut [Outcome], found: Vec<Outcome>) {
     }
 }
 
-pub(super) fn is_found(outcome: &Outcome) -> bool {
-    outcome.verdict == if looks_for_one_run(&outcome.check) { Verdict::Holds } else { Verdict::Violated }
+pub(super) fn is_open(outcome: &Outcome) -> bool {
+    !is_found(outcome) && outcome.verdict != Verdict::Possible
 }
 
-fn is_open(outcome: &Outcome) -> bool {
-    !is_found(outcome) && outcome.verdict != Verdict::Possible
+fn is_found(outcome: &Outcome) -> bool {
+    outcome.verdict == if looks_for_one_run(&outcome.check) { Verdict::Holds } else { Verdict::Violated }
 }
 
 fn looks_for_one_run(check: &str) -> bool {

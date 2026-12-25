@@ -2,7 +2,6 @@ use super::{Compiler, OPAQUE, unsupported};
 use crate::api::{self};
 use crate::ast::{At, Expr, Node};
 use crate::error::{Action, Error, Result};
-use crate::null_read::not_null;
 use crate::receiver::Member;
 use crate::routine::Frame;
 use crate::tla;
@@ -34,11 +33,10 @@ impl<'a> Compiler<'a> {
         }
         if holder.kind == Kind::Enum {
             let value = self.expression(owner, frame)?;
-            return match nullsafe {
-                true => Ok(format!("(IF {value} = Null THEN Null ELSE Get({value}, {}))", tla::key(name))),
-                false if holder.nullable => Ok(not_null(&value, &format!("Get({value}, {})", tla::key(name)), &owner.at)),
-                false => Ok(format!("Get({value}, {})", tla::key(name))),
-            };
+            return Ok(match nullsafe || holder.nullable {
+                true => format!("(IF {value} = Null THEN Null ELSE Get({value}, {}))", tla::key(name)),
+                false => format!("Get({value}, {})", tla::key(name)),
+            });
         }
         for class in holder.class.iter().chain(&holder.classes) {
             if let Some((unset, _, shape)) = self.unset.iter().find(|(other, field, _)| field == name && self.related(other, class)) {

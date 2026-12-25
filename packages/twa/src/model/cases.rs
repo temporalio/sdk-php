@@ -2,12 +2,13 @@ use super::Model;
 use super::chosen::undetermined_with_chosen_results;
 use super::names::{module_name, standard_in_use};
 use super::outcome::Outcome;
-use crate::checks::starts;
+use crate::checks::starts::undetermined_without_failures;
 use crate::error::Result;
 use crate::options::{ModelOptions, Standard};
 use crate::project::Project;
 use crate::rules::Rule;
 use std::path::Path;
+use std::time::Duration;
 
 const STANDARD_CASE: &str = "standard-checks";
 
@@ -37,16 +38,20 @@ impl Cases {
     }
 
     pub fn check(&self, directory: &Path) -> Result<Vec<Outcome>> {
-        let deadline = self.world.deadline();
+        self.check_until(directory, self.world.deadline())
+    }
+
+    pub(crate) fn check_until(&self, directory: &Path, deadline: Option<Duration>) -> Result<Vec<Outcome>> {
         let mut outcomes = self.world.check_until(directory, deadline)?;
         for (name, model) in &self.cases {
             outcomes.extend(model.check_until(&directory.join(name), deadline)?);
         }
         sort(&mut outcomes, &self.order);
         if self.without_failures {
-            starts::undetermined_without_failures(&mut outcomes);
+            undetermined_without_failures(&mut outcomes);
         }
         self.world.found_operations.soften(&mut outcomes);
+        self.world.assumed_calls.soften(&mut outcomes);
         undetermined_with_chosen_results(&mut outcomes, &self.world.chosen);
 
         Ok(outcomes)

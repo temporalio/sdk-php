@@ -4,7 +4,7 @@ use super::{Compiler, NULL, OPAQUE};
 use crate::api::getters;
 use crate::ast::{At, Expr, Function, Node, Operator};
 use crate::error::{Error, Result};
-use crate::prelude::PRELUDE_FILE;
+use crate::library::LIBRARY_FILE;
 use crate::routine::Frame;
 use crate::tla;
 use crate::types::{Kind, single_return};
@@ -105,13 +105,13 @@ impl<'a> Compiler<'a> {
     }
 
     pub(super) fn shown<'p>(&'p self, at: &'p At) -> &'p At {
-        self.library_call.as_ref().filter(|_| &*at.file == PRELUDE_FILE).unwrap_or(at)
+        self.library_call.as_ref().filter(|_| &*at.file == LIBRARY_FILE).unwrap_or(at)
     }
 
     fn called_function(&self, expression: &Expr, frame: &Rc<Frame>) -> Result<Option<Rc<Function>>> {
         let Node::Invoke { callee, .. } = &expression.node else { return Ok(None) };
 
-        Ok(self.types.of(callee, &frame.environment)?.closure().filter(|_| &*expression.at.file == PRELUDE_FILE).map(|closure| closure.function.clone()))
+        Ok(self.types.of(callee, &frame.environment)?.closure().filter(|_| &*expression.at.file == LIBRARY_FILE).map(|closure| closure.function.clone()))
     }
 }
 

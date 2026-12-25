@@ -141,7 +141,7 @@ pub fn conform(project: &Project, class: &str, options: &ModelOptions, output: &
         if model.chooses {
             let answers = tla::sequence(answers.iter().map(|answer| tla::boolean(*answer).to_string()));
             initial = format!("[Runtime!Guessing({initial}) EXCEPT !.tape = {answers}]");
-            run = "[Runtime!Run(state, events) EXCEPT !.answers = <<>>]";
+            run = "Runtime!EndOfTask(Runtime!Run(state, events))";
         }
         let worlds = tla::sequence(reader.worlds.iter().cloned());
         format!(

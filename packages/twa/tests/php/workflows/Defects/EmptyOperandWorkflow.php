@@ -15,6 +15,6 @@ final class EmptyOperandWorkflow
     {
         $absent = null;
 
-        return [\array_sum([]), \array_filter([]), $absent?->size];
+        return [\count([]), \array_filter([]), $absent?->size];
     }
 }

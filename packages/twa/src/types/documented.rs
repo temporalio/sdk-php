@@ -26,11 +26,20 @@ impl<'a> Types<'a> {
         Ok(method.doc_result.as_ref().map(|doc| self.stub(doc, &bound)).transpose()?.flatten())
     }
 
+    pub fn documents_elements(&self, property: &crate::ast::Property) -> Result<bool> {
+        let documented = property.doc.as_ref().map(|doc| self.documented_list(doc)).transpose()?;
+        Ok(documented.is_some_and(|list| list.element.is_some() || list.keys.is_some()))
+    }
+
     pub fn documented_list(&self, hint: &Hint) -> Result<Type> {
         match hint {
             Hint::Nullable(inner) => self.documented_list(inner),
             Hint::Generic(name, arguments) if DOCUMENTED_LISTS.contains(&name.as_str()) => {
-                Ok(Type::list(arguments.last().map(|element| self.declared(Some(element))).transpose()?))
+                let element = arguments.last().map(|element| match element {
+                    Hint::Generic(name, _) if DOCUMENTED_LISTS.contains(&name.as_str()) => self.documented_list(element),
+                    _ => self.declared(Some(element)),
+                });
+                Ok(Type::list(element.transpose()?))
             }
             Hint::Shape(_) => self.declared(Some(hint)),
             _ => Ok(Type::list(None)),

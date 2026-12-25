@@ -6,22 +6,34 @@ use super::loops::{cut_loops, looped};
 use super::places::repeated_operations;
 use super::steps::{Step, choices, steps};
 use super::{BEFORE_THE_BOUND, Model, NO_PROGRESS, VIEW};
+use crate::checks::finishes_after_cancel::{self, LOSES_COMPLETION, LOST_BY_THE_SDK};
 use crate::checks::{can_finish, cleanup_runs_after_cancel, finishes, no_php_error};
+use crate::children::spent;
 use crate::error::{Error, Result};
+use crate::model::check::Cause;
+use crate::model::check::FOR_EACH_ANSWER;
+use crate::model::check::loop_start;
+use crate::model::limits::open_after;
+use crate::open::Open;
+use crate::rules::message::DEPENDS_ON_NO_ANSWER;
 use crate::rules::{self, Test, Verdict};
 use crate::state::{self};
 use crate::stopped_start::stopped_start;
 use crate::tla;
 use crate::value::parse_value;
+use serde::Deserialize;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::PoisonError;
+use std::time::Duration;
 
 const BEFORE_THE_LAST_MESSAGE: &str = "BeforeTheLastMessage";
 const NO_ERROR_IS_ASSUMED: &str = "NoErrorIsAssumed";
-const CERTAIN: &str = "Check_Without_A_Guess";
+const GAME_LIMIT: Duration = Duration::from_secs(3);
+pub(super) const GAME_IS_OPEN: &str = "Game_IsOpen";
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Outcome {
@@ -39,6 +51,17 @@ pub struct Outcome {
     pub r#loop: Option<usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub assumptions: Vec<String>,
+    #[serde(rename = "libraryCalls", default, skip_serializing_if = "Vec::is_empty")]
+    pub library_calls: Vec<LibraryCall>,
+    #[serde(skip)]
+    pub open: Option<Open>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct LibraryCall {
+    pub call: String,
+    pub file: String,
+    pub line: u32,
 }
 
 impl Model {
@@ -48,9 +71,7 @@ impl Model {
         let mut limit = answers.values().find(|report| is_limit(report)).cloned();
         for check in &self.checks {
             match self.outcome(directory, check, &mut answers, &mut limit, &mut bounds) {
-                Err(Error::Check(message)) => {
-                    outcomes.push(Outcome { verdict: Verdict::Error, assumptions: self.assumptions.clone(), ..undetermined(check, message) })
-                }
+                Err(Error::Check(message)) => outcomes.push(Outcome { verdict: Verdict::Error, ..self.undetermined(check, message, None) }),
                 outcome => outcomes.push(outcome?),
             }
         }
@@ -76,17 +97,19 @@ impl Model {
                 *limit = Some(report.clone());
                 match if check.temporal || self.without_sampling || report["status"] == NO_PROGRESS { Err(None) } else { self.sample(directory, check)? } {
                     Ok(sampled) => Rc::new(sampled),
-                    Err(sampled) => return Ok(Outcome { assumptions: self.assumptions.clone(), ..undetermined(check, self.limit_message(&report, sampled)) }),
+                    Err(sampled) => return Ok(self.undetermined(check, self.limit_message(&report, sampled), Some(open_after(&report)))),
                 }
             }
             false => report,
         };
         let cut = &mut bounds.operations;
-        let (report, is_possible) = match self.certain(directory, check, &report, answers, cut)? {
-            Certainty::Same => (report, false),
-            Certainty::Of(certain) => (certain, false),
-            Certainty::Guessed => (report, true),
-        };
+        let certainty = self.certain(directory, check, &report, answers, cut)?;
+        let is_possible = matches!(certainty, Certainty::Guessed);
+        let depends_on_no_answer = matches!(certainty, Certainty::ForEachAnswer);
+        let report = if let Certainty::Of(certain) = certainty { certain } else { report };
+        let cause = if is_possible { Cause::Open } else { self.cause(directory, check, &report)? };
+        let is_lost_by_the_sdk = matches!(cause, Cause::Sdk);
+        let report = if let Cause::Workflow(other) = cause { other } else { report };
         let passed = holds(&report, check)? == check.holds;
         let bounded = passed == check.holds && self.is_bounded();
         if bounded {
@@ -102,19 +125,24 @@ impl Model {
             Some(trace) if (!passed && check.holds) || (passed && self.minimum_versions) || is_possible => trace.as_slice(),
             _ => &[],
         };
-        let r#loop = report["loopTo"].as_i64().filter(|_| !trace.is_empty()).and_then(|start| match usize::try_from(start) {
-            Ok(start) => start.checked_sub(1),
-            Err(_) => trace.len().checked_sub(2),
-        });
+        let r#loop = loop_start(&report, trace);
         let repeats = cut.as_ref().and_then(|cut| repeated_operations(cut, &self.positions)).filter(|_| self.endless);
         let looped = |message: String| looped(message, repeats.as_deref());
         let trace_steps = steps(trace, &self.positions, self.start_values.then_some(&self.arguments));
         let last = trace.last().map(|entry| parse_value(entry["state"]["state"].as_str().unwrap_or_default()));
-        let rejected = last.as_ref().and_then(|state| self.cleanups.get(state["rejected"].as_str()?)).filter(|_| check.name == cleanup_runs_after_cancel::NAME);
-        let failure = &rejected.map(|place| cleanup_runs_after_cancel::failure(&format!("the command at {place}")));
-        let failure = failure.as_ref().unwrap_or(&check.failure);
+        let rejected = self.rejected(check, last.as_ref());
+        let failure = rejected.as_ref().unwrap_or(&check.failure);
+        let open = match &*cut {
+            Some(bound) if verdict == Verdict::Undetermined && is_limit(bound) => Some(open_after(bound)),
+            Some(bound) if verdict == Verdict::Undetermined && !cut_loops(bound, "state").is_empty() => Some(Open::Loops),
+            _ if verdict == Verdict::Undetermined => self.max_operations.map(|_| Open::Operations),
+            _ => None,
+        };
         let message = match &*cut {
-            _ if is_possible => Some(rules::possible(failure, check.holds, &check.name, &choices(&trace_steps))),
+            _ if is_possible => {
+                let needs = last.as_ref().and_then(|last| self.needs(check, &trace_steps, last));
+                Some(rules::possible(failure, check.holds, &check.name, &choices(&trace_steps), needs))
+            }
             Some(bound) if verdict == Verdict::Undetermined && is_limit(bound) => Some(self.limit_message(bound, None)),
             Some(bound) if verdict == Verdict::Undetermined && !cut_loops(bound, "state").is_empty() => {
                 let found = if passed { format!("The check {} found no violation.", check.name) } else { check.failure.message(&check.rule, None) };
@@ -125,11 +153,13 @@ impl Model {
                 self.max_operations.map(|bound| looped(rules::unviolated(&check.name, bound, &start)))
             }
             _ if verdict == Verdict::Undetermined => Some(looped(check.failure.message(&check.rule, self.max_operations))),
+            _ if is_lost_by_the_sdk => Some(format!("{} {}", failure.message(&check.rule, None), LOST_BY_THE_SDK)),
+            _ if !passed && depends_on_no_answer => Some(format!("{} {}", failure.message(&check.rule, None), DEPENDS_ON_NO_ANSWER)),
             _ => (!passed).then(|| failure.message(&check.rule, None)),
         };
-        let (verdict, message) = match self.undecided(directory, check, verdict, bounds)? {
-            None => (verdict, message),
-            reason => (Verdict::Undetermined, reason),
+        let (verdict, message, open) = match self.undecided(directory, check, verdict, bounds)? {
+            None => (verdict, message, open),
+            Some((reason, open)) => (Verdict::Undetermined, Some(reason), open),
         };
         let explained = check.test.as_ref().filter(|_| !passed);
         let values = match (explained, &last) {
@@ -147,10 +177,35 @@ impl Model {
             trace: trace_steps,
             r#loop,
             assumptions: self.assumptions.clone(),
+            library_calls: self.library_calls.clone(),
+            open,
         })
     }
 
-    fn certain<'a>(
+    pub(super) fn undetermined(&self, check: &Check, message: String, open: Option<Open>) -> Outcome {
+        Outcome {
+            rule: check.rule.clone(),
+            check: check.name.clone(),
+            passed: false,
+            verdict: Verdict::Undetermined,
+            message: Some(message),
+            values: vec![],
+            unreached: None,
+            trace: vec![],
+            r#loop: None,
+            assumptions: self.assumptions.clone(),
+            library_calls: self.library_calls.clone(),
+            open,
+        }
+    }
+
+    pub(super) fn rejected(&self, check: &Check, last: Option<&Value>) -> Option<rules::Failure> {
+        let place = last.and_then(|state| self.cleanups.get(state["rejected"].as_str()?)).filter(|_| check.name == cleanup_runs_after_cancel::NAME);
+
+        place.map(|place| cleanup_runs_after_cancel::failure(&format!("the command at {place}")))
+    }
+
+    pub(super) fn certain<'a>(
         &'a self,
         directory: &Path,
         check: &Check,
@@ -159,25 +214,80 @@ impl Model {
         cut: &mut Option<Value>,
     ) -> Result<Certainty> {
         let last = report["trace"].as_array().and_then(|trace| trace.last()).and_then(|entry| entry["state"]["state"].as_str());
-        let (Some(formula), Some(last)) = (&check.without_a_guess, last) else { return Ok(Certainty::Same) };
-        if holds(report, check)? || parse_value(last)["guessed"] != true {
+        let Some(last) = last.map(parse_value) else { return Ok(Certainty::Same) };
+        let needs = || self.needs(check, &steps(report["trace"].as_array().map_or(&[], Vec::as_slice), &self.positions, None), &last);
+        if holds(report, check)? || last["guessed"] != true && (self.merged || needs().is_none()) {
             return Ok(Certainty::Same);
         }
-        if check.name == can_finish::NAME && self.always_finishes(directory, answers)? && self.runs_to_the_end(directory, cut)? {
+        if !self.merged && check.name == can_finish::NAME && self.always_finishes(directory, answers)? && self.runs_to_the_end(directory, cut)? {
             return Ok(Certainty::Same);
         }
-        let module = format!("{}_Certain", self.name);
-        std::fs::write(directory.join(format!("{module}.tla")), format!("---- MODULE {module} ----\nEXTENDS {}\n{CERTAIN} == {formula}\n====\n", self.name))?;
-        let lines = if check.temporal { format!("PROPERTY {CERTAIN}\n") } else { format!("INVARIANT {CERTAIN}\n{VIEW}") };
-        let output = self.everystate(directory, CERTAIN, &lines, &module, &[])?;
-
-        Ok(match self.report(&output, true) {
+        if !self.merged && report[FOR_EACH_ANSWER].as_bool().unwrap_or_else(|| self.breaks_for_each_answer(directory, check)) {
+            return Ok(Certainty::ForEachAnswer);
+        }
+        let formula = match &check.without_a_guess {
+            Some(formula) => formula,
+            None if self.chooses => return Ok(Certainty::Guessed),
+            None => &check.definition,
+        };
+        Ok(match self.variant(directory, "Certain", check, formula)? {
             Some(certain) if !is_limit(&certain) && holds(&certain, check).is_ok_and(|holds| !holds) => Certainty::Of(Rc::new(certain)),
             _ => Certainty::Guessed,
         })
     }
 
-    fn undecided(&self, directory: &Path, check: &Check, verdict: Verdict, bounds: &mut Bounds) -> Result<Option<String>> {
+    pub(super) fn cause(&self, directory: &Path, check: &Check, report: &Value) -> Result<Cause> {
+        if check.name != finishes_after_cancel::NAME || is_limit(report) || holds(report, check)? {
+            return Ok(Cause::Open);
+        }
+        let formula = format!("{} \\/ {}", LOSES_COMPLETION, check.without_a_guess.as_ref().unwrap_or(&check.definition));
+
+        Ok(match self.variant(directory, "Cause", check, &formula)? {
+            Some(other) if !is_limit(&other) => match holds(&other, check) {
+                Ok(true) => Cause::Sdk,
+                Ok(false) => Cause::Workflow(Rc::new(other)),
+                Err(_) => Cause::Open,
+            },
+            _ => Cause::Open,
+        })
+    }
+
+    fn variant(&self, directory: &Path, name: &str, check: &Check, formula: &str) -> Result<Option<Value>> {
+        let module = format!("{}_{name}", self.name);
+        let definition = format!("Check_{name}");
+        std::fs::write(directory.join(format!("{module}.tla")), self.without_assumed_failures(check, &module, &definition, formula))?;
+        let lines = if check.temporal { format!("PROPERTY {definition}\n") } else { format!("INVARIANT {definition}\n{VIEW}") };
+        let output = self.everystate(directory, &definition, &lines, &module, &[])?;
+
+        Ok(self.report(&output, true))
+    }
+
+    fn without_assumed_failures(&self, check: &Check, module: &str, name: &str, formula: &str) -> String {
+        match self.assumed_failures.as_ref().filter(|_| check.holds && !self.merged) {
+            Some(assumed) => self.with_definition(&assumed.certain(&self.module), module, name, formula),
+            None => format!("---- MODULE {module} ----\nEXTENDS {}\n{name} == {formula}\n====\n", self.name),
+        }
+    }
+
+    pub(super) fn needs(&self, check: &Check, steps: &[Step], last: &Value) -> Option<String> {
+        self.assumed_failures.as_ref().filter(|_| check.holds)?.needs(steps, last)
+    }
+
+    pub(super) fn breaks_for_each_answer(&self, directory: &Path, check: &Check) -> bool {
+        let Some(broken) = &check.broken else { return false };
+        let module = format!("{}_Game", self.name);
+        let text = self.without_assumed_failures(check, &module, "Game_Broken", &format!("{broken}\n\n{}", self.game));
+        let deadline = *self.deadline.lock().unwrap_or_else(PoisonError::into_inner);
+        let limit = spent() + GAME_LIMIT;
+        self.set_deadline(Some(deadline.map_or(limit, |deadline| deadline.min(limit))));
+        let output = std::fs::write(directory.join(format!("{module}.tla")), text)
+            .and_then(|()| self.everystate(directory, GAME_IS_OPEN, &format!("INVARIANT {GAME_IS_OPEN}\nVIEW Game_State\n"), &module, &[]));
+        self.set_deadline(deadline);
+
+        output.ok().and_then(|output| self.report(&output, false)).is_some_and(|report| report["status"] == "invariant")
+    }
+
+    pub(super) fn undecided(&self, directory: &Path, check: &Check, verdict: Verdict, bounds: &mut Bounds) -> Result<Option<(String, Option<Open>)>> {
         let is_open_end = match verdict {
             Verdict::Holds => check.test == Some(Test::Finishes),
             Verdict::Violated => matches!(check.failure, rules::Failure::CanFinish),
@@ -189,7 +299,7 @@ impl Model {
                 None => self.invariant(directory, &self.name, BEFORE_THE_LAST_MESSAGE, BEFORE_THE_LAST_MESSAGE)?,
             };
             let report = bounds.messages.insert(report);
-            let open = self.stopped_by(report, rules::unfinished(&check.failure, self.max_messages));
+            let open = self.stopped_by(report, rules::unfinished(&check.failure, self.max_messages), Some(Open::Messages));
             return match self.each_message {
                 Some(messages) if open.is_some() && check.temporal && self.finishes_after_each_message(directory, messages)? => Ok(None),
                 _ => Ok(open),
@@ -197,26 +307,26 @@ impl Model {
         }
         if verdict == Verdict::Holds && check.name == no_php_error::NAME && !self.unproven.is_empty() {
             let report = self.invariant(directory, &self.name, NO_ERROR_IS_ASSUMED, NO_ERROR_IS_ASSUMED)?;
-            return Ok(self.stopped_by(&report, rules::unproven(&self.unproven)));
+            return Ok(self.stopped_by(&report, rules::unproven(&self.unproven), None));
         }
 
         Ok(None)
     }
 
-    fn stopped_by(&self, report: &Value, reason: String) -> Option<String> {
+    fn stopped_by(&self, report: &Value, reason: String, open: Option<Open>) -> Option<(String, Option<Open>)> {
         if is_limit(report) {
-            return Some(self.limit_message(report, None));
+            return Some((self.limit_message(report, None), Some(open_after(report))));
         }
         report["trace"].as_array()?.last()?;
 
-        Some(reason)
+        Some((reason, open))
     }
 
     fn is_bounded(&self) -> bool {
         self.max_operations.is_some() || !self.bounded_loops.is_empty()
     }
 
-    fn runs_to_the_end(&self, directory: &Path, cut: &mut Option<Value>) -> Result<bool> {
+    pub(super) fn runs_to_the_end(&self, directory: &Path, cut: &mut Option<Value>) -> Result<bool> {
         if self.is_bounded() && cut.is_none() {
             *cut = Some(self.invariant(directory, &self.name, BEFORE_THE_BOUND, BEFORE_THE_BOUND)?);
         }
@@ -232,21 +342,6 @@ impl Model {
         answers.insert(&finishes.definition, report.clone());
 
         Ok(!is_limit(&report) && holds(&report, finishes)?)
-    }
-}
-
-pub(super) fn undetermined(check: &Check, message: String) -> Outcome {
-    Outcome {
-        rule: check.rule.clone(),
-        check: check.name.clone(),
-        passed: false,
-        verdict: Verdict::Undetermined,
-        message: Some(message),
-        values: vec![],
-        unreached: None,
-        trace: vec![],
-        r#loop: None,
-        assumptions: vec![],
     }
 }
 

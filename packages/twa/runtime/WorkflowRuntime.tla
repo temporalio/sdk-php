@@ -1,18 +1,10 @@
 ---- MODULE WorkflowRuntime ----
-EXTENDS PhpValues
+EXTENDS PhpValues, Choices, Server
 
-CONSTANTS Program(_, _), Condition(_, _), Handler(_, _), Validator(_), Results(_), Errors(_, _), LostErrors(_, _), Heap, PhpErrors,
-          Tuples, Signals, Updates, MaxMessages, BatchSize, Cancellable, DeferredHandlerStart, PropagateCancellation, LostAttempts, MinimumVersions, Details, Cut(_)
-
-Canceled(message) == Throwable("CanceledFailure", message, Null)
+CONSTANTS Program(_, _), Condition(_, _), Handler(_, _), Validator(_), Heap, PhpErrors, BatchSize, DeferredHandlerStart, PropagateCancellation,
+          MinimumVersions
 
 Items(n) == ToString(n) \o (IF n = 1 THEN " item" ELSE " items")
-
-Wrapped(class, previous) == Throwable(class, "", previous)
-
-NexusFailure(message, previous) == Throwable("NexusOperationFailure", message, previous)
-
-Unsuccessful(previous) == NexusFailure("nexus operation completed unsuccessfully", previous)
 
 Scope(parent, detached, layer, kind, promise, closure) ==
     [parent |-> parent, detached |-> detached, layer |-> layer, kind |-> kind, promise |-> promise,
@@ -21,19 +13,17 @@ Scope(parent, detached, layer, kind, promise, closure) ==
      wait |-> [next |-> "", catch |-> "", into |-> ""]]
 
 Initial ==
+    ServerInitial @@
     [heap |-> Heap, time |-> 0, current |-> 0, scopes |-> <<>>, promises |-> <<>>, loop |-> [signal |-> <<>>, tick |-> <<>>],
      out |-> <<>>, requests |-> <<>>, nextId |-> 0, awaits |-> <<>>, groups |-> 0,
      versions |-> <<>>, replay |-> FALSE, effects |-> <<>>, unsupportedVersion |-> <<>>,
-     operations |-> <<>>, live |-> {}, pipeline |-> <<>>, replies |-> <<>>, commands |-> <<>>,
-     status |-> "new", result |-> Null, messages |-> 0, cancelRequested |-> FALSE, lost |-> 0, phpError |-> Null, old |-> FALSE, assumed |-> ""]
+     pipeline |-> <<>>, replies |-> <<>>, phpError |-> Null, old |-> FALSE, assumed |-> ""]
 
 Ghost(patterns, logged) ==
     LET fields == DOMAIN Initial \cup (IF DOMAIN patterns = {} THEN {} ELSE {"received"}) \cup (IF logged THEN {"updates"} ELSE {})
     IN [field \in fields |-> CASE field = "received" -> [label \in DOMAIN patterns |-> [pattern |-> patterns[label], count |-> 0]]
                                [] field = "updates" -> <<>>
                                [] OTHER -> Initial[field]]
-
-Guessing(s) == [tape |-> <<>>, asked |-> FALSE, guessed |-> FALSE, choices |-> <<>>, answers |-> <<>>, remembered |-> <<>>, cut |-> {}] @@ s
 
 NoHandlers == [handlers |-> <<>>, validators |-> <<>>]
 
@@ -43,29 +33,7 @@ Registering(s, updates) ==
 
 Abandoning(s, handlers) == [abandoned |-> [handlers |-> handlers, scopes |-> {}]] @@ s
 
-IsAsked(s) == "asked" \in DOMAIN s /\ (s.asked \/ s.cut /= {})
-
-Guess(s, place) ==
-    IF s.tape = <<>> THEN [state |-> [s EXCEPT !.asked = TRUE], answer |-> FALSE]
-    ELSE [state |-> [s EXCEPT !.tape = Tail(@), !.guessed = TRUE, !.choices = Append(@, [event |-> "choice", answer |-> Head(s.tape)] @@ place)],
-          answer |-> Head(s.tape)]
-
-GuessesOf(s, run) ==
-    IF "tape" \notin DOMAIN s THEN s
-    ELSE [s EXCEPT !.tape = run.tape, !.asked = run.asked, !.guessed = run.guessed, !.choices = run.choices, !.remembered = run.remembered, !.cut = run.cut]
-
-Remember(s, key, answer) == [s EXCEPT !.remembered = (key :> answer) @@ @]
-
-Fits(values, pattern) == Len(values) = pattern.size /\ \A i \in DOMAIN pattern.fixed : Same(values[i], pattern.fixed[i])
-
-Matches(message, pattern) == pattern.name \in DOMAIN message /\ (pattern.size < 0 \/ Fits(message[pattern.name], pattern))
-
-Done(state, value) == [state |-> state, ok |-> TRUE, value |-> value]
-Thrown(state, value) == [state |-> state, ok |-> FALSE, value |-> value]
-
 Remove(sequence, item) == SelectSeq(sequence, LAMBDA other : other /= item)
-
-Omit(function, key) == [k \in DOMAIN function \ {key} |-> function[k]]
 
 Restore(s, after) == [after EXCEPT !.current = s.current]
 
@@ -86,7 +54,6 @@ RECURSIVE Step(_, _), Settle(_, _, _, _), Fire(_, _, _, _), Notify(_, _, _, _), 
 RECURSIVE Start(_, _), Tick(_), Emit(_, _), Resume(_, _, _, _), CheckConditions(_, _), CancelScope(_, _, _)
 RECURSIVE CancelEach(_, _, _, _), Finish(_, _, _, _), Raise(_, _, _, _), Close(_, _, _, _, _), Perform(_, _, _)
 RECURSIVE SubscribeEach(_, _, _, _), RunCallback(_, _, _, _, _), CancelPromise(_, _)
-
 RECURSIVE NoticedEach(_, _)
 NoticedEach(s, choices) == IF choices = <<>> THEN s ELSE NoticedEach(Noticed(s, Head(choices)), Tail(choices))
 
@@ -96,12 +63,12 @@ RECURSIVE Decide(_, _, _)
 Decide(s, closure, promise) ==
     IF "guesses" \notin DOMAIN closure THEN [state |-> s, value |-> Condition(s, closure)]
     ELSE LET guesses == closure.guesses
-             KeyOf(i) == <<IF guesses[i].shared THEN 0 ELSE promise, guesses[i].name>>
+             KeyOf(i) == <<IF guesses[i].shared THEN 0 ELSE promise, guesses[i].name, guesses[i].task>>
              Given(i) == IF KeyOf(i) \in DOMAIN s.remembered THEN {s.remembered[KeyOf(i)]}
                          ELSE IF KeyOf(i) \in DOMAIN s.answers /\ Same(s.answers[KeyOf(i)].written, Written(s)) THEN {s.answers[KeyOf(i)].answer}
                          ELSE BOOLEAN
              decided == Condition(s, [given |-> [i \in DOMAIN guesses |-> Given(i)]] @@ closure)
-         IN IF decided.asks = 0 THEN [state |-> s, value |-> decided.value]
+         IN IF decided.asks = 0 THEN [state |-> ReadAgain(s, {KeyOf(i) : i \in DOMAIN guesses}), value |-> decided.value]
             ELSE LET asked == guesses[decided.asks]
                      key == KeyOf(decided.asks)
                      guess == Guess(s, asked.place)
@@ -210,6 +177,10 @@ Complete(s, ok, value) ==
     ELSE IF ok /\ s.scopes[1].continued THEN s
     ELSE Request(s, 1, IF ok THEN [command |-> "CompleteWorkflow", result |-> value] ELSE [command |-> "CompleteWorkflow", failure |-> value], FALSE).state
 
+LosesCompletion(s) ==
+    /\ s.status = "running" /\ s.cancelRequested /\ s.scopes /= <<>> /\ ~s.scopes[1].continued
+    /\ LET end == s.promises[s.scopes[1].promise] IN end.status /= "pending" /\ ~(end.status = "rejected" /\ IsError(end.value))
+
 CancelTimer(s, c, timer) ==
     IF s.promises[s.requests[timer]].status = "pending"
     THEN Request(s, c, [command |-> "Cancel", ids |-> <<timer>>], TRUE)
@@ -234,7 +205,7 @@ Collect(s, callback, ok, value) ==
        ELSE Settle(filled, p, FALSE, filled.promises[p].value)
 
 Linked(s, callback) ==
-    IF callback.links = <<>> THEN s ELSE [s EXCEPT !.promises[callback.promise].slots = <<callback.links[callback.slot]>>]
+    IF callback.links = <<>> THEN s ELSE [s EXCEPT !.promises[callback.promise].slots = <<[promise |-> callback.links[callback.slot]]>>]
 
 CollectSome(s, callback, ok, value) ==
     LET p == callback.promise
@@ -443,7 +414,7 @@ Step(s, c) ==
       [] block.do = "call" -> LET call == Perform(block.state, block.state.current, block.operation) IN
                               IF call.ok THEN Step(Bind(call.state, c, block.next, block.into, Handled(block.operation.call, call.value)), c)
                               ELSE Raise(call.state, c, block.catch, call.value)
-      [] block.do = "choose" -> IF block.known THEN Step(Bind(block.state, c, block.next, block.into, block.answer), c)
+      [] block.do = "choose" -> IF block.known THEN Step(Bind(ReadAgain(block.state, IF "key" \in DOMAIN block THEN {block.key} ELSE {}), c, block.next, block.into, block.answer), c)
                                 ELSE LET guess == Guess(block.state, block.place)
                                          kept == IF "key" \in DOMAIN block THEN Remember(guess.state, block.key, guess.answer) ELSE guess.state
                                      IN Step(Bind(kept, c, block.next, block.into, guess.answer), c)
@@ -505,12 +476,11 @@ Await(s, c, closures, promises) ==
 
 NewTimer(operation) == [command |-> "NewTimer", seconds |-> operation.seconds, milliseconds |-> operation.milliseconds]
 
-
 Fraction(part) ==
     CASE part = 0 -> ""
       [] part % 100 = 0 -> "." \o ToString(part \div 100)
       [] part % 10 = 0 -> "." \o (IF part \div 10 < 10 THEN "0" ELSE "") \o ToString(part \div 10)
-      [] OTHER -> "." \o ZeroPadded(ToString(part), 3)
+      [] OTHER -> "." \o SubSeq(ToString(1000 + part), 2, 4)
 
 NegativeDuration(seconds, milliseconds) ==
     LET size == -seconds
@@ -524,8 +494,6 @@ NegativeDuration(seconds, milliseconds) ==
         ELSE IF minutes > 0 THEN ToString(minutes) \o "m" \o rest
         ELSE rest)
 
-KnownDuration(command) == command.seconds /= Opaque /\ command.milliseconds /= Opaque
-
 AwaitWithTimeout(s, c, operation) ==
     LET timer == Request(s, c, NewTimer(operation), TRUE) IN
     IF ~timer.ok THEN timer
@@ -535,8 +503,6 @@ AwaitWithTimeout(s, c, operation) ==
          IN Done(Subscribe(ParentCanceller(created, p, await.value), await.value, [on |-> "timeout", scope |-> c, timer |-> timer.state.nextId, promise |-> p]), p)
 
 ComparesHistories(s) == "childSequence" \in DOMAIN s
-
-Described(command, operation) == [field \in DOMAIN operation \cap {"limits", "place"} |-> operation[field]] @@ command
 
 StartChild(s, c, operation) ==
     LET explicit == "workflowId" \in DOMAIN operation
@@ -592,8 +558,6 @@ ReachExternal(s, c, command) ==
 ChildResult(s, stub) == IF stub.id = 0 THEN Thrown(s, Throwable("TypeError", Opaque, Null)) ELSE Done(s, stub.result)
 
 Recorded(s) == Len(s.effects) > Len(SelectSeq(s.pipeline \o s.out, LAMBDA item : item.command = "SideEffect"))
-
-NameOf(message) == CHOOSE name \in DOMAIN message : TRUE
 
 IsKnown(entries, message) == \E i \in DOMAIN entries : Same(entries[i].message, message)
 
@@ -705,7 +669,7 @@ Perform(s, c, operation) ==
       [] operation.call = "child" -> StartChild(s, c, operation)
       [] operation.call = "nexus" -> StartNexus(s, c, operation)
       [] operation.call = "childStub" -> LET created == NewPromise(s)
-                                             fields == [id |-> 0, execution |-> LastPromise(created), result |-> 0] @@ (IF "name" \in DOMAIN operation THEN [name |-> operation.name] ELSE <<>>)
+                                             fields == [U_stub |-> TRUE, id |-> 0, execution |-> LastPromise(created), result |-> 0] @@ (IF "name" \in DOMAIN operation THEN [name |-> operation.name] ELSE <<>>)
                                          IN Done([created EXCEPT !.heap = Append(@, fields)], Object(Len(s.heap) + 1))
       [] operation.call = "childResult" -> ChildResult(s, s.heap[operation.stub])
       [] operation.call = "signalExternal" ->
@@ -729,12 +693,6 @@ Perform(s, c, operation) ==
       [] operation.call = "rejected" -> Settled(s, FALSE, operation.value)
       [] operation.call = "resolved" -> Resolved(s, operation.value)
       [] operation.call = "resolve" -> Done(Settle(s, operation.promise, TRUE, operation.value), Null)
-
-Reply(id, ok, value) ==
-    IF ok THEN [event |-> "reply", id |-> id, ok |-> TRUE, value |-> (id :> value)]
-    ELSE [event |-> "reply", id |-> id, ok |-> FALSE, error |-> (id :> value)]
-
-ReplyValue(reply) == IF reply.ok THEN reply.value[reply.id] ELSE reply.error[reply.id]
 
 NoClosure == [pc |-> "", up |-> 0, vars |-> <<>>]
 
@@ -803,7 +761,6 @@ Dispatch(s, event) ==
                                   ELSE Send(s, [command |-> "UndefinedResponse"])
 
 RECURSIVE DispatchEach(_, _), Drain(_), CancelOperations(_, _)
-
 DispatchEach(s, events) == IF events = <<>> THEN Tick(s) ELSE DispatchEach(Restore(s, Dispatch(s, Head(events))), Tail(events))
 
 Sent(command) == [field \in DOMAIN command \ {"attempts", "limit", "limits", "place"} |-> command[field]]
@@ -811,16 +768,6 @@ Sent(command) == [field \in DOMAIN command \ {"attempts", "limit", "limits", "pl
 Flush(s) ==
     LET flushed == DispatchEach([s EXCEPT !.replies = <<>>], s.replies) IN
     [flushed EXCEPT !.pipeline = @ \o flushed.out, !.commands = Append(@, [i \in DOMAIN flushed.out |-> Sent(flushed.out[i])]), !.out = <<>>]
-
-Operation(command, kind) == Described([kind |-> kind, name |-> IF "name" \in DOMAIN command THEN command.name ELSE "", args |-> IF "args" \in DOMAIN command THEN command.args ELSE <<>>,
-                             wait |-> IF "wait" \in DOMAIN command THEN command.wait ELSE FALSE, status |-> "open", cancelled |-> FALSE, executed |-> 0,
-                             attempts |-> IF "attempts" \in DOMAIN command THEN command.attempts ELSE 0, limit |-> IF "limit" \in DOMAIN command THEN command.limit ELSE <<>>]
-                            @@ (IF "activityId" \in Details /\ "activityId" \in DOMAIN command THEN [activityId |-> command.activityId]
-                                ELSE IF kind = "childSignal" THEN IF "child" \in DOMAIN command THEN [child |-> command.child] ELSE [workflow |-> command.workflow]
-                                ELSE IF kind = "nexus" THEN [cancellation |-> command.cancellation, due |-> 0]
-                                ELSE IF "abandoned" \in DOMAIN command THEN [abandoned |-> TRUE] ELSE <<>>), command)
-
-Track(s, command, kind) == [s EXCEPT !.operations = (command.id :> Operation(command, kind)) @@ @, !.live = @ \cup {command.id}]
 
 Both(s, events, reply) ==
     LET start == reply.id + 1
@@ -833,13 +780,9 @@ Both(s, events, reply) ==
 
 Due(s) == {id \in s.live : s.operations[id].kind = "nexus" /\ s.operations[id].due > 0}
 
-IsNew(s, id) == \E i \in DOMAIN s.commands : \E j \in DOMAIN s.commands[i] : "id" \in DOMAIN s.commands[i][j] /\ s.commands[i][j].id = id
-
 ClosedWithStart(s, id) ==
-    LET ended == {id, id + 1} \cap s.live IN
-    [s EXCEPT !.live = @ \ ended,
-              !.operations = [other \in DOMAIN s.operations |->
-                  IF other \in ended THEN [s.operations[other] EXCEPT !.status = "cancelled", !.cancelled = TRUE] ELSE s.operations[other]]]
+    LET closed == IF id \in s.live THEN Stopped(s, id) ELSE s IN
+    IF id + 1 \in closed.live THEN Stopped(closed, id + 1) ELSE closed
 
 CancelNexus(s, id) ==
     LET cancellation == s.operations[id].cancellation
@@ -856,99 +799,46 @@ CancelOperations(s, ids) ==
                 \/ s.operations[id].kind \in {"nexusStart", "childStart", "childSignal", "externalCancel"} THEN s
              ELSE IF s.operations[id].kind = "nexus" THEN CancelNexus(s, id)
              ELSE IF s.operations[id].kind = "child" /\ IsNew(s, id) THEN ClosedWithStart(s, id)
-             ELSE IF s.operations[id].kind = "child" \/ s.operations[id].wait THEN [s EXCEPT !.operations[id].cancelled = TRUE]
-             ELSE [s EXCEPT !.operations[id].status = "cancelled", !.operations[id].cancelled = TRUE, !.live = @ \ {id},
-                            !.replies = Append(@, Reply(id, FALSE, Canceled("canceled")))],
+             ELSE IF s.operations[id].kind = "child" \/ s.operations[id].wait THEN AskedToStop(s, id)
+             ELSE [Stopped(s, id) EXCEPT !.replies = Append(@, Reply(id, FALSE, Canceled("canceled")))],
              Tail(ids))
 
-End(s, status, result) == [s EXCEPT !.status = status, !.result = result, !.pipeline = <<>>, !.replies = <<>>]
-
-Concluded(s, command, success, failure) ==
-    [s EXCEPT !.updates[command.update] = [@ EXCEPT !.status = IF "failure" \in DOMAIN command THEN failure ELSE success,
-                                                    !.result = IF "result" \in DOMAIN command THEN command.result ELSE Null]]
-
-OrderedTimers(s) == {id \in s.live : "overtakes" \in DOMAIN s.operations[id]}
-
-IsNotLonger(a, b, seconds) == a.seconds < b.seconds - seconds \/ (a.seconds = b.seconds - seconds /\ a.milliseconds <= b.milliseconds)
-
-TrackTimer(s, command) ==
-    LET tracked == Track(s, command, "timer")
-        overtaken == {id \in OrderedTimers(s) : IsNew(s, id) /\ IsNotLonger(command, s.operations[id], 1)}
-        order == [seconds |-> command.seconds, milliseconds |-> command.milliseconds, overtakes |-> overtaken]
-    IN IF ~KnownDuration(command) \/ ComparesHistories(s) THEN tracked ELSE [tracked EXCEPT !.operations[command.id] = order @@ @]
+Conclude(s, status, result) == [End(s, status, result) EXCEPT !.pipeline = <<>>, !.replies = <<>>]
 
 Handle(s, command) ==
-    CASE command.command = "ExecuteActivity" -> Track(s, command, "activity")
-      [] command.command = "ExecuteLocalActivity" -> Track(s, command, "localActivity")
-      [] command.command = "NewTimer" ->
-           IF ~KnownDuration(command) \/ command.seconds > 0 \/ command.milliseconds > 0 THEN TrackTimer(s, command)
-           ELSE Flush([s EXCEPT !.replies = Append(@, IF command.seconds = 0 /\ command.milliseconds = 0 THEN Reply(command.id, TRUE, <<>>)
+    CASE command.command = "NewTimer" ->
+           IF KnownDuration(command) /\ command.seconds <= 0 /\ command.milliseconds <= 0
+           THEN Flush([s EXCEPT !.replies = Append(@, IF command.seconds = 0 /\ command.milliseconds = 0 THEN Reply(command.id, TRUE, <<>>)
                                                       ELSE Reply(command.id, FALSE, Throwable("ApplicationFailure", NegativeDuration(command.seconds, command.milliseconds), Null)))])
-      [] command.command = "ExecuteChildWorkflow" -> Track(s, command, "child")
+           ELSE IF ComparesHistories(s) THEN Track(s, command, "timer") ELSE Serve(s, command)
       [] command.command = "GetChildWorkflowExecution" -> [s EXCEPT !.operations = (command.id :> [Operation(command, "childStart") EXCEPT !.args = <<command.child>>]) @@ @,
                                                                 !.live = @ \cup {command.id}]
-      [] command.command = "ExecuteNexusOperation" -> Track(s, command, "nexus")
+      [] command.command = "ExecuteNexusOperation" -> LET tracked == Track(s, command, "nexus") IN
+                                                      [tracked EXCEPT !.operations[command.id] = [cancellation |-> command.cancellation, due |-> 0] @@ @]
       [] command.command = "GetNexusOperationStarted" -> Track(s, command, "nexusStart")
-      [] command.command = "SignalExternalWorkflow" -> Track(s, command, "childSignal")
-      [] command.command = "CancelExternalWorkflow" -> Track(s, command, "externalCancel")
       [] command.command = "SideEffect" ->
            LET value == IF s.effects = <<>> THEN command.value ELSE Head(s.effects).value
            IN Flush([s EXCEPT !.effects = IF @ = <<>> THEN @ ELSE Tail(@), !.replies = Append(@, Reply(command.id, TRUE, value))])
       [] command.command = "Cancel" -> LET cancelled == CancelOperations(s, command.ids) IN
                                        Flush([cancelled EXCEPT !.replies = Append(@, Reply(command.id, TRUE, Null))])
-      [] command.command = "CompleteWorkflow" -> IF "failure" \notin DOMAIN command THEN End(s, "completed", command.result)
-                                                 ELSE End(s, IF command.failure.class = "CanceledFailure" THEN "cancelled" ELSE "failed", command.failure)
-      [] command.command = "ContinueAsNew" -> End(s, "continued", command.args)
-      [] command.command = "Panic" -> End(s, "stuck", command.failure)
-      [] command.command = "UndefinedResponse" -> End(s, "stuck", Null)
-      [] command.command = "UpdateValidated" /\ "updates" \in DOMAIN s -> Concluded(s, command, "accepted", "rejected")
-      [] command.command = "UpdateCompleted" /\ "updates" \in DOMAIN s -> Concluded(s, command, "completed", "failed")
-      [] OTHER -> s
+      [] command.command = "CompleteWorkflow" -> IF "failure" \notin DOMAIN command THEN Conclude(s, "completed", command.result)
+                                                 ELSE Conclude(s, IF command.failure.class = "CanceledFailure" THEN "cancelled" ELSE "failed", command.failure)
+      [] command.command = "ContinueAsNew" -> Conclude(s, "continued", command.args)
+      [] command.command = "Panic" -> Conclude(s, "stuck", command.failure)
+      [] command.command = "UndefinedResponse" -> Conclude(s, "stuck", Null)
+      [] OTHER -> Serve(s, command)
 
 Drain(s) ==
     IF s.pipeline = <<>> THEN s
     ELSE Drain(Handle([s EXCEPT !.pipeline = Tail(@)], Head(s.pipeline)))
 
-Answer(s, event) ==
-    IF event.event /= "reply" THEN s
-    ELSE [s EXCEPT !.operations[event.id].status = IF event.ok THEN "completed" ELSE "failed", !.live = @ \ {event.id},
-                   !.operations[event.id].executed = IF event.ok THEN @ + 1 ELSE @]
-
-RECURSIVE AnswerEach(_, _)
-AnswerEach(s, events) == IF events = <<>> THEN s ELSE AnswerEach(Answer(s, Head(events)), Tail(events))
-
-IsMessage(event) == event.event \in {"signal", "update"}
-
-Messages(events) == Len(SelectSeq(events, IsMessage))
-
-Holds(events, kinds) == \E i \in 1..Len(events) : events[i].event \in kinds
-
-Count(received, events) ==
-    [label \in DOMAIN received |->
-        [received[label] EXCEPT !.count = @ + Len(SelectSeq(events, LAMBDA event : IsMessage(event) /\ Matches(event.message, received[label].pattern)))]]
-
-Logged(updates, events) ==
-    LET positions == {i \in 1..Len(events) : events[i].event = "update"}
-    IN IF positions = {} THEN updates
-       ELSE [id \in {events[i].update : i \in positions} |->
-                [message |-> events[CHOOSE i \in positions : events[i].update = id].message, status |-> "received", result |-> Null]] @@ updates
-
-Arrived(events) == {events[i].message : i \in {i \in 1..Len(events) : IsMessage(events[i])}}
-
-Received(s, events) ==
-    LET received == [AnswerEach(s, events) EXCEPT !.replies = events, !.commands = <<>>, !.status = "running",
-                                                  !.messages = @ + Messages(events), !.cancelRequested = @ \/ Holds(events, {"cancel"})]
-        arrived == IF "arrived" \in DOMAIN s THEN [received EXCEPT !.arrived = @ \cup Arrived(events)] ELSE received
-        counted == IF "received" \in DOMAIN s THEN [arrived EXCEPT !.received = Count(@, events)] ELSE arrived
-    IN IF "updates" \in DOMAIN s THEN [counted EXCEPT !.updates = Logged(@, events)] ELSE counted
-
 Run(s, events) ==
     LET ready == IF "versionMarkers" \in DOMAIN s /\ s.versionMarkers /= <<>>
                  THEN [s EXCEPT !.versions = Head(s.versionMarkers) @@ @, !.versionMarkers = Tail(@)]
                  ELSE s
-        task == Received(ready, events)
+        task == [Received(ready, events) EXCEPT !.replies = events]
         replies == Cardinality({id \in DOMAIN task.operations : task.operations[id].status /= "open"})
-        time == 1 + task.messages + replies + (IF task.cancelRequested THEN 1 ELSE 0)
+        time == IF "clock" \in DOMAIN task THEN task.clock + 1 ELSE 1 + task.messages + replies + (IF task.cancelRequested THEN 1 ELSE 0)
     IN [Drain(Flush([task EXCEPT !.time = time])) EXCEPT !.time = 0]
 
 MaxAnswers == 16
@@ -957,112 +847,34 @@ RECURSIVE Tried(_, _, _)
 Tried(s, events, tape) ==
     LET after == Run([s EXCEPT !.tape = tape], events) IN
     IF after.cut /= {} THEN <<[s EXCEPT !.cut = after.cut, !.commands = <<>>, !.choices = after.choices]>>
-    ELSE IF ~after.asked THEN <<[after EXCEPT !.answers = <<>>]>>
+    ELSE IF ~after.asked THEN <<EndOfTask(after)>>
     ELSE IF Assert(Len(tape) < MaxAnswers, "One workflow task has more than " \o ToString(MaxAnswers) \o " conditions on data that the model does not know. Make sure that each loop of the task has an end.")
          THEN Tried(s, events, Append(tape, TRUE)) \o Tried(s, events, Append(tape, FALSE))
          ELSE <<>>
 
 Runs(s, events) == Tried(s, events, <<>>)
 
-Permissions(s, id) == IF s.operations[id].limit = <<>> THEN {TRUE} ELSE BOOLEAN
-
-Lose(s, id, permits) ==
-    LET lost == [s EXCEPT !.operations[id].executed = @ + 1, !.lost = @ + 1, !.commands = <<>>] IN
-    IF s.operations[id].limit = <<>> THEN lost
-    ELSE [lost EXCEPT !.guessed = TRUE, !.operations[id].attempts = IF permits THEN @ ELSE lost.operations[id].executed]
-
-Lost(s, id, permits) == <<[event |-> "lost", id |-> id]>> \o [i \in DOMAIN s.operations[id].limit |-> [answer |-> permits] @@ s.operations[id].limit[i]]
-
-HasAttempt(operation) == operation.attempts = 0 \/ operation.executed < operation.attempts
-
-Limits(operation) == IF "limits" \in DOMAIN operation THEN operation.limits ELSE 0
-
-ErrorsOf(operation) == Errors(operation.name, Limits(operation))
-
-ActivityReplies(id, operation) ==
-    IF ~HasAttempt(operation) THEN {Reply(id, FALSE, Wrapped("ActivityFailure", error)) : error \in LostErrors(operation.name, Limits(operation))}
-    ELSE {Reply(id, TRUE, value) : value \in Results(operation.name)}
-         \cup {Reply(id, FALSE, Wrapped("ActivityFailure", error)) : error \in ErrorsOf(operation) \cup (IF operation.cancelled THEN {Canceled("")} ELSE {})}
-
-Answers(id, name, operation) == {Reply(id, TRUE, Null)} \cup {Reply(id, FALSE, error) : error \in Errors(name, Limits(operation))}
-
-StartErrors(operation) == {error \in ErrorsOf(operation) : error.class = "ApplicationFailure" /\ error.message = "child workflow execution already started"}
-
-ChildReplies(id, operation) ==
-    {Reply(id, TRUE, value) : value \in Results(operation.name)}
-    \cup {Reply(id, FALSE, Wrapped("ChildWorkflowFailure", error)) :
-          error \in (ErrorsOf(operation) \ StartErrors(operation)) \cup (IF operation.cancelled THEN {Canceled("")} ELSE {})}
-
 ChildStarted(s, id) == \E start \in DOMAIN s.operations :
     s.operations[start].kind = "childStart" /\ s.operations[start].args = <<id>> /\ s.operations[start].status = "completed"
 
 IsDetached(s, id) == "abandoned" \in DOMAIN s.operations[id] /\ ChildStarted(s, id)
 
-NexusReplies(id, operation) ==
-    {Reply(id, TRUE, value) : value \in Results(operation.name)}
-    \cup {Reply(id, FALSE, Unsuccessful(error)) : error \in ErrorsOf(operation) \cup (IF operation.cancelled THEN {Canceled("")} ELSE {})}
-    \cup (IF operation.cancelled /\ operation.cancellation = "WaitRequested" THEN {Reply(id, FALSE, Canceled("canceled"))} ELSE {})
-
-OperationReplies(s, id) ==
+PluginReplies(s, id) ==
     LET operation == s.operations[id] IN
-    IF operation.status /= "open" THEN {}
-    ELSE CASE operation.kind = "activity" -> ActivityReplies(id, operation)
-           [] operation.kind = "localActivity" -> {Reply(id, TRUE, value) : value \in Results(operation.name)}
-                                                  \cup {Reply(id, FALSE, error) : error \in ErrorsOf(operation)}
-           [] operation.kind = "child" -> ChildReplies(id, operation)
-           [] operation.kind = "childStart" -> {Reply(id, TRUE, Null)} \cup {Reply(id, FALSE, Wrapped("ChildWorkflowFailure", error)) : error \in StartErrors(s.operations[id - 1])}
-           [] operation.kind = "childSignal" -> Answers(id, operation.name, operation)
-           [] operation.kind = "externalCancel" -> Answers(id, "CancelExternalWorkflow", operation)
-           [] operation.kind = "nexus" -> IF operation.due > 0 THEN {} ELSE NexusReplies(id, operation)
-           [] operation.kind = "nexusStart" -> IF s.operations[id - 1].due > 0 THEN {} ELSE {Reply(id, TRUE, [async |-> TRUE, token |-> "token-" \o ToString(id - 1)])}
-           [] OTHER -> {Reply(id, TRUE, <<>>)}
+    CASE operation.kind = "childStart" -> {Reply(id, TRUE, Null)} \cup {Reply(id, FALSE, Wrapped("ChildWorkflowFailure", error)) : error \in StartErrors(s.operations[id - 1])}
+      [] operation.kind = "nexusStart" -> IF s.operations[id - 1].due > 0 THEN {} ELSE {Reply(id, TRUE, [async |-> TRUE, token |-> "token-" \o ToString(id - 1)])}
+      [] operation.kind = "nexus" /\ operation.due > 0 -> {}
+      [] OTHER -> OperationReplies(s, id)
 
-Named(operation, error) ==
-    LET names == CASE error.class = "ActivityFailure" -> [activityType |-> operation.name, activityId |-> IF "activityId" \in DOMAIN operation THEN operation.activityId ELSE Opaque]
-                   [] error.class = "ChildWorkflowFailure" -> [workflowType |-> operation.name]
-                   [] OTHER -> <<>>
-        asked == DOMAIN names \cap Details
-    IN IF asked = {} THEN error ELSE [name \in asked |-> names[name]] @@ error
+Replies(s) == UNION {IF s.operations[id].status /= "open" THEN {} ELSE NamedReplies(s, id, PluginReplies(s, id)) : id \in s.live}
 
-NamedReplies(s, id) ==
-    {IF reply.ok THEN reply ELSE [reply EXCEPT !.error[id] = Named(s.operations[id], @)] : reply \in OperationReplies(s, id)}
+InPluginOrder(events, event) ==
+    CASE event.event \in {"signal", "cancel"} -> ~Holds(events, {"reply", "update"})
+      [] event.event = "reply" -> ~Holds(events, {"update"})
+      [] event.event = "update" -> LET same == {i \in DOMAIN events : events[i].event = "update" /\ DOMAIN events[i].message = DOMAIN event.message}
+                                   IN same = {} \/ Len(events) \in same
 
-Replies(s) == UNION {IF Details = {} THEN OperationReplies(s, id) ELSE NamedReplies(s, id) : id \in s.live}
-
-Closed(s) == s.status \notin {"new", "running"}
-
-Losable(s) ==
-    IF Closed(s) \/ Cut(s) \/ s.lost >= LostAttempts THEN {}
-    ELSE {id \in s.live : s.operations[id].kind \in {"activity", "localActivity"} /\ HasAttempt(s.operations[id])}
-
-UpdateId(number) == "update-" \o ToString(number)
-
-FiresFirst(s, a, b) == IF a < b THEN IsNotLonger(s.operations[a], s.operations[b], 0) ELSE b \in s.operations[a].overtakes
-
-IsAnswered(events, id) == \E i \in 1..Len(events) : events[i].event = "reply" /\ events[i].id = id
-
-IsTooEarly(s, events, id) ==
-    LET timers == OrderedTimers(s) IN id \in timers /\ \E other \in timers \ {id} : ~IsAnswered(events, other) /\ FiresFirst(s, other, id)
-
-KeepsNamesTogether(events, update) ==
-    LET same == {i \in DOMAIN events : events[i].event = "update" /\ DOMAIN events[i].message = DOMAIN update.message}
-    IN same = {} \/ Len(events) \in same
-
-Candidates(s, events) ==
-    LET number == s.messages + Messages(events) + 1
-        Deliverable(messages) ==
-            IF number <= MaxMessages THEN messages
-            ELSE IF "arrived" \in DOMAIN s THEN {message \in messages : message.message \notin s.arrived \cup Arrived(events)}
-            ELSE {}
-        early == ~Holds(events, {"reply", "update"})
-        IsLocal(event) == event.event = "reply" /\ s.operations[event.id].kind = "localActivity"
-    IN IF \E i \in DOMAIN events : IsLocal(events[i]) THEN {}
-       ELSE
-       (IF early THEN Deliverable(Signals) ELSE {})
-       \cup (IF early /\ Cancellable /\ ~s.cancelRequested /\ ~Holds(events, {"cancel"}) THEN {[event |-> "cancel"]} ELSE {})
-       \cup (IF Holds(events, {"update"}) THEN {}
-             ELSE {reply \in Replies(s) : (IsLocal(reply) => events = <<>>) /\ ~IsAnswered(events, reply.id) /\ ~IsTooEarly(s, events, reply.id)})
-       \cup {[update |-> UpdateId(number)] @@ update : update \in {other \in Deliverable(Updates) : KeepsNamesTogether(events, other)}}
+Candidates(s, events) == {event \in Possible(s, events, Replies(s)) : InPluginOrder(events, event)}
 
 Occurred(s, events, event) == IF event.event = "reply" THEN Both(s, events, event) ELSE <<event>>
 
@@ -1081,8 +893,6 @@ Extended(s, batches, size) ==
     IF size = 0 THEN batches
     ELSE batches \cup Extended(s, UNION {{events \o Occurred(s, events, event) : event \in Candidates(s, events)} : events \in batches}, size - 1)
 
-Started == IF Tuples = {} THEN {[event |-> "start"]} ELSE {[event |-> "start", arguments |-> name] : name \in Tuples}
-
 Starts == IF MinimumVersions THEN {start @@ [old |-> TRUE] : start \in Started} ELSE Started
 
 Batches(s) ==
@@ -1090,4 +900,5 @@ Batches(s) ==
     ELSE IF s.status = "new" THEN Extended(s, {<<start>> : start \in Starts}, BatchSize - 1)
     ELSE IF Due(s) = {} THEN Extended(s, {<<>>}, BatchSize) \ {<<>>}
     ELSE {Placed(events, DueReplies(s, 1)) : events \in Extended(s, {<<>>}, BatchSize)}
+
 ====

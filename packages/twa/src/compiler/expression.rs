@@ -5,6 +5,9 @@ use super::{Compiler, NULL, OPAQUE, PHP_ERROR, unsupported};
 use crate::api::failures::{self};
 use crate::api::{self};
 use crate::ast::{Cast, Expr, Function, Node, Operator};
+use crate::callable_value::facade_entry;
+use crate::callable_value::facade_method;
+use crate::compiler::WORKFLOW_OBJECT;
 use crate::error::{Error, Nesting, Result};
 use crate::project::short_name;
 use crate::routine::Frame;
@@ -18,6 +21,15 @@ const SAGA: &str = "Temporal\\Workflow\\Saga";
 
 impl<'a> Compiler<'a> {
     pub(crate) fn expression(&mut self, expression: &Expr, frame: &Rc<Frame>) -> Result<String> {
+        let value = self.translated(expression, frame)?;
+        if value.contains(OPAQUE) {
+            self.record_library_call(expression, frame)?;
+        }
+
+        Ok(value)
+    }
+
+    fn translated(&mut self, expression: &Expr, frame: &Rc<Frame>) -> Result<String> {
         let at = &expression.at;
         let Some(_nesting) = Nesting::enter() else { return Err(Error::nested(at)) };
         if let Some(options) = self.made_options(expression, frame)? {
@@ -203,6 +215,9 @@ impl<'a> Compiler<'a> {
                     let (origin, action) = self.types.unknown_origin(error, &frame.environment)?;
                     return Err(Error::refused(at, format!("Unsupported throw {origin}"), &action));
                 }
+                if let Type { kind: Kind::Object, class: Some(class), .. } = self.types.of(error, &frame.environment)? {
+                    self.project.decided_is_a(&class, "Throwable")?;
+                }
                 let failure = self.expression(error, frame)?;
                 failures::thrown(self, error, &failure, frame)?;
                 if frame.environment.class == SAGA {
@@ -214,6 +229,10 @@ impl<'a> Compiler<'a> {
                 self.throw(failure, frame, at)?;
                 Ok(NULL.into())
             }
+            Node::Closure(function) if self.types.referenced_method(function, &frame.environment)?.is_some() => {
+                self.method_closure(&kind, WORKFLOW_OBJECT.into(), at)
+            }
+            Node::Closure(function) if let Some(name) = facade_method(function) => Ok(tla::record(&[("pc", facade_entry(&name))])),
             Node::Closure(function) => {
                 self.writable(at)?;
                 if function.is_static && mentions_this(function) {

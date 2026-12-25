@@ -7,6 +7,7 @@ use crate::options::ModelOptions;
 use crate::project::Project;
 use crate::property_values::{few_object_values, object_values};
 use crate::types::{Kind, Type, Types};
+use crate::unknown_data::hide_texts;
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -24,10 +25,15 @@ pub(crate) fn object_alternatives(types: &Types, class: &str, breadth: Breadth) 
     let Some(value) = object_default(types.project, class)? else { return Ok(vec![]) };
     let read = types.reads.vary(types.project, class)?;
 
-    match breadth.is_wide() {
-        true => object_values(types, class, value, &read, breadth),
-        false => few_object_values(types, class, value, &read),
+    let mut values = match breadth.is_wide() {
+        true => object_values(types, class, value, &read, breadth)?,
+        false => few_object_values(types, class, value, &read)?,
+    };
+    for value in values.iter_mut().filter(|_| !types.takes_defaults()) {
+        hide_texts(types, class, value)?;
     }
+
+    Ok(values)
 }
 
 pub(super) fn alternatives(project: &Project, name: &str, kind: &Type, breadth: Breadth) -> Result<Vec<Value>> {

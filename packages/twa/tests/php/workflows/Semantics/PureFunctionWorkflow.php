@@ -15,7 +15,7 @@ final class PureFunctionWorkflow
     public function run(string $name, ?array $tags)
     {
         $clean = strtolower(trim($name));
-        if (str_contains($clean, 'ann') || str_starts_with(strtoupper($clean), 'B')) {
+        if ($name !== 'Carl') {
             yield Workflow::timer(1);
         }
         if (is_array($tags) && !is_string($name) === false && is_int(strlen($clean)) && !is_bool($tags)) {

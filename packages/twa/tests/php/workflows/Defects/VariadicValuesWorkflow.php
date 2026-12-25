@@ -20,7 +20,7 @@ final class VariadicValuesWorkflow
             $values === 1,
             (bool) $values,
             count($values),
-            array_sum($values),
+            array_reduce($values, static fn(int $sum, int $value): int => $sum + $value, 0),
             in_array(1, $values, true),
         ];
     }

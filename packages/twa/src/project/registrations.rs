@@ -47,7 +47,7 @@ impl Project {
         Ok(registrations)
     }
 
-    fn owner_class(&self, class: &str, owner: &Expr) -> Result<Option<String>> {
+    pub(crate) fn owner_class(&self, class: &str, owner: &Expr) -> Result<Option<String>> {
         Ok(match &owner.node {
             Node::Variable(name) if name == "this" => Some(class.into()),
             Node::Property { owner, name, .. } => match self.owner_class(class, owner)? {

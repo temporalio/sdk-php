@@ -11,7 +11,7 @@ pub fn subclasses_named(project: &Project, throwables: &IndexMap<&str, &str>, mo
     for name in class_names(module) {
         let mut names = vec![];
         for (short, class) in throwables {
-            if project.is_a(class, name.trim_start_matches('\\'))? {
+            if project.decided_is_a(class, name.trim_start_matches('\\'))? {
                 names.push(tla::string(short));
             }
         }

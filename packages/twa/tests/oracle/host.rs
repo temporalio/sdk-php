@@ -9,12 +9,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
-use std::io::{BufRead, BufReader, PipeReader, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::ops::{Deref, DerefMut};
-use std::os::fd::AsRawFd;
-use std::os::unix::process::CommandExt;
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
@@ -25,7 +25,6 @@ const TASK_CPU: Duration = Duration::from_secs(5);
 const CPU_CHECK: Duration = Duration::from_millis(20);
 const TASK_WALL_TIMEOUT: Duration = Duration::from_secs(300);
 const OPEN: &str = "open";
-const REPORTS: i32 = 3;
 const STOP_TIME: Duration = Duration::from_secs(2);
 const TIMER_MARGIN: i64 = 1000;
 
@@ -69,13 +68,14 @@ struct Report {
     workflow: Option<Value>,
     handlers: bool,
     error: Value,
+    completes: bool,
     results: IndexMap<u64, Option<Vec<Value>>>,
     types: IndexMap<u64, Option<String>>,
 }
 
 pub struct Host {
     process: Child,
-    input: ChildStdin,
+    input: UnixStream,
     lines: Receiver<String>,
     deadline: Instant,
     worker: Option<u32>,
@@ -104,6 +104,7 @@ pub struct State {
     observed: state::State,
     pub launches: HashMap<u64, Launch>,
     pub messages: usize,
+    completes: bool,
     pub lost: usize,
     pub due: Vec<u64>,
 }
@@ -139,6 +140,7 @@ impl State {
             },
             launches: HashMap::new(),
             messages: 0,
+            completes: false,
             lost: 0,
             due: vec![],
         }
@@ -146,6 +148,10 @@ impl State {
 
     pub fn is_closed(&self) -> bool {
         !matches!(self.status.as_str(), "new" | "running")
+    }
+
+    pub(crate) fn loses_completion(&self) -> bool {
+        self.completes && self.cancel_requested && !self.is_closed()
     }
 
     fn open_timers(&self) -> impl Iterator<Item = (u64, &Launch)> {
@@ -172,9 +178,8 @@ impl Host {
     pub(crate) fn start_with_flags(project: &Path, class: &str, arguments: Arguments, flags: &Flags) -> Result<Self> {
         let directory = children::directory("host")?;
         let spawned = spawn(&directory, project, class, flags);
-        let (mut process, reports) = spawned.inspect_err(|_| children::remove(&directory))?;
-        let input = process.stdin.take().ok_or_else(|| Error::Project("The worker has no input.".into()))?;
-        let output = BufReader::new(reports);
+        let (process, input) = spawned.inspect_err(|_| children::remove(&directory))?;
+        let output = BufReader::new(input.try_clone()?);
         let (sender, lines) = channel();
         std::thread::spawn(move || {
             for line in output.lines().map_while(std::result::Result::ok) {
@@ -351,6 +356,7 @@ impl Host {
             self.state.workflow = workflow;
         }
         self.state.handlers = report.handlers;
+        self.state.completes = report.completes;
         if self.state.php_error.is_null() {
             self.state.php_error = report.error;
         }
@@ -606,11 +612,10 @@ impl Drop for Host {
     }
 }
 
-fn spawn(directory: &Path, project: &Path, class: &str, flags: &Flags) -> Result<(Child, PipeReader)> {
+fn spawn(directory: &Path, project: &Path, class: &str, flags: &Flags) -> Result<(Child, UnixStream)> {
     std::fs::write(directory.join("worker.php"), WORKER)?;
     std::fs::write(directory.join("FrameReader.php"), FRAME_READER)?;
-    let (reports, writer) = std::io::pipe()?;
-    let descriptor = writer.as_raw_fd();
+    let (ours, theirs) = UnixStream::pair()?;
     let mut command = Command::new("php");
     command
         .args(["-n", "-d", "display_errors=stderr", "-d", "opcache.enable_cli=1"])
@@ -618,21 +623,11 @@ fn spawn(directory: &Path, project: &Path, class: &str, flags: &Flags) -> Result
         .arg(project)
         .arg(class)
         .arg(json!({ "flags": flags }).to_string())
-        .stdin(Stdio::piped())
+        .stdin(OwnedFd::from(theirs))
         .stdout(Stdio::null())
         .stderr(File::create(directory.join(ERRORS))?);
-    unsafe {
-        command.pre_exec(move || {
-            if libc::dup2(descriptor, REPORTS) == -1 || libc::fcntl(REPORTS, libc::F_SETFD, 0) == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    let process = children::spawn(&mut command)?;
-    drop(writer);
 
-    Ok((process, reports))
+    Ok((children::spawn(&mut command)?, ours))
 }
 
 fn is_new(frames: &[Value], id: u64) -> bool {
@@ -666,6 +661,23 @@ fn incorrect(error: serde_json::Error) -> Error {
 #[cfg(test)]
 mod engines {
     use super::*;
+
+    thread_local! {
+        static FORKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    extern "C" fn count_fork() {
+        FORKS.set(FORKS.get() + 1);
+    }
+
+    #[test]
+    fn start_of_the_worker_does_not_fork_the_process() {
+        unsafe { libc::pthread_atfork(Some(count_fork), None, None) };
+        let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/php");
+        let host = Host::start(&project, "App\\Lint\\SideEffectWorkflow", Arguments::List(vec![])).map(drop);
+
+        assert_eq!((host, FORKS.get()), (Ok(()), 0));
+    }
 
     #[test]
     fn side_effect_keeps_the_task_deadline() {

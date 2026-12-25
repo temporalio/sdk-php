@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 const ABANDON: i64 = 2;
 const RETRY_OPTIONS: &str = "Temporal\\Common\\RetryOptions";
+pub(super) const DEEPEST_LEARNED: usize = 8;
 
 impl<'a> Types<'a> {
     pub fn is_setter(&self, class: &str, name: &str) -> Result<bool> {
@@ -53,7 +54,7 @@ impl<'a> Types<'a> {
             }
             Node::Variable(name) => match single_assignment(&environment.function, name) {
                 Some(value) => self.stub_options(Some(value), environment),
-                None => Err(Error::at(&expression.at, "The options are not constant")),
+                None => self.passed_options(name, environment).ok_or_else(|| Error::at(&expression.at, "The options are not constant")),
             },
             _ => Err(Error::at(&expression.at, "The options are not constant")),
         }
@@ -135,8 +136,8 @@ impl<'a> Types<'a> {
             let attempts = arguments.first().and_then(|argument| self.maximum_attempts(&argument.value, environment));
             options.attempts = attempts.flatten();
             options.unknown_attempts = attempts.is_none();
-            options.limits.has_final_exceptions =
-                arguments.first().is_some_and(|argument| retries::has_final_exceptions(constant(&argument.value, &environment.function)));
+            options.limits.final_exceptions =
+                given.map_or_else(Vec::new, |value| retries::final_exceptions(self.project, value, environment.constant_scope(value)));
             options.limits.attempts = Attempts::of(attempts);
         }
         if let (Some(name), Some(value)) = (limits::timeout_name(name), given) {

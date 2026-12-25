@@ -7,8 +7,10 @@ use super::{PROMISE, TIME_CLASSES, Types, UNTYPED, WORKFLOW};
 use crate::api::{self, facade};
 use crate::ast::{Argument, At, Class, ClassKind, Expr, Function, Item, Node, Shape};
 use crate::error::{Error, Result};
+use crate::format::count_of_values;
+use crate::library::LIBRARY;
 use crate::php::is_php_data;
-use crate::prelude::{CALLABLE, PRELUDE};
+use crate::prelude::CALLABLE;
 use std::rc::Rc;
 
 impl<'a> Types<'a> {
@@ -24,7 +26,7 @@ impl<'a> Types<'a> {
         if (class, name) == ("DateInterval", "createFromDateString") {
             return Ok(Type::opaque(class));
         }
-        if class == PRELUDE
+        if class == LIBRARY
             && let Some(unknown) = self.unknown_array(name, arguments, environment)?
         {
             return Ok(unknown);
@@ -74,6 +76,13 @@ impl<'a> Types<'a> {
         let cases = found.constants.iter().filter(|constant| constant.is_case);
 
         Ok(Some(Expr { at: at.clone(), node: Node::Array(cases.map(|constant| Some(Item { key: None, value: case(&constant.name) })).collect()) }))
+    }
+
+    pub fn count_of_format_values(&self, arguments: &[Argument], environment: &Rc<Environment>) -> Option<usize> {
+        let format = constant(&arguments.first()?.value, &environment.function);
+        let text = self.project.text(format, environment.constant_scope(format)).ok()?;
+
+        count_of_values(&text)
     }
 
     pub fn enum_lookup(&self, class: &str, name: &str, environment: &Rc<Environment>) -> Result<Option<Rc<Class>>> {

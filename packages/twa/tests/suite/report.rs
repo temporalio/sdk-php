@@ -608,26 +608,12 @@ fn missing_rule_update() {
 }
 
 #[test]
-fn assumptions_in_the_text_report() {
+fn library_calls_in_the_text_report() {
     let rules = json!({ "Done": { "reachable": { "equals": [{ "result": [] }, { "value": "done" }] } } });
     let output = checked("App\\Run\\ConfigFunctionWorkflow", json!({ "arguments": ["name"], "rules": rules }));
-    let assumption = |line: u32| {
-        format!(
-            "  The function config() in ConfigFunctionWorkflow.php:{line} has no source in the project. The model takes its result as unknown and assumes that it sends no command, changes no workflow state and raises no PHP error.\n"
-        )
-    };
+    let expected = "App\\Run\\ConfigFunctionWorkflow\n  holds         Done\n\nThe model did not run these library calls. It assumes that they send no command, change no workflow state and raise no PHP error:\n  config() in workflows/Run/ConfigFunctionWorkflow.php:18\n  config() in workflows/Run/ConfigFunctionWorkflow.php:19\n\n1 checks: 1 hold, 0 violated, 0 undetermined, 0 vacuous, 0 errors\n";
 
-    assert_eq!(
-        (output.status.code(), String::from_utf8(output.stdout).unwrap()),
-        (
-            Some(0),
-            format!(
-                "App\\Run\\ConfigFunctionWorkflow\n  holds         Done\n\nAssumptions:\n{}{}\n1 checks: 1 hold, 0 violated, 0 undetermined, 0 vacuous, 0 errors\n",
-                assumption(18),
-                assumption(19)
-            )
-        )
-    );
+    assert_eq!((output.status.code(), String::from_utf8(output.stdout).unwrap()), (Some(0), expected.into()));
 }
 
 fn tool(name: &str, arguments: &[&str], files: &[(&str, String)]) -> (Option<i32>, String, String) {

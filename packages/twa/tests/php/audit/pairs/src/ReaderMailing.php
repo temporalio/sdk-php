@@ -16,7 +16,7 @@ final class ReaderMailing
     #[WorkflowMethod]
     public function run()
     {
-        $office = Workflow::newActivityStub(Office::class, ActivityOptions::new()->withStartToCloseTimeout(5));
+        $office = Workflow::newActivityStub(Office::class, ActivityOptions::new()->withScheduleToCloseTimeout(60));
         $readers = yield $office->readers();
         $letters = [];
         foreach ($readers as $reader) {

@@ -1,6 +1,7 @@
 use super::operators::outside_the_range;
 use super::{Compiler, OPAQUE, unsupported};
 use crate::ast::{Argument, Expr, Node};
+use crate::compiler::place;
 use crate::error::Result;
 use crate::routine::Frame;
 use crate::tla;
@@ -24,8 +25,10 @@ impl<'a> Compiler<'a> {
                 _ => return Err(outside_the_range(&expression.at)),
             },
             None if kind.is_opaque() => {
-                let assumption = "the duration is not negative and that the operation raises no PHP error";
-                self.assume_safe("the duration of the timer", assumption, "the timer", &expression.at);
+                self.assume(format!(
+                    "The tool does not know the duration of the timer in {}. It assumes that the duration is not negative.",
+                    place(&expression.at)
+                ));
                 (self.opaque(&[expression], frame)?, OPAQUE.into())
             }
             None if kind.kind == Kind::Int => {
@@ -77,7 +80,7 @@ pub(crate) fn seconds_interval(seconds: i64) -> i128 {
     (days * 86_400 + hours % 24 * 3600 + minutes % 60 * 60 + seconds % 60) * 1000
 }
 
-fn milliseconds(unit: &str) -> Option<i128> {
+pub(super) fn milliseconds(unit: &str) -> Option<i128> {
     Some(match unit.trim_end_matches('s') {
         "millisecond" => 1,
         "second" => 1000,

@@ -26,7 +26,7 @@ impl Reader<'_> {
             (UPDATE, "of", [Item::Php(Value::String(name))]) => Ok(Item::Update(name.clone(), None)),
             (VALUE, "any", []) => Ok(Item::Php(json!({"any": true}))),
             (RUN, "status", [Item::Php(status @ Value::String(_))]) => node(json!({"status": status})),
-            (RUN, "finished", []) => node(json!("finished")),
+            (RUN, "finished" | "cancelRequested", []) => node(json!(name)),
             (RUN, "result" | "property" | "continuation", path) => node(json!({name: strings(path, line)?})),
             (RUN, "query", [Item::Php(Value::String(query))]) => node(json!({"query": query})),
             (RUN, "query", [Item::Php(Value::String(query)), arguments @ ..]) => node(json!({"query": call(query, Some(values_of(arguments, line)?))})),

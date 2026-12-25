@@ -21,6 +21,7 @@ The tool does not need a Temporal server, a worker, a history or PHP. It execute
 - Code that gives different results on replay, for example `time()`, `rand()` or a database call.
 - A write that erases the data of a signal or an update before the workflow reads it.
 - A value that the workflow computes before a lock from data that the locked code changes.
+- A value that the run changes and does not give to the next run at continue-as-new, for example the last number of a label.
 - A new version of a workflow that sends other commands than the old version for the same history.
 
 ## Install
@@ -38,7 +39,10 @@ The tool does not need a Temporal server, a worker, a history or PHP. It execute
    cargo install --path .
    ```
 
-4. Run `composer install` in your project. The tool reads the sources of the packages in `vendor`.
+4. Run `composer install` in your project. The tool reads the sources of the packages in `vendor`. The tool contains the
+   classes of the Temporal PHP SDK, thus a project without `vendor` gets the same answers for them. These classes have the
+   version of the tool, not the version of `composer.lock`. The tool refuses a project whose `composer.lock` takes the SDK
+   from a fork. A test on a class of a different absent package is unknown.
 
 The tool does not load the SDK of the project. The model has the semantics of `temporal/sdk` 2.22.
 

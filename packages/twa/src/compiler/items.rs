@@ -1,6 +1,7 @@
 use super::{Compiler, OPAQUE, unsupported};
 use crate::ast::{At, Expr, Function, Kind as StatementKind, Shape};
 use crate::error::Result;
+use crate::php::Elements;
 use crate::routine::Frame;
 use crate::types::{Kind, item_callback};
 use std::rc::Rc;
@@ -47,21 +48,17 @@ impl<'a> Compiler<'a> {
         if name == "array_map" { self.pure_return(Some(body), called, &body.at) } else { self.truth(body, called) }
     }
 
-    pub(super) fn take(&mut self, array: &Expr, is_first: bool, frame: &Rc<Frame>) -> Result<String> {
+    pub(super) fn take(&mut self, array: &Expr, elements: Elements, frame: &Rc<Frame>) -> Result<String> {
         let kind = self.types.of(array, &frame.environment)?;
         let value = self.expression(array, frame)?;
         if kind.kind == Kind::Opaque {
             self.assign(array, OPAQUE.into(), &kind, frame)?;
             return Ok(OPAQUE.into());
         }
-        let (taken, rest) = if is_first {
-            (format!("Head({value}).value"), format!("Renumbered(Tail({value}))"))
-        } else {
-            (format!("{value}[Len({value})].value"), format!("Popped({value})"))
-        };
-        self.assign(array, format!("(IF {value} = <<>> THEN <<>> ELSE {rest})"), &kind, frame)?;
+        let taken = if elements == Elements::AllButTheFirst { "1".into() } else { format!("Len({value})") };
+        self.assign(array, format!("{}({value})", elements.operator()), &kind, frame)?;
 
-        Ok(format!("(IF {value} = <<>> THEN Null ELSE {taken})"))
+        Ok(format!("(IF {value} = <<>> THEN Null ELSE {value}[{taken}].value)"))
     }
 }
 

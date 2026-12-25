@@ -1,11 +1,9 @@
 ---- MODULE PhpValues ----
-EXTENDS Integers, Sequences, FiniteSets, TLC
+EXTENDS Values
 
-CONSTANTS Null, Opaque, Uninitialized
+CONSTANT Uninitialized
 
 Initialized(value) == IF value = Uninitialized THEN Null ELSE value
-
-Throwable(class, message, previous) == [class |-> class, message |-> message, previous |-> previous]
 
 IsUnknown(error, doubt) == error \notin {Null, Opaque} /\ doubt \in DOMAIN error
 
@@ -52,8 +50,6 @@ Key(key) ==
     IF Assert(SubSeq(ToString(key), 1, 1) /= "[", "The model does not use an object as an array key.")
        /\ Assert(IsKey(key), "PHP can change the type of the array key.")
     THEN key ELSE key
-
-Same(left, right) == ToString(left) = ToString(right)
 
 Text(value) ==
     LET shown == ToString(value) IN
@@ -117,7 +113,7 @@ Created(value) ==
     IF Assert(HasObject(value), "The model does not give the object of a promise to a callback before the first yield of the promise.") THEN value ELSE value
 
 RECURSIVE Origin(_, _)
-Origin(s, p) == IF s.promises[p].slots = <<>> THEN p ELSE Origin(s, s.promises[p].slots[1])
+Origin(s, p) == IF s.promises[p].slots = <<>> THEN p ELSE Origin(s, s.promises[p].slots[1].promise)
 
 Decoded(value) ==
     IF Assert(Listed(Plain(value)), "The SDK gives an object in place of an array with keys from a side effect.") THEN value ELSE value
@@ -137,13 +133,6 @@ FirstKey(array) == IF array = <<>> THEN Null ELSE array[1].key
 LastKey(array) == IF array = <<>> THEN Null ELSE array[Len(array)].key
 
 IsList(array) == \A i \in 1..Len(array) : ~IsText(array[i].key) /\ array[i].key = i - 1
-
-RECURSIVE Unique(_)
-Unique(array) ==
-    IF array = <<>> THEN <<>>
-    ELSE LET kept == Unique(SubSeq(array, 1, Len(array) - 1))
-             last == array[Len(array)]
-         IN IF \E i \in 1..Len(kept) : Text(kept[i].value) = Text(last.value) THEN kept ELSE Append(kept, last)
 
 Positions(array, key) == {i \in 1..Len(array) : ToString(array[i].key) = ToString(key)}
 
@@ -174,7 +163,8 @@ Popped(array) ==
     LET rest == SubSeq(array, 1, Len(array) - 1)
         key == array[Len(array)].key
         next == IF ~IsText(key) /\ key = NextKey(array) - 1 THEN key ELSE NextKey(array)
-    IN IF Assert(NextKey(rest) = next, "The model does not keep the next key of an array after array_pop() removes its largest key.") THEN rest ELSE rest
+    IN IF array = <<>> THEN <<>>
+       ELSE IF Assert(NextKey(rest) = next, "The model does not keep the next key of an array after array_pop() removes its largest key.") THEN rest ELSE rest
 
 Push(array, value) == Append(array, Entry(NextKey(array), value))
 
@@ -205,38 +195,19 @@ BitXor(left, right) == (left - BitAnd(left, right)) + (right - BitAnd(left, righ
 ShiftLeft(value, count, message) == IF value = 0 THEN 0 ELSE Times(value, Power(2, count, message), message)
 ShiftRight(value, count) == IF count > 30 THEN (IF value < 0 THEN -1 ELSE 0) ELSE value \div 2^count
 Comparison(left, right) == IF left < right THEN -1 ELSE IF left > right THEN 1 ELSE 0
-RECURSIVE Sum(_, _)
-Sum(array, message) == IF array = <<>> THEN 0 ELSE Plus(Head(array).value, Sum(Tail(array), message), message)
-
-RECURSIVE Implode(_, _)
-Implode(glue, strings) ==
-    IF strings = <<>> THEN ""
-    ELSE IF Len(strings) = 1 THEN Text(Head(strings))
-    ELSE Text(Head(strings)) \o glue \o Implode(glue, Tail(strings))
-
-RangeArray(from, to) ==
-    IF from <= to
-    THEN [i \in 1..(to - from + 1) |-> Entry(i - 1, from + i - 1)]
-    ELSE [i \in 1..(from - to + 1) |-> Entry(i - 1, from - i + 1)]
-
-RECURSIVE FillKeys(_, _)
-FillKeys(keys, value) ==
-    IF keys = <<>> THEN <<>>
-    ELSE Put(FillKeys(SubSeq(keys, 1, Len(keys) - 1), value), Key(keys[Len(keys)].value), value)
-
 Renumbered(array) ==
     [i \in 1..Len(array) |->
         IF IsText(array[i].key) THEN array[i] ELSE Entry(Cardinality({j \in 1..(i - 1) : ~IsText(array[j].key)}), array[i].value)]
 
+ShiftedArray(array) == IF array = <<>> THEN <<>> ELSE Renumbered(Tail(array))
+
+ReversedArray(array) == Renumbered([i \in 1..Len(array) |-> array[Len(array) + 1 - i]])
+
+UnorderedArray(array) == [i \in 1..Len(array) |-> Entry(i - 1, Opaque)]
+
 Min(a, b) == IF a < b THEN a ELSE b
 
 Max(a, b) == IF a > b THEN a ELSE b
-
-Slice(array, offset, length) ==
-    LET size == Len(array)
-        start == IF offset < 0 THEN Max(0, size + offset) ELSE offset
-        end == IF length < 0 THEN size + length ELSE Min(size, start + length)
-    IN Renumbered(SubSeq(array, start + 1, end))
 
 RunningHandlers(state) == {i \in 1..Len(state.scopes) : state.scopes[i].kind \in {"signal", "update"} /\ state.promises[state.scopes[i].promise].status = "pending"}
 
@@ -248,22 +219,7 @@ UpperLetters == "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 LowerLetters == "abcdefghijklmnopqrstuvwxyz"
 
-Replaced(char, from, to) ==
-    IF \E i \in 1..Len(from) : SubSeq(from, i, i) = char
-    THEN LET i == CHOOSE i \in 1..Len(from) : SubSeq(from, i, i) = char IN SubSeq(to, i, i)
-    ELSE char
-
-RECURSIVE Mapped(_, _, _)
-Mapped(text, from, to) == IF Len(text) = 0 THEN "" ELSE Replaced(SubSeq(text, 1, 1), from, to) \o Mapped(SubSeq(text, 2, Len(text)), from, to)
-
-ToLower(text) == Mapped(text, UpperLetters, LowerLetters)
-
-ToUpper(text) == Mapped(text, LowerLetters, UpperLetters)
-
 Blanks == {" ", "\t", "\n", "\r"}
-
-RECURSIVE TrimStart(_)
-TrimStart(text) == IF Len(text) > 0 /\ SubSeq(text, 1, 1) \in Blanks THEN TrimStart(SubSeq(text, 2, Len(text))) ELSE text
 
 RECURSIVE TrimEnd(_)
 TrimEnd(text) == IF Len(text) > 0 /\ SubSeq(text, Len(text), Len(text)) \in Blanks THEN TrimEnd(SubSeq(text, 1, Len(text) - 1)) ELSE text
@@ -289,37 +245,6 @@ Unhandled(value) ==
         ELSE IF SubSeq(shown, 1, 1) = "<" THEN "of type array"
         ELSE IF IsText(value) THEN "'" \o (IF Len(value) > 15 THEN SubSeq(value, 1, 15) \o "..." ELSE value) \o "'"
         ELSE shown)
-
-Trim(text) == IF Assert(\A i \in 1..Len(text) : SubSeq(text, i, i) \in Ascii, "The model does not trim a text that is not ASCII.") THEN TrimEnd(TrimStart(text)) ELSE text
-
-ByteLength(text) == IF Assert(\A i \in 1..Len(text) : SubSeq(text, i, i) \in Ascii, "The model does not count the bytes of a text that is not ASCII.") THEN Len(text) ELSE 0
-
-TextOrder == "\t\n\r !\"#$%&'()*+,-./0123456789:;<=>?@" \o UpperLetters \o "[\\]^_`" \o LowerLetters \o "{|}~"
-
-SymbolRank(symbol) == CHOOSE i \in 1..Len(TextOrder) : SubSeq(TextOrder, i, i) = symbol
-
-RECURSIVE TextPrecedes(_, _)
-TextPrecedes(text, other) ==
-    IF Len(other) = 0 THEN FALSE
-    ELSE IF Len(text) = 0 THEN TRUE
-    ELSE LET first == SubSeq(text, 1, 1)
-             second == SubSeq(other, 1, 1)
-         IN IF first = second THEN TextPrecedes(SubSeq(text, 2, Len(text)), SubSeq(other, 2, Len(other))) ELSE SymbolRank(first) < SymbolRank(second)
-
-IsPlainText(key) ==
-    IsText(key) /\ (\A i \in 1..Len(key) : SubSeq(key, i, i) \in Ascii) /\ (Len(key) > 0 => SubSeq(key, 1, 1) \notin Digits \cup Blanks \cup {"+", "."})
-
-KeySorted(array) ==
-    LET size == Len(array)
-        areTexts == \A i \in 1..size : IsPlainText(array[i].key)
-        hasOneOrder == areTexts \/ \A i \in 1..size : ~IsText(array[i].key)
-        precedes(key, other) == IF areTexts THEN TextPrecedes(key, other) ELSE key < other
-        place == [i \in 1..size |-> 1 + Cardinality({j \in 1..size : precedes(array[j].key, array[i].key)})]
-    IN IF Assert(hasOneOrder, "The model does not know the order of keys that are integers and texts, or texts that can be numbers.")
-       THEN [position \in 1..size |-> array[CHOOSE i \in 1..size : place[i] = position]]
-       ELSE array
-
-KeyReversed(array) == LET sorted == KeySorted(array) IN [position \in 1..Len(sorted) |-> sorted[Len(sorted) + 1 - position]]
 
 NumberSpaces == {" ", "\t", "\n", "\r", "\f"}
 
@@ -358,19 +283,6 @@ ToInteger(text) ==
        ELSE IF Assert(Len(kept) + zeros <= 9 /\ Len(Unpadded(digits)) <= 15, "The model does not convert this text to an integer, because the number has too many digits.")
             THEN IF HasSymbol(number, 1, {"-"}) THEN -value ELSE value
             ELSE 0
-
-RECURSIVE Filling(_, _)
-Filling(fill, count) == IF count <= 0 THEN "" ELSE fill \o Filling(fill, count - 1)
-
-Filled(text, width, fill, left) ==
-    LET filling == Filling(fill, width - ByteLength(text)) IN IF left THEN text \o filling ELSE filling \o text
-
-ZeroPadded(number, width) ==
-    IF SubSeq(number, 1, 1) = "-" THEN "-" \o Filled(SubSeq(number, 2, Len(number)), width - 1, "0", FALSE) ELSE Filled(number, width, "0", FALSE)
-
-Contains(text, part) == Len(part) = 0 \/ \E i \in 0..(Len(text) - Len(part)) : SubSeq(text, i + 1, i + Len(part)) = part
-
-StartsWith(text, part) == Len(part) <= Len(text) /\ SubSeq(text, 1, Len(part)) = part
 
 RECURSIVE Merged(_, _)
 Merged(array, other) ==
@@ -421,7 +333,9 @@ KnownIdentical(value, other) ==
 
 IsKnownArray(array) == array = Null \/ IsEntries(array)
 
-KnownElement(array, key) == IF IsKnownArray(array) /\ IsKey(key) THEN Get(array, key) ELSE Opaque
+HasUnknownKeys(array) == array /= Null /\ array /= <<>> /\ \A i \in 1..Len(array) : Same(array[i].key, i - 1) /\ array[i].value = Opaque
+
+KnownElement(array, key) == IF ~IsKnownArray(array) \/ ~IsKey(key) \/ HasUnknownKeys(array) THEN Opaque ELSE Get(array, key)
 
 KnownHasItem(array, index) == IF IsEntries(array) THEN index <= Len(array) ELSE Opaque
 

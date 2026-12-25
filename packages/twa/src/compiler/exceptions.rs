@@ -36,6 +36,9 @@ impl<'a> Compiler<'a> {
         let outer = self.catch.clone();
         let (end, dispatch) = (self.next(frame, at), self.next(frame, at));
         let rethrow = finally.map(|_| self.next(frame, at));
+        if !catches.is_empty() {
+            self.assumed_calls.add_catch();
+        }
         self.handles_cancellation |= finally.is_some();
         for class in catches.iter().flat_map(|catch| &catch.classes) {
             self.handles_cancellation |= self.project.is_a(CANCELED_FAILURE, class)? || self.project.is_a(class, CANCELED_FAILURE)?;

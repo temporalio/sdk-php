@@ -1,7 +1,6 @@
 use super::call::call_key;
 use super::environment::Environment;
 use super::expression::is_unknown_array;
-use super::function::is_described_function;
 use super::kind::Kind;
 use super::shape::Type;
 use super::syntax::{expressions, statements};
@@ -9,6 +8,7 @@ use super::{CONTEXT, Types, UNTYPED};
 use crate::ast::{Expr, Function, Kind as StatementKind, Node, Operator, Shape};
 use crate::error::Result;
 use crate::php::facts;
+use crate::types::function::is_known_function;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -86,7 +86,7 @@ impl<'a> Types<'a> {
                     }
                     Node::Function { name, fallback, arguments } => {
                         let name = fallback.as_deref().unwrap_or(name);
-                        is_described_function(name)
+                        is_known_function(name)
                             && name != "intdiv"
                             && arguments.iter().enumerate().all(|(position, argument)| {
                                 let is_read = is_plain(&argument.value) || name == "count" && is_array(&argument.value);

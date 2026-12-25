@@ -1,7 +1,7 @@
 use crate::branches::{compatible, conform};
 use crate::engines::checked;
 use crate::support::everystate::State;
-use crate::support::{options, specification};
+use crate::support::{assumed, options, specification};
 use serde_json::{Value, json};
 use twa::{Outcome, Verdict};
 
@@ -94,13 +94,13 @@ fn known_rounds_leave_a_round_for_the_unknown_condition() {
     check_missed_ship("KnownRoundsWorkflow", &never_ships(), json!({ "order": [1] }));
 }
 
-fn check_named_error(class: &str, world: &Value, order: Value, assumption: &str) {
+fn check_named_error(class: &str, world: &Value, order: Value, assumptions: &[&str]) {
     let real = outcome(class, &with(world.clone(), "results", json!({ "order": [order] })), "run").verdict;
     let model = outcome(class, world, "model");
 
     assert_eq!(real, Verdict::Violated);
     assert_eq!(model.verdict, Verdict::Holds);
-    assert_eq!(model.assumptions, [assumption]);
+    assert_eq!(assumed(&model.assumptions, &model.library_calls), assumptions);
 }
 
 fn never_fails() -> Value {
@@ -111,7 +111,7 @@ fn never_fails() -> Value {
 fn arithmetic_on_an_unknown_value_names_the_type_error() {
     let assumption = "The tool does not know the operands of the operator + in SumWorkflow.php:20. It assumes that the operation raises no PHP error.";
 
-    check_named_error("SumWorkflow", &json!({ "rules": { "Rule": { "reachable": { "status": "completed" } } } }), json!("abc"), assumption);
+    check_named_error("SumWorkflow", &json!({ "rules": { "Rule": { "reachable": { "status": "completed" } } } }), json!("abc"), &[assumption]);
 }
 
 #[test]
@@ -140,47 +140,62 @@ fn arithmetic_on_numbers_makes_no_assumption_about_an_error() {
 
 #[test]
 fn date_of_an_unknown_text_names_the_exception() {
-    let assumption =
-        "The tool does not know the value of new DateTimeImmutable() in BadDateWorkflow.php:18. It assumes that the constructor raises no PHP error.";
+    let calls = [
+        "The model did not run new DateTimeImmutable() in BadDateWorkflow.php:18.",
+        "The model did not run DateTimeImmutable::format() in BadDateWorkflow.php:20.",
+    ];
 
-    check_named_error("BadDateWorkflow", &never_fails(), json!("bad"), assumption);
+    check_named_error("BadDateWorkflow", &never_fails(), json!("bad"), &calls);
 }
 
 #[test]
 fn interval_of_an_unknown_text_names_the_exception() {
-    let assumption =
-        "The tool does not know the value of new DateInterval() in BadIntervalWorkflow.php:18. It assumes that the constructor raises no PHP error.";
+    let assumption = "The model did not run new DateInterval() in BadIntervalWorkflow.php:18.";
 
-    check_named_error("BadIntervalWorkflow", &never_fails(), json!("bad"), assumption);
+    check_named_error("BadIntervalWorkflow", &never_fails(), json!("bad"), &[assumption]);
 }
 
 #[test]
 fn library_method_with_an_unknown_operand_names_the_exception() {
-    let assumption = "The tool does not know the operands of the call modify() in BadModifyWorkflow.php:18. It assumes that the call raises no PHP error.";
+    let calls = [
+        "The model did not run new DateTimeImmutable() in BadModifyWorkflow.php:18.",
+        "The model did not run DateTimeImmutable::modify() in BadModifyWorkflow.php:18.",
+        "The model did not run DateTimeImmutable::format() in BadModifyWorkflow.php:20.",
+    ];
 
-    check_named_error("BadModifyWorkflow", &never_fails(), json!("bad bad"), assumption);
+    check_named_error("BadModifyWorkflow", &never_fails(), json!("bad bad"), &calls);
 }
 
 #[test]
 fn static_library_method_with_an_unknown_operand_names_the_exception() {
-    let assumption = "The tool does not know the operands of the call parse() in BadParseWorkflow.php:19. It assumes that the call raises no PHP error.";
+    let calls = [
+        "The model did not run CarbonImmutable::parse() in BadParseWorkflow.php:19.",
+        "The model did not run CarbonImmutable::format() in BadParseWorkflow.php:21.",
+    ];
 
-    check_named_error("BadParseWorkflow", &never_fails(), json!("bad bad"), assumption);
+    check_named_error("BadParseWorkflow", &never_fails(), json!("bad bad"), &calls);
 }
 
 #[test]
-fn library_method_with_known_operands_makes_no_assumption() {
+fn library_method_with_known_operands_is_in_the_list() {
     let model = outcome("KnownModifyWorkflow", &never_fails(), "model");
 
     assert_eq!(model.verdict, Verdict::Holds);
-    assert_eq!(model.assumptions, [] as [&str; 0]);
+    assert_eq!(
+        assumed(&model.assumptions, &model.library_calls),
+        [
+            "The model did not run new DateTimeImmutable() in KnownModifyWorkflow.php:19.",
+            "The model did not run DateTimeImmutable::modify() in KnownModifyWorkflow.php:19.",
+            "The model did not run DateTimeImmutable::format() in KnownModifyWorkflow.php:21.",
+        ]
+    );
 }
 
 #[test]
 fn timer_of_an_unknown_duration_names_the_error() {
-    let assumption = "The tool does not know the duration of the timer in UnknownTimerWorkflow.php:19. It assumes that the duration is not negative and that the operation raises no PHP error.";
+    let assumption = "The tool does not know the duration of the timer in UnknownTimerWorkflow.php:19. It assumes that the duration is not negative.";
 
-    check_named_error("UnknownTimerWorkflow", &never_fails(), json!(-5), assumption);
+    check_named_error("UnknownTimerWorkflow", &never_fails(), json!(-5), &[assumption]);
 }
 
 pub fn sent(class: &str, results: &Value) -> Vec<String> {

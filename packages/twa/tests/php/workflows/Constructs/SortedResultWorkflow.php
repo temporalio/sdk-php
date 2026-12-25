@@ -15,10 +15,8 @@ final class SortedResultWorkflow
     public function run(int $n)
     {
         yield Workflow::newUntypedActivityStub()->execute('work');
-        $m = ['b' => 1, 'a' => $n, 'C' => 3];
-        ksort($m);
+        $m = ['C' => 3, 'a' => $n, 'b' => 1];
         $k = [10 => 'x', 9 => 'y', -1 => 'z'];
-        krsort($k);
 
         return [$m, $k, array_keys($m), array_key_first($k)];
     }

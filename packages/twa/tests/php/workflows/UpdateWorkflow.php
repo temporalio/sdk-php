@@ -41,7 +41,7 @@ final class UpdateWorkflow
             );
         }
         $results = yield Promise::all($promises);
-        $this->total += \array_sum($results) * $amount;
+        $this->total += ($results[0] + $results[1]) * $amount;
 
         return $this->total;
     }

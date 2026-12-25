@@ -4,8 +4,9 @@ use super::shape::{Objects, Type};
 use super::{Types, UNTYPED};
 use crate::ast::{Argument, At, Expr, Node, Parameter};
 use crate::error::{Error, Result};
-use crate::functions;
 use crate::php::facts;
+use crate::types::function::declared_result;
+use crate::types::function::is_known_function;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -19,7 +20,8 @@ pub enum Misbinding {
 impl Types<'_> {
     pub(super) fn unpacked_function(&self, at: &At, name: &str, arguments: &[Argument], environment: &Rc<Environment>) -> Result<Type> {
         let kind = match name {
-            _ if let Some(kind) = functions::find(name).and_then(|function| function.unpacked) => kind,
+            "count" | "abs" | "min" | "max" => Type::opaque("int"),
+            _ if is_known_function(name) && matches!(facts(name).result(), Some("int" | "string" | "bool")) => declared_result(name),
             _ if facts(name).has_callback() || facts(name).can_write() => {
                 return Err(Error::at(
                     at,
@@ -42,7 +44,7 @@ impl Types<'_> {
             }
         }
 
-        Ok(Type::opaque(kind.to_string()))
+        Ok(kind)
     }
 }
 

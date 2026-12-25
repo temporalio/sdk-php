@@ -17,7 +17,7 @@ final class CauseOfCaughtWorkflow
     #[WorkflowMethod]
     public function run()
     {
-        $payments = Workflow::newActivityStub(PaymentActivities::class, ActivityOptions::new()->withStartToCloseTimeout(5));
+        $payments = Workflow::newActivityStub(PaymentActivities::class, ActivityOptions::new()->withStartToCloseTimeout(5)->withScheduleToCloseTimeout(60));
         try {
             try {
                 return yield $payments->pay(1);

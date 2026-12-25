@@ -1,5 +1,5 @@
 use crate::support::everystate::{Graph, Specification};
-use crate::support::{options, project, replay};
+use crate::support::{assumed, options, project, replay};
 use serde_json::{Value, json};
 use twa::{Model, Project};
 
@@ -15,8 +15,8 @@ pub fn check(class: &str, settings: Value, distinct: usize, paths: usize, assump
     replay(&selected, class, &options.arguments);
 
     assert_eq!(
-        (&report["distinct"], selected.len(), &model.assumptions[..]),
-        (&json!(distinct), paths, &assumptions.iter().map(ToString::to_string).collect::<Vec<_>>()[..])
+        (&report["distinct"], selected.len(), assumed(&model.assumptions, &model.library_calls)),
+        (&json!(distinct), paths, assumptions.iter().map(ToString::to_string).collect())
     );
 }
 

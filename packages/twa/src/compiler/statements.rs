@@ -2,7 +2,10 @@ use super::comparison::{comparison, equal, is_loosely_equal};
 use super::flow::{endless, spins};
 use super::guesses::Question;
 use super::{Compiler, unsupported};
+use crate::ast::Function;
 use crate::ast::{At, Case, Expr, Kind as StatementKind, Node, Operator, Statement};
+use crate::error::Error;
+use crate::error::INSTALL;
 use crate::error::Result;
 use crate::routine::{Frame, Place};
 use crate::types::{Kind, is_replaying};
@@ -153,6 +156,14 @@ fn is_effect(node: &Node) -> bool {
         Node::Compound(..) | Node::Increment { .. } => true,
         _ => is_call(node),
     }
+}
+
+pub(super) fn demand_body(class: &str, method: &Function, at: &At) -> Result<()> {
+    if method.is_abstract {
+        return Err(Error::refused(at, format!("The body of the method {}() of the class {class} has no source in the project", method.name), &INSTALL));
+    }
+
+    Ok(())
 }
 
 fn is_call(node: &Node) -> bool {

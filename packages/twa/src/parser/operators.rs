@@ -1,5 +1,8 @@
 use super::Lowering;
 use crate::ast::{Arm, Cast, Expr, Node, Operator};
+use crate::callable_place;
+use crate::callable_place::Caller;
+use crate::callable_value::as_closure;
 use mago_span::HasSpan;
 use mago_syntax::cst::{self};
 
@@ -46,7 +49,12 @@ impl Lowering<'_> {
     pub(super) fn assignment(&self, assignment: &cst::Assignment) -> Node {
         use cst::AssignmentOperator as Source;
         let operator = match assignment.operator {
-            Source::Assign(_) => return Node::Assign(self.boxed(assignment.lhs), self.boxed(assignment.rhs)),
+            Source::Assign(_) => {
+                let (target, value) = (self.boxed(assignment.lhs), self.expression(assignment.rhs));
+                let caller = callable_place::name(&target).and_then(|name| self.callers.borrow().get(&name).copied());
+                let is_callable = caller.is_some_and(|caller| caller == Caller::OwnClass || !self.is_hidden(&value));
+                return Node::Assign(target, Box::new(if is_callable { as_closure(value) } else { value }));
+            }
             Source::Addition(_) => Operator::Add,
             Source::Subtraction(_) => Operator::Subtract,
             Source::Multiplication(_) => Operator::Multiply,

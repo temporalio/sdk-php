@@ -155,6 +155,74 @@ fn run_engine_finds_the_swallowed_cancellation() {
     assert_eq!(verdicts(&[outcome]), [("StandardFinishesAfterCancel", Verdict::Violated, false, Some(ENDLESS))]);
 }
 
+const LOST_BY_THE_SDK: &str = "The cause is not in the workflow: its method ends, but the PHP SDK removes the completion when a cancellation request is in the same workflow task, and the run stays open.";
+
+fn finishes_after_cancel(workflow: &str, settings: Value, engine: &str) -> Outcome {
+    let outcomes = checked(&format!("App\\AfterCancel\\{workflow}"), &settings, engine).unwrap();
+
+    outcomes.into_iter().find(|outcome| outcome.check == "StandardFinishesAfterCancel").unwrap()
+}
+
+fn cancelled_in_the_first_task(engine: &str) -> Outcome {
+    let settings = json!({ "arguments": [false], "batchSize": 2, "cancellable": true, "standard": true });
+
+    finishes_after_cancel("FirstTaskWorkflow", settings, engine)
+}
+
+fn swallowed_or_in_the_first_task(engine: &str) -> Outcome {
+    let settings = json!({
+        "arguments": { "ends": [false], "waits": [true] },
+        "batchSize": 2,
+        "cancellable": true,
+        "signals": { "ready": [[]] },
+        "standard": true
+    });
+
+    finishes_after_cancel("SwallowedOrFirstTaskWorkflow", settings, engine)
+}
+
+#[test]
+fn cancellation_in_the_first_task_drops_the_completion() {
+    let outcome = cancelled_in_the_first_task("model");
+
+    assert_eq!(outcome.verdict, Verdict::Violated);
+    assert_eq!(outcome.message, Some(format!("{ENDLESS} {LOST_BY_THE_SDK}")));
+    assert_eq!(outcome.trace.len(), 1);
+    assert_eq!(outcome.trace[0].events, json!([{ "event": "start", "arguments": [false] }, { "event": "cancel" }]));
+    assert_eq!(outcome.trace[0].commands, json!([{ "command": "Ack" }, { "command": "Ack" }]));
+    assert_eq!(outcome.values, ["cancellation request = true", "finished = false"]);
+}
+
+#[test]
+fn real_sdk_drops_the_completion_after_a_cancellation_in_the_first_task() {
+    let outcome = cancelled_in_the_first_task("run");
+
+    assert_eq!(outcome.verdict, Verdict::Violated);
+    assert_eq!(outcome.message, Some(format!("{ENDLESS} {LOST_BY_THE_SDK}")));
+    assert_eq!(outcome.trace.len(), 1);
+    assert_eq!(outcome.trace[0].events, json!([{ "event": "start", "arguments": [false] }, { "event": "cancel" }]));
+    assert_eq!(outcome.trace[0].commands, json!([{ "command": "Ack" }, { "command": "Ack" }]));
+    assert_eq!(outcome.values, ["cancellation request = true", "finished = false"]);
+}
+
+#[test]
+fn cancellation_that_the_workflow_swallows_is_the_cause() {
+    let outcome = swallowed_or_in_the_first_task("model");
+
+    assert_eq!(outcome.verdict, Verdict::Violated);
+    assert_eq!(outcome.message.as_deref(), Some(ENDLESS));
+    assert_eq!(outcome.trace[0].events[0]["arguments"], json!("waits"));
+}
+
+#[test]
+fn real_sdk_shows_the_cancellation_that_the_workflow_swallows() {
+    let outcome = swallowed_or_in_the_first_task("run");
+
+    assert_eq!(outcome.verdict, Verdict::Violated);
+    assert_eq!(outcome.message.as_deref(), Some(ENDLESS));
+    assert_eq!(outcome.trace[0].events[0]["arguments"], json!("waits"));
+}
+
 const SKIPPED: &str = "A compensation fails, and the Saga does not start the compensations after it. Call Saga::setContinueWithError(true).";
 
 fn failing_compensation() -> Value {

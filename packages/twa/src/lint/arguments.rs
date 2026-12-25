@@ -1,5 +1,6 @@
 use super::body::Found;
 use super::file::{Scan, text};
+use crate::dates::names_a_full_date;
 use mago_syntax::cst;
 
 #[derive(Clone, Copy)]
@@ -37,8 +38,11 @@ pub(super) fn argument<'a>(list: Option<Arguments<'a>>, index: usize, name: &[u8
 }
 
 pub(super) fn missing(scan: &Scan, list: Option<Arguments>, index: usize, name: &[u8]) -> bool {
-    argument(list, index, name)
-        .is_none_or(|arg| matches!(arg, cst::Expression::Literal(cst::Literal::Null(_))) || scan.constant(arg).is_some_and(|value| value.is_null()))
+    argument(list, index, name).is_none_or(|value| is_null(scan, value))
+}
+
+fn is_null(scan: &Scan, value: &cst::Expression) -> bool {
+    matches!(value, cst::Expression::Literal(cst::Literal::Null(_))) || scan.constant(value).is_some_and(|value| value.is_null())
 }
 
 pub(super) fn assigned<'a>(value: &'a cst::Expression<'a>, found: &Found<'a>) -> &'a cst::Expression<'a> {
@@ -46,6 +50,20 @@ pub(super) fn assigned<'a>(value: &'a cst::Expression<'a>, found: &Found<'a>) ->
         cst::Expression::Variable(cst::Variable::Direct(var)) => found.values.get(&text(var.name)).copied().unwrap_or(value),
         value => value,
     }
+}
+
+pub(super) fn takes_the_current_time(scan: &Scan, found: &Found, list: Option<Arguments>, parameter: &[u8]) -> bool {
+    let Some(value) = argument(list, 0, parameter).map(|value| assigned(value, found)) else { return !has_an_unknown_spread(list) };
+    is_null(scan, value) || scan.string(value).is_some_and(|text| !names_a_full_date(&text))
+}
+
+pub(super) fn gives_a_date(scan: &Scan, found: &Found, list: Option<Arguments>, parameter: &[u8]) -> bool {
+    argument(list, 0, parameter).and_then(|value| scan.string(assigned(value, found))).is_some_and(|text| names_a_full_date(&text))
+}
+
+fn has_an_unknown_spread(list: Option<Arguments>) -> bool {
+    let is_unknown = |argument: &cst::Argument| matches!(argument, cst::Argument::Positional(item) if item.ellipsis.is_some() && item.value.get_array_like_elements().is_none());
+    matches!(list, Some(Arguments::List(items)) if items.iter().any(is_unknown))
 }
 
 #[derive(Clone, Default)]
