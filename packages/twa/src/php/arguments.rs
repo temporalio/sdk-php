@@ -1,6 +1,7 @@
 use super::body::Body;
+use super::callees::Callees;
 use super::reason::UNPACKED;
-use crate::graph::{Argument, Target};
+use super::site::Given;
 use mago_codex::metadata::parameter::FunctionLikeParameterMetadata;
 use mago_syntax::cst::{
     self, ArgumentList, NamedArgument, PartialArgument, PartialArgumentList, PositionalArgument,
@@ -14,9 +15,9 @@ enum Passed<'a> {
 impl<'arena> Body<'_, 'arena> {
     pub(super) fn arguments(
         &self,
-        target: &Target,
+        target: &Callees,
         list: &'arena ArgumentList<'arena>,
-    ) -> Vec<Argument> {
+    ) -> Vec<Given> {
         self.passed(
             target,
             list.arguments.iter().map(|argument| match argument {
@@ -28,9 +29,9 @@ impl<'arena> Body<'_, 'arena> {
 
     pub(super) fn arguments_of_anonymous(
         &self,
-        target: &Target,
+        target: &Callees,
         list: &'arena PartialArgumentList<'arena>,
-    ) -> Vec<Argument> {
+    ) -> Vec<Given> {
         self.passed(
             target,
             list.arguments.iter().filter_map(|argument| match argument {
@@ -41,7 +42,7 @@ impl<'arena> Body<'_, 'arena> {
         )
     }
 
-    fn passed(&self, target: &Target, list: impl Iterator<Item = Passed<'arena>>) -> Vec<Argument> {
+    fn passed(&self, target: &Callees, list: impl Iterator<Item = Passed<'arena>>) -> Vec<Given> {
         let parameters = self.parameters(target);
         let mut arguments = vec![];
         for (index, argument) in list.enumerate() {
@@ -49,7 +50,7 @@ impl<'arena> Body<'_, 'arena> {
                 Passed::Positional(argument) if argument.ellipsis.is_some() => {
                     let positions = index..parameters.len().max(index + 1);
                     arguments.extend(
-                        positions.map(|position| given(position, Target::unknown(UNPACKED))),
+                        positions.map(|position| given(position, Callees::unknown(UNPACKED))),
                     );
                 }
                 Passed::Positional(argument) => {
@@ -75,18 +76,17 @@ impl<'arena> Body<'_, 'arena> {
         arguments
     }
 
-    fn parameters(&self, target: &Target) -> &[FunctionLikeParameterMetadata] {
+    fn parameters(&self, target: &Callees) -> &[FunctionLikeParameterMetadata] {
         let name = target
-            .functions
             .first()
-            .and_then(|function| self.classes.functions.name_of(*function));
+            .and_then(|function| self.classes.functions.name_of(function));
         let metadata = name.and_then(|name| self.classes.codebase.function_likes.get(name));
         metadata.map_or(&[], |metadata| &metadata.parameters)
     }
 }
 
-fn given(position: usize, value: Target) -> Argument {
-    Argument {
+fn given(position: usize, value: Callees) -> Given {
+    Given {
         position: position as u32,
         value,
     }

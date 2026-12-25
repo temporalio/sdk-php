@@ -1,3 +1,4 @@
+use super::development::{INSTALLED, PROJECT};
 use mago_database::file::{File, FileType};
 use std::borrow::Cow;
 use std::fs;
@@ -41,7 +42,7 @@ fn collect(folder: &Path, prefix: &str, sources: &mut Vec<Source>) -> io::Result
         let kind = entry.file_type()?;
         if kind.is_dir() {
             collect(&entry.path(), &format!("{name}/"), sources)?;
-        } else if kind.is_file() && name.ends_with(".php") && !name.ends_with(".blade.php") {
+        } else if kind.is_file() && is_read(&name) {
             sources.push(Source {
                 name,
                 text: fs::read(entry.path())?,
@@ -49,4 +50,13 @@ fn collect(folder: &Path, prefix: &str, sources: &mut Vec<Source>) -> io::Result
         }
     }
     Ok(())
+}
+
+fn is_read(name: &str) -> bool {
+    let is_code = name.ends_with(".php") && !name.ends_with(".blade.php");
+    is_code || is_of_composer(name)
+}
+
+pub fn is_of_composer(name: &str) -> bool {
+    [PROJECT, INSTALLED].contains(&name)
 }

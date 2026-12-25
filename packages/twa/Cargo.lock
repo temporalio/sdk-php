@@ -1454,6 +1454,7 @@ dependencies = [
  "mago-syntax",
  "mago-word",
  "rayon",
+ "serde_json",
 ]
 
 [[package]]

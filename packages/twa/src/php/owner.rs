@@ -83,7 +83,7 @@ impl<'c, 'arena> Body<'c, 'arena> {
             return vec![Err(NO_CLASS)];
         };
         let codebase = self.classes.codebase;
-        let users: Vec<_> = if class.kind.is_trait() {
+        let parents: Vec<_> = if class.kind.is_trait() {
             let names = codebase
                 .all_class_like_descendants
                 .get(&class.name)
@@ -92,14 +92,14 @@ impl<'c, 'arena> Body<'c, 'arena> {
             let users = names
                 .filter_map(|name| codebase.class_likes.get(name))
                 .map(Box::as_ref);
-            users
-                .filter(|user| user.used_traits.contains(&class.name))
-                .collect()
+            let users = users.filter(|user| user.used_traits.contains(&class.name));
+            self.classes
+                .each_seen(users, |user| user.direct_parent_class)
         } else {
-            vec![class]
+            class.direct_parent_class.into_iter().collect()
         };
-        let parents = users.iter().filter_map(|user| user.direct_parent_class);
         let owners: Vec<_> = parents
+            .into_iter()
             .map(|parent| self.exact_owner(parent.as_bytes()))
             .collect();
         if owners.is_empty() {

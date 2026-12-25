@@ -1,0 +1,23 @@
+use super::callees::{Callee, Callees};
+use crate::graph::FunctionId;
+
+pub struct Given {
+    pub position: u32,
+    pub value: Callees,
+}
+
+pub struct Site {
+    pub caller: FunctionId,
+    pub line: u32,
+    pub target: Callees,
+    pub arguments: Vec<Given>,
+}
+
+impl Site {
+    pub fn functions(&self) -> impl Iterator<Item = &Callee> {
+        let values = self.arguments.iter().map(|argument| &argument.value);
+        values
+            .chain([&self.target])
+            .flat_map(|callees| &callees.functions)
+    }
+}

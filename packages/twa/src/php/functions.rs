@@ -1,4 +1,5 @@
-use crate::graph::{Call, Function, FunctionId, Graph, Place};
+use super::rows::Linked;
+use crate::graph::{Function, FunctionId, Graph, Place};
 use foldhash::HashMap;
 use mago_codex::metadata::CodebaseMetadata;
 use mago_codex::metadata::function_like::{FunctionLikeKind, FunctionLikeMetadata};
@@ -128,11 +129,27 @@ impl Functions {
         self.names.get(&id)
     }
 
+    pub fn outermost(&self, id: FunctionId) -> FunctionId {
+        let container = |id: &FunctionId| self.rows[id.row()].container;
+        std::iter::successors(Some(id), container)
+            .last()
+            .unwrap_or(id)
+    }
+
+    pub fn row(&self, id: FunctionId) -> &Function {
+        &self.rows[id.row()]
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
     pub fn into_graph(
-        self,
-        calls: Vec<Call>,
+        mut self,
+        linked: Linked,
     ) -> (Graph, Vec<FunctionId>, HashMap<Name, FunctionId>) {
-        let graph = Graph::new(self.rows, calls);
+        self.rows.extend(linked.exact);
+        let graph = Graph::new(self.rows, linked.calls);
         let with_code = self
             .main_of_files
             .into_iter()

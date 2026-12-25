@@ -1,8 +1,9 @@
 use super::body::Body;
+use super::callees::{Callee, Callees};
 use super::classes::{Answer, CLASS_FALLBACK, any_answer};
 use super::reason::{ANY_CALLABLE, ANY_CLASS, MIXED, NO_CLASS, NO_FUNCTION, NO_TYPE};
 use super::types::{atoms, is_closure, literal_texts, pair};
-use crate::graph::Target;
+use crate::graph::FunctionId;
 use mago_codex::identifier::function_like::FunctionLikeIdentifier;
 use mago_codex::ttype::atomic::TAtomic;
 use mago_codex::ttype::atomic::scalar::TScalar;
@@ -14,10 +15,14 @@ use mago_syntax::cst::{BinaryOperator, Expression};
 use mago_word::{Word, empty_word, word};
 
 impl<'arena> Body<'_, 'arena> {
-    pub(super) fn value(&self, expression: &'arena Expression<'arena>) -> Target {
+    pub(super) fn value(&self, expression: &'arena Expression<'arena>) -> Callees {
         match expression.unparenthesized() {
-            Expression::Closure(closure) => Target::function(self.closure(closure.span())),
-            Expression::ArrowFunction(closure) => Target::function(self.closure(closure.span())),
+            Expression::Closure(closure) => {
+                Callee::ForClassOfCaller(self.closure(closure.span())).into()
+            }
+            Expression::ArrowFunction(closure) => {
+                Callee::ForClassOfCaller(self.closure(closure.span())).into()
+            }
             Expression::PartialApplication(partial) => self.partial(partial),
             Expression::Assignment(assignment) => self.value(assignment.rhs),
             Expression::Conditional(conditional) => {
@@ -33,29 +38,29 @@ impl<'arena> Body<'_, 'arena> {
         }
     }
 
-    fn typed_value(&self, expression: &'arena Expression<'arena>) -> Target {
+    fn typed_value(&self, expression: &'arena Expression<'arena>) -> Callees {
         let value = self
             .kind(expression)
-            .map_or(Target::unknown(NO_TYPE), |kind| self.value_of_type(kind));
+            .map_or(Callees::unknown(NO_TYPE), |kind| self.value_of_type(kind));
         match self.scope().parameter(expression) {
-            Some(parameter) if value.unknown.is_some() => Target {
+            Some(parameter) if value.unknown.is_some() => Callees {
                 unknown: None,
                 nothing: false,
                 ..value
             }
-            .join(Target::parameter(parameter)),
+            .join(Callees::parameter(parameter)),
             _ => value,
         }
     }
 
-    fn value_of_type(&self, kind: &TUnion) -> Target {
+    fn value_of_type(&self, kind: &TUnion) -> Callees {
         atoms(kind)
             .into_iter()
             .map(|atomic| self.value_of(atomic))
-            .fold(Target::default(), Target::join)
+            .fold(Callees::default(), Callees::join)
     }
 
-    pub(super) fn value_of(&self, atomic: &TAtomic) -> Target {
+    pub(super) fn value_of(&self, atomic: &TAtomic) -> Callees {
         match atomic {
             TAtomic::Callable(callable) => {
                 let signature = callable
@@ -63,33 +68,33 @@ impl<'arena> Body<'_, 'arena> {
                     .and_then(|signature| signature.invocation_target());
                 match callable.get_alias().copied().or(signature) {
                     Some(function) => self.identified(function),
-                    None => Target::unknown(ANY_CALLABLE),
+                    None => Callees::unknown(ANY_CALLABLE),
                 }
             }
-            TAtomic::Mixed(_) => Target::unknown(MIXED),
-            atomic if is_closure(atomic) => Target::unknown(ANY_CALLABLE),
+            TAtomic::Mixed(_) => Callees::unknown(MIXED),
+            atomic if is_closure(atomic) => Callees::unknown(ANY_CALLABLE),
             TAtomic::Scalar(TScalar::String(text)) => match text.get_known_literal_value() {
                 Some(name) => self
                     .classes
                     .text(name)
-                    .unwrap_or_else(|_| Target::nothing()),
-                None => Target::unknown(ANY_CALLABLE),
+                    .unwrap_or_else(|_| Callees::nothing()),
+                None => Callees::unknown(ANY_CALLABLE),
             },
             TAtomic::Object(object) if object.get_name().is_some() => self
                 .method_of(atomic, word("__invoke"))
-                .unwrap_or_else(|_| Target::nothing()),
+                .unwrap_or_else(|_| Callees::nothing()),
             atomic => match pair(atomic).and_then(|(owner, method)| self.pair_value(owner, method))
             {
                 Some(value) => value,
                 None if can_atomic_be_callable(atomic, self.classes.codebase) => {
-                    Target::unknown(ANY_CALLABLE)
+                    Callees::unknown(ANY_CALLABLE)
                 }
-                None => Target::nothing(),
+                None => Callees::nothing(),
             },
         }
     }
 
-    fn pair_value(&self, owner: &TUnion, method: &TUnion) -> Option<Target> {
+    fn pair_value(&self, owner: &TUnion, method: &TUnion) -> Option<Callees> {
         let methods = literal_texts(method)?;
         let owners = atoms(owner);
         let answers = methods.iter().flat_map(|name| {
@@ -107,9 +112,9 @@ impl<'arena> Body<'_, 'arena> {
             }
             TAtomic::Scalar(TScalar::String(text)) => match text.get_known_literal_value() {
                 Some(class) => class,
-                None => return Ok(Target::unknown(ANY_CLASS)),
+                None => return Ok(Callees::unknown(ANY_CLASS)),
             },
-            TAtomic::Scalar(TScalar::ClassLikeString(_)) => return Ok(Target::unknown(ANY_CLASS)),
+            TAtomic::Scalar(TScalar::ClassLikeString(_)) => return Ok(Callees::unknown(ANY_CLASS)),
             owner => return self.method_of(owner, name),
         };
         self.classes
@@ -118,27 +123,37 @@ impl<'arena> Body<'_, 'arena> {
             .and_then(|class| self.classes.exactly(class, name, CLASS_FALLBACK))
     }
 
-    fn identified(&self, function: FunctionLikeIdentifier) -> Target {
+    fn identified(&self, function: FunctionLikeIdentifier) -> Callees {
         let found = match function {
-            FunctionLikeIdentifier::Function(name) => {
-                self.classes.function(name.as_bytes()).map(Target::function)
-            }
+            FunctionLikeIdentifier::Function(name) => self
+                .classes
+                .function(name.as_bytes())
+                .map(Callee::ForAnyClass),
             FunctionLikeIdentifier::Closure(name) => self
                 .classes
                 .functions
                 .by_name(&(empty_word(), name))
-                .map(Target::function),
+                .map(|closure| self.identified_closure(closure)),
             FunctionLikeIdentifier::Method(class, name) => {
                 let Some(class) = self.classes.find(class.as_bytes()) else {
-                    return Target::unknown(NO_CLASS);
+                    return Callees::unknown(NO_CLASS);
                 };
                 let name = word(name.as_bytes().to_ascii_lowercase());
                 return self
                     .classes
                     .named(class, name)
-                    .unwrap_or_else(Target::unknown);
+                    .unwrap_or_else(Callees::unknown);
             }
         };
-        found.unwrap_or(Target::unknown(NO_FUNCTION))
+        found.map_or(Callees::unknown(NO_FUNCTION), Callees::from)
+    }
+
+    fn identified_closure(&self, closure: FunctionId) -> Callee {
+        let functions = self.classes.functions;
+        if functions.outermost(closure) == functions.outermost(self.scope().function) {
+            Callee::ForClassOfCaller(closure)
+        } else {
+            Callee::ForAnyClass(closure)
+        }
     }
 }

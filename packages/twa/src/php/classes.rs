@@ -1,13 +1,16 @@
+use super::callees::{Callee, Callees};
+use super::development::Development;
 use super::functions::{Functions, Name};
 use super::reason::{NO_CLASS, NO_FUNCTION, NO_IMPLEMENTATION, NO_METHOD, NO_PARENT};
-use crate::graph::{FunctionId, Reason, Target};
+use crate::graph::{FunctionId, Reason};
 use mago_codex::identifier::method::MethodIdentifier;
 use mago_codex::metadata::CodebaseMetadata;
 use mago_codex::metadata::class_like::ClassLikeMetadata;
 use mago_codex::metadata::function_like::MethodMetadata;
+use mago_database::file::FileId;
 use mago_word::{Word, ascii_lowercase_word, empty_word, word};
 
-pub type Answer = Result<Target, Reason>;
+pub type Answer = Result<Callees, Reason>;
 
 pub const OBJECT_FALLBACK: &str = "__call";
 pub const CLASS_FALLBACK: &str = "__callstatic";
@@ -16,14 +19,16 @@ pub const CLASS_FALLBACK: &str = "__callstatic";
 pub struct Classes<'c> {
     pub codebase: &'c CodebaseMetadata,
     pub functions: &'c Functions,
+    pub development: &'c Development,
+    pub is_development: bool,
 }
 
 pub fn any_answer(answers: impl IntoIterator<Item = Answer>) -> Answer {
-    let mut found: Option<Target> = None;
+    let mut found: Option<Callees> = None;
     let mut miss = NO_METHOD;
     for answer in answers {
         match answer {
-            Ok(target) => found = Some(found.unwrap_or_default().join(target)),
+            Ok(callees) => found = Some(found.unwrap_or_default().join(callees)),
             Err(reason) => miss = reason,
         }
     }
@@ -31,6 +36,13 @@ pub fn any_answer(answers: impl IntoIterator<Item = Answer>) -> Answer {
 }
 
 impl<'c> Classes<'c> {
+    pub fn seen_from(self, file: FileId) -> Self {
+        Self {
+            is_development: self.development.has(file),
+            ..self
+        }
+    }
+
     pub fn find(&self, name: &[u8]) -> Option<&'c ClassLikeMetadata> {
         self.codebase
             .get_class_like(name.strip_prefix(b"\\").unwrap_or(name))
@@ -42,39 +54,20 @@ impl<'c> Classes<'c> {
             .by_name(&(empty_word(), ascii_lowercase_word(name)))
     }
 
+    pub fn of_class(&self, class: &ClassLikeMetadata, name: Word, fallback: &str) -> Answer {
+        let method = self.method_or_fallback(class, name, fallback);
+        let callee = method.map(|method| Callee::ForClass(method, class.name).into());
+        callee.map_or_else(|| self.absent(class, name), Ok)
+    }
+
     pub fn exactly(&self, class: &ClassLikeMetadata, name: Word, fallback: &str) -> Answer {
-        let method = self
-            .method(class, name)
-            .or_else(|| self.fallback(class, name, fallback));
-        method
-            .map(Target::function)
-            .map_or_else(|| self.absent(class, name), Ok)
+        match self.method_or_fallback(class, name, fallback) {
+            Some(method) if !self.is_static(method) => Ok(Callee::ForAnyClass(method).into()),
+            _ => self.of_class(class, name, fallback),
+        }
     }
 
-    pub fn any_of(&self, class: &ClassLikeMetadata, name: Word, fallback: &str) -> Answer {
-        if let Some(method) = self.method(class, name)
-            && self.is_final(class, name)
-        {
-            return Ok(Target::function(method));
-        }
-        let has_fallback = class.kind.is_trait() || self.declared(class, word(fallback)).is_some();
-        let seen_from = |class: &ClassLikeMetadata| {
-            self.method(class, name).or_else(|| {
-                self.fallback(class, name, fallback)
-                    .filter(|_| has_fallback)
-            })
-        };
-        let mut functions: Vec<_> = self.descendants(class).filter_map(seen_from).collect();
-        if functions.is_empty() || can_be_created(class) {
-            functions.extend(seen_from(class));
-        }
-        if functions.is_empty() {
-            return self.absent(class, name);
-        }
-        Ok(Target::default().join(Target::functions(functions)))
-    }
-
-    pub fn named(&self, class: &ClassLikeMetadata, name: Word) -> Answer {
+    pub fn named(&self, class: &'c ClassLikeMetadata, name: Word) -> Answer {
         match self.declared(class, name) {
             Some((_, method)) if method.is_static => self.exactly(class, name, CLASS_FALLBACK),
             _ => self.any_of(class, name, OBJECT_FALLBACK),
@@ -86,22 +79,8 @@ impl<'c> Classes<'c> {
         self.method(class, name).filter(|_| is_private)
     }
 
-    pub fn constructor(&self, class: &ClassLikeMetadata) -> Target {
-        match self.method(class, word("__construct")) {
-            Some(method) => Target::function(method),
-            None if self.lacks_a_parent(class) => Target::unknown(NO_PARENT),
-            None => Target::nothing(),
-        }
-    }
-
-    pub fn any_constructor(&self, class: &ClassLikeMetadata) -> Target {
-        let classes = std::iter::once(class)
-            .filter(|class| can_be_created(class))
-            .chain(self.descendants(class));
-        classes
-            .map(|class| self.constructor(class))
-            .reduce(Target::join)
-            .unwrap_or(Target::unknown(NO_IMPLEMENTATION))
+    pub fn constructor(&self, class: &ClassLikeMetadata) -> Callees {
+        self.constructor_as(class, |method| Callee::ForClass(method, class.name))
     }
 
     pub fn text(&self, name: &[u8]) -> Answer {
@@ -112,10 +91,48 @@ impl<'c> Classes<'c> {
                 .ok_or(NO_CLASS)
                 .and_then(|class| self.exactly(class, method, CLASS_FALLBACK));
         }
-        self.function(name).map(Target::function).ok_or(NO_FUNCTION)
+        let function = self.function(name).ok_or(NO_FUNCTION)?;
+        Ok(Callee::ForAnyClass(function).into())
     }
 
-    fn fallback(
+    pub fn method_or_fallback(
+        &self,
+        class: &ClassLikeMetadata,
+        name: Word,
+        fallback: &str,
+    ) -> Option<FunctionId> {
+        self.method(class, name)
+            .or_else(|| self.fallback(class, name, fallback))
+    }
+
+    pub fn static_fallback(&self, class: &ClassLikeMetadata) -> &'static str {
+        if self.declared(class, word(CLASS_FALLBACK)).is_some() {
+            CLASS_FALLBACK
+        } else {
+            OBJECT_FALLBACK
+        }
+    }
+
+    pub fn is_static(&self, method: FunctionId) -> bool {
+        let name = self.functions.name_of(method);
+        let metadata = name.and_then(|name| self.codebase.function_likes.get(name));
+        let method = metadata.and_then(|metadata| metadata.method_metadata.as_ref());
+        method.is_some_and(|method| method.is_static)
+    }
+
+    pub(super) fn constructor_as(
+        &self,
+        class: &ClassLikeMetadata,
+        callee: impl Fn(FunctionId) -> Callee,
+    ) -> Callees {
+        match self.method(class, word("__construct")) {
+            Some(method) => callee(method).into(),
+            None if self.lacks_a_parent(class) => Callees::unknown(NO_PARENT),
+            None => Callees::nothing(),
+        }
+    }
+
+    pub(super) fn fallback(
         &self,
         class: &ClassLikeMetadata,
         name: Word,
@@ -128,16 +145,16 @@ impl<'c> Classes<'c> {
         }
     }
 
-    fn method(&self, class: &ClassLikeMetadata, name: Word) -> Option<FunctionId> {
+    pub(super) fn method(&self, class: &ClassLikeMetadata, name: Word) -> Option<FunctionId> {
         self.functions.by_name(&self.declared(class, name)?.0)
     }
 
-    fn is_final(&self, class: &ClassLikeMetadata, name: Word) -> bool {
+    pub(super) fn is_final(&self, class: &ClassLikeMetadata, name: Word) -> bool {
         self.declared(class, name)
             .is_some_and(|(_, method)| method.is_final)
     }
 
-    fn declared(
+    pub(super) fn declared(
         &self,
         class: &ClassLikeMetadata,
         name: Word,
@@ -156,28 +173,12 @@ impl<'c> Classes<'c> {
             .map(|method| ((class, name), method))
     }
 
-    fn descendants(
-        &self,
-        class: &ClassLikeMetadata,
-    ) -> impl Iterator<Item = &'c ClassLikeMetadata> + use<'c> {
-        let codebase = self.codebase;
-        let names = codebase
-            .all_class_like_descendants
-            .get(&class.name)
-            .into_iter()
-            .flatten();
-        names
-            .filter_map(|name| codebase.class_likes.get(name))
-            .map(Box::as_ref)
-            .filter(|class| can_be_created(class))
-    }
-
-    fn absent(&self, class: &ClassLikeMetadata, name: Word) -> Answer {
+    pub fn absent(&self, class: &ClassLikeMetadata, name: Word) -> Answer {
         if self.lacks_a_parent(class) {
-            return Ok(Target::unknown(NO_PARENT));
+            return Ok(Callees::unknown(NO_PARENT));
         }
         if self.declared(class, name).is_some() {
-            return Ok(Target::unknown(NO_IMPLEMENTATION));
+            return Ok(Callees::unknown(NO_IMPLEMENTATION));
         }
         Err(NO_METHOD)
     }
@@ -197,8 +198,4 @@ impl<'c> Classes<'c> {
                     })
                 })
     }
-}
-
-fn can_be_created(class: &ClassLikeMetadata) -> bool {
-    class.kind.is_enum() || (class.kind.is_class() && !class.flags.is_abstract())
 }

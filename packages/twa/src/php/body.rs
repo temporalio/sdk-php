@@ -1,8 +1,10 @@
+use super::callees::Callees;
 use super::classes::Classes;
 use super::functions::Name;
 use super::reason::ANY_CALLABLE;
 use super::scope::Scope;
-use crate::graph::{Argument, Call, FunctionId, Target};
+use super::site::{Given, Site};
+use crate::graph::FunctionId;
 use mago_analyzer::artifacts::AnalysisArtifacts;
 use mago_codex::get_anonymous_class_name;
 use mago_codex::metadata::class_like::ClassLikeMetadata;
@@ -20,7 +22,7 @@ pub struct Body<'c, 'arena> {
     file: &'c File,
     inside: Vec<Word>,
     scopes: Vec<Scope<'arena>>,
-    calls: Vec<Call>,
+    sites: Vec<Site>,
 }
 
 impl<'c, 'arena> Body<'c, 'arena> {
@@ -38,12 +40,12 @@ impl<'c, 'arena> Body<'c, 'arena> {
             file,
             inside: vec![],
             scopes,
-            calls: vec![],
+            sites: vec![],
         }
     }
 
-    pub fn into_calls(self) -> Vec<Call> {
-        self.calls
+    pub fn into_sites(self) -> Vec<Site> {
+        self.sites
     }
 
     pub fn walk(&mut self, node: Node<'arena, 'arena>) {
@@ -131,9 +133,9 @@ impl<'c, 'arena> Body<'c, 'arena> {
         }
     }
 
-    pub(super) fn record(&mut self, at: Span, target: Target, arguments: Vec<Argument>) {
+    pub(super) fn record(&mut self, at: Span, target: Callees, arguments: Vec<Given>) {
         let line = self.line(at);
-        self.calls.push(Call {
+        self.sites.push(Site {
             caller: self.scope().function,
             line,
             target,
@@ -229,7 +231,7 @@ impl<'c, 'arena> Body<'c, 'arena> {
 
     fn assign(&mut self, target: &'arena Expression<'arena>, value: &'arena Expression<'arena>) {
         let keeps_the_parameter =
-            self.scope().parameter(target).is_some() && self.value(value).unknown.is_none();
+            self.scope().parameter(target).is_some() && self.value(value).is_known();
         if !keeps_the_parameter {
             self.overwrite(target);
         }
@@ -249,19 +251,19 @@ impl<'c, 'arena> Body<'c, 'arena> {
 
     fn pipe(&mut self, pipe: &'arena Pipe<'arena>) {
         let target = self.called_value(pipe.callable);
-        let arguments = vec![Argument {
+        let arguments = vec![Given {
             position: 0,
             value: self.value(pipe.input),
         }];
         self.record(pipe.callable.span(), target, arguments);
     }
 
-    pub(super) fn called_value(&self, expression: &'arena Expression<'arena>) -> Target {
+    pub(super) fn called_value(&self, expression: &'arena Expression<'arena>) -> Callees {
         let value = self.value(expression);
         if value.is_empty() {
-            Target::unknown(ANY_CALLABLE)
+            Callees::unknown(ANY_CALLABLE)
         } else {
-            Target {
+            Callees {
                 nothing: false,
                 ..value
             }
