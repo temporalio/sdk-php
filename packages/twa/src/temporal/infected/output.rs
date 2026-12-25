@@ -1,6 +1,7 @@
 use super::row::{Row, row};
 
 pub const ROWS: &[Row] = &[
+    row("echo print"),
     row("printf vprintf var_dump debug_zval_dump debug_print_backtrace phpinfo phpcredits"),
     row("print_r var_export highlight_string").clean_with(1),
     row("error_log syslog openlog closelog"),

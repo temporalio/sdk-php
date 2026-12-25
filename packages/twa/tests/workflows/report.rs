@@ -37,16 +37,16 @@ class Order {
     let expected = "Order::run is red
     app.php:7 calls array_map
     array_map calls {closure:Order::run:8}
-    app.php:8 calls uniqid
+    app.php:8 calls uniqid (identifiers)
 
 Order::show is red
     app.php:12 calls SystemClock::now, 1 of 2
-    vendor/clock/clock.php:3 calls time
+    vendor/clock/clock.php:3 calls time (time)
 
 Order::add is red
     app.php:16 calls Temporal\\Workflow::async
     vendor/temporal/sdk/src/Workflow.php:8 calls {closure:Order::add:16}
-    app.php:16 calls time
+    app.php:16 calls time (time)
 
 Workflows: 1. Root functions: 3 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
 ";
@@ -101,7 +101,7 @@ class Order { public $other;
         calls Ids::next
             Unique::next
         app.php:15 calls Unique::next, 1 of 2
-        vendor/text/text.php:7 calls uniqid
+        vendor/text/text.php:7 calls uniqid (identifiers)
 
 Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 4 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
 ";

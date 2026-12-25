@@ -1,3 +1,4 @@
+use super::constructs::CONSTRUCTS;
 use super::project::Project;
 use super::rows::Linked;
 use crate::graph::{Function, FunctionId, Graph, Place};
@@ -6,7 +7,7 @@ use mago_codex::metadata::CodebaseMetadata;
 use mago_codex::metadata::function_like::{FunctionLikeKind, FunctionLikeMetadata};
 use mago_database::file::{File, FileId};
 use mago_span::Span;
-use mago_word::Word;
+use mago_word::{Word, ascii_lowercase_word, empty_word};
 use std::cmp::Reverse;
 use std::sync::Arc;
 
@@ -45,7 +46,16 @@ impl Functions {
                 },
             );
         }
+        for name in CONSTRUCTS {
+            functions.add_construct(name);
+        }
         functions
+    }
+
+    pub fn native_names(&self) -> impl Iterator<Item = (FunctionId, &str)> {
+        let rows = self.rows.iter().enumerate();
+        let native = rows.filter(|(_, function)| function.place.is_none());
+        native.map(|(row, function)| (FunctionId::new(row), function.name.as_str()))
     }
 
     pub fn add_file(&mut self, file: &File, metadata: &CodebaseMetadata) {
@@ -164,12 +174,33 @@ impl Functions {
         }
     }
 
+    fn add_construct(&mut self, name: &str) {
+        let id = FunctionId::new(self.rows.len());
+        self.ids.insert(name_of(name), id);
+        self.rows.push(Function {
+            name: name.to_string(),
+            place: None,
+            container: None,
+        });
+    }
+
     fn add(&mut self, span: Span, function: Function) -> FunctionId {
         let id = FunctionId::new(self.rows.len());
         self.rows.push(function);
         self.starts.insert(start(span), id);
         id
     }
+}
+
+pub fn name_of(text: &str) -> Name {
+    let text = text.trim_start_matches('\\');
+    let (class, function) = text.rsplit_once("::").unwrap_or(("", text));
+    let class = if class.is_empty() {
+        empty_word()
+    } else {
+        ascii_lowercase_word(class.as_bytes())
+    };
+    (class, ascii_lowercase_word(function.as_bytes()))
 }
 
 fn start(span: Span) -> (FileId, u32) {

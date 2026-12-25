@@ -1,6 +1,7 @@
 use super::row::{Row, row};
 
 pub const ROWS: &[Row] = &[
+    row("$_ENV $_SERVER $_GET $_POST $_COOKIE $_REQUEST $_FILES"),
     row("getenv getopt"),
     row("ini_get ini_get_all get_cfg_var get_include_path"),
     row("php_ini_loaded_file php_ini_scanned_files"),

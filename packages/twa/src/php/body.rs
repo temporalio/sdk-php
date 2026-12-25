@@ -4,6 +4,7 @@ use super::functions::Name;
 use super::reason::ANY_CALLABLE;
 use super::scope::Scope;
 use super::site::{Given, Site};
+use super::written::Arguments;
 use crate::graph::FunctionId;
 use mago_analyzer::artifacts::AnalysisArtifacts;
 use mago_codex::get_anonymous_class_name;
@@ -129,7 +130,10 @@ impl<'c, 'arena> Body<'c, 'arena> {
                 self.pipe(pipe);
                 self.walk_children(node);
             }
-            _ => self.walk_children(node),
+            _ => {
+                self.construct(node);
+                self.walk_children(node);
+            }
         }
     }
 
@@ -138,8 +142,9 @@ impl<'c, 'arena> Body<'c, 'arena> {
         at: Span,
         name: impl FnOnce(&Self) -> String,
         target: Callees,
-        arguments: Vec<Given>,
+        arguments: impl Into<Arguments>,
     ) {
+        let Arguments { given, written } = arguments.into();
         let line = self.line(at);
         let is_own = self.file.file_type.is_host();
         let has_a_name = is_own || !target.is_known() || !target.parameters.is_empty();
@@ -152,7 +157,8 @@ impl<'c, 'arena> Body<'c, 'arena> {
             },
             line,
             target,
-            arguments,
+            arguments: given,
+            written,
         });
     }
 

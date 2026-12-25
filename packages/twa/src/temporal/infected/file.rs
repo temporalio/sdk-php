@@ -1,6 +1,7 @@
 use super::row::{Row, row};
 
 pub const ROWS: &[Row] = &[
+    row("include include_once require require_once"),
     row("fopen fclose fread fwrite fputs fgets fgetc fgetcsv fputcsv fscanf fpassthru"),
     row("fprintf vfprintf feof fseek rewind fflush fsync fdatasync flock ftruncate fstat"),
     row("file file_get_contents file_put_contents readfile"),

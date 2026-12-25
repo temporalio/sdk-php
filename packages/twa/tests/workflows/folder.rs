@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use std::process;
 use std::sync::atomic::{AtomicU32, Ordering};
 use twa::baseline::FILE;
-use twa::run::{Answer, run};
-
-const INFECTED: [&str; 2] = ["time", "uniqid"];
+use twa::graph::FunctionId;
+use twa::php::Project;
+use twa::run::{Answer, run, run_with};
 
 static FOLDERS: AtomicU32 = AtomicU32::new(0);
 
@@ -38,20 +38,19 @@ impl Folder {
     }
 
     pub fn check(&self) -> Answer {
-        self.check_with(&INFECTED)
+        run(&self.0, false).expect("an answer")
     }
 
-    pub fn check_with(&self, infected: &[&str]) -> Answer {
-        self.run(infected, false)
+    pub fn check_with(&self, infected: &str) -> Answer {
+        let rows = |project: &Project| -> Vec<FunctionId> {
+            let function = project.find(infected).expect("a function");
+            project.rows_of(function)
+        };
+        run_with(&self.0, rows, false).expect("an answer")
     }
 
     pub fn generate(&self) -> Answer {
-        self.run(&INFECTED, true)
-    }
-
-    fn run(&self, infected: &[&str], generates_a_baseline: bool) -> Answer {
-        let names: Vec<_> = infected.iter().map(|name| name.to_string()).collect();
-        run(&self.0, &names, generates_a_baseline).expect("an answer")
+        run(&self.0, true).expect("an answer")
     }
 }
 

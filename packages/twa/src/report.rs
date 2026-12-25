@@ -2,6 +2,7 @@ use crate::baseline::{Entry, FILE, Incomplete, Outdated};
 use crate::check::{Answers, Check, Root};
 use crate::graph::{Called, Colour, Graph, Step, path, path_through};
 use crate::lines::Line;
+use crate::temporal::infected::infection;
 
 pub fn report(check: &Check, answers: &Answers) -> String {
     let Answers {
@@ -31,7 +32,7 @@ fn red_root(check: &Check, root: &Root) -> String {
     format!(
         "{} is red\n{}",
         graph.function(root.function).name,
-        steps_of(graph, "    ", &steps)
+        steps_of(check, "    ", &steps)
     )
 }
 
@@ -57,7 +58,7 @@ fn undecided_line(check: &Check, line: &Line) -> String {
         entry.line,
         entry.calls,
         targets(&entry.possible),
-        steps_of(graph, "        ", steps)
+        steps_of(check, "        ", steps)
     )
 }
 
@@ -67,7 +68,7 @@ fn wrong(check: &Check, line: &Line) -> String {
     format!(
         "{FILE} trusts a red call: {}{}",
         place_of(&line.entry),
-        steps_of(graph, "    ", &steps)
+        steps_of(check, "    ", &steps)
     )
 }
 
@@ -125,11 +126,22 @@ fn numbers(check: &Check, answers: &Answers) -> String {
     )
 }
 
-fn steps_of(graph: &Graph, indent: &str, steps: &[Step]) -> String {
-    let steps = steps.iter();
-    steps
-        .map(|step| format!("{indent}{}\n", line(graph, step)))
-        .collect()
+fn steps_of(check: &Check, indent: &str, steps: &[Step]) -> String {
+    let graph = &check.project.graph;
+    let lines = steps
+        .iter()
+        .map(|step| format!("{indent}{}{}\n", line(graph, step), kind_of(check, step)));
+    lines.collect()
+}
+
+fn kind_of(check: &Check, step: &Step) -> String {
+    let Called::Function { function, .. } = step.called else {
+        return String::new();
+    };
+    let name = &check.project.graph.function(function).name;
+    let infected = check.infected.contains(&function).then_some(name);
+    let kind = infected.and_then(|name| infection(name));
+    kind.map_or(String::new(), |(kind, _)| format!(" ({})", kind.name()))
 }
 
 fn line(graph: &Graph, step: &Step) -> String {

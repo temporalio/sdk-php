@@ -1,6 +1,7 @@
 use super::row::{Row, row};
 
 pub const ROWS: &[Row] = &[
+    row("$_SESSION $GLOBALS"),
     row("ini_set ini_alter ini_restore set_include_path set_time_limit ignore_user_abort"),
     row("putenv chdir chroot umask cli_set_process_title dl"),
     row("setlocale localeconv nl_langinfo Locale::setDefault locale_set_default"),

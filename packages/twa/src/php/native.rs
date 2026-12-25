@@ -3,6 +3,7 @@ use super::callees::Callees;
 use super::functions::Functions;
 use super::site::Site;
 use super::types::atoms;
+use super::written::Written;
 use crate::graph::ParameterId;
 use mago_codex::metadata::CodebaseMetadata;
 use mago_codex::metadata::parameter::FunctionLikeParameterMetadata;
@@ -39,6 +40,7 @@ pub fn calls_of_parameters(
                         position: position as u32,
                     }),
                     arguments: vec![],
+                    written: Written::default(),
                 });
             }
         }

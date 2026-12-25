@@ -1,7 +1,7 @@
 use super::row::{Row, row};
 
 pub const ROWS: &[Row] = &[
-    row("exit die"),
+    row("exit die backticks"),
     row("exec shell_exec system passthru popen pclose proc_* expect_*"),
     row("pcntl_*").except(
         "pcntl_strerror pcntl_errno pcntl_get_last_error pcntl_wexitstatus pcntl_wifcontinued \

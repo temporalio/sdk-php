@@ -1,5 +1,6 @@
 use super::callees::{Callee, Callees};
 use super::classes::Classes;
+use super::clean_calls::CleanCalls;
 use super::site::Site;
 use crate::graph::{Argument, Call, Function, FunctionId, ParameterId, Target};
 use foldhash::{HashMap, HashSet};
@@ -22,12 +23,14 @@ pub struct Start {
 
 pub fn link<'c>(
     classes: Classes<'c>,
+    clean_calls: &'c CleanCalls,
     mut sites: Vec<Site>,
     starts: Vec<(&'c ClassLikeMetadata, FunctionId)>,
 ) -> Linked {
     sites.sort_by_key(|site| site.caller);
     let mut rows = Rows {
         classes,
+        clean_calls,
         depend_on_class: depend_on_class(classes, &sites),
         ids: HashMap::default(),
         general: HashMap::default(),
@@ -84,6 +87,7 @@ type Class<'c> = Option<&'c ClassLikeMetadata>;
 
 struct Rows<'c> {
     classes: Classes<'c>,
+    clean_calls: &'c CleanCalls,
     depend_on_class: HashSet<FunctionId>,
     ids: HashMap<(FunctionId, Word), FunctionId>,
     general: HashMap<FunctionId, FunctionId>,
@@ -98,12 +102,13 @@ impl<'c> Rows<'c> {
             value: self.target(&argument.value, class),
         });
         let arguments = arguments.collect();
+        let target = self.target(&site.target, class);
         Call {
             caller: self.row(site.caller, class),
             site: row as u32,
             name: site.name.clone(),
             line: site.line,
-            target: self.target(&site.target, class),
+            target: self.clean_calls.examine(target, &site.written),
             arguments,
         }
     }

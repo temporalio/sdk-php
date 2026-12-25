@@ -20,7 +20,7 @@ const NEW: &str = "Order::run is undecided
         calls Ids::next
             Unique::next
         app.php:6 calls Unique::next, 1 of 2
-        ids.php:3 calls uniqid
+        ids.php:3 calls uniqid (identifiers)
 
 Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
 ";
@@ -91,7 +91,7 @@ fn a_changed_line_is_outdated_and_new() {
         calls Ids::next
             Unique::next
         app.php:6 calls Unique::next, 1 of 2
-        ids.php:3 calls uniqid
+        ids.php:3 calls uniqid (identifiers)
 
 twa-baseline.toml has an outdated entry: app.php Order::run
     return $ids->next();
@@ -123,12 +123,12 @@ fn a_line_that_is_red_now_is_a_failure() {
     folder.write("ids.php", &IDS.replace("return ''", "return time()"));
     let expected = "Order::run is red
     app.php:6 calls Fixed::next, 1 of 2
-    ids.php:4 calls time
+    ids.php:4 calls time (time)
 
 twa-baseline.toml trusts a red call: app.php Order::run
     return $ids->next();
     app.php:6 calls Unique::next, 1 of 2
-    ids.php:3 calls uniqid
+    ids.php:3 calls uniqid (identifiers)
 
 Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
 ";
@@ -146,7 +146,7 @@ fn a_line_with_one_more_red_target_is_new() {
             Clock::next
             Unique::next
         app.php:6 calls Unique::next, 1 of 3
-        ids.php:3 calls uniqid
+        ids.php:3 calls uniqid (identifiers)
 
 Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
 ";

@@ -3,6 +3,7 @@ use super::callees::{Callee, Callees, Member};
 use super::classes::any_answer;
 use super::owner::Owner;
 use super::reason::{NO_CLASS, NO_FUNCTION};
+use super::written::Arguments;
 use mago_span::HasSpan;
 use mago_syntax::cst::{AnonymousClass, Call, Expression, Instantiation, PartialApplication};
 use mago_word::Word;
@@ -42,10 +43,9 @@ impl<'arena> Body<'_, 'arena> {
         });
         let target = any_answer(answers).unwrap_or_else(Callees::unknown);
         let target = self.of_caller(self.owner_of_caller(new.class), Member::Constructor, target);
-        let arguments = new
-            .argument_list
-            .as_ref()
-            .map_or(vec![], |list| self.arguments(&target, list));
+        let arguments = new.argument_list.as_ref();
+        let arguments =
+            arguments.map_or_else(Arguments::default, |list| self.arguments(&target, list));
         let name = |body: &Self| body.name_of_constructor(new.class);
         self.record(new.new.span(), name, target, arguments);
     }
@@ -55,10 +55,10 @@ impl<'arena> Body<'_, 'arena> {
         let target = found.map_or(Callees::unknown(NO_CLASS), |class| {
             self.classes.constructor(class)
         });
-        let arguments = class.argument_list.iter();
-        let arguments = arguments
-            .flat_map(|list| self.arguments_of_anonymous(&target, list))
-            .collect();
+        let arguments = class.argument_list.as_ref();
+        let arguments = arguments.map_or_else(Arguments::default, |list| {
+            self.arguments_of_anonymous(&target, list)
+        });
         let name = |_: &Self| format!("{name}::__construct");
         self.record(class.new.span(), name, target, arguments);
     }

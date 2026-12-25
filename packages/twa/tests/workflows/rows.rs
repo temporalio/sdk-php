@@ -33,7 +33,7 @@ fn each_workflow_calls_its_own_method() {
     let expected = "Order::run is red
     app.php:7 calls Order::step
     app.php:10 calls SlowOrder::show
-    app.php:14 calls time
+    app.php:14 calls time (time)
 
 Workflows: 2. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
 ";
@@ -55,7 +55,7 @@ fn an_inherited_line_of_two_workflows_appears_once() {
         calls Ids::next
             Unique::next
         app.php:10 calls Unique::next, 1 of 2
-        app.php:16 calls uniqid
+        app.php:16 calls uniqid (identifiers)
 
 Workflows: 2. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
 ";
@@ -145,5 +145,5 @@ fn an_infected_method_is_infected_for_each_workflow() {
 Workflows: 2. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
 ";
     let folder = Folder::with(&[("app.php", &app)]);
-    assert_eq!(folder.check_with(&["Order::step"]), failure(expected));
+    assert_eq!(folder.check_with("Order::step"), failure(expected));
 }

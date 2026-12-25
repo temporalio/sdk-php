@@ -8,12 +8,14 @@ mod output;
 mod process;
 mod random;
 mod row;
+mod search;
 mod shared_state;
 mod time;
 mod wait;
 
 pub use kind::Kind;
-pub use row::{Row, covers};
+pub use row::{Row, covers, is_a_group};
+pub use search::{clean_with, infected, infection};
 
 pub const INFECTED: &[(Kind, &[Row])] = &[
     (Kind::Time, time::ROWS),
@@ -32,8 +34,4 @@ pub const INFECTED: &[(Kind, &[Row])] = &[
 pub fn rows() -> impl Iterator<Item = (Kind, &'static Row)> {
     let kinds = INFECTED.iter();
     kinds.flat_map(|(kind, rows)| rows.iter().map(|row| (*kind, row)))
-}
-
-pub fn infection(function: &str) -> Option<(Kind, &'static Row)> {
-    rows().find(|(_, row)| row.has(function))
 }

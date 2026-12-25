@@ -1,8 +1,9 @@
 use crate::baseline::{read, write};
 use crate::check::{Answers, Check};
-use crate::graph::Colour;
+use crate::graph::{Colour, FunctionId};
 use crate::php::{Project, sources};
 use crate::report::report;
+use crate::temporal::infected::infected;
 use crate::temporal::{BORDERS, workflows};
 use crate::texts::Texts;
 use std::error::Error;
@@ -14,24 +15,19 @@ pub struct Answer {
     pub is_success: bool,
 }
 
-pub fn run(
+pub fn run(folder: &Path, generates_a_baseline: bool) -> Result<Answer, Box<dyn Error>> {
+    run_with(folder, infected, generates_a_baseline)
+}
+
+pub fn run_with(
     folder: &Path,
-    names: &[String],
+    infected: impl FnOnce(&Project) -> Vec<FunctionId>,
     generates_a_baseline: bool,
 ) -> Result<Answer, Box<dyn Error>> {
     let sources = sources(folder)?;
     let texts = Texts::of(&sources);
     let project = Project::read(sources, BORDERS)?;
-    let find = |name: &String| {
-        project
-            .find(name)
-            .ok_or(format!("the project has no function {name}"))
-    };
-    let infected = names.iter().map(find).collect::<Result<Vec<_>, _>>()?;
-    let infected: Vec<_> = infected
-        .into_iter()
-        .flat_map(|function| project.rows_of(function))
-        .collect();
+    let infected = infected(&project);
     let workflows = workflows(&project);
     if workflows.count == 0 {
         return Ok(Answer {

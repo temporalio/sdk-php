@@ -58,7 +58,7 @@ fn a_changed_red_line_is_an_error_again() {
     let entry = entry(old, "time", "red = [\"time\"]");
     let folder = folder("return $isFixed ? 6 : time();", IDS, &entry);
     let expected = "Order::run is red
-    app.php:6 calls time
+    app.php:6 calls time (time)
 
 twa-baseline.toml has an outdated entry: app.php Order::run
     return $isFixed ? 5 : time();
@@ -79,7 +79,7 @@ fn a_red_line_with_one_more_red_target_is_an_error_again() {
     folder.write("ids.php", &format!("{IDS}{CLOCK}"));
     let expected = "Order::run is red
     app.php:6 calls Clock::next, 1 of 2
-    ids.php:4 calls time
+    ids.php:4 calls time (time)
 
 twa-baseline.toml does not name each red target: app.php Order::run
     return $ids->next();
@@ -101,7 +101,7 @@ fn a_red_line_that_is_undecided_now_is_outdated_and_new() {
         calls Ids::next
             Unique::next
         app.php:6 calls Unique::next, 1 of 2
-        ids.php:3 calls uniqid
+        ids.php:3 calls uniqid (identifiers)
 
 twa-baseline.toml has an outdated entry: app.php Order::run
     return $ids->next();
@@ -118,11 +118,11 @@ fn an_entry_with_possible_targets_does_not_hide_a_red_line() {
     let line = "return $isFixed ? 5 : time();";
     let folder = folder(line, IDS, &entry(line, "time", "possible = [\"time\"]"));
     let expected = "Order::run is red
-    app.php:6 calls time
+    app.php:6 calls time (time)
 
 twa-baseline.toml trusts a red call: app.php Order::run
     return $isFixed ? 5 : time();
-    app.php:6 calls time
+    app.php:6 calls time (time)
 
 Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
 ";
@@ -143,7 +143,7 @@ fn a_generated_baseline_keeps_only_the_valid_red_entries() {
     );
     let folder = folder(body, &format!("{IDS}{FIXED}"), &format!("{old}\n{valid}"));
     let expected = "Order::run is red
-    app.php:7 calls uniqid
+    app.php:7 calls uniqid (identifiers)
 
 Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 1 trusted. Red lines: 1 trusted. Outdated entries: 0.
 ";
@@ -166,7 +166,7 @@ fn a_trusted_red_line_does_not_hide_the_next_line() {
     let entry = entry("$isFixed ? 5 : time();", "time", "red = [\"time\"]");
     let folder = folder("$isFixed ? 5 : time();\n        time();", IDS, &entry);
     let expected = "Order::run is red
-    app.php:7 calls time
+    app.php:7 calls time (time)
 
 Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 trusted. Outdated entries: 0.
 ";

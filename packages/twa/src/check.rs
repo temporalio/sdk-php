@@ -11,7 +11,7 @@ pub struct Check<'p> {
     pub project: &'p Project,
     pub workflows: Workflows,
     pub look: Look<'p>,
-    infected: &'p [FunctionId],
+    pub infected: &'p [FunctionId],
     red: Vec<Line>,
     valid: Vec<Entry>,
 }
