@@ -1,11 +1,10 @@
-use crate::facts::{Facts, Goal, Start};
+use crate::facts::{Facts, Goal, Start, is_replaying};
 use crate::rule::{Definition, Found, Rule};
 use twa_ir::engine::ContextId;
 use twa_ir::graph::{End, Instruction, Key, Nothing, Step};
 use twa_ir::questions::{At, Node, Touch};
 use twa_temporal::sdk;
 
-const IS_REPLAYING: &str = "Temporal\\Workflow::isReplaying";
 const CONSTRUCT: &str = "Workflow::isReplaying()";
 
 pub struct Replay;
@@ -20,17 +19,13 @@ impl Rule for Replay {
     }
 
     fn check(&self, facts: &Facts<'_>) -> Vec<Found> {
-        if !facts.bound.routines().any(|own| own.routine.blocks.iter().flat_map(|block| &block.steps).any(is_replaying)) {
+        if !facts.asks_for_a_replay() {
             return vec![];
         }
         let reached = facts.influence(&Changed { entries: facts.entries() }).into_iter();
 
         reached.map(|((context, line, construct), unknown)| Found { unknown, ..Found::in_code(context, line, construct) }).collect()
     }
-}
-
-fn is_replaying(step: &Step<Nothing>) -> bool {
-    matches!(&step.instruction, Instruction::Compute(row, _) if &*row.name == IS_REPLAYING)
 }
 
 fn is_action(step: &Step<Nothing>) -> bool {

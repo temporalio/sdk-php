@@ -48,6 +48,7 @@ use twa_ir::graph::{FunctionId, Name};
 use unit::Unit;
 
 pub use library::Library;
+pub use shared::Change;
 
 pub struct Index {
     directory: PathBuf,

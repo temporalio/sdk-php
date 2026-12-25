@@ -7,7 +7,6 @@ fn shared_state() {
     assert_eq!(
         findings(workflow),
         vec![
-            found(workflow, "static $calls", "shared state", [19, 16, 331, 337]),
             found(workflow, "global $config", "shared state", [20, 16, 358, 365]),
             found(workflow, "App\\Lint\\SharedStateWorkflow::$runs", "shared state", [21, 9, 375, 386]),
             found(workflow, "App\\Lint\\SharedStateWorkflow::$cache", "shared state", [22, 9, 398, 412]),

@@ -102,7 +102,8 @@ method for a message.
 ### output
 
 **What.** A write to a file or a process, `echo`, `print`, `var_dump()`, `error_log()`, `header()`, `mail()`, and a logger that
-is not `Workflow::getLogger()`.
+is not `Workflow::getLogger()`. A write that runs only when `Workflow::isReplaying()` is false is no finding. When the result of
+such a write goes out of that code, the finding stays.
 
 **Why.** Each replay does the write again.
 
@@ -118,6 +119,10 @@ is not. The rule reports a read only when its value decides one of these:
 - which commands the run sends,
 - a part of a command that a replay compares, for example the name of an activity,
 - which wait goes on.
+
+The result of `spl_object_id()` and `spl_object_hash()` can be a safe array key, because a different number finds the same item.
+Thus the finding is only possible when the number is an array key and nothing else. When the number goes to a comparison, a
+calculation, a text or a sort by key, the finding is certain.
 
 **Why.** Another worker process can have a different value. A replay does not compare the result of the workflow, the
 arguments of an activity and the time of a timer. Thus a value that only gets there is no finding.
@@ -137,6 +142,12 @@ constant zone before `format()`.
 
 **What.** A write to a static property, a `static` variable or a global variable, and a PHP function that changes the process,
 for example `ini_set()`, `setlocale()` or `gc_collect_cycles()`.
+
+A static property or a `static` variable that keeps one constant is no finding, for example
+`self::$codes ??= array_flip(self::LIST)`. These conditions apply:
+
+- Each write in the project gives the same value, and the code makes the value from constants only.
+- The question "does it have the value" decides no command, no wait, no result and no other write.
 
 **Why.** All workflows of the worker process use the same data. A replay in another process finds different data.
 

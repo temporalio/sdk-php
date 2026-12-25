@@ -64,7 +64,7 @@ fn call(command: &str, operands: &[Content]) -> String {
 
 fn run(name: &str, body: &str) -> Run {
     let index = with_body(name, body);
-    let bind = Bind::new(&index, &Library);
+    let bind = Bind::new(&index, &Library::AnyRun);
     let workflow = Workflow::of(&index, "Greetings\\Flow\\Flow").unwrap_or_else(|missing| panic!("{missing}")).expect("a workflow");
     let method = workflow.start;
     let start = bind.add(Made::Scoped { function: method.function, scope: method.scope.clone(), called: method.declared_in.clone(), given: None });

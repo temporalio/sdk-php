@@ -1,6 +1,5 @@
 use crate::facts::Facts;
 use crate::rule::{Definition, Found, Rule};
-use twa_ir::effect::Read;
 
 pub struct Output;
 
@@ -15,6 +14,6 @@ impl Rule for Output {
     }
 
     fn check(&self, facts: &Facts<'_>) -> Vec<Found> {
-        facts.replayed_readings(Read::Output).map(Found::of).collect()
+        facts.repeated_outputs().map(Found::of).collect()
     }
 }

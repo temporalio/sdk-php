@@ -77,15 +77,19 @@ pub use steps::Steps;
 pub struct Bind<'a> {
     pub index: &'a Index,
     library: &'a dyn Library,
-    made: Table,
-    ready: RefCell<HashMap<FunctionId, Rc<Routine>>>,
-    shared: RefCell<HashMap<FunctionId, Shared>>,
-    public: RefCell<HashMap<Name, Vec<FunctionId>>>,
+    made: Rc<Table>,
+    ready: Rc<RefCell<HashMap<FunctionId, Rc<Routine>>>>,
+    shared: Rc<RefCell<HashMap<FunctionId, Shared>>>,
+    public: Rc<RefCell<HashMap<Name, Vec<FunctionId>>>>,
 }
 
 impl<'a> Bind<'a> {
     pub fn new(index: &'a Index, library: &'a dyn Library) -> Self {
-        Self { index, library, made: Table::default(), ready: RefCell::default(), shared: RefCell::default(), public: RefCell::default() }
+        Self { index, library, made: Rc::default(), ready: Rc::default(), shared: Rc::default(), public: Rc::default() }
+    }
+
+    pub fn with_library(&self, library: &'a dyn Library) -> Self {
+        Self { index: self.index, library, made: self.made.clone(), ready: self.ready.clone(), shared: self.shared.clone(), public: self.public.clone() }
     }
 
     pub fn add(&self, made: Made) -> FunctionId {

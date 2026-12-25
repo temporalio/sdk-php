@@ -1,13 +1,13 @@
 use crate::context::ContextId;
 use crate::effect::Read;
-use crate::graph::{FunctionId, Instruction, Line, Name, Nothing, Step};
+use crate::graph::{Instruction, Line, Name, Nothing, Site, Step};
 use crate::values::{Observer, Spot, View};
 use std::collections::BTreeSet;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Reading {
     pub context: ContextId,
-    pub function: FunctionId,
+    pub site: Site,
     pub line: Line,
     pub row: Name,
     pub read: Read,
@@ -25,7 +25,7 @@ impl Observer for Reads {
         let effect = view.effect(row, operands);
         let reading = |read: &Read| Reading {
             context: spot.context,
-            function: spot.site.function,
+            site: spot.site,
             line: spot.line,
             row: row.name.clone(),
             read: *read,

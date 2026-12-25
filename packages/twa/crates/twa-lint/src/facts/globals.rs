@@ -8,7 +8,7 @@ use twa_php::language::constant_read;
 
 impl Facts<'_> {
     pub fn changed_globals(&self) -> Vec<(ContextId, Line, String)> {
-        let changed = touched(&self.bound).into_iter().filter(|touched| touched.is_changed);
+        let changed = touched(&self.bound).into_iter().filter(|touched| touched.is_changed && !self.kept.has(&touched.name));
 
         changed.filter_map(|touched| Some((touched.context, touched.line, construct(&touched.name)?))).collect()
     }

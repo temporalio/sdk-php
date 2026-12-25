@@ -18,7 +18,11 @@ const LOGGERS: &str = "Psr\\Log\\";
 const SDK: &str = "temporal/sdk";
 const FACADE: &str = "Temporal\\Workflow::";
 
-pub struct Library;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Library {
+    AnyRun,
+    Replay,
+}
 
 impl bind::Library for Library {
     fn owner<'c>(&self, class: &'c Class, method: &str) -> Option<&'c Class> {
@@ -76,6 +80,10 @@ impl bind::Library for Library {
     }
 
     fn effect(&self, row: &Row, operands: &[Content]) -> Option<Effect> {
+        if *self == Self::Replay && &*row.name == sdk::IS_REPLAYING {
+            return Some(Effect::pure(Content::constant(Constant::Bool(true))));
+        }
+
         sdk::method(&row.name).map(|method| (method.effect)(operands))
     }
 

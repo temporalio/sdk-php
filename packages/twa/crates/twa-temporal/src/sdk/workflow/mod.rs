@@ -26,6 +26,7 @@ mod uuid;
 use super::method::Method;
 
 pub(super) use continue_as_new::CONTINUE_AS_NEW;
+pub use is_replaying::NAME as IS_REPLAYING;
 pub use side_effect::NAME as SIDE_EFFECT;
 
 pub(super) const METHODS: &[Method] = &[

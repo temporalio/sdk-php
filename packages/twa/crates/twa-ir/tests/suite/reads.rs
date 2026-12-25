@@ -2,11 +2,15 @@ use crate::program::{Body, Program};
 use crate::rows;
 use twa_ir::effect::Read;
 use twa_ir::engine::ContextId;
-use twa_ir::graph::{Creation, FunctionId, Instruction, Operand, Place};
+use twa_ir::graph::{Creation, FunctionId, Instruction, Operand, Place, Site};
 use twa_ir::questions::{Reading, Reads};
 
 const SECOND: FunctionId = FunctionId(1);
 const THIRD: FunctionId = FunctionId(2);
+
+fn first_step(function: FunctionId) -> Site {
+    Site { function, block: 0, step: 0, part: 0 }
+}
 
 fn reader(row: std::rc::Rc<twa_ir::graph::Row>) -> Body<twa_ir::graph::Nothing> {
     let mut body = Body::new("reader", &["this"], &[]);
@@ -29,8 +33,8 @@ fn clock_in_a_method_and_random_in_a_closure() {
     assert_eq!(
         found,
         [
-            Reading { context: ContextId(1), function: SECOND, line: 1, row: "clock".into(), read: Read::Clock, is_certain: true },
-            Reading { context: ContextId(2), function: THIRD, line: 1, row: "random".into(), read: Read::Random, is_certain: true },
+            Reading { context: ContextId(1), site: first_step(SECOND), line: 1, row: "clock".into(), read: Read::Clock, is_certain: true },
+            Reading { context: ContextId(2), site: first_step(THIRD), line: 1, row: "random".into(), read: Read::Random, is_certain: true },
         ]
     );
 }

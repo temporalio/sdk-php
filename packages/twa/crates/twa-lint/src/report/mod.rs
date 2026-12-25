@@ -28,16 +28,21 @@ pub struct Report {
 
 impl Report {
     pub fn of(index: &Index, workflow: &Workflow) -> Self {
-        let bind = Bind::new(index, &Library);
+        let bind = Bind::new(index, &Library::AnyRun);
         let main = start(&bind, workflow);
         let [signals, updates] = workflow.messages();
         let handlers = handlers(&bind, &[signals, updates, (QUERY, &workflow.queries)]);
         let started = entries(&bind, workflow, main, &handlers);
         let mut engine = Engine::new(&bind, &started);
         let of_kind = |kind| handlers.iter().filter(|handler| handler.kind == kind).map(|handler| handler.function).collect();
-        let entries =
-            Entries { main, handlers: handlers.iter().map(|handler| handler.function).collect(), queries: of_kind(QUERY), validators: of_kind(VALIDATOR) };
-        let facts = Facts::new(&bind, &mut engine, workflow, &entries);
+        let entries = Entries {
+            started,
+            main,
+            handlers: handlers.iter().map(|handler| handler.function).collect(),
+            queries: of_kind(QUERY),
+            validators: of_kind(VALIDATOR),
+        };
+        let facts = Facts::new(&bind, &mut engine, workflow, entries);
         let seen = engine.ask(Seen::new(&bind));
         let claims = engine.ask(Claims::default());
         let places = Places { facts: &facts, claimed: Claimed { claims, facts: &facts, links: engine.links() } };

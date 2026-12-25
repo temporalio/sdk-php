@@ -54,9 +54,6 @@ cargo fmt --check
 
 The build and the tests read the folder `src` of this repository. They need no `vendor` folder and no PHP.
 
-`.cargo/config.toml` stops each test program after 60 seconds. When a program needs more time, make its tests smaller or divide
-them. Do not increase the limit.
-
 | Folder | Content |
 |---|---|
 | `tests/suite` | The command: the text output, the JSON output, the errors and the exit codes |

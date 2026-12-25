@@ -57,7 +57,7 @@ fn replay_sdk_log() {
 #[test]
 fn replay_error_log() {
     let workflow = "ReplayErrorLog";
-    assert_eq!(findings(workflow), vec![found(workflow, "error_log()", "output", [18, 13, 313, 322])]);
+    assert_eq!(findings(workflow), vec![]);
 }
 
 #[test]

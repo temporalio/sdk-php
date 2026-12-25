@@ -9,7 +9,7 @@ use twa_ir::values::{Cell, OUTSIDE, Owner};
 const CONSTRUCTOR: &str = "::__construct";
 
 type Place = (ContextId, Line, String);
-type Reached = BTreeMap<Place, Option<Name>>;
+pub type Reached = BTreeMap<Place, Option<Name>>;
 
 pub struct Start<State> {
     pub construct: String,
@@ -38,11 +38,19 @@ pub trait Goal {
         true
     }
 
+    fn doubt(&self, _state: &Self::State) -> Option<Name> {
+        None
+    }
+
     fn is_reached_by_step(&self, node: &Node, at: At<'_>, step: &Step<Nothing>, touch: Option<&Touch>) -> bool;
 
     fn is_reached_by_result(&self, step: &Step<Nothing>) -> bool;
 
     fn is_reached_by_end(&self, node: &Node, at: At<'_>, end: &End) -> bool;
+
+    fn gives_equal_results(&self, _at: At<'_>) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -121,8 +129,9 @@ fn is_of_unknown_object(node: &Node) -> bool {
 
 impl<G: Goal> Search<'_, G> {
     fn reach(&mut self, read: &Read<G::State>) -> Vec<Fact<G::State>> {
-        let unknown = self.found.entry(read.place.clone()).or_insert_with(|| read.unknown.clone());
-        if read.unknown.is_none() {
+        let doubt = read.unknown.clone().or_else(|| self.goal.doubt(&read.state));
+        let unknown = self.found.entry(read.place.clone()).or_insert_with(|| doubt.clone());
+        if doubt.is_none() {
             *unknown = None;
         }
 
@@ -194,6 +203,8 @@ impl<G: Goal> Walk for Search<'_, G> {
             self.kept.insert(fact.clone());
         }
 
-        node.after_end(at, end, next).into_iter().map(|node| Fact::Depends(read.clone(), node)).collect()
+        let is_lost = |node: &Node| *node == Node::Result(at.context) && self.goal.gives_equal_results(at);
+
+        node.after_end(at, end, next).into_iter().filter(|node| !is_lost(node)).map(|node| Fact::Depends(read.clone(), node)).collect()
     }
 }

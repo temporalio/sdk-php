@@ -5,11 +5,15 @@ mod conditions;
 mod construct;
 mod destructors;
 mod failures;
+mod first_run;
 mod globals;
 mod grown;
 mod handlers;
 mod held;
+mod identities;
 mod influence;
+mod kept;
+mod left;
 mod lost_promises;
 mod moments;
 mod named_calls;
@@ -24,28 +28,34 @@ mod versions;
 mod zone;
 
 use answers::Answers;
+use first_run::Replay;
 use handlers::{Role, is_query};
-use packages::Left;
+use kept::Kept;
+use left::Left;
 use std::cell::OnceCell;
 use std::collections::BTreeSet;
 use twa_ir::engine::ContextId;
 use twa_ir::graph::{FunctionId, Name};
 use twa_ir::questions::{Others, Touches, Ways, touched};
-use twa_ir::values::{Bound, Engine};
+use twa_ir::values::{Bound, Engine, Entry};
 use twa_php::bind::Bind;
 use twa_temporal::sdk::MessageKind;
 use twa_temporal::workflow::Workflow;
 
 pub use construct::construct;
-pub use influence::{Goal, Start, Way};
+pub use first_run::is_replaying;
+pub use identities::way_of_an_identity;
+pub use influence::{Goal, Reached, Start, Way};
 pub use lost_promises::needs_yield;
 pub use moments::Zoned;
 pub use owner::Owner;
+pub use twa_php::language::{Identity, is_an_identity};
 pub use undeclared::Undeclared;
 pub use versions::VersionUse;
 pub use zone::{Act, Zone};
 
 pub struct Entries {
+    pub started: Vec<Entry>,
     pub main: FunctionId,
     pub handlers: Vec<FunctionId>,
     pub queries: Vec<FunctionId>,
@@ -68,11 +78,15 @@ pub struct Facts<'a> {
     answers: Answers,
     only_in_queries: BTreeSet<ContextId>,
     changed: BTreeSet<Name>,
-    left: OnceCell<Left>,
+    kept: Kept,
+    started: Vec<Entry>,
+    replay: OnceCell<Option<Replay>>,
+    left_first_run: OnceCell<Left>,
+    left_packages: OnceCell<Left>,
 }
 
 impl<'a> Facts<'a> {
-    pub fn new(bind: &'a Bind<'a>, engine: &mut Engine<'a, Bind<'a>>, workflow: &'a Workflow, entries: &Entries) -> Self {
+    pub fn new(bind: &'a Bind<'a>, engine: &mut Engine<'a, Bind<'a>>, workflow: &'a Workflow, entries: Entries) -> Self {
         let mut answers = engine.ask(Answers::default());
         let mut touches = std::mem::take(&mut answers.touches);
         touches.follow(engine.links());
@@ -96,7 +110,7 @@ impl<'a> Facts<'a> {
             Zone::new(&bound, own.chain(answers.registered.starts(&bound, role)).collect(), changing.clone())
         };
 
-        Self {
+        let mut facts = Self {
             bind,
             only_in_queries,
             side_effects: Zone::new(&bound, side_effect::closures(&bound, &ways), ways.contexts().collect()),
@@ -112,8 +126,15 @@ impl<'a> Facts<'a> {
             touches,
             workflow,
             answers,
-            left: OnceCell::new(),
-        }
+            started: entries.started,
+            replay: OnceCell::new(),
+            left_first_run: OnceCell::new(),
+            left_packages: OnceCell::new(),
+            kept: Kept::default(),
+        };
+        facts.kept = Kept::of(&facts);
+
+        facts
     }
 
     pub fn entries(&self) -> Vec<ContextId> {

@@ -321,3 +321,48 @@ fn the_number_of_the_values_of_a_generator_is_not_compared() {
 
     assert_eq!(lint("env-generator-number", members), [""; 0]);
 }
+
+fn run_with_seats(name: &str, body: &str) -> Vec<String> {
+    lint(name, &format!("#[WorkflowMethod] function run(array $seats) {{ $ids = array_map('spl_object_id', $seats);\n$other = new \\stdClass(); {body} }} }}"))
+}
+
+#[test]
+fn an_object_number_that_is_only_an_array_key_is_possible() {
+    let combined =
+        "$unique = array_values(array_combine($ids, $seats)); foreach ($unique as $index => $seat) { if ($index % 2) { yield Workflow::timer(1); } }";
+    let flipped = "if (count(array_flip($ids)) > 1) { yield Workflow::timer(1); }";
+    let asked = "$seen = [1 => true]; if (isset($seen[spl_object_id($other)])) { yield Workflow::timer(1); }";
+    let named = "$seen = [spl_object_hash($other) => true]; if (array_key_exists(spl_object_hash($this), $seen)) { yield Workflow::timer(1); }";
+    let doubt = "the number of an object as an array key";
+
+    assert_eq!(run_with_seats("number-combined", combined), [format!("2: environment spl_object_id() through {doubt}")]);
+    assert_eq!(run_with_seats("number-flipped", flipped), [format!("2: environment spl_object_id() through {doubt}")]);
+    assert_eq!(run_with_seats("number-asked", asked), [format!("3: environment spl_object_id() through {doubt}")]);
+    assert_eq!(run_with_seats("number-named", named), [format!("3: environment spl_object_hash() through {doubt}")]);
+}
+
+#[test]
+fn an_object_number_that_a_command_reads_is_certain() {
+    let order = "if ($ids[0] > $ids[1]) { yield Workflow::timer(1); }";
+    let text = "yield Workflow::executeActivity('send-' . $ids[0]);";
+    let sorted = "sort($ids); if ($ids[0] === spl_object_id($other)) { yield Workflow::timer(1); }";
+    let rest = "$names = ['a', 'b']; yield Workflow::executeActivity($names[$ids[0] % 2]);";
+
+    assert_eq!(run_with_seats("number-order", order), ["2: environment spl_object_id()"]);
+    assert_eq!(run_with_seats("number-text", text), ["2: environment spl_object_id()"]);
+    assert_eq!(run_with_seats("number-sorted", sorted), ["2: environment spl_object_id()", "3: environment spl_object_id()"]);
+    assert_eq!(run_with_seats("number-rest", rest), ["2: environment spl_object_id()"]);
+}
+
+#[test]
+fn an_object_number_that_leaves_an_array_key_is_certain() {
+    let sorted = "$byId = array_combine($ids, $seats); ksort($byId); foreach ($byId as $seat) { yield Workflow::executeActivity($seat); }";
+    let read = "foreach (array_flip($ids) as $id => $position) { if ($id % 2) { yield Workflow::timer(1); } }";
+    let listed = "$keys = array_keys(array_flip($ids)); if ($keys[0] < 9) { yield Workflow::timer(1); }";
+    let text = "yield Workflow::executeActivity(json_encode(array_flip($ids)));";
+
+    assert_eq!(run_with_seats("number-key-sorted", sorted), ["2: environment spl_object_id()"]);
+    assert_eq!(run_with_seats("number-key-read", read), ["2: environment spl_object_id()"]);
+    assert_eq!(run_with_seats("number-key-listed", listed), ["2: environment spl_object_id()"]);
+    assert_eq!(run_with_seats("number-key-text", text), ["2: environment spl_object_id()"]);
+}

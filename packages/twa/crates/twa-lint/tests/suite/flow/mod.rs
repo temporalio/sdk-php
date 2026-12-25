@@ -10,6 +10,7 @@ mod lost_message;
 mod native_loop;
 mod not_checked;
 mod not_read;
+mod output;
 mod process_end;
 mod query_state;
 mod registered;

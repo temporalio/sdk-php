@@ -32,4 +32,4 @@ pub use register::handler::{Handler, MessageKind};
 pub use resolve::resolve;
 pub use stubs::{CONTRACT, Called, called, is_proxy, ordered, wrong_arguments};
 pub use table::{method, methods, row};
-pub use workflow::SIDE_EFFECT;
+pub use workflow::{IS_REPLAYING, SIDE_EFFECT};
