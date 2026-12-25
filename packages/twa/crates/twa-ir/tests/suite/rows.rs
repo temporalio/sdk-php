@@ -39,6 +39,8 @@ rows! {
     sort 24 Other true None;
     current 25 Other true None;
     valid 26 Other true None;
+    counted 27 Other true None;
+    written 28 Other true Some(value_fold);
 }
 
 fn less_fold(constants: &[Constant]) -> Option<Constant> {

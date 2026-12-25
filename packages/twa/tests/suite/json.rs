@@ -46,41 +46,52 @@ fn a_finding_has_its_rule_and_its_class_has_a_mark() {
 
 #[test]
 fn a_possible_finding_names_the_unknown_value() {
-    let answer = twa(&["lint", "--json", PHP, "App\\Lint\\MagicRead"]);
+    let answer = twa(&["lint", "--json", PHP, "App\\Lint\\DynamicStatic"]);
 
     assert_eq!(
         answer.output,
         r#"{
   "classes": [
     {
-      "class": "App\\Lint\\MagicRead",
+      "class": "App\\Lint\\DynamicStatic",
       "mark": "yellow"
     }
   ],
   "findings": [
     {
       "classes": [
-        "App\\Lint\\MagicRead"
+        "App\\Lint\\DynamicStatic"
       ],
       "rule": "clock",
       "construct": "time()",
       "reason": "wall clock",
       "message": "The time is different in a replay. Use Workflow::now().",
       "possible": true,
-      "file": "workflows/Lint/MagicRead.php",
+      "file": "workflows/Lint/DynamicStatic.php",
       "line": 21,
       "column": 16,
-      "start": 337,
-      "end": 341,
+      "start": 347,
+      "end": 351,
       "chain": [
-        "App\\Lint\\MagicRead::run",
-        "App\\Lint\\MagicRead::__get"
+        "App\\Lint\\DynamicStatic::run",
+        "App\\Lint\\DynamicStatic::read"
       ],
-      "through": "the property missing through App\\Lint\\MagicRead::__get"
+      "through": "a method with a name that is not known"
     }
   ],
   "not_checked": [],
-  "not_read": []
+  "not_read": [
+    {
+      "cause": "a method with a name that is not known",
+      "places": [
+        {
+          "file": "workflows/Lint/DynamicStatic.php",
+          "line": 16
+        }
+      ],
+      "calls": []
+    }
+  ]
 }
 "#
     );

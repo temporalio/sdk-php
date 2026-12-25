@@ -51,7 +51,7 @@ impl Bind<'_> {
         let (function, scope, called) = match self.made.get(function) {
             None => (function, None, None),
             Some(Made::Scoped { function, scope, called, .. }) => (function, Some(scope), Some(called)),
-            Some(Made::Outside(function)) => return self.place_of(function),
+            Some(Made::Outside(function) | Made::Within { function, .. }) => return self.place_of(function),
             Some(_) => return Here::default(),
         };
 

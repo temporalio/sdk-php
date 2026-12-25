@@ -30,9 +30,6 @@ fn a_property_that_the_constructor_can_leave_can_be_absent() {
 }
 
 #[test]
-fn a_property_of_a_class_with_a_getter_is_not_decided() {
-    assert_eq!(
-        of("class A { function __get($name) { return 1; } } function f() { return (new A)->x === null; }"),
-        "false, true, unknown: the property x through A::__get"
-    );
+fn a_property_of_a_class_with_a_getter_is_the_result_of_the_getter() {
+    assert_eq!(of("class A { function __get($name) { return 1; } } function f() { return (new A)->x === null; }"), "false");
 }

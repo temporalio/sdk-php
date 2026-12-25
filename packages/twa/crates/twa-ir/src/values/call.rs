@@ -1,5 +1,5 @@
 use super::given::Given;
-use super::inputs::of_target;
+use super::inputs::{Inputs, of_target};
 use super::language::Language;
 use super::machine::Machine;
 use super::table::Fact;
@@ -52,10 +52,14 @@ impl<L: Language> Machine<'_, '_, L> {
     fn call_one(&mut self, target: &Atom, given: &[Given]) -> (Option<Value>, Vec<ContextId>) {
         let (Atom::Function(function) | Atom::Closure(_, function) | Atom::Method(_, function)) = target else { return (None, vec![]) };
         let flow = self.values.flow_of(*function);
-        let mut inputs = of_target(&flow, target, &self.values.heap, self.work);
-        let Some(arguments) = self.bind(&flow, given) else { return (None, vec![]) };
-        inputs.arguments = arguments;
-        let contexts = self.values.enter(&flow, inputs, self.values.apart(*function), self.work);
+        let inputs = of_target(&flow, target, &self.values.heap, self.work);
+
+        self.call_with(&flow, inputs, given)
+    }
+
+    pub(super) fn call_with(&mut self, flow: &Flow<L::Late>, inputs: Inputs, given: &[Given]) -> (Option<Value>, Vec<ContextId>) {
+        let Some(arguments) = self.bind(flow, given) else { return (None, vec![]) };
+        let contexts = self.values.enter(flow, Inputs { arguments, ..inputs }, self.values.apart(flow.function), self.work);
         let mut result = None;
         for context in &contexts {
             if flow.routine.is_coroutine {

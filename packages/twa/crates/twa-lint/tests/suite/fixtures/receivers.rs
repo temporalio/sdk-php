@@ -73,7 +73,7 @@ fn magic_invoke() {
 #[test]
 fn magic_read() {
     let workflow = "MagicRead";
-    assert_eq!(findings(workflow), vec![found_in(workflow, "time()", "possible wall clock", [21, 16, 337, 341], &["App\\Lint\\MagicRead::__get"])]);
+    assert_eq!(findings(workflow), vec![found_in(workflow, "time()", "wall clock", [21, 16, 337, 341], &["App\\Lint\\MagicRead::__get"])]);
 }
 
 #[test]

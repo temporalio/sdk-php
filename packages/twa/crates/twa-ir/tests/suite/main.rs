@@ -10,6 +10,7 @@ mod globals;
 mod go;
 mod goes_on;
 mod handler;
+mod hidden;
 mod late;
 mod lent;
 mod limits;

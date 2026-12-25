@@ -52,7 +52,7 @@ impl Walk for Clock<'_> {
     }
 }
 
-fn clock_is_in_result(bodies: Vec<Body<Nothing>>) -> bool {
+pub fn clock_is_in_result(bodies: Vec<Body<Nothing>>) -> bool {
     let program = Program::new(bodies);
     let mut engine = Engine::new(&program, &[program.entry()]);
     let touches = engine.ask(Touches::default());

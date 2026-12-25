@@ -27,19 +27,20 @@ Classes: 1 red, 0 yellow, 0 grey, 0 green. Not checked: 0. Findings: 1. Calls th
 
 #[test]
 fn a_possible_finding_is_yellow_and_names_the_unknown_value() {
-    let answer = twa(&["lint", PHP, "App\\Lint\\MagicRead"]);
+    let answer = twa(&["lint", PHP, "App\\Lint\\DynamicStatic"]);
 
     assert_eq!(
         answer.output,
         "\
-yellow App\\Lint\\MagicRead
-  workflows/Lint/MagicRead.php:21  clock  time()  possible: the property missing through App\\Lint\\MagicRead::__get
-    App\\Lint\\MagicRead::run
-      App\\Lint\\MagicRead::__get
+yellow App\\Lint\\DynamicStatic
+  workflows/Lint/DynamicStatic.php:21  clock  time()  possible: a method with a name that is not known
+    App\\Lint\\DynamicStatic::run
+      App\\Lint\\DynamicStatic::read
         time()
     The time is different in a replay. Use Workflow::now().
+  workflows/Lint/DynamicStatic.php:16  not read  a method with a name that is not known
 
-Classes: 0 red, 1 yellow, 0 grey, 0 green. Not checked: 0. Findings: 1. Calls that were not read: 0.
+Classes: 0 red, 1 yellow, 0 grey, 0 green. Not checked: 0. Findings: 1. Calls that were not read: 1. The findings do not contain an effect of these calls.
 "
     );
     assert_eq!(answer.errors, "");

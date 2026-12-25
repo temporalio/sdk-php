@@ -4,31 +4,51 @@ fn unknown(source: &str) -> Vec<String> {
     of(source).split(", ").filter_map(|part| part.strip_prefix("unknown: ")).map(str::to_owned).collect()
 }
 
+const BAG: &str = "class Bag implements Countable, JsonSerializable, IteratorAggregate {
+    function count(): int { return 3; }
+    function jsonSerialize(): mixed { return 1; }
+    function getIterator(): Iterator { return new ArrayIterator([]); }
+    function __toString(): string { return 'bag'; }
+}";
+
 #[test]
-fn a_function_of_php_that_runs_a_method_of_the_project_is_named() {
-    let bag = "class Bag implements Countable, JsonSerializable, IteratorAggregate {
-        function count(): int { return 1; }
-        function jsonSerialize(): mixed { return 1; }
-        function getIterator(): Iterator { return new ArrayIterator([]); }
-        function __toString(): string { return ''; }
-    }";
-    for (call, method) in [
-        ("count(new Bag)", "count() runs Bag::count()"),
-        ("json_encode(new Bag)", "json_encode() runs Bag::jsonSerialize()"),
-        ("iterator_to_array(new Bag)", "iterator_to_array() runs Bag::getIterator()"),
-        ("new LimitIterator(new IteratorIterator(new Bag))", "IteratorIterator::__construct() runs Bag::getIterator()"),
-        ("strval(new Bag)", "strval() runs Bag::__toString()"),
-        ("strlen(new Bag)", "strlen() runs Bag::__toString()"),
+fn a_function_of_php_runs_a_method_of_the_project() {
+    for (call, result) in [
+        ("count(new Bag)", "3"),
+        ("json_encode(new Bag)", "false, text"),
+        ("strval(new Bag)", "text"),
+        ("strlen(new Bag)", "int"),
+        ("'a ' . new Bag", "'a bag'"),
+        ("(string) new Bag", "'bag'"),
+        ("new Bag == 'bag'", "true"),
+        ("new Bag == 'a'", "false"),
     ] {
-        assert_eq!(unknown(&format!("{bag} function f() {{ return {call}; }}")), [method], "{call}");
+        assert_eq!(of(&format!("{BAG} function f() {{ return {call}; }}")), result, "{call}");
     }
 }
 
 #[test]
-fn a_method_of_php_that_runs_an_own_method_of_the_class_is_named() {
-    let queue = "class Queue extends SplPriorityQueue { function compare($a, $b): int { return 1; } }";
+fn a_property_with_the_type_of_a_text_takes_the_text_of_an_object() {
+    let source = "class Box { public string $text; } function f() { $box = new Box; $box->text = new Bag; return $box->text; }";
 
-    assert_eq!(unknown(&format!("{queue} function f() {{ (new Queue)->insert(1, 2); return 1; }}")), ["SplPriorityQueue::insert() runs Queue::compare()"]);
+    assert_eq!(of(&format!("{BAG} {source}")), "'bag'");
+}
+
+#[test]
+fn a_constructor_of_php_that_keeps_an_object_of_the_project_is_named() {
+    let call = "new LimitIterator(new IteratorIterator(new Bag))";
+
+    assert_eq!(unknown(&format!("{BAG} function f() {{ return {call}; }}")), ["IteratorIterator::__construct() runs Bag::getIterator()"]);
+}
+
+#[test]
+fn a_heap_of_the_project_names_only_the_step_of_a_loop() {
+    let queue = "class Queue extends SplPriorityQueue { function compare($a, $b): int { return 1; } }";
+    let named = |call: &str| unknown(&format!("{queue} function f() {{ (new Queue)->{call}; return 1; }}"));
+
+    assert_eq!(named("insert(1, 2)"), Vec::<String>::new());
+    assert_eq!(named("valid()"), Vec::<String>::new());
+    assert_eq!(named("next()"), ["SplPriorityQueue::next() runs Queue::compare()"]);
 }
 
 #[test]

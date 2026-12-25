@@ -137,7 +137,7 @@ impl Bind<'_> {
     }
 }
 
-fn scalars(hint: &Type) -> Types {
+pub(super) fn scalars(hint: &Type) -> Types {
     match hint {
         Type::Bool | Type::True | Type::False | Type::Int | Type::Float | Type::Text => Types::of(&content(Some(hint))),
         Type::Nullable(inner) => scalars(inner),

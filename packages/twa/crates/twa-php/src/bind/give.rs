@@ -1,4 +1,5 @@
 use super::access::Action;
+use super::reach::Reached;
 use super::target::{Target, functions};
 use super::{Bind, Steps};
 use crate::language::Mode;
@@ -21,6 +22,11 @@ impl Bind<'_> {
             Way::Cell => Action::Refer,
         };
         let reached = match self.reach(&given.place, action, false, steps) {
+            Ok(Reached { through: Some(through), .. }) => {
+                let mode = if matches!(way, Way::Written) { Mode::Quiet } else { Mode::Value };
+
+                return self.read_through(through, &mode.row(), steps);
+            }
             Ok(reached) => reached,
             Err(refused) => return refused.unknown(steps),
         };

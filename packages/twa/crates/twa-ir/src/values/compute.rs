@@ -1,4 +1,5 @@
 use super::evaluate::{Verdict, changed, copied, evaluate, has_floats};
+use super::hidden::After;
 use super::language::Language;
 use super::machine::Machine;
 use super::table::Fact;
@@ -84,6 +85,11 @@ impl<L: Language> Machine<'_, '_, L> {
     }
 
     fn operate(&mut self, row: &Rc<Row>, operands: Vec<Value>) -> Option<Value> {
+        let operands = match self.run_hidden(row, operands) {
+            After::Operands(operands) => operands,
+            After::Result(result) => return Some(result),
+            After::Stop => return None,
+        };
         let contents: Vec<_> = operands.iter().map(|value| value.content.clone()).collect();
         let verdict = evaluate(self.values.language, row, &contents);
         if matches!(verdict, Verdict::Effect(_)) {

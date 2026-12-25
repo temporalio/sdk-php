@@ -5,6 +5,7 @@ mod dropped_promise;
 mod effects;
 mod environment;
 mod handler_command;
+mod hidden_call;
 mod kit;
 mod lost_message;
 mod native_loop;

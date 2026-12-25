@@ -22,6 +22,7 @@ mod iterate;
 mod lasting;
 mod lend;
 mod machine;
+mod magic;
 mod native;
 mod new;
 mod not_known;
