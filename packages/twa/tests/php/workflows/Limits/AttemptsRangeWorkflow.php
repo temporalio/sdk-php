@@ -23,6 +23,6 @@ final class AttemptsRangeWorkflow
                 ->withStartToCloseTimeout(5)
                 ->withRetryOptions(RetryOptions::new()->withMaximumAttempts(3000000000)),
         );
-        yield $activities->withdraw('A', 'ref', 10);
+        yield $activities->validate('A', 'ref', 10);
     }
 }

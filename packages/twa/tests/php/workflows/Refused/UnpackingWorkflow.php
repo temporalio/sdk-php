@@ -23,11 +23,11 @@ final class UnpackingWorkflow
     }
 
     #[WorkflowMethod('Unpacking')]
-    public function transfer(string $from, string $to, int $amount): \Generator
+    public function revision(string $from, string $to, int $amount): \Generator
     {
-        $withdrawal = array_values([$from, 'ref', $amount]);
-        yield $this->activities->withdraw(...$withdrawal);
-        yield $this->activities->deposit($to, 'ref', $amount);
+        $validation = array_values([$from, 'ref', $amount]);
+        yield $this->activities->validate(...$validation);
+        yield $this->activities->release($to, 'ref', $amount);
         $this->moved = $amount;
 
         return $this->moved;

@@ -11,7 +11,7 @@ use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
 #[WorkflowInterface]
-final class MoneyTransferWorkflow
+final class MediaRevisionWorkflow
 {
     private ActivityProxy|Activities $activities;
 
@@ -23,10 +23,10 @@ final class MoneyTransferWorkflow
         );
     }
 
-    #[WorkflowMethod('MoneyTransfer')]
-    public function transfer(string $from, string $to, string $reference, int $amount): \Generator
+    #[WorkflowMethod('MediaRevision')]
+    public function revision(string $from, string $to, string $reference, int $amount): \Generator
     {
-        yield $this->activities->withdraw($from, $reference, $amount);
-        yield $this->activities->deposit($to, $reference, $amount);
+        yield $this->activities->validate($from, $reference, $amount);
+        yield $this->activities->release($to, $reference, $amount);
     }
 }

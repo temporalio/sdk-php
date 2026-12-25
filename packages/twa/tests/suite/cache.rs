@@ -81,7 +81,7 @@ fn starts_of_a_stopped_check(name: &str, script: &str, class: &str, runs: &[Valu
 fn a_search_that_stopped_at_the_memory_limit_starts_again_only_with_another_limit() {
     let options = |memory: u32| json!({"arguments": ["A", "B", "ref", 10], "memory": memory, "rules": {"Ends": {"eventually": "finished"}}});
     let (starts, messages) =
-        starts_of_a_stopped_check("stopped-memory", OUT_OF_MEMORY, "App\\MoneyTransferWorkflow", &[options(1000), options(1000), options(2000)]);
+        starts_of_a_stopped_check("stopped-memory", OUT_OF_MEMORY, "App\\MediaRevisionWorkflow", &[options(1000), options(1000), options(2000)]);
     let message = |memory: u32| json!(format!("The check stopped at the memory limit of {memory} MB. Give the option maxOperations or a smaller world."));
 
     assert_eq!((starts, messages), (vec![1, 0, 1], vec![message(1000), message(1000), message(2000)]));

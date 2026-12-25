@@ -7,7 +7,7 @@
       "taskId": "1048587",
       "workflowExecutionStartedEventAttributes": {
         "workflowType": {
-          "name": "MoneyTransfer"
+          "name": "MediaRevision"
         },
         "input": {
           "payloads": [
@@ -101,7 +101,7 @@
       "activityTaskScheduledEventAttributes": {
         "activityId": "5",
         "activityType": {
-          "name": "withdraw"
+          "name": "validate"
         },
         "header": {},
         "input": {
@@ -220,7 +220,7 @@
       "activityTaskScheduledEventAttributes": {
         "activityId": "11",
         "activityType": {
-          "name": "deposit"
+          "name": "release"
         },
         "header": {},
         "input": {
@@ -276,20 +276,20 @@
     {
       "eventId": "13",
       "eventTime": "2026-12-22T09:33:57.548532Z",
-      "eventType": "EVENT_TYPE_ACTIVITY_TASK_COMPLETED",
+      "eventType": "EVENT_TYPE_ACTIVITY_TASK_FAILED",
       "taskId": "1048619",
-      "activityTaskCompletedEventAttributes": {
-        "result": {
-          "payloads": [
-            {
-              "metadata": {
-                "encoding": "YmluYXJ5L251bGw="
-              }
-            }
-          ]
+      "activityTaskFailedEventAttributes": {
+        "failure": {
+          "message": "Bank: closed\n\nnonRetryable=true",
+          "source": "PHP_SDK",
+          "applicationFailureInfo": {
+            "type": "Bank",
+            "nonRetryable": true
+          }
         },
         "scheduledEventId": "11",
-        "startedEventId": "12"
+        "startedEventId": "12",
+        "retryState": "RETRY_STATE_NON_RETRYABLE_FAILURE"
       }
     },
     {
@@ -334,18 +334,31 @@
     {
       "eventId": "17",
       "eventTime": "2026-12-22T09:33:57.555815Z",
-      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED",
+      "eventType": "EVENT_TYPE_WORKFLOW_EXECUTION_FAILED",
       "taskId": "1048629",
-      "workflowExecutionCompletedEventAttributes": {
-        "result": {
-          "payloads": [
-            {
-              "metadata": {
-                "encoding": "YmluYXJ5L251bGw="
-              }
+      "workflowExecutionFailedEventAttributes": {
+        "failure": {
+          "message": "activity error",
+          "source": "GoSDK",
+          "cause": {
+            "message": "Bank: closed\n\nnonRetryable=true",
+            "source": "PHP_SDK",
+            "applicationFailureInfo": {
+              "type": "Bank",
+              "nonRetryable": true
             }
-          ]
+          },
+          "activityFailureInfo": {
+            "scheduledEventId": "11",
+            "startedEventId": "12",
+            "activityType": {
+              "name": "release"
+            },
+            "activityId": "11",
+            "retryState": "RETRY_STATE_NON_RETRYABLE_FAILURE"
+          }
         },
+        "retryState": "RETRY_STATE_RETRY_POLICY_NOT_SET",
         "workflowTaskCompletedEventId": "16"
       }
     }

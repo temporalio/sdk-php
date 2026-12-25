@@ -28,7 +28,7 @@ final class OutcomeViolationsTest
         World::of(BoundedLoopWorkflow::class)->withMaxOperations(1)->assertFinishes();
     }
 
-    public function testBoundHidesTheDeposit(): void
+    public function testBoundHidesTheRelease(): void
     {
         World::of(BoundedLoopWorkflow::class)->withMaxOperations(1)->assertEachOperationStarts();
     }

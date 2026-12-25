@@ -14,10 +14,10 @@ final class ChildResultWorkflow
     #[WorkflowMethod]
     public function run(): \Generator
     {
-        $transfer = Workflow::newChildWorkflowStub(TransferWorkflow::class)->send();
-        $first = yield $transfer;
+        $revision = Workflow::newChildWorkflowStub(RevisionWorkflow::class)->send();
+        $first = yield $revision;
         $first->account = 'changed';
-        $second = yield $transfer;
+        $second = yield $revision;
 
         return [$first->account, $second->account, $first === $second];
     }

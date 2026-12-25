@@ -280,79 +280,79 @@ fn tuple_name_must_be_an_identifier() {
     assert_eq!(error, Some(Error::Project("The tuple name 2nd is not an identifier.".into())));
 }
 
-fn convert_transfer(options: &str) -> Option<Error> {
+fn convert_revision(options: &str) -> Option<Error> {
     let options: ModelOptions = serde_json::from_str(options).unwrap();
 
     Model::convert(&Project::open(&project()).unwrap(), "App\\Dto\\DtoWorkflow", &options).err()
 }
 
-fn at_transfer(reason: &str, line: u32, action: &str) -> Option<Error> {
+fn at_revision(reason: &str, line: u32, action: &str) -> Option<Error> {
     Some(Error::Unsupported { reason: reason.into(), file: "DtoWorkflow.php".into(), line, action: action.into() })
 }
 
 #[test]
 fn object_argument_that_is_not_an_object() {
-    let error = convert_transfer(r#"{"arguments": ["A"]}"#);
+    let error = convert_revision(r#"{"arguments": ["A"]}"#);
 
     assert_eq!(
         error,
-        at_transfer(
-            "The JSON value of the argument $transfer is not an object of the class App\\Dto\\Transfer",
+        at_revision(
+            "The JSON value of the argument $revision is not an object of the class App\\Dto\\Revision",
             29,
-            "Give the option \"arguments\" with a JSON object for the argument $transfer."
+            "Give the option \"arguments\" with a JSON object for the argument $revision."
         )
     );
 }
 
 #[test]
 fn object_argument_without_a_property() {
-    let error = convert_transfer(r#"{"arguments": [{"account": "A", "amount": 10}]}"#);
+    let error = convert_revision(r#"{"arguments": [{"account": "A", "amount": 10}]}"#);
 
     assert_eq!(
         error,
-        at_transfer(
-            "Unsupported read of the property App\\Dto\\Transfer::$note that the JSON value does not set",
+        at_revision(
+            "Unsupported read of the property App\\Dto\\Revision::$note that the JSON value does not set",
             33,
-            "Give the option \"arguments\" with the property note in the JSON object of the argument $transfer, for example {\"note\": <value>}."
+            "Give the option \"arguments\" with the property note in the JSON object of the argument $revision, for example {\"note\": <value>}."
         )
     );
 }
 
 #[test]
 fn nested_object_without_a_property() {
-    let error = convert_transfer(r#"{"arguments": [{"account": "A", "amount": 10, "note": {"tags": []}}]}"#);
+    let error = convert_revision(r#"{"arguments": [{"account": "A", "amount": 10, "note": {"tags": []}}]}"#);
 
     assert_eq!(
         error,
-        at_transfer(
+        at_revision(
             "Unsupported read of the property App\\Dto\\Note::$text that the JSON value does not set",
             34,
-            "Give the option \"arguments\" with the property text in the JSON object of the property App\\Dto\\Transfer::$note, for example {\"text\": <value>}."
+            "Give the option \"arguments\" with the property text in the JSON object of the property App\\Dto\\Revision::$note, for example {\"text\": <value>}."
         )
     );
 }
 
 #[test]
 fn object_argument_with_a_value_of_another_type() {
-    let error = convert_transfer(r#"{"arguments": [{"account": "A", "amount": "10", "note": null}]}"#);
+    let error = convert_revision(r#"{"arguments": [{"account": "A", "amount": "10", "note": null}]}"#);
 
     assert_eq!(
         error,
-        at_transfer(
-            "The property App\\Dto\\Transfer::$amount does not accept the JSON value \"10\"",
+        at_revision(
+            "The property App\\Dto\\Revision::$amount does not accept the JSON value \"10\"",
             29,
-            "Give the option \"arguments\" with a value of the type of App\\Dto\\Transfer::$amount."
+            "Give the option \"arguments\" with a value of the type of App\\Dto\\Revision::$amount."
         )
     );
 }
 
 #[test]
 fn object_argument_with_an_unknown_enum_value() {
-    let error = convert_transfer(r#"{"arguments": [{"account": "A", "amount": 10, "note": {"text": "B", "priority": "urgent"}}]}"#);
+    let error = convert_revision(r#"{"arguments": [{"account": "A", "amount": 10, "note": {"text": "B", "priority": "urgent"}}]}"#);
 
     assert_eq!(
         error,
-        at_transfer(
+        at_revision(
             "The property App\\Dto\\Note::$priority does not accept the JSON value \"urgent\"",
             29,
             "Give the option \"arguments\" with a value of the type of App\\Dto\\Note::$priority."
@@ -362,25 +362,25 @@ fn object_argument_with_an_unknown_enum_value() {
 
 #[test]
 fn object_argument_with_a_union_property() {
-    let error = convert_transfer(r#"{"arguments": [{"account": "A", "amount": 10, "note": null}], "signals": {"label": [[{"label": 1}]]}}"#);
+    let error = convert_revision(r#"{"arguments": [{"account": "A", "amount": 10, "note": null}], "signals": {"label": [[{"label": 1}]]}}"#);
 
-    assert_eq!(error, at_transfer("Unsupported property App\\Dto\\Labelled::$label of a union type in an argument", 48, NO_ACTION));
+    assert_eq!(error, at_revision("Unsupported property App\\Dto\\Labelled::$label of a union type in an argument", 48, NO_ACTION));
 }
 
 #[test]
 fn object_argument_with_a_marshalling_attribute() {
-    let error = convert_transfer(r#"{"arguments": [{"account": "A", "amount": 10, "note": null}], "signals": {"mark": [[{"mark": "M"}]]}}"#);
+    let error = convert_revision(r#"{"arguments": [{"account": "A", "amount": 10, "note": null}], "signals": {"mark": [[{"mark": "M"}]]}}"#);
 
-    assert_eq!(error, at_transfer("Unsupported marshalling attribute of the class App\\Dto\\Marked", 51, NO_ACTION));
+    assert_eq!(error, at_revision("Unsupported marshalling attribute of the class App\\Dto\\Marked", 51, NO_ACTION));
 }
 
 #[test]
 fn object_argument_of_an_update_validator() {
-    let error = convert_transfer(
+    let error = convert_revision(
         r#"{"arguments": [{"account": "A", "amount": 10, "note": null}], "updates": {"set": [[{"account": "A", "amount": 5, "note": null}]]}}"#,
     );
 
-    assert_eq!(error, at_transfer("Unsupported object argument of an update validator", 62, NO_ACTION));
+    assert_eq!(error, at_revision("Unsupported object argument of an update validator", 62, NO_ACTION));
 }
 
 #[test]
@@ -408,7 +408,7 @@ fn object_result_that_is_not_an_object() {
     assert_eq!(
         error,
         Some(Error::Unsupported {
-            reason: "The JSON value of the result of quote is not an object of the class App\\Dto\\Transfer".into(),
+            reason: "The JSON value of the result of quote is not an object of the class App\\Dto\\Revision".into(),
             file: "DtoResultWorkflow.php".into(),
             line: 26,
             action: "Give the option \"results\" with a JSON object for the result of quote.".into(),

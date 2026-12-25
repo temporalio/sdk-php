@@ -4,15 +4,15 @@ use serde_json::{Value, json};
 use twa::{Cases, Error, Project};
 
 const TUPLES: &str = "App\\ContinueAsNewWorkflow";
-const TRANSFER: &str = "App\\MoneyTransferWorkflow";
+const REVISION: &str = "App\\MediaRevisionWorkflow";
 const UPDATE: &str = "App\\UpdateWorkflow";
 
-fn transfer(rules: Value) -> Value {
-    json!({ "arguments": ["A", "B", "ref", 10], "failures": { "deposit": ["closed"] }, "lostAttempts": 1, "rules": rules })
+fn revision(rules: Value) -> Value {
+    json!({ "arguments": ["A", "B", "ref", 10], "failures": { "release": ["closed"] }, "lostAttempts": 1, "rules": rules })
 }
 
-fn withdraws_once() -> Value {
-    json!({ "condition": { "status": "failed" }, "then": { "equals": [{ "executed": "withdraw" }, { "value": 1 }] } })
+fn validates_once() -> Value {
+    json!({ "condition": { "status": "failed" }, "then": { "equals": [{ "executed": "validate" }, { "value": 1 }] } })
 }
 
 fn tuples(rules: Value) -> Value {
@@ -36,9 +36,9 @@ fn refused(reason: &str) -> Option<Error> {
 
 #[test]
 fn rule_violated_in_the_world_holds_in_its_case() {
-    let rules = json!({ "InWorld": { "when": withdraws_once() }, "InCase": { "given": { "lostAttempts": 0 }, "when": withdraws_once() } });
+    let rules = json!({ "InWorld": { "when": validates_once() }, "InCase": { "given": { "lostAttempts": 0 }, "when": validates_once() } });
 
-    let verdicts = verdicts(TRANSFER, transfer(rules));
+    let verdicts = verdicts(REVISION, revision(rules));
 
     assert_eq!(verdicts, [("InWorld".into(), false), ("InWorldApplies".into(), true), ("InCase".into(), true), ("InCaseApplies".into(), true)]);
 }
@@ -46,11 +46,11 @@ fn rule_violated_in_the_world_holds_in_its_case() {
 #[test]
 fn rules_with_different_cases_in_one_check() {
     let rules = json!({
-        "Exact": { "given": { "lostAttempts": 0 }, "when": withdraws_once() },
-        "Lossy": { "given": { "failures": { "deposit": ["closed"] } }, "when": withdraws_once() }
+        "Exact": { "given": { "lostAttempts": 0 }, "when": validates_once() },
+        "Lossy": { "given": { "failures": { "release": ["closed"] } }, "when": validates_once() }
     });
 
-    let verdicts = verdicts(TRANSFER, transfer(rules));
+    let verdicts = verdicts(REVISION, revision(rules));
 
     assert_eq!(verdicts, [("Exact".into(), true), ("ExactApplies".into(), true), ("Lossy".into(), false), ("LossyApplies".into(), true)]);
 }
@@ -73,17 +73,17 @@ fn case_with_one_tuple_does_not_reach_the_outcome_of_the_other() {
 
 #[test]
 fn case_that_removes_the_condition() {
-    let rule = json!({ "given": { "failures": { "deposit": [] } }, "when": { "condition": { "failed": "deposit" }, "then": { "status": "failed" } } });
+    let rule = json!({ "given": { "failures": { "release": [] } }, "when": { "condition": { "failed": "release" }, "then": { "status": "failed" } } });
 
-    let outcomes = outcomes(TRANSFER, transfer(json!({ "FailedDeposit": rule })));
+    let outcomes = outcomes(REVISION, revision(json!({ "FailedRelease": rule })));
 
     assert_eq!(
         (outcomes[1].check.as_str(), outcomes[1].passed, outcomes[1].message.as_deref()),
         (
-            "FailedDepositApplies",
+            "FailedReleaseApplies",
             false,
             Some(
-                "The condition of the rule FailedDeposit never holds: {\"failed\":\"deposit\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\"."
+                "The condition of the rule FailedRelease never holds: {\"failed\":\"release\"}. Give the options that make it hold: \"signals\", \"failures\", \"results\" or \"cancellable\" for more events, or a larger \"maxOperations\"."
             )
         )
     );
@@ -121,9 +121,9 @@ fn case_without_a_tuple() {
 
 #[test]
 fn case_adds_a_failure() {
-    let error = refusal(TRANSFER, transfer(json!({})), json!({ "failures": { "deposit": ["busy"] } }));
+    let error = refusal(REVISION, revision(json!({})), json!({ "failures": { "release": ["busy"] } }));
 
-    assert_eq!(error, refused("The case of the rule Ends adds the failure busy of deposit."));
+    assert_eq!(error, refused("The case of the rule Ends adds the failure busy of release."));
 }
 
 #[test]
@@ -142,20 +142,20 @@ fn case_removes_each_result() {
 
 #[test]
 fn case_removes_each_result_of_an_operation_that_can_fail() {
-    let rules = json!({ "DepositFails": { "given": { "results": { "deposit": [] } }, "eventually": { "status": "failed" } } });
+    let rules = json!({ "ReleaseFails": { "given": { "results": { "release": [] } }, "eventually": { "status": "failed" } } });
 
-    let verdicts = verdicts(TRANSFER, transfer(rules));
+    let verdicts = verdicts(REVISION, revision(rules));
 
-    assert_eq!(verdicts, [("DepositFails".into(), true)]);
+    assert_eq!(verdicts, [("ReleaseFails".into(), true)]);
 }
 
 #[test]
 fn case_adds_a_signal() {
-    let world = json!({ "arguments": ["B", 1], "signals": { "withdraw": [["A", "r", 5]] } });
+    let world = json!({ "arguments": ["B", 1], "signals": { "validate": [["A", "r", 5]] } });
 
-    let error = refusal("App\\MoneyBatchWorkflow", world, json!({ "signals": { "withdraw": [["A", "r", 6]] } }));
+    let error = refusal("App\\MediaBatchWorkflow", world, json!({ "signals": { "validate": [["A", "r", 6]] } }));
 
-    assert_eq!(error, refused("The case of the rule Ends adds the signal withdraw."));
+    assert_eq!(error, refused("The case of the rule Ends adds the signal validate."));
 }
 
 #[test]
@@ -167,47 +167,47 @@ fn case_adds_an_update() {
 
 #[test]
 fn case_adds_the_cancellation() {
-    let error = refusal(TRANSFER, transfer(json!({})), json!({ "cancellable": true }));
+    let error = refusal(REVISION, revision(json!({})), json!({ "cancellable": true }));
 
     assert_eq!(error, refused("The case of the rule Ends adds the cancellation."));
 }
 
 #[test]
 fn case_makes_max_messages_larger() {
-    let error = refusal(TRANSFER, transfer(json!({})), json!({ "maxMessages": 2 }));
+    let error = refusal(REVISION, revision(json!({})), json!({ "maxMessages": 2 }));
 
     assert_eq!(error, refused("The case of the rule Ends makes maxMessages larger."));
 }
 
 #[test]
 fn case_makes_batch_size_larger() {
-    let error = refusal(TRANSFER, transfer(json!({})), json!({ "batchSize": 2 }));
+    let error = refusal(REVISION, revision(json!({})), json!({ "batchSize": 2 }));
 
     assert_eq!(error, refused("The case of the rule Ends makes batchSize larger."));
 }
 
 #[test]
 fn case_makes_lost_attempts_larger() {
-    let error = refusal(TRANSFER, transfer(json!({})), json!({ "lostAttempts": 2 }));
+    let error = refusal(REVISION, revision(json!({})), json!({ "lostAttempts": 2 }));
 
     assert_eq!(error, refused("The case of the rule Ends makes lostAttempts larger."));
 }
 
 #[test]
 fn case_makes_max_operations_larger() {
-    let mut world = transfer(json!({}));
+    let mut world = revision(json!({}));
     world["maxOperations"] = json!(2);
 
-    let error = refusal(TRANSFER, world, json!({ "maxOperations": 3 }));
+    let error = refusal(REVISION, world, json!({ "maxOperations": 3 }));
 
     assert_eq!(error, refused("The case of the rule Ends makes maxOperations larger."));
 }
 
 #[test]
 fn case_keeps_the_default_result() {
-    let rules = json!({ "Ends": { "given": { "results": { "withdraw": [null] } }, "eventually": "finished" } });
+    let rules = json!({ "Ends": { "given": { "results": { "validate": [null] } }, "eventually": "finished" } });
 
-    let verdicts = verdicts(TRANSFER, transfer(rules));
+    let verdicts = verdicts(REVISION, revision(rules));
 
     assert_eq!(verdicts, [("Ends".into(), true)]);
 }

@@ -34,22 +34,22 @@ fn greeting() {
 }
 
 #[test]
-fn money_transfer() {
+fn media_revision() {
     let settings = json!({
         "arguments": ["A", "B", "ref", 10],
-        "failures": { "withdraw": ["no money"], "deposit": ["closed"] },
+        "failures": { "validate": ["no media"], "release": ["closed"] },
         "cancellable": true,
         "batchSize": 2,
     });
 
-    check("App\\MoneyTransferWorkflow", settings, 13, 10);
+    check("App\\MediaRevisionWorkflow", settings, 13, 10);
 }
 
 #[test]
 fn operation_that_never_succeeds() {
-    let settings = json!({ "arguments": ["A", "B", "ref", 10], "results": { "deposit": [] }, "failures": { "deposit": ["closed"] } });
+    let settings = json!({ "arguments": ["A", "B", "ref", 10], "results": { "release": [] }, "failures": { "release": ["closed"] } });
 
-    check("App\\MoneyTransferWorkflow", settings, 4, 1);
+    check("App\\MediaRevisionWorkflow", settings, 4, 1);
 }
 
 #[test]
@@ -75,10 +75,10 @@ fn signal() {
 }
 
 #[test]
-fn money_batch() {
-    let settings = json!({ "arguments": ["bank", 2], "signals": { "withdraw": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2 });
+fn media_batch() {
+    let settings = json!({ "arguments": ["bank", 2], "signals": { "validate": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2 });
 
-    check("App\\MoneyBatchWorkflow", settings, 36, 12);
+    check("App\\MediaBatchWorkflow", settings, 36, 12);
 }
 
 #[test]

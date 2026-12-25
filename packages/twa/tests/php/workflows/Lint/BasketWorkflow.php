@@ -13,16 +13,16 @@ use Temporal\Workflow\WorkflowInterface;
 use Temporal\Workflow\WorkflowMethod;
 
 #[WorkflowInterface]
-final class WalletWorkflow
+final class BasketWorkflow
 {
     private Mutex $mutex;
-    private Wallet $wallet;
+    private Basket $basket;
     private bool $isClosed = false;
 
     public function __construct()
     {
         $this->mutex = new Mutex();
-        $this->wallet = new Wallet();
+        $this->basket = new Basket();
     }
 
     #[WorkflowMethod]
@@ -30,21 +30,21 @@ final class WalletWorkflow
     {
         yield Workflow::await(fn(): bool => $this->isClosed);
 
-        return $this->wallet->cents;
+        return $this->basket->items;
     }
 
     #[UpdateMethod]
-    public function withdraw(int $cents)
+    public function validate(int $items)
     {
-        $seen = $this->wallet->cents;
+        $seen = $this->basket->items;
         yield $this->mutex->lock();
         try {
-            $left = $this->wallet->cents - $cents;
+            $left = $this->basket->items - $items;
             if ($left < 0) {
-                throw new ApplicationFailure("The wallet had {$seen}", 'NoMoney', true);
+                throw new ApplicationFailure("The basket had {$seen}", 'NoMedia', true);
             }
             yield Workflow::timer(1);
-            $this->wallet->cents = $left;
+            $this->basket->items = $left;
         } finally {
             $this->mutex->unlock();
         }
@@ -53,20 +53,20 @@ final class WalletWorkflow
     }
 
     #[UpdateMethod]
-    public function spend(int $cents)
+    public function spend(int $items)
     {
-        if (!$this->wallet->has($cents) || $this->wallet->cents === 0) {
-            throw new ApplicationFailure('No money', 'NoMoney', true);
+        if (!$this->basket->has($items) || $this->basket->items === 0) {
+            throw new ApplicationFailure('No media', 'NoMedia', true);
         }
 
-        return yield Workflow::runLocked($this->mutex, function () use ($cents) {
-            if (!$this->wallet->has($cents)) {
-                throw new ApplicationFailure('No money', 'NoMoney', true);
+        return yield Workflow::runLocked($this->mutex, function () use ($items) {
+            if (!$this->basket->has($items)) {
+                throw new ApplicationFailure('No media', 'NoMedia', true);
             }
             yield Workflow::timer(1);
-            $this->wallet->cents -= $cents;
+            $this->basket->items -= $items;
 
-            return $this->wallet->cents;
+            return $this->basket->items;
         });
     }
 

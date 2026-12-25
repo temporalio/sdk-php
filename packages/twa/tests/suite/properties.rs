@@ -9,15 +9,15 @@ fn verify(class: &str, settings: Value) -> Value {
     report["status"].clone()
 }
 
-fn transfer(invariant: &str, lost_attempts: usize) -> Value {
+fn revision(invariant: &str, lost_attempts: usize) -> Value {
     let settings = json!({
         "arguments": ["A", "B", "ref", 10],
-        "failures": { "withdraw": ["no funds"], "deposit": ["closed"] },
+        "failures": { "validate": ["no media"], "release": ["closed"] },
         "lostAttempts": lost_attempts,
         "invariants": { "Property": invariant }
     });
 
-    verify("App\\MoneyTransferWorkflow", settings)
+    verify("App\\MediaRevisionWorkflow", settings)
 }
 
 fn trip(invariant: &str, failures: Value) -> Value {
@@ -26,30 +26,30 @@ fn trip(invariant: &str, failures: Value) -> Value {
     verify("App\\TripBookingWorkflow", settings)
 }
 
-const NO_DEPOSIT_WITHOUT_WITHDRAWAL: &str = r#"Executed("deposit") > 0 => Executed("withdraw") > 0"#;
-const WITHDRAWAL_RUNS_ONCE: &str = r#"Executed("withdraw") <= 1"#;
-const MONEY_IS_NOT_LOST: &str = r#"Status = "failed" => Executed("withdraw") = Executed("deposit")"#;
+const NO_RELEASE_WITHOUT_VALIDATEAL: &str = r#"Executed("release") > 0 => Executed("validate") > 0"#;
+const VALIDATEAL_RUNS_ONCE: &str = r#"Executed("validate") <= 1"#;
+const MEDIA_IS_NOT_LOST: &str = r#"Status = "failed" => Executed("validate") = Executed("release")"#;
 const FAILED_TRIP_KEEPS_NO_HOTEL: &str = r#"Status = "failed" => Executed("bookHotel") = Executed("cancelHotel")"#;
 const TRIP_REPORTS_ITS_OWN_FAILURE: &str = r#"Status = "failed" => Result.previous.message = "full""#;
 
 #[test]
-fn deposit_follows_the_withdrawal() {
-    assert_eq!(transfer(NO_DEPOSIT_WITHOUT_WITHDRAWAL, 0), "ok");
+fn release_follows_the_validation() {
+    assert_eq!(revision(NO_RELEASE_WITHOUT_VALIDATEAL, 0), "ok");
 }
 
 #[test]
-fn withdrawal_runs_once_without_lost_attempts() {
-    assert_eq!(transfer(WITHDRAWAL_RUNS_ONCE, 0), "ok");
+fn validation_runs_once_without_lost_attempts() {
+    assert_eq!(revision(VALIDATEAL_RUNS_ONCE, 0), "ok");
 }
 
 #[test]
-fn lost_attempt_repeats_the_withdrawal() {
-    assert_eq!(transfer(WITHDRAWAL_RUNS_ONCE, 1), "invariant");
+fn lost_attempt_repeats_the_validation() {
+    assert_eq!(revision(VALIDATEAL_RUNS_ONCE, 1), "invariant");
 }
 
 #[test]
-fn failed_deposit_loses_money() {
-    assert_eq!(transfer(MONEY_IS_NOT_LOST, 0), "invariant");
+fn failed_release_loses_media() {
+    assert_eq!(revision(MEDIA_IS_NOT_LOST, 0), "invariant");
 }
 
 #[test]
@@ -77,10 +77,10 @@ fn failed_compensation_does_not_wait_for_the_other_one() {
 }
 
 #[test]
-fn transfer_finishes() {
+fn revision_finishes() {
     let settings = json!({ "arguments": ["A", "B", "ref", 10], "properties": { "Finishes": r#"<>(Status = "completed")"# } });
 
-    assert_eq!(verify("App\\MoneyTransferWorkflow", settings), "ok");
+    assert_eq!(verify("App\\MediaRevisionWorkflow", settings), "ok");
 }
 
 #[test]
@@ -126,13 +126,13 @@ fn progress(class: &str, settings: Value, kind: &str) {
 
 #[test]
 fn delivery_of_each_kind_of_event_changes_the_progress() {
-    let transfer = json!({ "arguments": ["A", "B", "ref", 10], "lostAttempts": 1, "failures": { "deposit": ["down"] } });
+    let revision = json!({ "arguments": ["A", "B", "ref", 10], "lostAttempts": 1, "failures": { "release": ["down"] } });
     let signals = json!({ "signals": { "addName": [["Ann"]], "exit": [[]] }, "cancellable": true, "maxMessages": 2, "batchSize": 2 });
     let updates = json!({ "updates": { "add": [[1]] }, "results": { "price": [1] }, "maxMessages": 2, "batchSize": 2 });
 
-    progress("App\\MoneyTransferWorkflow", transfer.clone(), "start");
-    progress("App\\MoneyTransferWorkflow", transfer.clone(), "reply");
-    progress("App\\MoneyTransferWorkflow", transfer, "lost");
+    progress("App\\MediaRevisionWorkflow", revision.clone(), "start");
+    progress("App\\MediaRevisionWorkflow", revision.clone(), "reply");
+    progress("App\\MediaRevisionWorkflow", revision, "lost");
     progress("App\\SignalWorkflow", signals.clone(), "signal");
     progress("App\\SignalWorkflow", signals, "cancel");
     progress("App\\UpdateWorkflow", updates, "update");

@@ -1589,7 +1589,7 @@ fn data_that_the_locked_code_reads_again() {
 
 #[test]
 fn object_that_the_locked_code_asks_again() {
-    assert_eq!(findings("WalletWorkflow"), vec![]);
+    assert_eq!(findings("BasketWorkflow"), vec![]);
 }
 
 #[test]

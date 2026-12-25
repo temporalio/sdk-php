@@ -14,10 +14,10 @@ final class UnpackingViolationsTest
     {
         return World::of(UnpackingWorkflow::class)
             ->withArguments('small', 'A', 'B', 10)
-            ->withFailures('deposit', 'closed');
+            ->withFailures('release', 'closed');
     }
 
-    public function testFailedDepositFailsTheTransfer(): void
+    public function testFailedReleaseFailsTheRevision(): void
     {
         self::world()->assertNever(Run::status('failed'));
     }

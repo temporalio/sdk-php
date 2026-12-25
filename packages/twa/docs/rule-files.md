@@ -10,51 +10,23 @@ A `World` describes all the alternatives of one workflow: the argument tuples, t
 the updates, the cancellation and the bounds. A `World` is immutable. Each method gives a new `World`.
 
 ```php
-use App\MoneyTransferWorkflow;
-use Temporal\Twa\Activity;
-use Temporal\Twa\Run;
+use App\SignalWorkflow;
 use Temporal\Twa\World;
 
-final class MoneyTransferRulesTest
+final class SignalRulesTest
 {
-    private static function world(): World
+    public function testRunCanFinish(): void
     {
-        return World::of(MoneyTransferWorkflow::class)
-            ->withArguments('small', 'A', 'B', 'ref', 10)
-            ->withArguments('large', 'A', 'B', 'ref', 1000000)
-            ->withFailures('withdraw', 'no funds')
-            ->withFailures('deposit', 'closed')
-            ->withLostAttempts(1);
-    }
-
-    public function testDepositFollowsTheWithdrawal(): void
-    {
-        self::world()->assertPrecedes(Activity::of('withdraw')->completed(), Activity::of('deposit')->started());
-    }
-
-    public function testFailedDepositKeepsTheMoney(): void
-    {
-        self::world()
-            ->onlyArguments('small')
-            ->withoutFailures('withdraw')
-            ->withoutLostAttempts()
-            ->assertWhen(Run::status('failed'), Activity::of('withdraw')->executed()->equals(1));
+        World::of(SignalWorkflow::class)
+            ->withSignals('addName', ['Anna'], ['Ben'])
+            ->withSignals('exit')
+            ->assertCanFinish();
     }
 }
 ```
 
 Use one list of arguments for each possible delivery. Omit the list for one delivery with no arguments.
 For example, `withSignals('exit')` and `withSignals('exit', [])` have the same effect.
-
-```php
-use App\SignalWorkflow;
-use Temporal\Twa\World;
-
-World::of(SignalWorkflow::class)
-    ->withSignals('addName', ['Anna'], ['Ben'])
-    ->withSignals('exit')
-    ->assertCanFinish();
-```
 
 ```php
 use App\OrderWorkflow;
@@ -131,7 +103,7 @@ A case can only remove alternatives. `twa` refuses a case that adds an alternati
   the interface. `open()` holds while an operation has no result. `calledWith()` holds when an operation has exactly
   these arguments. `executed()` counts successful replies and lost attempts. `calls()` counts the operations.
 - `Activity::of($name)->with(...$arguments)` gives the same methods for only the operations with these arguments, for example
-  `Activity::of('withdraw')->with(Value::any(), 'ref-1', Value::any())->calls()`. `calledWith(...$arguments)` is
+  `Activity::of('cancelHotel')->with(Value::any(), 'Anna')->calls()`. `calledWith(...$arguments)` is
   `with(...$arguments)->started()`.
 - `Value::any()` in an argument list fits each value, also a value that the model does not know, for example the
   result of `Workflow::sideEffect()`.
@@ -165,14 +137,14 @@ These assertions need no rule. They look only at the outcomes of their own check
 
 Without a case, the assertions give `"standard": true`. With a case, they give `"standard": {"given": ...}`, and
 `twa` makes the standard checks on the model of the case. It refuses a case that adds an alternative,
-and the test gets an error, for example `The case of the standard checks adds the failure busy of deposit.`.
+and the test gets an error, for example `The case of the standard checks adds the failure busy of bookHotel.`.
 
 ### Rule name
 
 The name of the rule is the name of the test method that calls the assertion. Each rule assertion gives one rule. Thus two
 assertions in one test method have the same rule name. A rule name and the names `<rule>Applies` and `<rule>Reaches` must not
 be equal to a name of the model, for example `BatchSize`, to the name of the model module, for example
-`MoneyTransferWorkflow`, or to a TLA+ keyword, for example `LET`. A rule name must not start with `WF_` or `SF_`.
+`SignalWorkflow`, or to a TLA+ keyword, for example `LET`. A rule name must not start with `WF_` or `SF_`.
 The refusal names the owner of the name: a TLA+ keyword, the module `PhpValues` (for example `Max`) or
 `Values` (for example `Same`) of the model, the
 model, a standard check, or the rule that defines `<rule>Applies` or `<rule>Reaches`, for example
@@ -184,7 +156,7 @@ model, a standard check, or the rule that defines `<rule>Applies` or `<rule>Reac
   the test.
 - After `FAILED` and the name of the test come the file and the line of the assertion, each check that fails with its
   verdict and message, the trace when the check gives one, and the command that repeats the check, for example
-  `Repeat the check: twa check --text 'tests/php' 'App\MoneyTransferWorkflow' 'target/rules/test-3' 'target/rules/test-3.json'`.
+  `Repeat the check: twa check --text 'tests/php' 'App\SignalWorkflow' 'target/rules/test-3' 'target/rules/test-3.json'`.
 - The runner writes the options of the failed assertion to `<output>/test-<n>.json`. `<n>` is the position of the test
   in the report.
 - In the JSON report, a failed test has `failure` with the same text.

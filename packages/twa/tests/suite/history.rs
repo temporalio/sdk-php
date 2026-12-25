@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-const MONEY: &str = "App\\MoneyTransferWorkflow";
+const MEDIA: &str = "App\\MediaRevisionWorkflow";
 const TRIP: &str = "App\\TripBookingWorkflow";
 const SIGNAL: &str = "App\\SignalWorkflow";
 const TIMER: &str = "App\\TimerWorkflow";
@@ -64,7 +64,7 @@ fn insert(history: &mut Value, after: &str, event: Value) {
     events.insert(position + 1, event);
 }
 
-fn money() -> Value {
+fn media() -> Value {
     json!({ "arguments": ["A", "B", "ref", 10] })
 }
 
@@ -89,15 +89,15 @@ fn parent() -> Value {
 }
 
 fn retried() -> Value {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     event(&mut history, "12")["activityTaskStartedEventAttributes"]["attempt"] = json!(3);
 
     history
 }
 
 #[test]
-fn money_transfer_conforms() {
-    assert_eq!(conform(MONEY, money(), &fixture("money-transfer")), Ok(json!({ "conforms": true, "tasks": 3 })));
+fn media_revision_conforms() {
+    assert_eq!(conform(MEDIA, media(), &fixture("media-revision")), Ok(json!({ "conforms": true, "tasks": 3 })));
 }
 
 #[test]
@@ -109,69 +109,69 @@ fn activity_id_that_is_not_constant() {
 
 #[test]
 fn text_does_not_match_a_null_result() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     event(&mut history, "7")["activityTaskCompletedEventAttributes"]["result"]["payloads"][0] =
         json!({ "metadata": { "encoding": "anNvbi9wbGFpbg==" }, "data": "IlBocE51bGwi" });
     let verdict = json!({
         "conforms": false,
         "task": 2,
         "events": [7],
-        "message": "The model does not allow the workflow task 2 with: the result \"PhpNull\" of withdraw."
+        "message": "The model does not allow the workflow task 2 with: the result \"PhpNull\" of validate."
     });
 
-    assert_eq!(conform(MONEY, money(), &history), Ok(verdict));
+    assert_eq!(conform(MEDIA, media(), &history), Ok(verdict));
 }
 
 #[test]
 fn null_does_not_match_a_text_result() {
-    let mut world = money();
-    world["results"] = json!({ "withdraw": ["PhpNull"] });
+    let mut world = media();
+    world["results"] = json!({ "validate": ["PhpNull"] });
     let verdict = json!({
         "conforms": false,
         "task": 2,
         "events": [7],
-        "message": "The operation withdraw returns null, and the world does not list this result."
+        "message": "The operation validate returns null, and the world does not list this result."
     });
 
-    assert_eq!(conform(MONEY, world, &fixture("money-transfer")), Ok(verdict));
+    assert_eq!(conform(MEDIA, world, &fixture("media-revision")), Ok(verdict));
 }
 
-fn failed_transfer() -> Value {
-    json!({ "arguments": ["A", "B", "ref", 10], "failures": { "deposit": ["Bank: closed\n\nnonRetryable=true"] } })
+fn failed_revision() -> Value {
+    json!({ "arguments": ["A", "B", "ref", 10], "failures": { "release": ["Bank: closed\n\nnonRetryable=true"] } })
 }
 
 #[test]
-fn money_transfer_with_a_failure_conforms() {
-    assert_eq!(conform(MONEY, failed_transfer(), &fixture("money-transfer-failed")), Ok(json!({ "conforms": true, "tasks": 3 })));
+fn media_revision_with_a_failure_conforms() {
+    assert_eq!(conform(MEDIA, failed_revision(), &fixture("media-revision-failed")), Ok(json!({ "conforms": true, "tasks": 3 })));
 }
 
 #[test]
 fn wrong_activity_type() {
-    let mut history = fixture("money-transfer-failed");
+    let mut history = fixture("media-revision-failed");
     event(&mut history, "5")["activityTaskScheduledEventAttributes"]["activityType"]["name"] = json!("wrong");
     let verdict = json!({
         "conforms": false, "task": 1, "events": [5],
         "message": "The workflow task 1 of the history sends other commands than the code.",
-        "history": ["ExecuteActivity wrong"], "code": [{ "command": "ExecuteActivity withdraw", "at": ["workflows/MoneyTransferWorkflow.php:29"] }]
+        "history": ["ExecuteActivity wrong"], "code": [{ "command": "ExecuteActivity validate", "at": ["workflows/MediaRevisionWorkflow.php:29"] }]
     });
 
-    assert_eq!(conform(MONEY, failed_transfer(), &history), Ok(verdict));
+    assert_eq!(conform(MEDIA, failed_revision(), &history), Ok(verdict));
 }
 
 #[test]
 fn activity_input_can_change() {
-    let mut history = fixture("money-transfer-failed");
+    let mut history = fixture("media-revision-failed");
     event(&mut history, "5")["activityTaskScheduledEventAttributes"]["input"]["payloads"][0]["data"] = json!("IkIi");
 
-    assert_eq!(conform(MONEY, failed_transfer(), &history), Ok(json!({"conforms": true, "tasks": 3})));
+    assert_eq!(conform(MEDIA, failed_revision(), &history), Ok(json!({"conforms": true, "tasks": 3})));
 }
 
 #[test]
 fn activity_prefix_can_change() {
-    let mut history = fixture("money-transfer-failed");
-    event(&mut history, "5")["activityTaskScheduledEventAttributes"]["activityType"]["name"] = json!("bank.account.withdraw");
+    let mut history = fixture("media-revision-failed");
+    event(&mut history, "5")["activityTaskScheduledEventAttributes"]["activityType"]["name"] = json!("bank.account.validate");
 
-    assert_eq!(conform(MONEY, failed_transfer(), &history), Ok(json!({"conforms": true, "tasks": 3})));
+    assert_eq!(conform(MEDIA, failed_revision(), &history), Ok(json!({"conforms": true, "tasks": 3})));
 }
 
 #[test]
@@ -227,11 +227,11 @@ fn missing_timer_cancellation() {
 
 #[test]
 fn version_marker_and_upsert_are_ignored() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     insert(&mut history, "4", version_marker("MQ=="));
     insert(&mut history, "100", version_upsert());
 
-    assert_eq!(conform(MONEY, money(), &history), Ok(json!({"conforms": true, "tasks": 3})));
+    assert_eq!(conform(MEDIA, media(), &history), Ok(json!({"conforms": true, "tasks": 3})));
 }
 
 #[test]
@@ -315,21 +315,21 @@ fn signal_after_a_completion_in_one_task_conforms() {
 fn named_arguments_conform() {
     let world = json!({ "arguments": { "small": ["A", "B", "ref", 1], "usual": ["A", "B", "ref", 10] } });
 
-    assert_eq!(conform(MONEY, world, &fixture("money-transfer")), Ok(json!({ "conforms": true, "tasks": 3 })));
+    assert_eq!(conform(MEDIA, world, &fixture("media-revision")), Ok(json!({ "conforms": true, "tasks": 3 })));
 }
 
 #[test]
 fn lost_attempts_conform() {
     let world = json!({ "arguments": ["A", "B", "ref", 10], "lostAttempts": 2 });
 
-    assert_eq!(conform(MONEY, world, &retried()), Ok(json!({ "conforms": true, "tasks": 3 })));
+    assert_eq!(conform(MEDIA, world, &retried()), Ok(json!({ "conforms": true, "tasks": 3 })));
 }
 
 #[test]
 fn invariants_of_the_world_do_not_change_the_verdict() {
     let world = json!({ "arguments": ["A", "B", "ref", 10], "invariants": { "NeverCompletes": "Status /= \"completed\"" } });
 
-    assert_eq!(conform(MONEY, world, &fixture("money-transfer")), Ok(json!({ "conforms": true, "tasks": 3 })));
+    assert_eq!(conform(MEDIA, world, &fixture("media-revision")), Ok(json!({ "conforms": true, "tasks": 3 })));
 }
 
 #[test]
@@ -399,14 +399,14 @@ fn timeout_that_the_options_do_not_permit() {
 
 #[test]
 fn unsupported_failure_kind() {
-    let mut history = fixture("money-transfer-failed");
+    let mut history = fixture("media-revision-failed");
     let failure = &mut event(&mut history, "13")["activityTaskFailedEventAttributes"]["failure"];
     failure.as_object_mut().unwrap().remove("applicationFailureInfo");
     failure["resetWorkflowFailureInfo"] = json!({});
-    let mut world = money();
-    world["failures"] = json!({ "deposit": ["Bank: closed\n\nnonRetryable=true"] });
+    let mut world = media();
+    world["failures"] = json!({ "release": ["Bank: closed\n\nnonRetryable=true"] });
 
-    assert_eq!(conform(MONEY, world, &history), Err("The history event 13 has the failure resetWorkflowFailureInfo, which is not supported.".into()));
+    assert_eq!(conform(MEDIA, world, &history), Err("The history event 13 has the failure resetWorkflowFailureInfo, which is not supported.".into()));
 }
 
 #[test]
@@ -479,14 +479,14 @@ fn more_lost_attempts_than_the_world_allows() {
     let world = json!({ "arguments": ["A", "B", "ref", 10], "lostAttempts": 1 });
     let verdict = json!({ "conforms": false, "task": 3, "events": [12], "message": "The number of lost attempts is 2, and lostAttempts is 1." });
 
-    assert_eq!(conform(MONEY, world, &retried()), Ok(verdict));
+    assert_eq!(conform(MEDIA, world, &retried()), Ok(verdict));
 }
 
 #[test]
 fn arguments_that_the_world_does_not_list() {
     let verdict = json!({ "conforms": false, "task": 1, "events": [1], "message": "The run starts with the arguments [\"A\",\"B\",\"ref\",10], and the world does not list them." });
 
-    assert_eq!(conform(MONEY, json!({ "arguments": ["A", "B", "ref", 1] }), &fixture("money-transfer")), Ok(verdict));
+    assert_eq!(conform(MEDIA, json!({ "arguments": ["A", "B", "ref", 1] }), &fixture("media-revision")), Ok(verdict));
 }
 
 #[test]
@@ -498,12 +498,12 @@ fn completion_of_an_operation_that_was_never_scheduled() {
         "message": "The history event 13 ActivityTaskCompleted refers to an operation that the workflow did not start."
     });
 
-    assert_eq!(conform(MONEY, money(), &without(fixture("money-transfer"), &["11", "12"])), Ok(verdict));
+    assert_eq!(conform(MEDIA, media(), &without(fixture("media-revision"), &["11", "12"])), Ok(verdict));
 }
 
 #[test]
 fn child_completion_refers_to_an_activity() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     let attributes = json!({ "initiatedEventId": "5" });
     replace(&mut history, "7", "EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_COMPLETED", "childWorkflowExecutionCompletedEventAttributes", attributes);
     let verdict = json!({
@@ -513,7 +513,7 @@ fn child_completion_refers_to_an_activity() {
         "message": "The history event 7 ChildWorkflowExecutionCompleted refers to the operation of the event 5 ActivityTaskScheduled."
     });
 
-    assert_eq!(conform(MONEY, money(), &history), Ok(verdict));
+    assert_eq!(conform(MEDIA, media(), &history), Ok(verdict));
 }
 
 #[test]
@@ -537,7 +537,7 @@ fn timer_order_of_changed_durations() {
 #[test]
 fn timer_fired_refers_to_an_activity() {
     let mut history = fixture("timer");
-    let attributes = json!({ "activityType": { "name": "withdraw" } });
+    let attributes = json!({ "activityType": { "name": "validate" } });
     replace(&mut history, "5", "EVENT_TYPE_ACTIVITY_TASK_SCHEDULED", "activityTaskScheduledEventAttributes", attributes);
     let verdict = json!({
         "conforms": false,
@@ -551,7 +551,7 @@ fn timer_fired_refers_to_an_activity() {
 
 #[test]
 fn false_cancel_request_precedes_second_completion() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     let cancel = json!({
         "eventId": "100",
         "eventType": "EVENT_TYPE_ACTIVITY_TASK_CANCEL_REQUESTED",
@@ -561,20 +561,20 @@ fn false_cancel_request_precedes_second_completion() {
     let mut completion = event(&mut history, "7").clone();
     completion["eventId"] = json!("101");
     insert(&mut history, "13", completion);
-    let mut world = money();
+    let mut world = media();
     world["batchSize"] = json!(2);
     let verdict = json!({
         "conforms": false, "task": 2, "events": [11, 100],
-        "history": ["ExecuteActivity deposit", "CancelActivity"], "code": [{ "command": "ExecuteActivity deposit", "at": ["workflows/MoneyTransferWorkflow.php:30"] }],
+        "history": ["ExecuteActivity release", "CancelActivity"], "code": [{ "command": "ExecuteActivity release", "at": ["workflows/MediaRevisionWorkflow.php:30"] }],
         "message": "The workflow task 2 of the history sends other commands than the code."
     });
 
-    assert_eq!(conform(MONEY, world, &history), Ok(verdict));
+    assert_eq!(conform(MEDIA, world, &history), Ok(verdict));
 }
 
 #[test]
 fn second_completion_of_an_operation() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     let mut completion = event(&mut history, "7").clone();
     completion["eventId"] = json!("100");
     insert(&mut history, "13", completion);
@@ -583,72 +583,72 @@ fn second_completion_of_an_operation() {
         "conforms": false,
         "task": 3,
         "events": [13, 100],
-        "message": "The model does not allow the workflow task 3 with: the result null of deposit, the result null of withdraw."
+        "message": "The model does not allow the workflow task 3 with: the result null of release, the result null of validate."
     });
 
-    assert_eq!(conform(MONEY, world, &history), Ok(verdict));
+    assert_eq!(conform(MEDIA, world, &history), Ok(verdict));
 }
 
 #[test]
 fn empty_task_keeps_its_number() {
     let verdict = json!({
         "conforms": false, "task": 2, "events": [11],
-        "history": ["ExecuteActivity deposit"], "code": [],
+        "history": ["ExecuteActivity release"], "code": [],
         "message": "The workflow task 2 of the history sends other commands than the code."
     });
 
-    assert_eq!(conform(MONEY, money(), &without(fixture("money-transfer"), &["7"])), Ok(verdict));
+    assert_eq!(conform(MEDIA, media(), &without(fixture("media-revision"), &["7"])), Ok(verdict));
 }
 
 #[test]
 fn failed_history_allows_completion() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     let closed = json!({ "failure": { "message": "lost" }, "workflowTaskCompletedEventId": "16" });
     replace(&mut history, "17", "EVENT_TYPE_WORKFLOW_EXECUTION_FAILED", "workflowExecutionFailedEventAttributes", closed);
-    assert_eq!(conform(MONEY, money(), &history), Ok(json!({"conforms": true, "tasks": 3})));
+    assert_eq!(conform(MEDIA, media(), &history), Ok(json!({"conforms": true, "tasks": 3})));
 }
 
 #[test]
 fn unsupported_event() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     insert(&mut history, "6", json!({ "eventId": "100", "eventType": "EVENT_TYPE_WORKFLOW_TASK_FAILED" }));
-    assert_eq!(conform(MONEY, money(), &history), Err("The history event 100 WorkflowTaskFailed is not supported.".into()));
+    assert_eq!(conform(MEDIA, media(), &history), Err("The history event 100 WorkflowTaskFailed is not supported.".into()));
 }
 
 #[test]
 fn unsupported_payload_encoding() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     event(&mut history, "7")["activityTaskCompletedEventAttributes"]["result"]["payloads"][0]["metadata"]["encoding"] = json!("YmluYXJ5L3BsYWlu");
 
     assert_eq!(
-        conform(MONEY, money(), &history),
+        conform(MEDIA, media(), &history),
         Err("The history event 7 ActivityTaskCompleted has a payload with the encoding binary/plain, and only json/plain and binary/null are supported.".into())
     );
 }
 
 #[test]
 fn payload_that_is_not_json() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     let payload = json!({ "metadata": { "encoding": "anNvbi9wbGFpbg==" }, "data": "ew==" });
     event(&mut history, "7")["activityTaskCompletedEventAttributes"]["result"]["payloads"][0] = payload;
 
     assert_eq!(
-        conform(MONEY, money(), &history),
+        conform(MEDIA, media(), &history),
         Err("The history event 7 ActivityTaskCompleted has a payload that is not JSON: EOF while parsing an object at line 1 column 1.".into())
     );
 }
 
 mod server {
-    use super::{MONEY, PARENT, TIMER, conform, money, parent};
+    use super::{MEDIA, PARENT, TIMER, conform, media, parent};
     use crate::support::server::Server;
     use serde_json::json;
 
     #[test]
-    fn money_transfer_history_conforms() {
-        let server = Server::start(MONEY);
-        server.run("MoneyTransfer", &[json!("A"), json!("B"), json!("ref"), json!(10)]);
+    fn media_revision_history_conforms() {
+        let server = Server::start(MEDIA);
+        server.run("MediaRevision", &[json!("A"), json!("B"), json!("ref"), json!(10)]);
 
-        assert_eq!(conform(MONEY, money(), &server.history()), Ok(json!({ "conforms": true, "tasks": 3 })));
+        assert_eq!(conform(MEDIA, media(), &server.history()), Ok(json!({ "conforms": true, "tasks": 3 })));
     }
 
     #[test]
@@ -681,7 +681,7 @@ fn start_arguments_from_history() {
 
 #[test]
 fn replay_without_version_marker() {
-    assert_eq!(conform("App\\DefaultVersionWorkflow", money(), &fixture("money-transfer")), Ok(json!({"conforms": true, "tasks": 3})));
+    assert_eq!(conform("App\\DefaultVersionWorkflow", media(), &fixture("media-revision")), Ok(json!({"conforms": true, "tasks": 3})));
 }
 
 #[test]
@@ -690,11 +690,11 @@ fn default_version_starts_an_extra_timer() {
         "conforms": false, "task": 3, "events": [17], "history": ["CompleteWorkflow"], "code": [{ "command": "NewTimer", "at": ["workflows/DefaultWrongWorkflow.php:33"] }],
         "message": "The workflow task 3 of the history sends other commands than the code."
     });
-    assert_eq!(conform("App\\DefaultWrongWorkflow", money(), &fixture("money-transfer")), Ok(verdict));
+    assert_eq!(conform("App\\DefaultWrongWorkflow", media(), &fixture("media-revision")), Ok(verdict));
 }
 
 fn first_activity(name: &str) -> Value {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     history["events"].as_array_mut().unwrap().truncate(5);
     event(&mut history, "1")["workflowExecutionStartedEventAttributes"]["input"] = json!({});
     event(&mut history, "5")["activityTaskScheduledEventAttributes"]["activityType"]["name"] = json!(name);
@@ -737,9 +737,9 @@ fn replay_side_effect_value() {
 
 #[test]
 fn replay_side_effect_before_activity() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     insert(&mut history, "4", side_effect_marker());
-    assert_eq!(conform("App\\RecordedEffectWorkflow", money(), &history), Ok(json!({"conforms": true, "tasks": 3})));
+    assert_eq!(conform("App\\RecordedEffectWorkflow", media(), &history), Ok(json!({"conforms": true, "tasks": 3})));
 }
 
 #[test]
@@ -784,14 +784,14 @@ fn signal_target() {
 }
 
 fn extra_command(event: Value, command: &str) {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     insert(&mut history, "16", event);
     let verdict = json!({
         "conforms": false, "task": 3, "events": [100, 17],
         "message": "The workflow task 3 of the history sends other commands than the code.",
-        "history": [command, "CompleteWorkflow"], "code": [{ "command": "CompleteWorkflow", "at": ["workflows/MoneyTransferWorkflow.php:27"] }]
+        "history": [command, "CompleteWorkflow"], "code": [{ "command": "CompleteWorkflow", "at": ["workflows/MediaRevisionWorkflow.php:27"] }]
     });
-    assert_eq!(conform(MONEY, money(), &history), Ok(verdict));
+    assert_eq!(conform(MEDIA, media(), &history), Ok(verdict));
 }
 
 #[test]
@@ -826,9 +826,9 @@ fn missing_side_effect_marker() {
     let verdict = json!({
         "conforms": false, "task": 1, "events": [5],
         "message": "The workflow task 1 of the history sends other commands than the code.",
-        "history": ["ExecuteActivity withdraw"], "code": [{ "command": "RecordMarker SideEffect", "at": ["workflows/RecordedEffectWorkflow.php:29"] }, { "command": "ExecuteActivity withdraw", "at": ["workflows/RecordedEffectWorkflow.php:30"] }]
+        "history": ["ExecuteActivity validate"], "code": [{ "command": "RecordMarker SideEffect", "at": ["workflows/RecordedEffectWorkflow.php:29"] }, { "command": "ExecuteActivity validate", "at": ["workflows/RecordedEffectWorkflow.php:30"] }]
     });
-    assert_eq!(conform("App\\RecordedEffectWorkflow", money(), &fixture("money-transfer")), Ok(verdict));
+    assert_eq!(conform("App\\RecordedEffectWorkflow", media(), &fixture("media-revision")), Ok(verdict));
 }
 
 #[test]
@@ -871,7 +871,7 @@ fn update_swap() {
 
 #[test]
 fn only_paired_version_upsert_is_ignored() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     let mut upsert = version_upsert();
     insert(&mut history, "16", version_marker("MQ=="));
     insert(&mut history, "100", upsert.clone());
@@ -880,9 +880,9 @@ fn only_paired_version_upsert_is_ignored() {
     let verdict = json!({
         "conforms": false, "task": 3, "events": [102, 17],
         "message": "The workflow task 3 of the history sends other commands than the code.",
-        "history": ["UpsertSearchAttributes", "CompleteWorkflow"], "code": [{ "command": "CompleteWorkflow", "at": ["workflows/MoneyTransferWorkflow.php:27"] }]
+        "history": ["UpsertSearchAttributes", "CompleteWorkflow"], "code": [{ "command": "CompleteWorkflow", "at": ["workflows/MediaRevisionWorkflow.php:27"] }]
     });
-    assert_eq!(conform(MONEY, money(), &history), Ok(verdict));
+    assert_eq!(conform(MEDIA, media(), &history), Ok(verdict));
 }
 
 fn version_marker(data: &str) -> Value {
@@ -897,9 +897,9 @@ fn version_marker(data: &str) -> Value {
 
 #[test]
 fn version_visible_from_marker_task() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     insert(&mut history, "16", version_marker("MQ=="));
-    assert_eq!(conform("App\\EarlyVersionWorkflow", money(), &history), Ok(json!({"conforms": true, "tasks": 3})));
+    assert_eq!(conform("App\\EarlyVersionWorkflow", media(), &history), Ok(json!({"conforms": true, "tasks": 3})));
 }
 
 #[test]
@@ -953,14 +953,14 @@ fn earlier_command_before_invalid_reply() {
     let verdict = json!({
         "conforms": false, "task": 2, "events": [11],
         "message": "The workflow task 2 of the history sends other commands than the code.",
-        "history": ["ExecuteActivity deposit"], "code": [{ "command": "NewTimer", "at": ["workflows/ChangedTransferWorkflow.php:30"] }]
+        "history": ["ExecuteActivity release"], "code": [{ "command": "NewTimer", "at": ["workflows/ChangedRevisionWorkflow.php:30"] }]
     });
-    assert_eq!(conform("App\\ChangedTransferWorkflow", money(), &fixture("money-transfer")), Ok(verdict));
+    assert_eq!(conform("App\\ChangedRevisionWorkflow", media(), &fixture("media-revision")), Ok(verdict));
 }
 
 #[test]
 fn default_before_paired_version_marker() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     insert(&mut history, "16", version_marker("MQ=="));
     insert(
         &mut history,
@@ -973,41 +973,41 @@ fn default_before_paired_version_marker() {
     let verdict = json!({
         "conforms": false, "task": 1, "events": [5],
         "message": "The workflow task 1 of the history sends other commands than the code.",
-        "history": ["ExecuteActivity withdraw"], "code": [{ "command": "NewTimer", "at": ["workflows/EarlyDefaultWorkflow.php:31"] }]
+        "history": ["ExecuteActivity validate"], "code": [{ "command": "NewTimer", "at": ["workflows/EarlyDefaultWorkflow.php:31"] }]
     });
-    assert_eq!(conform("App\\EarlyDefaultWorkflow", money(), &history), Ok(verdict));
+    assert_eq!(conform("App\\EarlyDefaultWorkflow", media(), &history), Ok(verdict));
 }
 
 #[test]
 fn unknown_side_effect_id() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     let mut marker = side_effect_marker();
     marker["markerRecordedEventAttributes"]["details"]["side-effect-id"]["payloads"][0]["data"] = json!("OTk=");
     insert(&mut history, "4", marker);
     let verdict =
         json!({"conforms": false, "task": 1, "events": [100], "message": "The history event 100 must give the ID 1 and the result of the side effect."});
-    assert_eq!(conform("App\\RecordedEffectWorkflow", money(), &history), Ok(verdict));
+    assert_eq!(conform("App\\RecordedEffectWorkflow", media(), &history), Ok(verdict));
 }
 
 #[test]
 fn missing_side_effect_data() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     let mut marker = side_effect_marker();
     marker["markerRecordedEventAttributes"]["details"].as_object_mut().unwrap().remove("data");
     insert(&mut history, "4", marker);
     let verdict =
         json!({"conforms": false, "task": 1, "events": [100], "message": "The history event 100 must give the ID 1 and the result of the side effect."});
-    assert_eq!(conform("App\\RecordedEffectWorkflow", money(), &history), Ok(verdict));
+    assert_eq!(conform("App\\RecordedEffectWorkflow", media(), &history), Ok(verdict));
 }
 
 #[test]
 fn reply_after_unsent_timer() {
-    assert_eq!(conform("App\\UnsentTimerWorkflow", money(), &fixture("money-transfer")), Ok(json!({"conforms": true, "tasks": 3})));
+    assert_eq!(conform("App\\UnsentTimerWorkflow", media(), &fixture("media-revision")), Ok(json!({"conforms": true, "tasks": 3})));
 }
 
 #[test]
 fn reply_after_unsent_activity() {
-    assert_eq!(conform("App\\UnsentActivityWorkflow", money(), &fixture("money-transfer")), Ok(json!({"conforms": true, "tasks": 3})));
+    assert_eq!(conform("App\\UnsentActivityWorkflow", media(), &fixture("media-revision")), Ok(json!({"conforms": true, "tasks": 3})));
 }
 
 #[test]
@@ -1054,26 +1054,26 @@ fn unknown_sdk_flag() {
 
 #[test]
 fn reversed_side_effect_ids() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     let mut second = side_effect_marker();
     second["eventId"] = json!("101");
     second["markerRecordedEventAttributes"]["details"]["side-effect-id"]["payloads"][0]["data"] = json!("Mg==");
     second["markerRecordedEventAttributes"]["details"]["data"]["payloads"][0]["data"] = json!("Mg==");
     insert(&mut history, "4", second);
     insert(&mut history, "101", side_effect_marker());
-    assert_eq!(conform("App\\TwoRecordedEffectsWorkflow", money(), &history), Ok(json!({"conforms": true, "tasks": 3})));
+    assert_eq!(conform("App\\TwoRecordedEffectsWorkflow", media(), &history), Ok(json!({"conforms": true, "tasks": 3})));
 }
 
 #[test]
 fn duplicate_side_effect_ids() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     let mut second = side_effect_marker();
     second["eventId"] = json!("101");
     insert(&mut history, "4", side_effect_marker());
     insert(&mut history, "100", second);
     let verdict =
         json!({"conforms": false, "task": 1, "events": [101], "message": "The history event 101 must give the ID 2 and the result of the side effect."});
-    assert_eq!(conform("App\\TwoRecordedEffectsWorkflow", money(), &history), Ok(verdict));
+    assert_eq!(conform("App\\TwoRecordedEffectsWorkflow", media(), &history), Ok(verdict));
 }
 
 fn version_upsert() -> Value {
@@ -1087,14 +1087,14 @@ fn version_upsert() -> Value {
 
 #[test]
 fn generated_activity_id() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     event(&mut history, "5")["activityTaskScheduledEventAttributes"]["activityId"] = json!("west");
     assert_eq!(
-        conform(MONEY, money(), &history),
+        conform(MEDIA, media(), &history),
         Ok(json!({
             "conforms": false, "task": 1, "events": [5],
             "message": "The workflow task 1 of the history sends other commands than the code.",
-            "history": ["ExecuteActivity withdraw id west"], "code": [{ "command": "ExecuteActivity withdraw id 5", "at": ["workflows/MoneyTransferWorkflow.php:29"] }]
+            "history": ["ExecuteActivity validate id west"], "code": [{ "command": "ExecuteActivity validate id 5", "at": ["workflows/MediaRevisionWorkflow.php:29"] }]
         }))
     );
 }
@@ -1150,33 +1150,33 @@ fn generated_child_id() {
 
 #[test]
 fn attempt_larger_than_the_field_allows_is_refused() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     event(&mut history, "12")["activityTaskStartedEventAttributes"]["attempt"] = json!(1_000_000_000_000u64);
     let message =
         "The history event 12 ActivityTaskStarted has the attempt 1000000000000, which is larger than 2147483647, the largest value of the field attempt.";
 
-    assert_eq!(conform(MONEY, money(), &history), Err(message.to_string()));
+    assert_eq!(conform(MEDIA, media(), &history), Err(message.to_string()));
 }
 
 #[test]
 fn largest_attempt_reads_only_the_lost_attempts_that_the_world_allows() {
     let world = json!({ "arguments": ["A", "B", "ref", 10], "lostAttempts": 1 });
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     event(&mut history, "12")["activityTaskStartedEventAttributes"]["attempt"] = json!(2147483647);
     let verdict = json!({ "conforms": false, "task": 3, "events": [12], "message": "The number of lost attempts is 2, and lostAttempts is 1." });
 
-    assert_eq!(conform(MONEY, world, &history), Ok(verdict));
+    assert_eq!(conform(MEDIA, world, &history), Ok(verdict));
 }
 
 #[test]
 fn event_type_that_is_absent_or_not_ascii() {
-    let mut absent = fixture("money-transfer");
+    let mut absent = fixture("media-revision");
     event(&mut absent, "12").as_object_mut().unwrap().remove("eventType");
-    let mut accented = fixture("money-transfer");
+    let mut accented = fixture("media-revision");
     event(&mut accented, "12")["eventType"] = json!("ÉVÉNEMENT");
 
     assert_eq!(
-        [conform(MONEY, money(), &absent), conform(MONEY, money(), &accented)],
+        [conform(MEDIA, media(), &absent), conform(MEDIA, media(), &accented)],
         [Err("The history event 12 has no field eventType.".to_string()), Err("The history event 12 Événement is not supported.".to_string())]
     );
 }
@@ -1191,12 +1191,12 @@ fn replay_over_the_budget_stops_at_the_memory_limit() {
     std::fs::write(&checker, "#!/bin/sh\nif [ \"$1\" = -version ]; then exit 0; fi\nexec perl -e '$x = \"a\" x (300 * 1048576); sleep 2; print \"{\\\"status\\\":\\\"conforms\\\"}\"'\n").unwrap();
     std::fs::set_permissions(&checker, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(directory.join("options.json"), json!({ "arguments": ["A", "B", "ref", 10], "memory": 256 }).to_string()).unwrap();
-    std::fs::write(directory.join("history.json"), fixture("money-transfer").to_string()).unwrap();
+    std::fs::write(directory.join("history.json"), fixture("media-revision").to_string()).unwrap();
     let path = std::env::var("PATH").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_twa"))
         .arg("conform")
         .arg(project())
-        .arg(MONEY)
+        .arg(MEDIA)
         .arg(directory.join("model"))
         .arg(directory.join("options.json"))
         .arg(directory.join("history.json"))
@@ -1217,7 +1217,7 @@ fn replay_over_the_budget_stops_at_the_memory_limit() {
 #[test]
 fn time_limit_stops_the_check_of_a_history() {
     assert_eq!(
-        conform(MONEY, json!({ "arguments": ["A", "B", "ref", 10], "seconds": 0 }), &fixture("money-transfer")),
+        conform(MEDIA, json!({ "arguments": ["A", "B", "ref", 10], "seconds": 0 }), &fixture("media-revision")),
         Ok(
             json!({ "verdict": "undetermined", "message": "The check stopped at the time limit of 0 seconds. Give the option maxOperations or a smaller world." })
         )
@@ -1226,12 +1226,12 @@ fn time_limit_stops_the_check_of_a_history() {
 
 #[test]
 fn payload_number_outside_the_range_of_the_model_is_refused() {
-    let mut history = fixture("money-transfer");
+    let mut history = fixture("media-revision");
     event(&mut history, "7")["activityTaskCompletedEventAttributes"]["result"]["payloads"][0] =
         json!({ "metadata": { "encoding": "anNvbi9wbGFpbg==" }, "data": "MzAwMDAwMDAwMA==" });
     let message = "The history event 7 ActivityTaskCompleted contains the number 3000000000. The model has only integers from -2147483647 to 2147483647.";
 
-    assert_eq!(conform(MONEY, money(), &history), Err(message.to_string()));
+    assert_eq!(conform(MEDIA, media(), &history), Err(message.to_string()));
 }
 
 fn payment_that_fails(failure: &Value, kind: &str, result: &str) -> Value {

@@ -6,7 +6,7 @@ use twa::oracle::{self, PATHS, explore};
 use twa::{Error, Outcome, Project, Verdict};
 
 const OWN_PROCESS: &str = "TWA_TEST_OWN_PROCESS";
-const TRANSFER: &str = "App\\MoneyTransferWorkflow";
+const REVISION: &str = "App\\MediaRevisionWorkflow";
 const KEY_ORDER: &str = "App\\Run\\KeyOrderWorkflow";
 const TUPLES: &str = "App\\ContinueAsNewWorkflow";
 
@@ -49,7 +49,7 @@ fn paths(class: &str, settings: Value) -> (usize, usize) {
     (model, run)
 }
 
-fn transfer(settings: Value, rules: Value) -> Value {
+fn revision(settings: Value, rules: Value) -> Value {
     let mut settings = settings;
     settings["arguments"] = json!(["A", "B", "ref", 10]);
     settings["rules"] = rules;
@@ -61,12 +61,12 @@ fn tuples(rules: Value) -> Value {
     json!({ "arguments": { "last": [2, 2], "more": [1, 2] }, "rules": rules })
 }
 
-fn withdraws_once() -> Value {
-    json!({ "condition": { "status": "failed" }, "then": { "equals": [{ "executed": "withdraw" }, { "value": 1 }] } })
+fn validates_once() -> Value {
+    json!({ "condition": { "status": "failed" }, "then": { "equals": [{ "executed": "validate" }, { "value": 1 }] } })
 }
 
-fn lossy_transfer(rules: Value) -> Value {
-    json!({ "arguments": ["A", "B", "ref", 10], "failures": { "deposit": ["closed"] }, "lostAttempts": 1, "rules": rules })
+fn lossy_revision(rules: Value) -> Value {
+    json!({ "arguments": ["A", "B", "ref", 10], "failures": { "release": ["closed"] }, "lostAttempts": 1, "rules": rules })
 }
 
 fn standard(settings: Value) -> Value {
@@ -85,11 +85,11 @@ fn exit_of_the_process_is_an_error_of_the_run_engine() {
 }
 
 #[test]
-fn money_transfer_paths() {
+fn media_revision_paths() {
     let settings =
-        json!({ "arguments": ["A", "B", "ref", 10], "failures": { "withdraw": ["no money"], "deposit": ["closed"] }, "cancellable": true, "batchSize": 2 });
+        json!({ "arguments": ["A", "B", "ref", 10], "failures": { "validate": ["no media"], "release": ["closed"] }, "cancellable": true, "batchSize": 2 });
 
-    assert_eq!(paths(TRANSFER, settings), (10, 10));
+    assert_eq!(paths(REVISION, settings), (10, 10));
 }
 
 #[test]
@@ -107,10 +107,10 @@ fn signal_paths() {
 }
 
 #[test]
-fn money_batch_paths() {
-    let settings = json!({ "arguments": ["bank", 2], "signals": { "withdraw": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2 });
+fn media_batch_paths() {
+    let settings = json!({ "arguments": ["bank", 2], "signals": { "validate": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2 });
 
-    assert_eq!(paths("App\\MoneyBatchWorkflow", settings), (12, 12));
+    assert_eq!(paths("App\\MediaBatchWorkflow", settings), (12, 12));
 }
 
 #[test]
@@ -160,7 +160,7 @@ fn child_workflow_paths() {
 
 #[test]
 fn no_lost_attempt_after_the_end() {
-    let settings = json!({ "lostAttempts": 1, "rules": { "LostAtTheEnd": { "reachable": { "greater": [{ "executed": "withdraw" }, { "value": 0 }] } } } });
+    let settings = json!({ "lostAttempts": 1, "rules": { "LostAtTheEnd": { "reachable": { "greater": [{ "executed": "validate" }, { "value": 0 }] } } } });
 
     compare("App\\Semantics\\OpenActivityWorkflow", settings, &[]);
 }
@@ -169,10 +169,10 @@ fn no_lost_attempt_after_the_end() {
 fn bounded_goals() {
     let rules = json!({ "Completes": { "eventually": { "status": "completed" } } });
     for bound in [1, 2] {
-        compare(TRANSFER, transfer(json!({ "maxOperations": bound }), rules.clone()), &[]);
+        compare(REVISION, revision(json!({ "maxOperations": bound }), rules.clone()), &[]);
     }
-    compare(TRANSFER, transfer(json!({ "maxOperations": 3, "failures": { "deposit": ["closed"] } }), rules.clone()), &[]);
-    compare("App\\MoneyBatchWorkflow", json!({ "arguments": ["B", 0], "maxOperations": 1, "rules": rules }), &[]);
+    compare(REVISION, revision(json!({ "maxOperations": 3, "failures": { "release": ["closed"] } }), rules.clone()), &[]);
+    compare("App\\MediaBatchWorkflow", json!({ "arguments": ["B", 0], "maxOperations": 1, "rules": rules }), &[]);
 }
 
 #[test]
@@ -204,29 +204,29 @@ fn closed_run_after_the_bound() {
 
 #[test]
 fn bounded_conditions() {
-    let deposits = json!({ "Deposits": { "leadsTo": { "from": { "started": "deposit" }, "to": { "completed": "deposit" } } } });
-    let failed = json!({ "FailedDeposit": { "leadsTo": { "from": { "failed": "deposit" }, "to": { "status": "failed" } } } });
+    let releases = json!({ "Releases": { "leadsTo": { "from": { "started": "release" }, "to": { "completed": "release" } } } });
+    let failed = json!({ "FailedRelease": { "leadsTo": { "from": { "failed": "release" }, "to": { "status": "failed" } } } });
 
-    compare(TRANSFER, transfer(json!({ "maxOperations": 1 }), deposits), &[]);
-    compare(TRANSFER, transfer(json!({ "maxOperations": 3 }), failed), &[]);
+    compare(REVISION, revision(json!({ "maxOperations": 1 }), releases), &[]);
+    compare(REVISION, revision(json!({ "maxOperations": 3 }), failed), &[]);
 }
 
 #[test]
-fn transfer_rules() {
+fn revision_rules() {
     let rules = json!({
         "Ends": { "eventually": "finished" },
         "NeverFails": { "never": { "status": "failed" } },
-        "FailedDeposit": { "when": { "condition": { "failed": "deposit" }, "then": { "status": "failed" } } },
+        "FailedRelease": { "when": { "condition": { "failed": "release" }, "then": { "status": "failed" } } },
         "FailedStays": { "step": { "from": { "status": "failed" }, "to": { "not": { "status": "completed" } } } },
         "RunningDoesNotFail": { "step": { "from": { "status": "running" }, "to": { "not": { "status": "failed" } } } },
         "Starts": { "step": { "from": { "status": "new" }, "to": { "status": "running" } } },
-        "OneWithdrawal": { "when": { "condition": { "completed": "deposit" }, "then": { "equals": [{ "calls": "withdraw" }, { "value": 1 }] } } },
-        "DepositsTheSum": { "when": { "condition": { "started": "deposit" }, "then": { "calledWith": { "name": "deposit", "arguments": ["B", "ref", 10] } } } },
-        "DepositAfterWithdrawal": { "when": { "condition": { "open": "deposit" }, "then": { "completed": "withdraw" } } }
+        "OneValidation": { "when": { "condition": { "completed": "release" }, "then": { "equals": [{ "calls": "validate" }, { "value": 1 }] } } },
+        "ReleasesTheSum": { "when": { "condition": { "started": "release" }, "then": { "calledWith": { "name": "release", "arguments": ["B", "ref", 10] } } } },
+        "ReleaseAfterValidation": { "when": { "condition": { "open": "release" }, "then": { "completed": "validate" } } }
     });
 
-    compare(TRANSFER, transfer(json!({}), rules.clone()), &[]);
-    compare(TRANSFER, transfer(json!({ "failures": { "deposit": ["closed"] } }), rules), &[]);
+    compare(REVISION, revision(json!({}), rules.clone()), &[]);
+    compare(REVISION, revision(json!({ "failures": { "release": ["closed"] } }), rules), &[]);
 }
 
 fn charge_after_a_cancellation(class: &str) -> Value {
@@ -256,7 +256,7 @@ fn success_of_an_operation_after_a_cancellation_request() {
 fn operation_that_never_succeeds() {
     let rules = json!({ "Fails": { "eventually": { "status": "failed" } }, "Completes": { "reachable": { "status": "completed" } } });
 
-    compare(TRANSFER, transfer(json!({ "results": { "deposit": [] }, "failures": { "deposit": ["closed"] } }), rules), &[]);
+    compare(REVISION, revision(json!({ "results": { "release": [] }, "failures": { "release": ["closed"] } }), rules), &[]);
 }
 
 #[test]
@@ -270,8 +270,8 @@ fn received_messages() {
 #[test]
 fn retry_limits() {
     let first_call_lost =
-        json!({ "and": [{ "equals": [{ "calls": "withdraw" }, { "value": 1 }] }, { "greater": [{ "executed": "withdraw" }, { "value": 0 }] }] });
-    let rules = json!({ "Once": { "never": first_call_lost }, "Twice": { "reachable": { "greater": [{ "executed": "withdraw" }, { "value": 2 }] } } });
+        json!({ "and": [{ "equals": [{ "calls": "validate" }, { "value": 1 }] }, { "greater": [{ "executed": "validate" }, { "value": 0 }] }] });
+    let rules = json!({ "Once": { "never": first_call_lost }, "Twice": { "reachable": { "greater": [{ "executed": "validate" }, { "value": 2 }] } } });
 
     compare("App\\Semantics\\RetryLimitWorkflow", json!({ "lostAttempts": 1, "rules": rules }), &[]);
 }
@@ -279,14 +279,14 @@ fn retry_limits() {
 #[test]
 fn case_rules() {
     let rules = json!({
-        "InWorld": { "when": withdraws_once() },
-        "InCase": { "given": { "lostAttempts": 0 }, "when": withdraws_once() },
-        "Lossy": { "given": { "failures": { "deposit": ["closed"] } }, "when": withdraws_once() },
-        "FailedDeposit": { "given": { "failures": { "deposit": [] } }, "when": { "condition": { "failed": "deposit" }, "then": { "status": "failed" } } },
-        "DepositFails": { "given": { "results": { "deposit": [] } }, "eventually": { "status": "failed" } }
+        "InWorld": { "when": validates_once() },
+        "InCase": { "given": { "lostAttempts": 0 }, "when": validates_once() },
+        "Lossy": { "given": { "failures": { "release": ["closed"] } }, "when": validates_once() },
+        "FailedRelease": { "given": { "failures": { "release": [] } }, "when": { "condition": { "failed": "release" }, "then": { "status": "failed" } } },
+        "ReleaseFails": { "given": { "results": { "release": [] } }, "eventually": { "status": "failed" } }
     });
 
-    compare(TRANSFER, lossy_transfer(rules), &[]);
+    compare(REVISION, lossy_revision(rules), &[]);
 }
 
 #[test]
@@ -300,8 +300,8 @@ fn case_tuples() {
 }
 
 #[test]
-fn standard_checks_of_the_transfer() {
-    compare(TRANSFER, standard(json!({ "arguments": ["A", "B", "ref", 10], "failures": { "deposit": ["closed"] } })), &[]);
+fn standard_checks_of_the_revision() {
+    compare(REVISION, standard(json!({ "arguments": ["A", "B", "ref", 10], "failures": { "release": ["closed"] } })), &[]);
 }
 
 #[test]
@@ -321,11 +321,11 @@ fn standard_checks_of_the_semantics_fixtures() {
 fn case_of_the_standard_checks() {
     let settings = json!({
         "arguments": ["A", "B", "ref", 10],
-        "failures": { "withdraw": ["no funds"], "deposit": ["closed"] },
-        "standard": { "given": { "results": { "withdraw": [] } } }
+        "failures": { "validate": ["no media"], "release": ["closed"] },
+        "standard": { "given": { "results": { "validate": [] } } }
     });
 
-    compare(TRANSFER, settings, &[]);
+    compare(REVISION, settings, &[]);
 }
 
 #[test]
@@ -335,21 +335,21 @@ fn message_that_does_not_come() {
     compare("App\\SignalWorkflow", settings, &[]);
 }
 
-const NO_RESULT: &str = "The operation deposit has no result and no failure. Give the option \"results\": {\"deposit\": [<result>]} or \"failures\": {\"deposit\": [\"<message>\"]}.";
+const NO_RESULT: &str = "The operation release has no result and no failure. Give the option \"results\": {\"release\": [<result>]} or \"failures\": {\"release\": [\"<message>\"]}.";
 
 #[test]
 fn same_errors() {
-    let unknown_status = transfer(json!({}), json!({ "Done": { "eventually": { "status": "done" } } }));
-    let unknown_property = transfer(json!({}), json!({ "Balance": { "always": { "equals": [{ "property": ["balance"] }, { "value": 0 }] } } }));
-    let unknown_message = transfer(json!({}), json!({ "Stops": { "reachable": { "equals": [{ "received": "stop" }, { "value": 1 }] } } }));
-    let no_result = transfer(json!({ "results": { "deposit": [] } }), json!({ "Ends": { "eventually": "finished" } }));
-    let added_failure = lossy_transfer(json!({ "Ends": { "given": { "failures": { "deposit": ["busy"] } }, "eventually": "finished" } }));
-    let no_batch = transfer(json!({}), json!({ "Ends": { "given": { "batchSize": 0 }, "eventually": "finished" } }));
-    let unknown_update = transfer(json!({}), json!({ "Stops": { "reachable": { "equals": [{ "acceptedUpdates": "stop" }, { "value": 1 }] } } }));
+    let unknown_status = revision(json!({}), json!({ "Done": { "eventually": { "status": "done" } } }));
+    let unknown_property = revision(json!({}), json!({ "Balance": { "always": { "equals": [{ "property": ["balance"] }, { "value": 0 }] } } }));
+    let unknown_message = revision(json!({}), json!({ "Stops": { "reachable": { "equals": [{ "received": "stop" }, { "value": 1 }] } } }));
+    let no_result = revision(json!({ "results": { "release": [] } }), json!({ "Ends": { "eventually": "finished" } }));
+    let added_failure = lossy_revision(json!({ "Ends": { "given": { "failures": { "release": ["busy"] } }, "eventually": "finished" } }));
+    let no_batch = revision(json!({}), json!({ "Ends": { "given": { "batchSize": 0 }, "eventually": "finished" } }));
+    let unknown_update = revision(json!({}), json!({ "Stops": { "reachable": { "equals": [{ "acceptedUpdates": "stop" }, { "value": 1 }] } } }));
 
     let project = |reason: &str| Some(Error::Project(reason.into()));
     assert_eq!(
-        [unknown_status, unknown_property, unknown_message, no_result, added_failure, no_batch, unknown_update].map(|settings| errors(TRANSFER, settings)),
+        [unknown_status, unknown_property, unknown_message, no_result, added_failure, no_batch, unknown_update].map(|settings| errors(REVISION, settings)),
         [
             (project("The status done does not exist."), project("The status done does not exist.")),
             (
@@ -361,7 +361,7 @@ fn same_errors() {
                 project("The workflow has no signal or update stop in the rule Stops. Change or remove stop.")
             ),
             (project(NO_RESULT), project(NO_RESULT)),
-            (project("The case of the rule Ends adds the failure busy of deposit."), project("The case of the rule Ends adds the failure busy of deposit.")),
+            (project("The case of the rule Ends adds the failure busy of release."), project("The case of the rule Ends adds the failure busy of release.")),
             (project("The option batchSize must be 1 or more."), project("The option batchSize must be 1 or more.")),
             (
                 project("The workflow has no update stop in the rule Stops. Change or remove stop."),
@@ -518,18 +518,18 @@ fn standard_check_name_in_use() {
         "The rule name StandardFinishes is already in use, because the standard check StandardFinishes defines it. Give the rule another name.".into(),
     ));
 
-    assert_eq!(errors(TRANSFER, standard(transfer(json!({}), rules))), (error.clone(), error));
+    assert_eq!(errors(REVISION, standard(revision(json!({}), rules))), (error.clone(), error));
 }
 
 #[test]
 fn standard_case_name_in_use() {
     let rules = json!({ "StandardFinishes": { "eventually": "finished" } });
-    let settings = transfer(json!({ "standard": { "given": {} } }), rules);
+    let settings = revision(json!({ "standard": { "given": {} } }), rules);
     let error = Some(Error::Project(
         "The rule name StandardFinishes is already in use, because the standard check StandardFinishes defines it. Give the rule another name.".into(),
     ));
 
-    assert_eq!(errors(TRANSFER, settings), (error.clone(), error));
+    assert_eq!(errors(REVISION, settings), (error.clone(), error));
 }
 
 fn supports_property_hooks() -> bool {
@@ -607,8 +607,8 @@ fn continuation_has_no_result_path() {
 
 #[test]
 fn failure_has_no_result() {
-    let settings = transfer(json!({ "results": { "deposit": [] }, "failures": { "deposit": ["closed"] } }), json!({}));
-    result_reachable(TRANSFER, settings, &[], json!("paid"), Verdict::Violated);
+    let settings = revision(json!({ "results": { "release": [] }, "failures": { "release": ["closed"] } }), json!({}));
+    result_reachable(REVISION, settings, &[], json!("paid"), Verdict::Violated);
 }
 
 #[test]
@@ -720,10 +720,10 @@ fn integer_result_does_not_equal_text() {
 
 #[test]
 fn called_with_checks_argument_types() {
-    let rules = json!({ "NoText": { "never": { "calledWith": { "name": "withdraw", "arguments": ["A", "ref", "10"] } } } });
-    let settings = transfer(json!({}), rules);
+    let rules = json!({ "NoText": { "never": { "calledWith": { "name": "validate", "arguments": ["A", "ref", "10"] } } } });
+    let settings = revision(json!({}), rules);
     for engine in ["model", "run"] {
-        let outcomes = checked(TRANSFER, &settings, engine).unwrap();
+        let outcomes = checked(REVISION, &settings, engine).unwrap();
         assert_eq!(crate::rules::verdicts(&outcomes), [("NoText", Verdict::Holds, true, None)]);
     }
 }
@@ -1235,11 +1235,11 @@ fn any() -> Value {
 }
 
 fn two_references(rules: Value) -> Value {
-    json!({ "arguments": ["bank", 2], "signals": { "withdraw": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2, "rules": rules })
+    json!({ "arguments": ["bank", 2], "signals": { "validate": [["A", "ref-1", 10], ["B", "ref-2", 5]] }, "maxMessages": 2, "rules": rules })
 }
 
-fn withdrawals(reference: &str) -> Value {
-    json!({ "name": "withdraw", "arguments": [any(), reference, any()] })
+fn validations(reference: &str) -> Value {
+    json!({ "name": "validate", "arguments": [any(), reference, any()] })
 }
 
 fn updates(rules: Value) -> Value {
@@ -1249,7 +1249,7 @@ fn updates(rules: Value) -> Value {
 #[test]
 fn operation_arguments() {
     let price = |arguments: Value| json!({ "name": "price", "arguments": arguments });
-    let more_than_one = |reference: &str| json!({ "greater": [{ "calls": withdrawals(reference) }, { "value": 1 }] });
+    let more_than_one = |reference: &str| json!({ "greater": [{ "calls": validations(reference) }, { "value": 1 }] });
     let price_rules = json!({
         "OnePriceOneOutcome": { "never": { "and": [{ "completed": price(json!([0])) }, { "failed": price(json!([0])) }] } },
         "SecondPriceStarts": { "reachable": { "and": [{ "started": price(json!([1])) }, { "open": price(json!([1])) }] } },
@@ -1257,35 +1257,35 @@ fn operation_arguments() {
         "NoCancelledPrice": { "never": { "cancelled": price(json!([any()])) } }
     });
     let batch_rules = json!({
-        "OneWithdrawalForEachReference": { "never": { "or": [more_than_one("ref-1"), more_than_one("ref-2")] } },
-        "DepositGetsTheBalance": {
-            "when": { "condition": { "started": "deposit" }, "then": { "calledWith": { "name": "deposit", "arguments": ["bank", any(), 15] } } }
+        "OneValidationForEachReference": { "never": { "or": [more_than_one("ref-1"), more_than_one("ref-2")] } },
+        "ReleaseGetsTheBalance": {
+            "when": { "condition": { "started": "release" }, "then": { "calledWith": { "name": "release", "arguments": ["bank", any(), 15] } } }
         }
     });
 
     let one_signal = json!({
         "arguments": ["bank", 1],
-        "signals": { "withdraw": [["A", "ref-1", 10]] },
-        "rules": { "DepositGetsTheBalance": { "when": { "condition": { "started": "deposit" }, "then": { "calledWith": { "name": "deposit", "arguments": ["bank", any(), 10] } } } } }
+        "signals": { "validate": [["A", "ref-1", 10]] },
+        "rules": { "ReleaseGetsTheBalance": { "when": { "condition": { "started": "release" }, "then": { "calledWith": { "name": "release", "arguments": ["bank", any(), 10] } } } } }
     });
 
     compare("App\\UpdateWorkflow", updates(price_rules), &[]);
-    compare("App\\MoneyBatchWorkflow", two_references(batch_rules), &[]);
-    compare("App\\MoneyBatchWorkflow", one_signal, &[]);
+    compare("App\\MediaBatchWorkflow", two_references(batch_rules), &[]);
+    compare("App\\MediaBatchWorkflow", one_signal, &[]);
 }
 
 #[test]
 fn signal_arguments() {
     let one_signal_of_the_first_reference =
-        json!({ "and": [{ "equals": [{ "received": withdrawals("ref-1") }, { "value": 1 }] }, { "equals": [{ "received": "withdraw" }, { "value": 1 }] }] });
+        json!({ "and": [{ "equals": [{ "received": validations("ref-1") }, { "value": 1 }] }, { "equals": [{ "received": "validate" }, { "value": 1 }] }] });
     let rules = json!({
-        "OnlyTheSignalledReference": { "never": { "and": [one_signal_of_the_first_reference, { "started": withdrawals("ref-2") }] } },
-        "TwoSignalsOneWithdrawal": {
-            "never": { "and": [{ "equals": [{ "received": withdrawals("ref-1") }, { "value": 2 }] }, { "greater": [{ "calls": "withdraw" }, { "value": 1 }] }] }
+        "OnlyTheSignalledReference": { "never": { "and": [one_signal_of_the_first_reference, { "started": validations("ref-2") }] } },
+        "TwoSignalsOneValidation": {
+            "never": { "and": [{ "equals": [{ "received": validations("ref-1") }, { "value": 2 }] }, { "greater": [{ "calls": "validate" }, { "value": 1 }] }] }
         }
     });
 
-    compare("App\\MoneyBatchWorkflow", two_references(rules), &[]);
+    compare("App\\MediaBatchWorkflow", two_references(rules), &[]);
 }
 
 #[test]
@@ -1788,7 +1788,7 @@ fn order_of_the_first_commands() {
 
 fn bound_message(settings: Value, rule: &str, check: &str, message: &str, unreached: Value) {
     for engine in ["model", "run"] {
-        let outcomes = checked(TRANSFER, &settings, engine).unwrap();
+        let outcomes = checked(REVISION, &settings, engine).unwrap();
         let entry = outcomes.iter().find(|outcome| outcome.check == check).unwrap();
         assert_eq!(
             json!(entry),
@@ -1803,7 +1803,7 @@ fn bound_message(settings: Value, rule: &str, check: &str, message: &str, unreac
 #[test]
 fn bound_message_for_finish() {
     bound_message(
-        transfer(json!({"maxOperations": 1, "standard": true}), json!({})),
+        revision(json!({"maxOperations": 1, "standard": true}), json!({})),
         "StandardCanFinish",
         "StandardCanFinish",
         "No run of the workflow finishes before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
@@ -1814,17 +1814,17 @@ fn bound_message_for_finish() {
 #[test]
 fn bound_message_for_start() {
     bound_message(
-        transfer(json!({"maxOperations": 0, "standard": true}), json!({})),
-        "StandardStarts_deposit",
-        "StandardStarts_deposit",
-        "No run starts deposit before the bound maxOperations = 0 stopped a run. Give a larger maxOperations.",
-        json!({"started": "deposit"}),
+        revision(json!({"maxOperations": 0, "standard": true}), json!({})),
+        "StandardStarts_release",
+        "StandardStarts_release",
+        "No run starts release before the bound maxOperations = 0 stopped a run. Give a larger maxOperations.",
+        json!({"started": "release"}),
     );
 }
 
 #[test]
 fn bound_message_for_reachable() {
-    let settings = transfer(json!({"maxOperations": 5}), json!({"End": {"given": {"maxOperations": 1}, "reachable": "finished"}}));
+    let settings = revision(json!({"maxOperations": 5}), json!({"End": {"given": {"maxOperations": 1}, "reachable": "finished"}}));
     bound_message(
         settings,
         "End",
@@ -1836,19 +1836,19 @@ fn bound_message_for_reachable() {
 
 #[test]
 fn bound_message_for_condition() {
-    let settings = transfer(json!({"maxOperations": 1}), json!({"Paid": {"when": {"condition": {"completed":"deposit"}, "then":"finished"}}}));
+    let settings = revision(json!({"maxOperations": 1}), json!({"Paid": {"when": {"condition": {"completed":"release"}, "then":"finished"}}}));
     bound_message(
         settings,
         "Paid",
         "PaidApplies",
         "The condition of the rule Paid never holds before the bound maxOperations = 1 stopped a run. Give a larger maxOperations.",
-        json!({"completed": "deposit"}),
+        json!({"completed": "release"}),
     );
 }
 
 #[test]
 fn bound_message_for_goal() {
-    let settings = transfer(json!({"maxOperations": 1}), json!({"Done": {"eventually":"finished"}}));
+    let settings = revision(json!({"maxOperations": 1}), json!({"Done": {"eventually":"finished"}}));
     bound_message(
         settings,
         "Done",
@@ -1860,14 +1860,14 @@ fn bound_message_for_goal() {
 
 #[test]
 fn bound_message_for_a_check_without_a_violation() {
-    let settings = json!({"maxOperations": 2, "rules": {"NeverDeposits": {"never": {"started": "deposit"}}}});
+    let settings = json!({"maxOperations": 2, "rules": {"NeverReleases": {"never": {"started": "release"}}}});
     for engine in ["model", "run"] {
         let outcomes = checked("App\\Defects\\BoundedLoopWorkflow", &settings, engine).unwrap();
         assert_eq!(
             json!(outcomes),
             json!([{
-                "rule": "NeverDeposits", "check": "NeverDeposits", "verdict": "undetermined", "passed": false,
-                "message": "The check NeverDeposits found no violation before the bound maxOperations = 2 stopped a run. Give a larger maxOperations.",
+                "rule": "NeverReleases", "check": "NeverReleases", "verdict": "undetermined", "passed": false,
+                "message": "The check NeverReleases found no violation before the bound maxOperations = 2 stopped a run. Give a larger maxOperations.",
                 "trace": []
             }])
         );
@@ -2395,8 +2395,8 @@ fn log_under_is_replaying() {
 #[test]
 fn unpacked_known_lists() {
     let rules = json!({
-        "Withdraws": { "reachable": { "calledWith": { "name": "withdraw", "arguments": ["A", "ref", 10] } } },
-        "Deposits": { "reachable": { "calledWith": { "name": "deposit", "arguments": ["B", "ref", 10] } } }
+        "Validates": { "reachable": { "calledWith": { "name": "validate", "arguments": ["A", "ref", 10] } } },
+        "Releases": { "reachable": { "calledWith": { "name": "release", "arguments": ["B", "ref", 10] } } }
     });
 
     compare("App\\Run\\UnpackedListWorkflow", json!({ "arguments": ["A", "B", 10], "standard": true, "rules": rules }), &[]);
@@ -2488,7 +2488,7 @@ fn unobserved_option_with_an_unknown_float() {
 
 #[test]
 fn observed_retry_limit_from_an_unknown_value() {
-    let limit = "The tool does not know the retry limit of the activity withdraw in ObservedOptionWorkflow.php:26. It checks every count of lost attempts that the option lostAttempts permits.";
+    let limit = "The tool does not know the retry limit of the activity validate in ObservedOptionWorkflow.php:26. It checks every count of lost attempts that the option lostAttempts permits.";
 
     check_unknown_option("ObservedOptionWorkflow", limit, &Verdict::Holds);
 }

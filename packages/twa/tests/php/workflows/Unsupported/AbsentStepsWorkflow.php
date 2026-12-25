@@ -14,7 +14,7 @@ final class AbsentStepsWorkflow
     #[WorkflowMethod]
     public function run(): \Generator
     {
-        yield $this->steps()->withdraw('A', 'ref', 1);
+        yield $this->steps()->validate('A', 'ref', 1);
     }
 
     private function steps()

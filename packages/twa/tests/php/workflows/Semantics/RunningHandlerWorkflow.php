@@ -36,6 +36,6 @@ final class RunningHandlerWorkflow
     {
         $this->isStarted = true;
 
-        yield $this->activities->withdraw('A', 'ref', 10);
+        yield $this->activities->validate('A', 'ref', 10);
     }
 }

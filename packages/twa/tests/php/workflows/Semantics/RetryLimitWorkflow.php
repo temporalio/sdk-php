@@ -32,7 +32,7 @@ final class RetryLimitWorkflow
     #[WorkflowMethod('RetryLimit')]
     public function run()
     {
-        yield $this->once->withdraw('A', 'ref', 10);
-        yield $this->often->withdraw('B', 'ref', 10);
+        yield $this->once->validate('A', 'ref', 10);
+        yield $this->often->validate('B', 'ref', 10);
     }
 }

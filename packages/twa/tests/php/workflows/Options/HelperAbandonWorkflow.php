@@ -19,7 +19,7 @@ final class HelperAbandonWorkflow
     {
         $activities = Workflow::newActivityStub(Activities::class, $this->options(5));
 
-        return yield $activities->withdraw('A', 'ref', 1);
+        return yield $activities->validate('A', 'ref', 1);
     }
 
     private function options(int $seconds): ActivityOptions

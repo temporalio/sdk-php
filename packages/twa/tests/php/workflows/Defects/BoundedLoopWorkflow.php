@@ -25,9 +25,9 @@ final class BoundedLoopWorkflow
     public function run(): \Generator
     {
         for ($i = 1; $i <= 3; $i++) {
-            yield $this->activities->withdraw('A', 'ref', $i);
+            yield $this->activities->validate('A', 'ref', $i);
         }
-        yield $this->activities->deposit('B', 'ref', 0);
+        yield $this->activities->release('B', 'ref', 0);
 
         return 'done';
     }

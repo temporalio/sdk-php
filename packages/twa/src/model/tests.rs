@@ -51,11 +51,11 @@ fn trace_of_a_minimum_version_start_names_the_minimum_version() {
 #[test]
 fn activity_calls_keep_their_lines() {
     assert_eq!(
-        positions("App\\MoneyTransferWorkflow", json!({ "arguments": ["A", "B", "ref", 10] })),
+        positions("App\\MediaRevisionWorkflow", json!({ "arguments": ["A", "B", "ref", 10] })),
         json!({
-            "ExecuteActivity withdraw": ["workflows/MoneyTransferWorkflow.php:29"],
-            "ExecuteActivity deposit": ["workflows/MoneyTransferWorkflow.php:30"],
-            "CompleteWorkflow ": ["workflows/MoneyTransferWorkflow.php:27"]
+            "ExecuteActivity validate": ["workflows/MediaRevisionWorkflow.php:29"],
+            "ExecuteActivity release": ["workflows/MediaRevisionWorkflow.php:30"],
+            "CompleteWorkflow ": ["workflows/MediaRevisionWorkflow.php:27"]
         })
     );
 }
@@ -104,8 +104,8 @@ fn a_side_effect_keeps_its_line() {
         positions("App\\RecordedEffectWorkflow", json!({ "arguments": ["A", "B", "ref", 10] })),
         json!({
             "SideEffect ": ["workflows/RecordedEffectWorkflow.php:29"],
-            "ExecuteActivity withdraw": ["workflows/RecordedEffectWorkflow.php:30"],
-            "ExecuteActivity deposit": ["workflows/RecordedEffectWorkflow.php:31"],
+            "ExecuteActivity validate": ["workflows/RecordedEffectWorkflow.php:30"],
+            "ExecuteActivity release": ["workflows/RecordedEffectWorkflow.php:31"],
             "CompleteWorkflow ": ["workflows/RecordedEffectWorkflow.php:27"]
         })
     );
@@ -153,22 +153,22 @@ fn compare(name: &str, class: &str, settings: Value) {
 fn scheduled_checks_give_the_outcomes_of_one_check_per_run() {
     compare(
         "unbounded",
-        "App\\MoneyTransferWorkflow",
+        "App\\MediaRevisionWorkflow",
         json!({
             "arguments": ["A", "B", "ref", 10],
-            "failures": { "deposit": ["closed"], "withdraw": ["no funds"] },
+            "failures": { "release": ["closed"], "validate": ["no media"] },
             "standard": true,
             "rules": {
                 "NoPanic": { "never": { "status": "stuck" } },
                 "NeverFails": { "never": { "status": "failed" } },
                 "NeverCompletes": { "never": { "status": "completed" } },
-                "FailedDeposit": { "when": { "condition": { "failed": "deposit" }, "then": { "status": "failed" } } },
-                "CancelledDeposit": { "when": { "condition": { "cancelled": "deposit" }, "then": { "status": "cancelled" } } },
+                "FailedRelease": { "when": { "condition": { "failed": "release" }, "then": { "status": "failed" } } },
+                "CancelledRelease": { "when": { "condition": { "cancelled": "release" }, "then": { "status": "cancelled" } } },
                 "Completes": { "eventually": { "status": "completed" } },
                 "Continues": { "reachable": { "status": "continued" } },
                 "Fails": { "reachable": { "status": "failed" } },
-                "DepositWorks": { "given": { "failures": { "deposit": [] } }, "never": { "failed": "deposit" } },
-                "WithdrawWorks": { "given": { "failures": { "withdraw": [] } }, "never": { "status": "completed" } }
+                "ReleaseWorks": { "given": { "failures": { "release": [] } }, "never": { "failed": "release" } },
+                "ValidateWorks": { "given": { "failures": { "validate": [] } }, "never": { "status": "completed" } }
             }
         }),
     );
@@ -178,15 +178,15 @@ fn scheduled_checks_give_the_outcomes_of_one_check_per_run() {
 fn scheduled_bounded_checks_give_the_outcomes_of_one_check_per_run() {
     compare(
         "bounded",
-        "App\\MoneyTransferWorkflow",
+        "App\\MediaRevisionWorkflow",
         json!({
             "arguments": ["A", "B", "ref", 10],
-            "failures": { "deposit": ["closed"] },
+            "failures": { "release": ["closed"] },
             "maxOperations": 1,
-            "standard": { "given": { "failures": { "deposit": [] } } },
+            "standard": { "given": { "failures": { "release": [] } } },
             "rules": {
                 "Completes": { "eventually": { "status": "completed" } },
-                "Deposits": { "leadsTo": { "from": { "started": "deposit" }, "to": { "completed": "deposit" } } },
+                "Releases": { "leadsTo": { "from": { "started": "release" }, "to": { "completed": "release" } } },
                 "NoPanic": { "never": { "status": "stuck" } },
                 "NeverFails": { "never": { "status": "failed" } }
             }
@@ -200,19 +200,19 @@ fn checks_that_one_witness_answers_share_its_report() {
     let settings = json!({
         "arguments": ["A", "B", "ref", 10],
         "rules": {
-            "Withdraws": { "reachable": { "started": "withdraw" } },
-            "AlsoWithdraws": { "reachable": { "started": "withdraw" } },
-            "Deposits": { "reachable": { "started": "deposit" } }
+            "Validates": { "reachable": { "started": "validate" } },
+            "AlsoValidates": { "reachable": { "started": "validate" } },
+            "Releases": { "reachable": { "started": "release" } }
         }
     });
-    let model = Model::convert(&project, "App\\MoneyTransferWorkflow", &serde_json::from_value(settings).unwrap()).unwrap();
+    let model = Model::convert(&project, "App\\MediaRevisionWorkflow", &serde_json::from_value(settings).unwrap()).unwrap();
     let directory = crate::children::directory("shared").unwrap();
     model.save(&directory).unwrap();
 
     let answers = model.started(&directory, false, model.checks.iter().filter_map(|check| check.started.as_deref().map(|name| (check, name))).collect());
     std::fs::remove_dir_all(&directory).unwrap();
 
-    assert!(Rc::ptr_eq(&answers["Withdraws"], &answers["AlsoWithdraws"]));
+    assert!(Rc::ptr_eq(&answers["Validates"], &answers["AlsoValidates"]));
 }
 
 #[test]

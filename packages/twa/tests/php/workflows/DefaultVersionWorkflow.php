@@ -23,11 +23,11 @@ final class DefaultVersionWorkflow
         );
     }
 
-    #[WorkflowMethod('MoneyTransfer')]
-    public function transfer(string $from, string $to, string $reference, int $amount): \Generator
+    #[WorkflowMethod('MediaRevision')]
+    public function revision(string $from, string $to, string $reference, int $amount): \Generator
     {
-        yield $this->activities->withdraw($from, $reference, $amount);
-        yield $this->activities->deposit($to, $reference, $amount);
+        yield $this->activities->validate($from, $reference, $amount);
+        yield $this->activities->release($to, $reference, $amount);
         $version = yield Workflow::getVersion('X', Workflow::DEFAULT_VERSION, 1);
         if ($version === 1) {
             yield Workflow::timer(1);

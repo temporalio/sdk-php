@@ -72,18 +72,18 @@ fn rule_files_pass() {
         "ContinueAsNewRulesTest::testSomePageContinues",
         "ContinueAsNewRulesTest::testLastPageDoesNotContinue",
         "ContinueAsNewRulesTest::testNextRunGetsTheNextPage",
-        "MoneyBatchRulesTest::testDepositGetsTheBalance",
-        "MoneyTransferRulesTest::testDepositFollowsTheWithdrawal",
-        "MoneyTransferRulesTest::testTransferEnds",
-        "MoneyTransferRulesTest::testTransferCanFail",
-        "MoneyTransferRulesTest::testFailedDepositKeepsTheMoney",
-        "MoneyTransferRulesTest::testNextStepClosesTheDeposit",
-        "MoneyTransferRulesTest::testFinishedTransferHasNoOpenDeposit",
-        "MoneyTransferRulesTest::testCompletedDepositFollowsOneWithdrawal",
-        "MoneyTransferRulesTest::testDepositGetsTheSum",
-        "MoneyTransferRulesTest::testWithdrawalWithoutResultFailsTheTransfer",
-        "MoneyTransferRulesTest::testCaseWithoutResultsFailsTheTransfer",
-        "MoneyTransferRulesTest::testTransferIsSound",
+        "MediaBatchRulesTest::testReleaseGetsTheBalance",
+        "MediaRevisionRulesTest::testReleaseFollowsTheValidation",
+        "MediaRevisionRulesTest::testRevisionEnds",
+        "MediaRevisionRulesTest::testRevisionCanFail",
+        "MediaRevisionRulesTest::testFailedReleaseKeepsTheMedia",
+        "MediaRevisionRulesTest::testNextStepClosesTheRelease",
+        "MediaRevisionRulesTest::testFinishedRevisionHasNoOpenRelease",
+        "MediaRevisionRulesTest::testCompletedReleaseFollowsOneValidation",
+        "MediaRevisionRulesTest::testReleaseGetsTheSum",
+        "MediaRevisionRulesTest::testValidationWithoutResultFailsTheRevision",
+        "MediaRevisionRulesTest::testCaseWithoutResultsFailsTheRevision",
+        "MediaRevisionRulesTest::testRevisionIsSound",
         "OutcomeTest::testKnownResult",
         "OutcomeTest::testCanFinishWithOpenActivity",
         "QueryRulesTest::testQueryGivesTheCountAtTheEnd",
@@ -206,7 +206,7 @@ fn refused_world_is_an_error() {
     let errors: Vec<(&str, &str)> =
         report["tests"].as_array().unwrap().iter().map(|test| (test["method"].as_str().unwrap(), test["error"].as_str().unwrap())).collect();
     let refusal = "Unsupported argument unpacking in UnpackingWorkflow.php:29.";
-    assert_eq!((code, errors), (Some(2), vec![("testFailedDepositFailsTheTransfer", refusal)]));
+    assert_eq!((code, errors), (Some(2), vec![("testFailedReleaseFailsTheRevision", refusal)]));
 }
 
 #[test]

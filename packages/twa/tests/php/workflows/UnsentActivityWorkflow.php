@@ -23,18 +23,18 @@ final class UnsentActivityWorkflow
         );
     }
 
-    #[WorkflowMethod('MoneyTransfer')]
-    public function transfer(string $from, string $to, string $reference, int $amount): \Generator
+    #[WorkflowMethod('MediaRevision')]
+    public function revision(string $from, string $to, string $reference, int $amount): \Generator
     {
         $scope = Workflow::async(function () {
-            yield $this->activities->withdraw('A', 'ref', 10);
+            yield $this->activities->validate('A', 'ref', 10);
         });
         $scope->cancel();
         try {
             yield $scope;
         } catch (\Throwable) {
         }
-        yield $this->activities->withdraw($from, $reference, $amount);
-        yield $this->activities->deposit($to, $reference, $amount);
+        yield $this->activities->validate($from, $reference, $amount);
+        yield $this->activities->release($to, $reference, $amount);
     }
 }
