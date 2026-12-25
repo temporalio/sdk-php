@@ -38,6 +38,21 @@ pub fn any_answer(answers: impl IntoIterator<Item = Answer>) -> Answer {
 }
 
 impl<'c> Classes<'c> {
+    pub fn new(
+        codebase: &'c CodebaseMetadata,
+        functions: &'c Functions,
+        development: &'c Development,
+        borders: Borders,
+    ) -> Self {
+        Self {
+            codebase,
+            functions,
+            development,
+            is_development: false,
+            borders,
+        }
+    }
+
     pub fn seen_from(self, file: FileId) -> Self {
         Self {
             is_development: self.development.has(file),

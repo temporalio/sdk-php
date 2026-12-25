@@ -11,3 +11,4 @@ mod roots;
 mod rows;
 mod sdk;
 mod states;
+mod static_state;

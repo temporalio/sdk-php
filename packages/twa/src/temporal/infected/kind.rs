@@ -10,6 +10,7 @@ pub enum Kind {
     Process,
     Wait,
     SharedState,
+    StaticState,
     Output,
 }
 
@@ -26,6 +27,7 @@ impl Kind {
             Self::Process => "processes",
             Self::Wait => "waiting",
             Self::SharedState => "shared state of the process",
+            Self::StaticState => "static state",
             Self::Output => "output",
         }
     }

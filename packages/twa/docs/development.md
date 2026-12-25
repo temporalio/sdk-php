@@ -38,12 +38,15 @@ The dependency goes in one direction: `temporal` → `php` → `graph`.
 - `native.rs`: a built-in function calls its `callable` parameters. A function of a closed package (`Borders::is_closed`) does the
   same, and its body is not examined.
 - A `@method` line of a closed package is a function, so `$date->isCurrentMonth()` has a name in the table and not `__call`.
+- `static_access.rs` collects each read and each write of a static property or a static variable in the code of the project.
+  `static_state.rs` makes a function without a body for each one with a write, and a call of it for each read. The class that
+  declares the property gives the name. A static variable of a closure is not shared, because each closure object has its own.
 - Do not follow values: no value of a property, no return value, no branch.
 - Do not write a rule for one framework or for one project. Carbon is the exception, because the SDK installs it.
 
 ## Infected functions
 
-The table is in `src/temporal/infected`, one file for each kind. To add a function, add its name to a row:
+Static state is infected without a table. The table is in `src/temporal/infected`, one file for each different kind. To add a function, add its name to a row:
 
 ```rust
 row("date gmdate idate").clean_with(Argument(1)),

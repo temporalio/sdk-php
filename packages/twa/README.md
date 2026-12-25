@@ -72,6 +72,23 @@ The root functions are the constructor and the workflow, signal, query and updat
 Infected functions are the built-in functions of PHP that read or change something outside of the workflow: time, random numbers,
 identifiers, the host, files, the network, databases, processes, waiting, shared state of the process, and output.
 
+A function of your project that reads changeable static state is infected too:
+
+```
+    src/Registry.php:16 reads App\Registry::$items (static state)
+```
+
+One PHP process runs all workflows of a worker. A static property keeps the values of other workflows, and a new process starts
+without them.
+
+| Code | Colour of the function |
+|---|---|
+| Reads `self::$items`, and your code writes this property in any place | Red |
+| Reads `$count` after `static $count = 0;`, and the same function writes it | Red |
+| Only writes `self::$items` | Green |
+| Reads a static property that nobody writes | Green |
+| Reads a static property of a package, for example `FeatureFlags::$x` | Green |
+
 The functions of Carbon that read the clock are infected too. Carbon is a dependency of the SDK, so `twa` has a table for it and
 does not examine its code. The class of your project that extends `Carbon` has the same table.
 
@@ -157,6 +174,9 @@ The exit code is `1` when a root function is red or when an undecided line is no
 - A property without a type is `mixed`. A call on it is undecided.
 - The path of a red function shows the shortest way to an infected function. A different way can be the real reason.
 - A property of Carbon that reads the clock, for example `$date->age`, is not a call. `twa` does not find it.
+- A static property that always gets the same value, for example `self::$map ??= self::build()`, is red. Use a constant, or trust
+  the line with a `red` entry.
+- `$class::$items` and `$$name` do not give a name. `twa` does not see a read or a write there.
 - PHP runs some functions without a call in the source: `__toString`, `__get`, `foreach` over an object, `$object['key']`.
   `twa` does not follow them.
 - `.blade.php` files and packages that are symbolic links are not read.

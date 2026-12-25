@@ -35,6 +35,14 @@ pub fn clean_with(function: &str) -> Option<CleanWith> {
     infection(function)?.1.clean_with
 }
 
+pub fn kind_of(project: &Project, function: FunctionId) -> Option<Kind> {
+    if project.static_state.contains(&function) {
+        return Some(Kind::StaticState);
+    }
+    let name = &project.graph.function(function).name;
+    infection(name).map(|(kind, _)| kind)
+}
+
 pub fn infected(project: &Project) -> Vec<FunctionId> {
     let functions = project.graph.functions().iter().enumerate();
     let in_the_table = functions.filter(|(_, function)| {
@@ -47,6 +55,7 @@ pub fn infected(project: &Project) -> Vec<FunctionId> {
         [Some(FunctionId::new(row)), copy.flatten()]
     });
     let mut infected: Vec<_> = with_a_copy_of_a_package.flatten().collect();
+    infected.extend(&project.static_state);
     infected.sort_unstable();
     infected.dedup();
     infected

@@ -23,6 +23,7 @@ pub struct Functions {
     starts: HashMap<(FileId, u32), FunctionId>,
     ids: HashMap<Name, FunctionId>,
     names: HashMap<FunctionId, Name>,
+    static_state: Vec<FunctionId>,
 }
 
 struct Definition {
@@ -183,17 +184,29 @@ impl Functions {
             starts: linked.starts,
             general: linked.general,
             ids: self.ids,
+            static_state: self.static_state,
         }
     }
 
+    pub fn add_static_state(&mut self, name: &str) -> FunctionId {
+        let id = self.add_without_a_place(name);
+        self.static_state.push(id);
+        id
+    }
+
     fn add_construct(&mut self, name: &str) {
-        let id = FunctionId::new(self.rows.len());
+        let id = self.add_without_a_place(name);
         self.ids.insert(name_of(name), id);
+    }
+
+    fn add_without_a_place(&mut self, name: &str) -> FunctionId {
+        let id = FunctionId::new(self.rows.len());
         self.rows.push(Function {
             name: name.to_string(),
             place: None,
             container: None,
         });
+        id
     }
 
     fn add(&mut self, span: Span, function: Function) -> FunctionId {

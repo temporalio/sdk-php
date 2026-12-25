@@ -4,6 +4,7 @@ use super::functions::Name;
 use super::reason::ANY_CALLABLE;
 use super::scope::Scope;
 use super::site::{Given, Site};
+use super::static_access::{Access, Accesses};
 use super::written::Arguments;
 use crate::graph::FunctionId;
 use mago_analyzer::artifacts::AnalysisArtifacts;
@@ -24,6 +25,7 @@ pub struct Body<'c, 'arena> {
     inside: Vec<Word>,
     scopes: Vec<Scope<'arena>>,
     sites: Vec<Site>,
+    pub(super) accesses: Accesses,
 }
 
 impl<'c, 'arena> Body<'c, 'arena> {
@@ -42,14 +44,18 @@ impl<'c, 'arena> Body<'c, 'arena> {
             inside: vec![],
             scopes,
             sites: vec![],
+            accesses: Accesses::default(),
         }
     }
 
-    pub fn into_sites(self) -> Vec<Site> {
-        self.sites
+    pub fn into_found(self) -> (Vec<Site>, Vec<Access>) {
+        (self.sites, self.accesses.found)
     }
 
     pub fn walk(&mut self, node: Node<'arena, 'arena>) {
+        if self.file.file_type.is_host() {
+            self.static_access(node);
+        }
         match node {
             Node::AttributeList(_) => {}
             Node::Class(class) => {
@@ -190,7 +196,7 @@ impl<'c, 'arena> Body<'c, 'arena> {
         text.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
-    fn line(&self, at: Span) -> u32 {
+    pub(super) fn line(&self, at: Span) -> u32 {
         self.file.line_number(at.start.offset) + 1
     }
 
@@ -236,10 +242,11 @@ impl<'c, 'arena> Body<'c, 'arena> {
         node: Node<'arena, 'arena>,
     ) {
         let function = self.closure(span);
-        let scope = Scope::new(function)
-            .with_captured(self.scope(), captured)
-            .with_parameters(parameters);
-        self.walk_scope(scope, node);
+        let mut scope = Scope::new(function).with_captured(self.scope(), captured);
+        if matches!(node, Node::ArrowFunction(_)) {
+            scope = scope.with_statics_of(self.scope());
+        }
+        self.walk_scope(scope.with_parameters(parameters), node);
     }
 
     fn walk_scope(&mut self, scope: Scope<'arena>, node: Node<'arena, 'arena>) {
@@ -271,8 +278,12 @@ impl<'c, 'arena> Body<'c, 'arena> {
     }
 
     fn overwrite(&mut self, target: &Expression<'arena>) {
+        self.scope_mut().overwrite(target);
+    }
+
+    pub(super) fn scope_mut(&mut self) -> &mut Scope<'arena> {
         let innermost = self.scopes.len() - 1;
-        self.scopes[innermost].overwrite(target);
+        &mut self.scopes[innermost]
     }
 
     fn pipe(&mut self, pipe: &'arena Pipe<'arena>) {

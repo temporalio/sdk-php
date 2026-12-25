@@ -9,6 +9,8 @@ use super::native::calls_of_parameters;
 use super::rows::{Start, link};
 use super::site::Site;
 use super::source::{Source, is_of_composer};
+use super::static_access::Access;
+use super::static_state::reads_of_static_state;
 use crate::graph::{FunctionId, Graph};
 use foldhash::HashMap;
 use mago_allocator::LocalArena;
@@ -33,6 +35,7 @@ pub struct Project {
     pub starts: Vec<Start>,
     pub(super) general: HashMap<FunctionId, FunctionId>,
     pub(super) ids: HashMap<Name, FunctionId>,
+    pub static_state: Vec<FunctionId>,
 }
 
 impl Project {
@@ -71,21 +74,19 @@ fn analyze(sources: Vec<Source>, borders: Borders) -> Result<Project, AnalysisEr
         .partition(|source| is_of_composer(&source.name));
     let files: Vec<File> = sources.into_par_iter().map(Source::into_file).collect();
     let development = Development::new(&composer, &files);
-    let (codebase, functions) = scan(&files, &settings, borders.is_closed);
-    let classes = Classes {
-        codebase: &codebase,
-        functions: &functions,
-        development: &development,
-        is_development: false,
-        borders,
-    };
+    let (codebase, mut functions) = scan(&files, &settings, borders.is_closed);
+    let classes = Classes::new(&codebase, &functions, &development, borders);
     let mut sites = calls_of_parameters(&codebase, &functions, borders);
     let of_files = files
         .into_par_iter()
         .filter(|file| !(borders.is_closed)(&String::from_utf8_lossy(&file.name)))
         .map(|file| sites_of_file(&file, classes.seen_from(file.id), &settings));
     let of_files = of_files.collect::<Result<Vec<_>, _>>()?;
+    let (of_files, accesses): (Vec<_>, Vec<_>) = of_files.into_iter().unzip();
     sites.extend(of_files.into_iter().flatten());
+    let accesses: Vec<_> = accesses.into_iter().flatten().collect();
+    sites.extend(reads_of_static_state(&codebase, &mut functions, &accesses));
+    let classes = Classes::new(&codebase, &functions, &development, borders);
     let starts = (borders.methods_of_start)(&codebase).into_iter();
     let starts = starts.filter_map(|(class, name)| {
         let class = classes.find(class.as_bytes())?;
@@ -101,7 +102,7 @@ fn sites_of_file(
     file: &File,
     classes: Classes,
     settings: &Settings,
-) -> Result<Vec<Site>, AnalysisError> {
+) -> Result<(Vec<Site>, Vec<Access>), AnalysisError> {
     let arena = LocalArena::new();
     let program = parse_file(&arena, file);
     let names = NameResolver::new(&arena).resolve(program);
@@ -118,5 +119,5 @@ fn sites_of_file(
     let artifacts = analyzer.analyze_with_artifacts(program, &mut result)?;
     let mut body = Body::new(classes, &names, &artifacts, file);
     body.walk(Node::Program(program));
-    Ok(body.into_sites())
+    Ok(body.into_found())
 }

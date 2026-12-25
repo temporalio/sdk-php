@@ -2,7 +2,7 @@ use crate::baseline::{Entry, FILE, Incomplete, Outdated};
 use crate::check::{Answers, Check, Root};
 use crate::graph::{Called, Colour, Graph, Step, path, path_through};
 use crate::lines::Line;
-use crate::temporal::infected::infection;
+use crate::temporal::infected::{self, Kind};
 
 pub fn report(check: &Check, answers: &Answers) -> String {
     let Answers {
@@ -128,23 +128,28 @@ fn numbers(check: &Check, answers: &Answers) -> String {
 
 fn steps_of(check: &Check, indent: &str, steps: &[Step]) -> String {
     let graph = &check.project.graph;
-    let lines = steps
-        .iter()
-        .map(|step| format!("{indent}{}{}\n", line(graph, step), kind_of(check, step)));
+    let lines = steps.iter().map(|step| {
+        let kind = kind_of(check, step);
+        let verb = match kind {
+            Some(Kind::StaticState) => "reads",
+            _ => "calls",
+        };
+        let kind = kind.map_or(String::new(), |kind| format!(" ({})", kind.name()));
+        format!("{indent}{}{kind}\n", line(graph, step, verb))
+    });
     lines.collect()
 }
 
-fn kind_of(check: &Check, step: &Step) -> String {
+fn kind_of(check: &Check, step: &Step) -> Option<Kind> {
     let Called::Function { function, .. } = step.called else {
-        return String::new();
+        return None;
     };
-    let name = &check.project.graph.function(function).name;
-    let infected = check.infected.contains(&function).then_some(name);
-    let kind = infected.and_then(|name| infection(name));
-    kind.map_or(String::new(), |(kind, _)| format!(" ({})", kind.name()))
+    let is_infected = check.infected.contains(&function);
+    let kind = is_infected.then(|| infected::kind_of(check.project, function));
+    kind.flatten()
 }
 
-fn line(graph: &Graph, step: &Step) -> String {
+fn line(graph: &Graph, step: &Step, verb: &str) -> String {
     let call = graph.call(step.call);
     let caller = graph.function(call.caller);
     let place = match &caller.place {
@@ -158,7 +163,7 @@ fn line(graph: &Graph, step: &Step) -> String {
             } else {
                 String::new()
             };
-            format!("{place} calls {}{choice}", graph.function(function).name)
+            format!("{place} {verb} {}{choice}", graph.function(function).name)
         }
         Called::NotKnown(reason) if call.name.is_empty() => {
             format!("{place} calls a function: {reason}")

@@ -17,7 +17,7 @@ mod wait;
 pub use carbon::CARBON;
 pub use kind::Kind;
 pub use row::{Row, covers, is_a_group};
-pub use search::{clean_with, infected, infection};
+pub use search::{clean_with, infected, infection, kind_of};
 
 pub const INFECTED: &[(Kind, &[Row])] = &[
     (Kind::Time, time::ROWS),

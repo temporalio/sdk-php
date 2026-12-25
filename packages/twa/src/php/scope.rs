@@ -1,10 +1,12 @@
+use super::targets::targets;
 use crate::graph::{FunctionId, ParameterId};
 use foldhash::HashMap;
-use mago_syntax::cst::{ArrayElement, Expression, FunctionLikeParameterList, Variable};
+use mago_syntax::cst::{Expression, FunctionLikeParameterList, Variable};
 
 pub struct Scope<'a> {
     pub function: FunctionId,
     parameters: HashMap<&'a [u8], ParameterId>,
+    statics: HashMap<&'a [u8], FunctionId>,
 }
 
 impl<'a> Scope<'a> {
@@ -12,6 +14,7 @@ impl<'a> Scope<'a> {
         Self {
             function,
             parameters: HashMap::default(),
+            statics: HashMap::default(),
         }
     }
 
@@ -22,6 +25,11 @@ impl<'a> Scope<'a> {
         self
     }
 
+    pub fn with_statics_of(mut self, outer: &Self) -> Self {
+        self.statics.clone_from(&outer.statics);
+        self
+    }
+
     pub fn with_parameters(mut self, list: &'a FunctionLikeParameterList<'a>) -> Self {
         for (position, parameter) in list.parameters.iter().enumerate() {
             let id = ParameterId {
@@ -29,6 +37,7 @@ impl<'a> Scope<'a> {
                 position: position as u32,
             };
             self.parameters.insert(parameter.variable.name, id);
+            self.statics.remove(parameter.variable.name);
         }
         self
     }
@@ -43,27 +52,18 @@ impl<'a> Scope<'a> {
     }
 
     pub fn overwrite(&mut self, expression: &Expression) {
-        match expression.unparenthesized() {
-            Expression::Variable(Variable::Direct(variable)) => {
+        for target in targets(expression) {
+            if let Expression::Variable(Variable::Direct(variable)) = target {
                 self.parameters.remove(variable.name);
             }
-            Expression::Array(array) => array
-                .elements
-                .iter()
-                .for_each(|element| self.overwrite_element(element)),
-            Expression::List(list) => list
-                .elements
-                .iter()
-                .for_each(|element| self.overwrite_element(element)),
-            _ => {}
         }
     }
 
-    fn overwrite_element(&mut self, element: &ArrayElement) {
-        match element {
-            ArrayElement::KeyValue(pair) => self.overwrite(pair.value),
-            ArrayElement::Value(value) => self.overwrite(value.value),
-            _ => {}
-        }
+    pub fn declare_static(&mut self, name: &'a [u8]) {
+        self.statics.insert(name, self.function);
+    }
+
+    pub fn function_of_static(&self, name: &[u8]) -> Option<FunctionId> {
+        self.statics.get(name).copied()
     }
 }
