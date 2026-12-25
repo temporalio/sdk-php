@@ -1,0 +1,267 @@
+use super::classes::Classes;
+use super::functions::Name;
+use super::reason::ANY_CALLABLE;
+use super::scope::Scope;
+use crate::graph::{Argument, Call, FunctionId, Target};
+use mago_analyzer::artifacts::AnalysisArtifacts;
+use mago_codex::get_anonymous_class_name;
+use mago_codex::metadata::class_like::ClassLikeMetadata;
+use mago_codex::ttype::union::TUnion;
+use mago_database::file::File;
+use mago_names::ResolvedNames;
+use mago_span::{HasSpan, Span};
+use mago_syntax::cst::{Expression, Foreach, ForeachTarget, FunctionLikeParameterList, Node, Pipe};
+use mago_word::{Word, ascii_lowercase_word, empty_word};
+
+pub struct Body<'c, 'arena> {
+    pub(super) classes: Classes<'c>,
+    pub(super) names: &'c ResolvedNames<'arena>,
+    artifacts: &'c AnalysisArtifacts,
+    file: &'c File,
+    inside: Vec<Word>,
+    scopes: Vec<Scope<'arena>>,
+    calls: Vec<Call>,
+}
+
+impl<'c, 'arena> Body<'c, 'arena> {
+    pub fn new(
+        classes: Classes<'c>,
+        names: &'c ResolvedNames<'arena>,
+        artifacts: &'c AnalysisArtifacts,
+        file: &'c File,
+    ) -> Self {
+        let scopes = vec![Scope::new(classes.functions.main_of(file))];
+        Self {
+            classes,
+            names,
+            artifacts,
+            file,
+            inside: vec![],
+            scopes,
+            calls: vec![],
+        }
+    }
+
+    pub fn into_calls(self) -> Vec<Call> {
+        self.calls
+    }
+
+    pub fn walk(&mut self, node: Node<'arena, 'arena>) {
+        match node {
+            Node::AttributeList(_) => {}
+            Node::Class(class) => {
+                self.walk_class(ascii_lowercase_word(self.names.get(&class.name)), node)
+            }
+            Node::Interface(class) => {
+                self.walk_class(ascii_lowercase_word(self.names.get(&class.name)), node)
+            }
+            Node::Trait(class) => {
+                self.walk_class(ascii_lowercase_word(self.names.get(&class.name)), node)
+            }
+            Node::Enum(class) => {
+                self.walk_class(ascii_lowercase_word(self.names.get(&class.name)), node)
+            }
+            Node::AnonymousClass(class) => {
+                let name = get_anonymous_class_name(self.file, class.span());
+                self.create_anonymous(class, name);
+                self.walk_class(name, node);
+            }
+            Node::Function(function) => {
+                let name = (
+                    empty_word(),
+                    ascii_lowercase_word(self.names.get(&function.name)),
+                );
+                self.walk_named(
+                    function.span(),
+                    Some(name),
+                    Some(&function.parameter_list),
+                    node,
+                );
+            }
+            Node::Method(method) => {
+                let class = self.inside.last().copied().unwrap_or_else(empty_word);
+                let name = (class, ascii_lowercase_word(method.name.value));
+                self.walk_named(
+                    method.span(),
+                    Some(name),
+                    Some(&method.parameter_list),
+                    node,
+                );
+            }
+            Node::PropertyHook(hook) => {
+                self.walk_named(hook.span(), None, hook.parameter_list.as_ref(), node)
+            }
+            Node::Closure(closure) => {
+                let used = closure
+                    .use_clause
+                    .iter()
+                    .flat_map(|clause| clause.variables.iter());
+                let used: Vec<_> = used.map(|used| used.variable.name).collect();
+                self.walk_closure(
+                    closure.span(),
+                    |name| used.contains(&name),
+                    &closure.parameter_list,
+                    node,
+                );
+            }
+            Node::ArrowFunction(closure) => {
+                self.walk_closure(closure.span(), |_| true, &closure.parameter_list, node);
+            }
+            Node::Assignment(assignment) => {
+                self.walk_children(node);
+                self.assign(assignment.lhs, assignment.rhs);
+            }
+            Node::Foreach(foreach) => {
+                self.overwrite_items(foreach);
+                self.walk_children(node);
+            }
+            Node::Call(call) => {
+                self.call(call);
+                self.walk_children(node);
+            }
+            Node::Instantiation(new) => {
+                self.create(new);
+                self.walk_children(node);
+            }
+            Node::Pipe(pipe) => {
+                self.pipe(pipe);
+                self.walk_children(node);
+            }
+            _ => self.walk_children(node),
+        }
+    }
+
+    pub(super) fn record(&mut self, at: Span, target: Target, arguments: Vec<Argument>) {
+        let line = self.line(at);
+        self.calls.push(Call {
+            caller: self.scope().function,
+            line,
+            target,
+            arguments,
+        });
+    }
+
+    pub(super) fn scope(&self) -> &Scope<'arena> {
+        &self.scopes[self.scopes.len() - 1]
+    }
+
+    pub(super) fn class(&self) -> Option<&'c ClassLikeMetadata> {
+        self.inside
+            .last()
+            .and_then(|name| self.classes.find(name.as_bytes()))
+    }
+
+    pub(super) fn kind(&self, expression: &Expression<'arena>) -> Option<&'c TUnion> {
+        self.artifacts.get_expression_type(expression).or_else(|| {
+            self.artifacts
+                .get_expression_type(expression.unparenthesized())
+        })
+    }
+
+    pub(super) fn kind_of(&self, node: &impl HasSpan) -> Option<&'c TUnion> {
+        self.artifacts.get_expression_type(node)
+    }
+
+    fn line(&self, at: Span) -> u32 {
+        self.file.line_number(at.start.offset) + 1
+    }
+
+    fn walk_children(&mut self, node: Node<'arena, 'arena>) {
+        node.visit_children(|child| self.walk(child));
+    }
+
+    fn walk_class(&mut self, name: Word, node: Node<'arena, 'arena>) {
+        node.visit_children(|child| {
+            if matches!(child, Node::PartialArgumentList(_)) {
+                self.walk(child);
+            } else {
+                self.inside.push(name);
+                self.walk(child);
+                self.inside.pop();
+            }
+        });
+    }
+
+    fn walk_named(
+        &mut self,
+        span: Span,
+        name: Option<Name>,
+        parameters: Option<&'arena FunctionLikeParameterList<'arena>>,
+        node: Node<'arena, 'arena>,
+    ) {
+        let functions = self.classes.functions;
+        let Some(function) = functions.at(span).or_else(|| functions.by_name(&name?)) else {
+            return;
+        };
+        let scope = Scope::new(function);
+        self.walk_scope(
+            parameters.into_iter().fold(scope, Scope::with_parameters),
+            node,
+        );
+    }
+
+    fn walk_closure(
+        &mut self,
+        span: Span,
+        captured: impl Fn(&[u8]) -> bool,
+        parameters: &'arena FunctionLikeParameterList<'arena>,
+        node: Node<'arena, 'arena>,
+    ) {
+        let function = self.closure(span);
+        let scope = Scope::new(function)
+            .with_captured(self.scope(), captured)
+            .with_parameters(parameters);
+        self.walk_scope(scope, node);
+    }
+
+    fn walk_scope(&mut self, scope: Scope<'arena>, node: Node<'arena, 'arena>) {
+        self.scopes.push(scope);
+        self.walk_children(node);
+        self.scopes.pop();
+    }
+
+    pub(super) fn closure(&self, span: Span) -> FunctionId {
+        self.classes
+            .functions
+            .at(span)
+            .unwrap_or(self.scope().function)
+    }
+
+    fn assign(&mut self, target: &'arena Expression<'arena>, value: &'arena Expression<'arena>) {
+        let keeps_the_parameter =
+            self.scope().parameter(target).is_some() && self.value(value).unknown.is_none();
+        if !keeps_the_parameter {
+            self.overwrite(target);
+        }
+    }
+
+    fn overwrite_items(&mut self, foreach: &'arena Foreach<'arena>) {
+        match &foreach.target {
+            ForeachTarget::Value(target) => self.overwrite(target.value),
+            ForeachTarget::KeyValue(target) => self.overwrite(target.value),
+        }
+    }
+
+    fn overwrite(&mut self, target: &Expression<'arena>) {
+        let innermost = self.scopes.len() - 1;
+        self.scopes[innermost].overwrite(target);
+    }
+
+    fn pipe(&mut self, pipe: &'arena Pipe<'arena>) {
+        let target = self.called_value(pipe.callable);
+        let arguments = vec![Argument {
+            position: 0,
+            value: self.value(pipe.input),
+        }];
+        self.record(pipe.callable.span(), target, arguments);
+    }
+
+    pub(super) fn called_value(&self, expression: &'arena Expression<'arena>) -> Target {
+        let value = self.value(expression);
+        if value.is_empty() {
+            Target::unknown(ANY_CALLABLE)
+        } else {
+            value
+        }
+    }
+}

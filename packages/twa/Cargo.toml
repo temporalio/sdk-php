@@ -1,0 +1,23 @@
+[package]
+name = "twa"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+foldhash = "0.2"
+mago-allocator = "=1.69.1"
+mago-analyzer = "=1.69.1"
+mago-codex = "=1.69.1"
+mago-database = "=1.69.1"
+mago-names = "=1.69.1"
+mago-prelude = { version = "=1.69.1", features = ["build"] }
+mago-span = "=1.69.1"
+mago-syntax = "=1.69.1"
+mago-word = "=1.69.1"
+rayon = "1"
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[workspace]

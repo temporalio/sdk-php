@@ -1,0 +1,207 @@
+use crate::graph::{Call, Function, FunctionId, Graph, Place};
+use foldhash::HashMap;
+use mago_codex::metadata::CodebaseMetadata;
+use mago_codex::metadata::function_like::{FunctionLikeKind, FunctionLikeMetadata};
+use mago_database::file::{File, FileId};
+use mago_span::Span;
+use mago_word::Word;
+use std::cmp::Reverse;
+use std::sync::Arc;
+
+pub type Name = (Word, Word);
+
+const WHOLE_FILE: u32 = 0;
+
+#[derive(Default)]
+pub struct Functions {
+    rows: Vec<Function>,
+    own: Vec<FunctionId>,
+    main_of_files: Vec<FunctionId>,
+    starts: HashMap<(FileId, u32), FunctionId>,
+    ids: HashMap<Name, FunctionId>,
+    names: HashMap<FunctionId, Name>,
+}
+
+struct Definition {
+    name: Option<String>,
+    span: Span,
+    name_start: u32,
+}
+
+impl Functions {
+    pub fn native(prelude: &CodebaseMetadata) -> Self {
+        let mut functions = Self::default();
+        let mut definitions = function_definitions(prelude);
+        definitions.sort_by(|left, right| left.name.cmp(&right.name));
+        for definition in definitions {
+            functions.add(
+                definition.span,
+                Function {
+                    name: definition.name.unwrap_or_default(),
+                    place: None,
+                    container: None,
+                },
+            );
+        }
+        functions
+    }
+
+    pub fn add_file(&mut self, file: &File, metadata: &CodebaseMetadata) {
+        let path: Arc<str> = String::from_utf8_lossy(&file.name).into();
+        let first = self.rows.len();
+        let main = FunctionId::new(first);
+        let place = Place {
+            file: Arc::clone(&path),
+            line: 1,
+        };
+        self.rows.push(Function {
+            name: path.to_string(),
+            place: Some(place),
+            container: None,
+        });
+        self.starts.insert((file.id, WHOLE_FILE), main);
+
+        let mut definitions = function_definitions(metadata);
+        definitions.extend(hook_definitions(metadata));
+        definitions.sort_by_key(|definition| {
+            (
+                definition.span.start.offset,
+                Reverse(definition.span.end.offset),
+            )
+        });
+        let mut around = vec![(u32::MAX, main)];
+        for definition in definitions {
+            around.retain(|(end, _)| *end > definition.span.start.offset);
+            let line = file.line_number(definition.name_start) + 1;
+            let outer = around[around.len() - 1].1;
+            let place = Some(Place {
+                file: Arc::clone(&path),
+                line,
+            });
+            let function = match definition.name {
+                Some(name) => Function {
+                    name,
+                    place,
+                    container: None,
+                },
+                None => {
+                    let name = format!("{{closure:{}:{line}}}", self.rows[outer.row()].name);
+                    Function {
+                        name,
+                        place,
+                        container: Some(outer),
+                    }
+                }
+            };
+            let id = self.add(definition.span, function);
+            around.push((definition.span.end.offset, id));
+        }
+        if file.file_type.is_host() {
+            self.own
+                .extend((first + 1..self.rows.len()).map(FunctionId::new));
+            self.main_of_files.push(main);
+        }
+    }
+
+    pub fn bind(&mut self, codebase: &CodebaseMetadata) {
+        for (name, metadata) in &codebase.function_likes {
+            if let Some(id) = self.starts.get(&start(metadata.span)) {
+                self.ids.insert(*name, *id);
+                self.names.insert(*id, *name);
+            }
+        }
+    }
+
+    pub fn by_name(&self, name: &Name) -> Option<FunctionId> {
+        self.ids.get(name).copied()
+    }
+
+    pub fn at(&self, span: Span) -> Option<FunctionId> {
+        self.starts.get(&start(span)).copied()
+    }
+
+    pub fn main_of(&self, file: &File) -> FunctionId {
+        self.starts[&(file.id, WHOLE_FILE)]
+    }
+
+    pub fn name_of(&self, id: FunctionId) -> Option<&Name> {
+        self.names.get(&id)
+    }
+
+    pub fn into_graph(
+        self,
+        calls: Vec<Call>,
+    ) -> (Graph, Vec<FunctionId>, HashMap<Name, FunctionId>) {
+        let graph = Graph::new(self.rows, calls);
+        let with_code = self
+            .main_of_files
+            .into_iter()
+            .filter(|main| !graph.calls_of(*main).is_empty());
+        let mut own = self.own;
+        own.extend(with_code);
+        own.sort_unstable();
+        (graph, own, self.ids)
+    }
+
+    fn add(&mut self, span: Span, function: Function) -> FunctionId {
+        let id = FunctionId::new(self.rows.len());
+        self.rows.push(function);
+        self.starts.insert(start(span), id);
+        id
+    }
+}
+
+fn start(span: Span) -> (FileId, u32) {
+    (span.file_id, span.start.offset)
+}
+
+fn function_definitions(metadata: &CodebaseMetadata) -> Vec<Definition> {
+    let functions = metadata
+        .function_likes
+        .iter()
+        .filter(|(_, function)| has_body(function));
+    let definitions = functions.map(|((class, _), function)| Definition {
+        name: match function.kind {
+            FunctionLikeKind::Closure | FunctionLikeKind::ArrowFunction => None,
+            FunctionLikeKind::Function => Some(function.original_name.to_string()),
+            FunctionLikeKind::Method => {
+                let class = metadata
+                    .class_likes
+                    .get(class)
+                    .map_or(*class, |class| class.original_name);
+                Some(format!("{class}::{}", function.original_name))
+            }
+        },
+        span: function.span,
+        name_start: function.name_span.unwrap_or(function.span).start.offset,
+    });
+    definitions.collect()
+}
+
+fn hook_definitions(metadata: &CodebaseMetadata) -> Vec<Definition> {
+    let mut definitions = vec![];
+    for class in metadata.class_likes.values() {
+        for (property, data) in &class.properties {
+            for hook in data.hooks.values().filter(|hook| !hook.is_abstract) {
+                let name = Some(format!(
+                    "{}::{property}::{}",
+                    class.original_name, hook.name
+                ));
+                definitions.push(Definition {
+                    name,
+                    span: hook.span,
+                    name_start: hook.span.start.offset,
+                });
+            }
+        }
+    }
+    definitions
+}
+
+fn has_body(function: &FunctionLikeMetadata) -> bool {
+    let is_abstract = function
+        .method_metadata
+        .as_ref()
+        .is_some_and(|method| method.is_abstract);
+    !is_abstract && !function.flags.is_magic_method()
+}
