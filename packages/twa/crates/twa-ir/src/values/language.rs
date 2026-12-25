@@ -1,4 +1,5 @@
 use super::guard::Guard;
+use super::hidden::HiddenCall;
 use crate::effect::Effect;
 use crate::graph::{Constant, FunctionId, Instruction, Key, LateForm, Name, Nothing, Operand, Place, Register, Routine, Row, Slot, Step};
 use crate::value::{Classes, Content, Value};
@@ -25,6 +26,12 @@ pub trait Language: Classes {
     }
 
     fn called(&self, row: &Row, operands: &[Content]) -> Vec<usize> {
+        let _ = (row, operands);
+
+        vec![]
+    }
+
+    fn hidden(&self, row: &Row, operands: &[Content]) -> Vec<HiddenCall> {
         let _ = (row, operands);
 
         vec![]

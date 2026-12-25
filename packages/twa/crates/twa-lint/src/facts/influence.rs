@@ -182,7 +182,10 @@ impl<G: Goal> Walk for Search<'_, G> {
             return self.reach(read);
         }
 
-        node.outside(at, step, callee).map(|node| Fact::Depends(read.clone(), node)).into_iter().collect()
+        let touch = at.site().and_then(|site| self.facts.touches.at(at.context, site));
+        let changed = if *node == Node::Result(callee) { Node::results(at.context, step, touch) } else { vec![] };
+
+        node.outside(at, step, callee).into_iter().chain(changed).map(|node| Fact::Depends(read.clone(), node)).collect()
     }
 
     fn end(&mut self, at: At<'_>, end: &End, next: Option<BlockId>, fact: &Fact<G::State>) -> Vec<Fact<G::State>> {

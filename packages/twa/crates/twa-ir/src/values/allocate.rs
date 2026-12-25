@@ -80,7 +80,7 @@ impl<L: Language> Machine<'_, '_, L> {
         }
     }
 
-    fn owners(&self, owner: &Value, targets: &[(Name, FunctionId)]) -> Vec<(FunctionId, Value)> {
+    pub(super) fn owners(&self, owner: &Value, targets: &[(Name, FunctionId)]) -> Vec<(FunctionId, Value)> {
         let content = &owner.content;
         let mut owners: Vec<(FunctionId, Value)> = vec![];
         for (class, function) in targets {

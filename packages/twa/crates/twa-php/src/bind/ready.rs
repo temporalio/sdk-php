@@ -21,7 +21,7 @@ impl Bind<'_> {
         match self.made.get(function) {
             None => self.ready_source(function, None, None),
             Some(Made::Scoped { function, scope, called, given }) => self.ready_source(function, Some((scope, called)), given),
-            Some(Made::Routine(routine) | Made::Shared { routine, .. }) => {
+            Some(Made::Routine(routine) | Made::Shared { routine, .. } | Made::Within { routine, .. }) => {
                 Passes::new(self, Place { function, shape: None, has_object: true, scope: None, given: None }).run(&routine)
             }
             Some(Made::Outside(function)) => self.without_body(function),

@@ -17,6 +17,7 @@ mod field;
 mod file;
 mod filled;
 mod fit;
+mod forward;
 mod frame;
 mod give;
 mod global;
@@ -31,6 +32,7 @@ mod lend;
 mod library;
 mod literal;
 mod made;
+mod magic;
 mod member;
 mod named;
 mod native;
@@ -66,7 +68,7 @@ use std::rc::Rc;
 use twa_ir::effect::Effect;
 use twa_ir::graph::{Constant, FunctionId, Instruction, Key, Name, Nothing, Operand, Register, Row, Slot, Step};
 use twa_ir::value::{Classes, Content};
-use twa_ir::values::{Destructor, Facts, Guard, Language, Resolution};
+use twa_ir::values::{Destructor, Facts, Guard, HiddenCall, Language, Resolution};
 
 pub use content::content;
 pub use global::Global;
@@ -152,6 +154,10 @@ impl Language for Bind<'_> {
 
     fn called(&self, row: &Row, operands: &[Content]) -> Vec<usize> {
         runs::callbacks(row, operands.len())
+    }
+
+    fn hidden(&self, row: &Row, operands: &[Content]) -> Vec<HiddenCall> {
+        self.hidden_calls(row, operands)
     }
 
     fn gives_suspended(&self, row: &Row) -> bool {

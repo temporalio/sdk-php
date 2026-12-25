@@ -1,4 +1,5 @@
 use super::access::{Action, Asked};
+use super::magic::{Change, Through};
 use super::{Bind, Steps};
 use crate::declaration::Type;
 use crate::index::class::Property;
@@ -9,8 +10,10 @@ use twa_ir::graph::{self, Constant, Link, Nothing, Operand, Reach, Row};
 use twa_ir::value::Content;
 
 const KIND: &str = "Access";
+const RUNS_CODE: &str = "Call";
 
 pub(super) struct Refused {
+    kind: &'static str,
     reason: String,
     reach: Reach<Nothing>,
 }
@@ -18,6 +21,7 @@ pub(super) struct Refused {
 pub(super) struct Reached {
     pub place: graph::Place<Nothing>,
     pub hints: Vec<Option<Type>>,
+    pub through: Option<Through>,
     is_absent: bool,
 }
 
@@ -42,11 +46,15 @@ impl Reached {
 
 impl Refused {
     pub fn names(reason: impl Into<String>) -> Self {
-        Self { reason: reason.into(), reach: Reach::Frame }
+        Self { kind: KIND, reason: reason.into(), reach: Reach::Frame }
     }
 
     pub fn place(reason: impl Into<String>) -> Self {
-        Self { reason: reason.into(), reach: Reach::Values(vec![]) }
+        Self { kind: KIND, reason: reason.into(), reach: Reach::Values(vec![]) }
+    }
+
+    fn with_kind(self, runs_code: bool) -> Self {
+        Self { kind: if runs_code { RUNS_CODE } else { self.kind }, ..self }
     }
 
     fn add(&mut self, value: Operand) {
@@ -56,7 +64,7 @@ impl Refused {
     }
 
     pub fn unknown(self, steps: &mut Steps<'_>) -> Operand {
-        steps.unknown(KIND, self.reason, self.reach)
+        steps.unknown(self.kind, self.reason, self.reach)
     }
 }
 
@@ -64,6 +72,7 @@ impl Bind<'_> {
     pub(super) fn access(&self, instruction: &Instruction, is_first: bool, steps: &mut Steps<'_>) -> Operand {
         match instruction {
             Instruction::Load(place, row) => match self.reach(place, Action::Read(Mode::of(row).unwrap_or(Mode::Raw)), is_first, steps) {
+                Ok(Reached { through: Some(through), .. }) => self.read_through(through, row, steps),
                 Ok(reached) => reached.load(row, steps),
                 Err(refused) => {
                     let value = refused.unknown(steps);
@@ -83,6 +92,11 @@ impl Bind<'_> {
 
     pub(super) fn write(&self, place: &Place, value: &Operand, is_first: bool, steps: &mut Steps<'_>) -> Operand {
         match self.reach(place, Action::Write, is_first, steps) {
+            Ok(Reached { through: Some(through), .. }) => {
+                self.change_through(through, Change::Store(value.clone()), steps);
+
+                value.clone()
+            }
             Ok(reached) => match self.accepted(value, &reached.hints, steps) {
                 Some(value) => steps.emit(graph::Instruction::Store(reached.place, value)),
                 None => {
@@ -109,6 +123,11 @@ impl Bind<'_> {
         make: impl FnOnce(graph::Place<Nothing>) -> graph::Instruction<Nothing>,
     ) -> Operand {
         match self.reach(place, action, false, steps) {
+            Ok(Reached { through: Some(through), .. }) => {
+                self.change_through(through, Change::Unset, steps);
+
+                Operand::NULL
+            }
             Ok(reached) => steps.emit(make(reached.place)),
             Err(mut refused) => {
                 given.into_iter().for_each(|given| refused.add(given.clone()));
@@ -141,7 +160,7 @@ impl Bind<'_> {
             }
         }
         if here.signature.is_none() {
-            return Ok(Reached { place: after(&place, known.as_ref()), hints, is_absent });
+            return Ok(Reached { place: after(&place, known.as_ref()), hints, through: None, is_absent });
         }
         let last = place.links.len();
         for position in 0..last {
@@ -150,6 +169,12 @@ impl Bind<'_> {
             let content = steps.facts.place(&owner).content;
             let action = action.at(place.links.get(position + 1));
             is_absent = false;
+            if !matches!(place.links[position], Link::Field(_)) {
+                let owned = after(&owner, known.as_ref());
+                if let Some(through) = self.item_through(&content, &place.links[position..], action, &owned, steps) {
+                    return Ok(Reached { place: owned, hints: vec![], through: Some(through), is_absent: false });
+                }
+            }
             match &place.links[position] {
                 Link::Field(name) => {
                     let field = owner.clone().with(Link::Field(name.clone()));
@@ -160,8 +185,12 @@ impl Bind<'_> {
                         return Err(refused);
                     };
                     let now = steps.facts.place(&field).content;
+                    let owned = after(&owner, known.as_ref());
+                    if let Some(through) = self.field_through((&content, &now, &known_name), &place.links[position..], action, &here, (&owned, steps)) {
+                        return Ok(Reached { place: owned, hints: vec![], through: Some(through), is_absent: false });
+                    }
                     let found = self.properties(&content, &Asked { name: &known_name, action, is_first, now: &now, here: &here });
-                    let found = found.map_err(|reason| of_owner(reason, &owner, steps))?;
+                    let found = found.map_err(|reason| of_owner(reason, &owner, steps).with_kind(self.runs_code(&content, &place.links[position], steps)))?;
                     let hint = |property: &Rc<Property>| Some(property.scope.hint(property.hint.as_ref()?));
                     hints = found.iter().map(|property| property.as_ref().and_then(hint)).collect();
                     is_absent = can_be_absent(&now, &hints);
@@ -190,7 +219,7 @@ impl Bind<'_> {
             }
         }
 
-        Ok(Reached { place: after(&place, known.as_ref()), hints, is_absent })
+        Ok(Reached { place: after(&place, known.as_ref()), hints, through: None, is_absent })
     }
 
     fn is_offset(&self, key: &Operand, container: &Content, action: Action, steps: &Steps<'_>) -> bool {
@@ -218,7 +247,8 @@ impl Bind<'_> {
         if !Types::of(content).has(Types::ANY_OBJECT) {
             return Ok(());
         }
-        let refused = of_owner("an item of a value that can be an object".into(), owner, steps);
+        let runs_code = self.runs_code(content, &Link::Append, steps);
+        let refused = of_owner("an item of a value that can be an object".into(), owner, steps).with_kind(runs_code);
         if action.is_read() {
             return Err(refused);
         }
@@ -258,5 +288,5 @@ fn of_owner(reason: String, owner: &graph::Place<Nothing>, steps: &mut Steps<'_>
         place => steps.emit(graph::Instruction::Load(place.clone(), Mode::Quiet.row())),
     };
 
-    Refused { reason, reach: Reach::Values(vec![value]) }
+    Refused { kind: KIND, reason, reach: Reach::Values(vec![value]) }
 }

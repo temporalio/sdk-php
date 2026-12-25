@@ -8,7 +8,7 @@ use twa_ir::graph::{
 };
 use twa_ir::questions::Compared;
 use twa_ir::value::{Classes, Content, Origin, Source};
-use twa_ir::values::{Engine, Entry, Facts, Language, Observer, Resolution};
+use twa_ir::values::{Engine, Entry, Facts, Gives, HiddenCall, Language, Observer, Resolution, Taken};
 
 pub struct Body<Late: LateForm> {
     pub routine: Routine<Late>,
@@ -192,6 +192,21 @@ impl<Late: LateForm> Language for Program<Late> {
 
     fn called(&self, row: &Row, _: &[Content]) -> Vec<usize> {
         if *row.name == *"sort" { vec![1] } else { vec![] }
+    }
+
+    fn hidden(&self, row: &Row, operands: &[Content]) -> Vec<HiddenCall> {
+        let gives = match &*row.name {
+            "counted" => Gives::Result,
+            "written" => Gives::Operand,
+            _ => return vec![],
+        };
+        if !operands[0].has_objects() {
+            return vec![];
+        }
+        let targets = vec![("A".into(), FunctionId(1))];
+        let arguments = vec![if operands.len() > 1 { Taken::Operand(1) } else { Taken::Unknown }];
+
+        vec![HiddenCall { operand: 0, is_of_items: false, targets, arguments, gives, is_certain: true }]
     }
 
     fn gives_suspended(&self, row: &Row) -> bool {

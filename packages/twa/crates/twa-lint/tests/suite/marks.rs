@@ -21,7 +21,7 @@ fn a_certain_and_a_possible_finding_are_red() {
 
 #[test]
 fn only_possible_findings_are_yellow() {
-    assert_eq!(mark("App\\Lint\\MagicRead"), Mark::Yellow);
+    assert_eq!(mark("App\\Lint\\DynamicStatic"), Mark::Yellow);
 }
 
 #[test]

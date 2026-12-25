@@ -1,65 +1,68 @@
-use super::target::classes;
-use super::{Bind, Steps};
-use crate::language::{Function, Parameter, Types, is_a, is_known_class};
-use twa_ir::graph::{Key, Name, Operand, Reach};
-use twa_ir::value::{Classes, Content};
+mod functions;
+mod iteration;
+mod operators;
+mod receivers;
+mod unread;
 
-const RUN_FOR_A_PARAMETER: [(&str, &str); 5] =
-    [("Countable", "count"), ("Traversable", "getIterator"), ("Traversable", "current"), ("Traversable", "valid"), ("Random\\Engine", "generate")];
-const RUN_FOR_A_FUNCTION: [(&str, &str); 5] =
-    [("json_encode", "jsonSerialize"), ("serialize", "__serialize"), ("serialize", "__sleep"), ("sprintf", "__toString"), ("strval", "__toString")];
-const RUN_FOR_A_RECEIVER: [(&str, &str); 4] =
-    [("FilterIterator", "accept"), ("SplHeap", "compare"), ("SplObjectStorage", "getHash"), ("SplPriorityQueue", "compare")];
-const RUN_FOR_A_TEXT: &str = "__toString";
-const FILTER: &str = "filter_var";
-const OPTIONS: &[u8] = b"options";
+use super::Bind;
+use crate::index::class::Method;
+use crate::language::{Operator, function_of, is_known_class};
+use std::rc::Rc;
+use twa_ir::graph::{FunctionId, Name, Row};
+use twa_ir::value::{Atom, Content};
+use twa_ir::values::{Gives, HiddenCall, Taken};
+
+pub(super) const AS_TEXT: &str = "__toString";
 
 impl Bind<'_> {
-    pub(super) fn name_hidden_calls(&self, function: Function, receiver: Option<&Operand>, arguments: &[Operand], steps: &mut Steps<'_>) {
-        if function.is_of_library() {
-            return;
-        }
-        let mut reasons = vec![];
-        for (position, argument) in arguments.iter().enumerate() {
-            let Some(parameter) = function.parameter(position) else { break };
-            let run = |class: &Name| self.method_for_an_argument(function, parameter, class);
-            reasons.extend(classes_of_project(argument, steps).iter().filter_map(run));
-        }
-        let overridden =
-            |class: &Name| RUN_FOR_A_RECEIVER.iter().find_map(|(above, method)| self.is_a(class, above).then(|| self.hidden_method(class, method))?);
-        reasons.extend(receiver.iter().flat_map(|receiver| classes_of_project(receiver, steps)).filter_map(|class| overridden(&class)));
-        if function.name() == FILTER && arguments.get(2).is_some_and(|options| has_text_as_options(&steps.content(options))) {
-            reasons.push("the callback in the options".into());
-        }
-        for reason in reasons {
-            steps.unknown("Call", format!("{}() runs {reason}", self.title(function)), Reach::Nothing);
+    pub(super) fn hidden_calls(&self, row: &Row, operands: &[Content]) -> Vec<HiddenCall> {
+        match (Operator::of(row), function_of(row)) {
+            (Some(operator), _) => self.hidden_in_operator(operator, operands),
+            (None, Some((function, _))) if !function.is_of_library() => self.hidden_in_function(function, operands),
+            _ => vec![],
         }
     }
 
-    fn method_for_an_argument(&self, function: Function, parameter: &Parameter, class: &Name) -> Option<String> {
-        let declared = &parameter.declared;
-        let is_taken = |interface: &str| declared.classes.iter().any(|own| is_a(own, interface));
-        let first = |all: &[(&str, &str)], is_fitting: &dyn Fn(&str) -> bool| {
-            all.iter().filter(|(of, _)| is_fitting(of)).find_map(|(_, method)| self.hidden_method(class, method))
-        };
-        let as_text = || (declared.types.has(Types::TEXT) && !declared.types.has(Types::OBJECT)).then(|| self.hidden_method(class, RUN_FOR_A_TEXT))?;
+    fn hidden(&self, operand: usize, operands: &[Content], method: &str, gives: Gives) -> Option<HiddenCall> {
+        let content = operands.get(operand)?;
+        let (targets, is_certain) = self.hidden_targets(content, method)?;
+        let is_whole = gives != Gives::Result || content.keep(|part| !part.has_objects()).is_nothing();
 
-        first(&RUN_FOR_A_PARAMETER, &is_taken).or_else(|| first(&RUN_FOR_A_FUNCTION, &|name| name == function.name())).or_else(as_text)
+        Some(HiddenCall { operand, is_of_items: false, targets, arguments: vec![], gives, is_certain: is_certain && is_whole })
     }
 
-    fn hidden_method(&self, class: &str, method: &str) -> Option<String> {
-        let found = self.index.class(class).ok()?.method(method).ok()??;
+    fn hidden_in_items(&self, operand: usize, operands: &[Content], method: &str) -> Option<HiddenCall> {
+        let items = operands.get(operand)?.array()?.get(None, &mut vec![]).content;
+        let (targets, _) = self.hidden_targets(&items, method)?;
 
-        (!is_known_class(&found.scope.class)).then(|| format!("{}::{}()", found.scope.class, found.name))
+        Some(HiddenCall { operand, is_of_items: true, targets, arguments: vec![], gives: Gives::Nothing, is_certain: false })
+    }
+
+    fn hidden_targets(&self, content: &Content, method: &str) -> Option<(Vec<(Name, FunctionId)>, bool)> {
+        if !content.has_objects() {
+            return None;
+        }
+        let classes = self.possible_classes(content);
+        let targets: Vec<_> = classes.iter().filter_map(|class| Some((class.clone(), self.hidden_method(class, method)?))).collect();
+        let is_plain = |atom: &Atom| atom.is_constant() || matches!(atom, Atom::Object(..));
+        let is_known = !Content::any_of(content.kinds()).has_objects() && content.atoms().iter().all(is_plain);
+
+        (!targets.is_empty()).then(|| (targets.clone(), is_known && targets.len() == classes.len()))
+    }
+
+    pub(super) fn hidden_method(&self, class: &Name, method: &str) -> Option<FunctionId> {
+        self.project_method(class, method).filter(|found| !found.flags.is_static).map(|found| self.scoped(&found, class))
+    }
+
+    pub(super) fn project_method(&self, class: &str, method: &str) -> Option<Rc<Method>> {
+        let class = self.index.class(class).ok()?;
+        let found = class.method(method).ok()??;
+        let is_native = is_known_class(&found.scope.class) || self.is_of_library(&class, method);
+
+        (!is_native && !found.flags.is_abstract).then_some(found)
     }
 }
 
-fn classes_of_project(operand: &Operand, steps: &Steps<'_>) -> Vec<Name> {
-    classes(&steps.content(operand)).into_iter().filter(|class| !is_known_class(class)).collect()
-}
-
-fn has_text_as_options(definition: &Content) -> bool {
-    let options = definition.array().map(|shape| shape.get(Some(&Key::Text(OPTIONS.into())), &mut vec![]));
-
-    options.is_some_and(|options| Types::of(&options.content).has(Types::TEXT))
+fn with(call: Option<HiddenCall>, arguments: &[Taken]) -> Option<HiddenCall> {
+    call.map(|call| HiddenCall { arguments: arguments.to_vec(), ..call })
 }

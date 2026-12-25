@@ -47,7 +47,7 @@ impl Bind<'_> {
         {
             return Operand::NULL;
         }
-        self.name_hidden_calls(function, receiver.as_ref(), &arguments, steps);
+        self.name_unread_calls(function, receiver.as_ref(), &arguments, steps);
         let first = usize::from(receiver.is_some());
         let operands: Vec<_> = receiver.into_iter().chain(arguments).collect();
         if let Some(reason) = function.not_known() {

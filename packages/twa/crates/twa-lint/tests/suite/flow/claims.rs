@@ -53,10 +53,10 @@ fn a_type_of_php_wins_over_a_comment() {
 
 #[test]
 fn an_object_of_a_claim_keeps_what_it_depends_on() {
-    let own = "/** @method static Clock clock($size) */ class Own { static function __callStatic($name, $given) { return absent(); } }";
+    let own = "/** @method static Clock clock($size) */ class Own { static function __callStatic($name, $given) { return absent($given); } }";
     let body = "if (Own::clock(getenv('A'))->size()) { yield Workflow::timer(5); }";
 
-    assert_eq!(flow("depends", own, body), ["2: environment getenv() through the method Greetings\\Flow\\Own::clock"]);
+    assert_eq!(flow("depends", own, body), ["2: environment getenv() through the function Greetings\\Flow\\absent"]);
 }
 
 #[test]

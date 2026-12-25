@@ -59,8 +59,8 @@ Classes: 1 red, 0 yellow, 0 grey, 0 green. Not checked: 0. Findings: 1. Calls th
 - A finding is possible when it depends on a value that the tool does not know. The first line then names this value:
 
   ```text
-  yellow App\Lint\MagicRead
-    workflows/Lint/MagicRead.php:21  clock  time()  possible: the property missing through App\Lint\MagicRead::__get
+  yellow App\Lint\DynamicStatic
+    workflows/Lint/DynamicStatic.php:21  clock  time()  possible: a method with a name that is not known
   ```
 
 - Two classes can reach the same construct. Each class then shows the finding. The summary counts it one time.

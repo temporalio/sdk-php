@@ -13,6 +13,7 @@ const FIRST: u32 = 1 << 31;
 pub enum Made {
     Routine(Rc<Routine>),
     Shared { key: Name, routine: Rc<Routine> },
+    Within { key: Name, function: FunctionId, routine: Rc<Routine> },
     Scoped { function: FunctionId, scope: Rc<Scope>, called: Name, given: Option<FunctionId> },
     Outside(FunctionId),
     Native(Function),
@@ -52,7 +53,7 @@ impl Made {
     fn key(&self) -> Option<Key> {
         match self {
             Self::Routine(_) => None,
-            Self::Shared { key, .. } => Some(Key::Shared(key.clone())),
+            Self::Shared { key, .. } | Self::Within { key, .. } => Some(Key::Shared(key.clone())),
             Self::Scoped { function, scope, called, given } => Some(Key::Scoped(*function, scope.class.clone(), called.clone(), *given)),
             Self::Outside(function) => Some(Key::Outside(*function)),
             Self::Native(function) => Some(Key::Native(function.name())),

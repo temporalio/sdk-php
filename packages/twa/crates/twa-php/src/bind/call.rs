@@ -10,11 +10,23 @@ use twa_ir::graph::{Argument, Creation, Instruction, Nothing, Operand, Reach};
 impl Bind<'_> {
     pub(super) fn call(&self, called: &Called, steps: &mut Steps<'_>) -> Operand {
         let target = self.target(&called.callee, steps);
+        if matches!(target, Target::Unknown(_))
+            && let Some((target, forwarded)) = self.forwarded(called, steps)
+        {
+            let value = self.call_target(target, forwarded, steps);
+
+            return self.claimed(value, &called.callee, steps);
+        }
+
+        self.call_target(target, called.clone(), steps)
+    }
+
+    fn call_target(&self, target: Target, called: Called, steps: &mut Steps<'_>) -> Operand {
         let functions = self.targets(&target, steps);
         let is_shared = |position: usize| functions.iter().any(|function| self.taken(*function, position, None).is_some_and(|taken| taken.is_shared));
         let is_known = !matches!(target, Target::Unknown(_) | Target::Library { .. } | Target::LibraryFunction(_));
         let arguments = if is_known { opened(&called.arguments, is_shared, steps) } else { called.arguments.clone() };
-        let called = Called { arguments, ..called.clone() };
+        let called = Called { arguments, ..called };
         let called = match self.typed_arguments(&target, &functions, &called, &self.here(steps), steps) {
             Ok(called) => called,
             Err(unknown) => return unknown,

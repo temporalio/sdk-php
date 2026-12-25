@@ -16,5 +16,5 @@ fn a_method_of_two_classes_has_both_answers() {
 fn an_unknown_call_changes_its_object() {
     let source = "class A { public $x = 1; function __call($n, $a) { h($this); } } function f() { $a = new A; $a->m(); return $a->x; }";
 
-    assert_eq!(of(source), "null, false, true, int, float, text, array, object, closure, unknown: the function h, unknown: the method A::m");
+    assert_eq!(of(source), "null, false, true, int, float, text, array, object, closure, unknown: the function h");
 }
