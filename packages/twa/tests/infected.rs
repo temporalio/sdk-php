@@ -143,6 +143,35 @@ fn an_argument_makes_a_call_of_carbon_clean() {
 }
 
 #[test]
+fn each_provider_of_an_identifier_has_its_kind() {
+    let kind = |function: &str| infection(function).map(|(kind, _)| kind);
+    assert_eq!(kind("Ramsey\\Uuid\\v4"), Some(Kind::Identifier));
+    assert_eq!(kind("Ramsey\\Uuid\\Uuid::uuid4"), Some(Kind::Identifier));
+    assert_eq!(kind("Ramsey\\Uuid\\Uuid::uuid5"), None);
+    assert_eq!(kind("Ramsey\\Uuid\\UuidFactory::uuid"), None);
+    assert_eq!(
+        kind("Ramsey\\Uuid\\Generator\\CombGenerator::generate"),
+        Some(Kind::Identifier)
+    );
+    assert_eq!(
+        kind("Ramsey\\Uuid\\Provider\\Node\\RandomNodeProvider::getNode"),
+        Some(Kind::Random)
+    );
+    assert_eq!(
+        kind("Ramsey\\Uuid\\Provider\\Node\\SystemNodeProvider::getNode"),
+        Some(Kind::Host)
+    );
+    assert_eq!(
+        kind("Ramsey\\Uuid\\Provider\\Dce\\SystemDceSecurityProvider::getUid"),
+        Some(Kind::Host)
+    );
+    assert_eq!(
+        kind("Ramsey\\Uuid\\Provider\\Time\\SystemTimeProvider::getTime"),
+        Some(Kind::Time)
+    );
+}
+
+#[test]
 fn an_argument_makes_a_call_clean() {
     assert_eq!(clean_with("date"), Some(Argument(1)));
     assert_eq!(clean_with("mktime"), Some(Argument(5)));

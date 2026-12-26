@@ -1,6 +1,7 @@
-const PACKAGES: [&str; 4] = [
+const PACKAGES: [&str; 5] = [
     "vendor/temporal/sdk/",
     "vendor/nesbot/carbon/",
+    "vendor/ramsey/uuid/",
     "vendor/internal/promise/",
     "vendor/react/promise/",
 ];

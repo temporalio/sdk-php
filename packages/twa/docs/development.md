@@ -45,8 +45,8 @@ The dependency goes in one direction: `temporal` → `php` → `graph`.
   `static_state.rs` makes a function without a body for each one with a write, and a call of it for each read. The class that
   declares the property gives the name. A static variable of a closure is not shared, because each closure object has its own.
 - Do not follow values: no value of a property, no return value, no branch.
-- Do not write a rule for one framework or for one project. Carbon and `React\Promise` are the exceptions, because the SDK installs
-  them.
+- Do not write a rule for one framework or for one project. Carbon, Ramsey UUID and `React\Promise` are the exceptions, because the
+  SDK installs them.
 
 ## Infected functions
 
@@ -71,6 +71,10 @@ A test makes sure that each name exists in PHP and that no name is there two tim
 `carbon.rs` is the table of Carbon 2 and 3. A row has the names of the methods without a class, because `Carbon`,
 `CarbonImmutable`, `Factory` and the traits have the same methods. A method that is not in the table is clean. No test compares
 these names with Carbon: when you change the table, read the source of Carbon.
+
+`uuid.rs` is the table of Ramsey UUID 4 and of `Temporal\Common\Uuid`. A function that makes a new identifier is infected, and also
+the generators and the providers that it uses. `fromDateTime()` is clean only with a node and a clock sequence. No test compares the
+names with Ramsey UUID.
 
 `client.rs` is the table of the client of the SDK. A function that connects, sends, or makes a stub of a workflow is infected. A
 test reads the public functions of the clients in `src/Client`: a new function must go into the table or into the list of the clean

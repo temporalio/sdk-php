@@ -13,6 +13,7 @@ mod row;
 mod search;
 mod shared_state;
 mod time;
+mod uuid;
 mod wait;
 
 pub use kind::Kind;

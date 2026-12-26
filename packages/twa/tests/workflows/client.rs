@@ -16,6 +16,7 @@ const PARAMETERS: &str = "
     Temporal\\Workflow\\WorkflowRunInterface $run,
     Temporal\\Client\\ActivityCompletionClientInterface $completion,
     Temporal\\Client\\Common\\Paginator $pages,
+    Temporal\\Common\\EnvConfig\\ConfigClient $config,
     Temporal\\Common\\EnvConfig\\Client\\ConfigProfile $profile,
     $x";
 
@@ -52,6 +53,9 @@ fn a_function_that_connects_or_sends_is_infected() {
             "return $completion->recordHeartbeat('x', 'y')",
             "return $pages->getNextPage()",
             "return $profile->toServiceClient()",
+            "return Temporal\\Common\\EnvConfig\\ConfigClient::load('x')",
+            "return Temporal\\Common\\EnvConfig\\ConfigClient::loadFromEnv()",
+            "return Temporal\\Common\\EnvConfig\\ConfigClient::loadFromToml('x')",
         ],
     );
 }
@@ -99,6 +103,7 @@ fn an_option_an_id_and_a_value_are_clean() {
             "return $update->getId()",
             "return $stub->getExecution()",
             "return $run->getExecution()",
+            "return $config->getProfile('x')",
         ],
     );
 }

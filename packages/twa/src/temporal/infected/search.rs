@@ -1,6 +1,7 @@
 use super::carbon::infection_of_carbon;
 use super::client::infection_of_the_client;
 use super::row::{Row, covers, is_a_group};
+use super::uuid::infection_of_an_uuid;
 use super::{Kind, rows};
 use crate::graph::FunctionId;
 use crate::php::{CleanWith, Project};
@@ -30,7 +31,11 @@ pub fn infection(name: &str) -> Option<(Kind, &'static Row)> {
     };
     let group = || Some(SEARCH.groups.iter().find(has)?.1);
     let function = SEARCH.functions.get(name).copied().or_else(group);
-    let of_a_package = || infection_of_carbon(name).or_else(|| infection_of_the_client(name));
+    let of_a_package = || {
+        infection_of_carbon(name)
+            .or_else(|| infection_of_the_client(name))
+            .or_else(|| infection_of_an_uuid(name))
+    };
     function.or_else(of_a_package)
 }
 

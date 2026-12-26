@@ -23,6 +23,7 @@ const OF_THE_SERVER: Row = row("*").except(
      withStorageTarget withApiVersion getConnection getInternalConnection setServerCapabilities",
 );
 const OF_PAGES: Row = row("getNextPage getIterator count getEvents getHistory");
+const OF_A_CONFIG: Row = row("load*");
 const OF_A_PROFILE: Row = row("toServiceClient");
 const OF_THE_CONNECTION: Row = row("connect disconnect isConnected getClient getWorkflowService");
 
@@ -40,6 +41,11 @@ pub fn infection_of_the_client(function: &str) -> Option<(Kind, &'static Row)> {
         "Internal\\Client\\ActivityCompletionClient" => &OF_A_COMPLETION,
         "Client\\Common\\Paginator" => &OF_PAGES,
         "Client\\Workflow\\WorkflowExecutionHistory" => &OF_PAGES,
+        "Common\\EnvConfig\\ConfigClient" => {
+            return OF_A_CONFIG
+                .has(method)
+                .then_some((Kind::Host, &OF_A_CONFIG));
+        }
         "Common\\EnvConfig\\Client\\ConfigProfile" => &OF_A_PROFILE,
         "Client\\GRPC\\Connection\\Connection" => &OF_THE_CONNECTION,
         class if class.starts_with("Client\\GRPC\\") && class.ends_with("Client") => &OF_THE_SERVER,
