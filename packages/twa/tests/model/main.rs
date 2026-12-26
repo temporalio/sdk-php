@@ -1,3 +1,4 @@
+mod batches;
 mod cleanups;
 mod colours;
 mod control;

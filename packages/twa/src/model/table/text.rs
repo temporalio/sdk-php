@@ -49,6 +49,8 @@ impl Table<'_> {
         };
         record(&[
             ("handler", boolean(self.code.tasks[task].is_handler())),
+            ("signal", boolean(self.code.is_of_signal(task))),
+            ("root", (self.code.tasks[task].root + 1).to_string()),
             ("abandoned", boolean(self.is_abandoned(task))),
             ("detached", boolean(self.code.tasks[task].is_detached())),
             ("reaction", boolean(self.code.tasks[task].is_reaction())),

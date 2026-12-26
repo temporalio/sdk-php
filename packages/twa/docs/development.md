@@ -185,13 +185,25 @@ numbers. `tree.rs` has three modes of a wait: for all, for the first success (`P
 - A scope runs until its first wait before the code after it continues. No other step runs between two waits, so the model does not
   look for more orders there.
 - A race for the first success has its own error when no operation succeeds, also after a cancel. A race can have no operations,
-  because the code gives a value or an empty list to it. Then the first search looks at each result, and the second search stops.
+  because the code gives a value or an empty list to it. Then the first search looks at the value and at the error, and the second
+  search stops.
 - A cancelled scope runs after the end of the workflow, because its activities are cancelled before the workflow closes.
+- The SDK gets the events of one workflow task together: signals and cancels, then results, then updates. It reads all of them before
+  the code continues. So a handler starts, or a cancel comes, after a wait is over and before the next step. A result comes after the
+  cancel of its operation. While the SDK has no command to send, the code continues at once. `batch` in `Workflow.tla` has this state.
+- In the second search, a signal handler continues before the other code. When the order of two steps is not known, the path stops.
 - `WaitForUnknown` ends at any time in the first search and never in the second one. When the workflow can come to it, a lost
   operation is never certain.
 - The scope of `then()` is a reaction. It waits for an operation, but an operation is lost when only such a scope waits for it and
   nobody waits for the scope.
 - One `ScopeId` has one task. When a loop starts a scope that still runs, the model ignores the second start.
+- After `Workflow::async()`, the SDK gives the calls of the outer code to the new scope until the next wait. A cancel of the scope
+  cancels them too. The model does not have this rule.
+- A cancel in the same workflow task as the end or as `continueAsNew` removes the command that ends the run. The model does not have
+  this rule.
+- The model has one state for all starts of one operation. When a different task starts it again, a wait covers both.
+- `Promise::race` without operations never ends. In the first search the code after it continues.
+- The flag `propagateCancellationToNewScopes` is off.
 - When you make the model smaller, compare its answers with the answers of the larger one on many random trees.
 
 ## Steps

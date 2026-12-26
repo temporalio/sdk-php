@@ -30,7 +30,7 @@ impl<'t> Events<'t> {
         let after = &moment.state;
         self.go_on_after_a_scope(before);
         match moment.action.as_deref() {
-            Some("Answer") => self.answer(before, after),
+            Some("Answer" | "AnswerAfterCancel") => self.answer(before, after),
             Some("Cancel") => {
                 let step = self.table.step_of(before.at[MAIN]);
                 self.push(
@@ -164,7 +164,8 @@ impl<'t> Events<'t> {
         };
         if let Some(index) = (0..before.open.len()).find(is_answered) {
             let operation = table.operations.uses[index].operation;
-            let verb = if before.failed[index] != after.failed[index] {
+            let is_failed = !["no", "cancel"].contains(&after.failed[index].as_str());
+            let verb = if is_failed && before.failed[index] != after.failed[index] {
                 "fails"
             } else if self.is_timer(operation) {
                 "fires"
