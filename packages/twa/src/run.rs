@@ -1,12 +1,10 @@
 use crate::baseline::{read, write};
 use crate::check::{Answers, Check};
-use crate::graph::{Colour, FunctionId};
+use crate::graph::Colour;
 use crate::orders::{self, Order, orders};
-use crate::php::{Project, sources};
+use crate::program::Program;
 use crate::report::report;
-use crate::temporal::infected::infected;
-use crate::temporal::{BORDERS, workflows};
-use crate::texts::Texts;
+use crate::temporal::{program, project};
 use std::error::Error;
 use std::path::Path;
 
@@ -16,14 +14,15 @@ pub struct Answer {
     pub is_success: bool,
 }
 
-pub fn run(folder: &Path, generates_a_baseline: bool) -> Result<Answer, Box<dyn Error>> {
-    run_with(folder, infected, generates_a_baseline)
+pub fn run(
+    folder: &Path,
+    generates_a_baseline: bool,
+) -> Result<Answer, Box<dyn Error + Send + Sync>> {
+    check(folder, &program(folder)?, generates_a_baseline)
 }
 
 pub fn run_model(folder: &Path, program: &Path) -> Result<Answer, Box<dyn Error + Send + Sync>> {
-    let sources = sources(folder)?;
-    let texts = Texts::of(&sources);
-    let project = Project::read(sources, BORDERS)?;
+    let (project, texts) = project(folder)?;
     let orders = orders(&project, program)?;
     if orders.is_empty() {
         return Ok(without_workflows());
@@ -42,21 +41,16 @@ fn without_workflows() -> Answer {
     }
 }
 
-pub fn run_with(
+pub fn check(
     folder: &Path,
-    infected: impl FnOnce(&Project) -> Vec<FunctionId>,
+    program: &Program,
     generates_a_baseline: bool,
-) -> Result<Answer, Box<dyn Error>> {
-    let sources = sources(folder)?;
-    let texts = Texts::of(&sources);
-    let project = Project::read(sources, BORDERS)?;
-    let infected = infected(&project);
-    let workflows = workflows(&project);
-    if workflows.count == 0 {
+) -> Result<Answer, Box<dyn Error + Send + Sync>> {
+    if program.workflows.count == 0 {
         return Ok(without_workflows());
     }
     let mut entries = read(folder)?;
-    let check = Check::new(&project, workflows, &infected, &texts, &entries);
+    let check = Check::new(program, &entries);
     if generates_a_baseline {
         entries = check.entries();
         write(folder, &entries)?;

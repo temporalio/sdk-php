@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 use twa::baseline::FILE;
-use twa::graph::FunctionId;
-use twa::php::Project;
-use twa::run::{Answer, run, run_with};
+use twa::kind::Kind;
+use twa::program::Program;
+use twa::run::{Answer, check, run};
+use twa::temporal::{program_of, project};
 
 static FOLDERS: AtomicU32 = AtomicU32::new(0);
 
@@ -46,11 +47,14 @@ impl Folder {
     }
 
     pub fn check_with(&self, infected: &str) -> Answer {
-        let rows = |project: &Project| -> Vec<FunctionId> {
-            let function = project.find(infected).expect("a function");
-            project.rows_of(function)
+        let (project, texts) = project(&self.0).expect("Mago reads the project");
+        let function = project.find(infected).expect("a function");
+        let rows = project.rows_of(function).into_iter();
+        let program = Program {
+            infected: rows.map(|row| (row, Kind::Time)).collect(),
+            ..program_of(project, texts)
         };
-        run_with(&self.0, rows, false).expect("an answer")
+        check(&self.0, &program, false).expect("an answer")
     }
 
     pub fn program(&self) -> Output {

@@ -32,12 +32,11 @@ fn main() -> ExitCode {
     }
 }
 
-fn answer() -> Result<Answer, Box<dyn Error>> {
+fn answer() -> Result<Answer, Box<dyn Error + Send + Sync>> {
     if let [_, command, folder] = env::args().collect::<Vec<_>>().as_slice()
         && command == MODEL
     {
-        let answer = run_model(Path::new(folder), &env::current_exe()?);
-        return answer.map_err(|error| -> Box<dyn Error> { error });
+        return run_model(Path::new(folder), &env::current_exe()?);
     }
     let (options, arguments): (Vec<_>, Vec<_>) = env::args()
         .skip(1)

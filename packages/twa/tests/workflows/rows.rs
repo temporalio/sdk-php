@@ -145,7 +145,7 @@ fn an_infected_method_is_infected_for_each_workflow() {
     let expected = "Order::run is red
     app.php:7 $this->step($ids);
         calls Order::step
-            Order::step
+            Order::step (time)
 
 Workflows: 2. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
 ";

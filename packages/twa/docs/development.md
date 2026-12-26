@@ -9,12 +9,16 @@ infection go from the callee to the caller until nothing changes. The quality of
 
 The dependency goes in one direction: `temporal` → `php` → `flow` → `graph`. Only `src/temporal/steps` and `src/orders` use `model`.
 
+`temporal` makes a `Program` from the project. The check, the baseline and the report read only the `Program`, so they do not know the
+language of the project.
+
 | Folder | Duty |
 |---|---|
 | `src/graph` | Functions, calls, marks. The spread, the path, the undecided calls. It knows nothing about PHP or Temporal. |
 | `src/flow` | The control flow of a function as a tree. It knows nothing about PHP or Temporal. |
 | `src/php` | Reads the project with the crates of Mago and fills the tables. `src/php/flow` makes the trees. |
 | `src/temporal` | Data about Temporal: the workflows, the borders, the table of infected functions. |
+| `src/program.rs`, `src/kind.rs` | The input of a check: the graph, the own functions, the workflows, the infected functions with their kind, the lines of the source. |
 | `src/baseline` | Reads, writes and compares `twa-baseline.toml`. |
 | `src/model` | Finds the errors that need a special order of events. It knows nothing about PHP and uses no other folder. |
 | `src/temporal/steps` | Makes the model of a workflow from the trees of its functions. |

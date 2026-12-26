@@ -39,7 +39,7 @@ fn is_undecided(root: &Root) -> bool {
 }
 
 fn wrong(check: &Check, told: &mut ToldSteps, line: &Line) -> String {
-    let graph = &check.project.graph;
+    let graph = &check.program.graph;
     let steps = path_through(graph, &check.look.spread.proven, &line.causes);
     let steps = told.steps(&rows(check, &steps));
     format!(
@@ -108,7 +108,7 @@ fn numbers(check: &Check, answers: &Answers) -> String {
     let red_lines: BTreeSet<_> = red_lines.map(|red| &red.line.rows).collect();
     format!(
         "Workflows: {}. Root functions: {red} red, {undecided} undecided, {} green. Undecided lines: {} new, {} trusted. Red lines: {} new, {} trusted. Outdated entries: {}.\n",
-        check.workflows.count,
+        check.program.workflows.count,
         roots.len() - red - undecided,
         review.new.len(),
         review.trusted.len(),

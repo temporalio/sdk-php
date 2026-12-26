@@ -17,7 +17,7 @@ pub struct Shown<'c> {
 impl<'c> Shown<'c> {
     pub fn red(check: &Check, method: &str, red: &RedLine<'c>) -> Self {
         let line = red.line;
-        let steps = path_along(&check.project.graph, &check.look.spread.proven, &red.way);
+        let steps = path_along(&check.program.graph, &check.look.spread.proven, &red.way);
         let start = steps.iter().position(|step| line.rows.contains(&step.call));
         let (way, steps) = steps.split_at(start.unwrap_or(0));
         let targets = red_targets(check, line);
@@ -35,7 +35,7 @@ impl<'c> Shown<'c> {
 
     pub fn undecided(check: &Check, line: &'c Line) -> Self {
         let possible = &check.look.spread.possible;
-        let steps = path_through(&check.project.graph, possible, &line.causes);
+        let steps = path_through(&check.program.graph, possible, &line.causes);
         let targets = line.entry.possible.clone();
         Self {
             line,
@@ -86,7 +86,7 @@ fn is_in_the_head(steps: &[Step], targets: &[String]) -> bool {
 fn red_targets(check: &Check, line: &Line) -> Vec<String> {
     let functions = line.causes.iter().filter_map(|cause| cause.red_function());
     let targets = functions.map(|function| {
-        let name = &check.project.graph.function(function).name;
+        let name = &check.program.graph.function(function).name;
         let kind = kind_in_brackets(kind_of(check, function));
         (without_positions(name), kind)
     });

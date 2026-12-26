@@ -4,7 +4,6 @@ mod database;
 mod file;
 mod host;
 mod identifier;
-mod kind;
 mod network;
 mod output;
 mod process;
@@ -17,9 +16,9 @@ mod time;
 mod uuid;
 mod wait;
 
-pub use kind::Kind;
+pub use crate::kind::Kind;
 pub use row::{Row, covers, is_a_group};
-pub use search::{clean_with, infected, infection, kind_of};
+pub use search::{clean_with, infected, infection};
 
 pub const INFECTED: &[(Kind, &[Row])] = &[
     (Kind::Time, time::ROWS),

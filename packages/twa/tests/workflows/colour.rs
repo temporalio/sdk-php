@@ -10,7 +10,7 @@ pub fn colours(files: &[(&str, &str)], names: &[&str]) -> Vec<Option<Colour>> {
     };
     let sources = files.iter().map(source).collect();
     let project = Project::read(sources, BORDERS).expect("Mago reads the project");
-    let infected = infected(&project);
+    let infected: Vec<_> = infected(&project).into_keys().collect();
     let spread = spread(&project.graph, &infected);
     let functions = names.iter().map(|name| project.find(name));
     functions

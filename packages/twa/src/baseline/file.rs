@@ -12,7 +12,7 @@ struct Baseline {
     trusted: Vec<Entry>,
 }
 
-pub fn read(folder: &Path) -> Result<Vec<Entry>, Box<dyn Error>> {
+pub fn read(folder: &Path) -> Result<Vec<Entry>, Box<dyn Error + Send + Sync>> {
     let path = folder.join(FILE);
     if !path.exists() {
         return Ok(vec![]);
@@ -34,7 +34,7 @@ fn not_correct(text: &str, error: &toml::de::Error) -> String {
     format!("{FILE} is not correct at line {line}: {reason}")
 }
 
-pub fn write(folder: &Path, trusted: &[Entry]) -> Result<(), Box<dyn Error>> {
+pub fn write(folder: &Path, trusted: &[Entry]) -> Result<(), Box<dyn Error + Send + Sync>> {
     let trusted = trusted.to_vec();
     let text = toml::to_string_pretty(&Baseline { trusted })?;
     Ok(fs::write(folder.join(FILE), text)?)

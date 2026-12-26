@@ -1,11 +1,6 @@
-use crate::graph::FunctionId;
 use crate::php::Project;
+use crate::program::Workflows;
 use std::collections::{BTreeMap, BTreeSet};
-
-pub struct Workflows {
-    pub count: usize,
-    pub roots: BTreeMap<FunctionId, BTreeSet<FunctionId>>,
-}
 
 pub fn workflows(project: &Project) -> Workflows {
     let classes: BTreeSet<_> = project.starts.iter().map(|start| start.class).collect();

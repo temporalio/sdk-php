@@ -7,7 +7,7 @@ use super::{Kind, rows};
 use crate::graph::FunctionId;
 use crate::php::{CleanWith, Project};
 use crate::temporal::closed::is_closed;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 
 type Found = (Kind, &'static Row);
@@ -45,33 +45,26 @@ pub fn clean_with(function: &str) -> Option<CleanWith> {
     infection(function)?.1.clean_with
 }
 
-pub fn kind_of(project: &Project, function: FunctionId) -> Option<Kind> {
-    if project.static_state.contains(&function) {
-        return Some(Kind::StaticState);
-    }
-    let name = &project.graph.function(function).name;
-    infection(name).map(|(kind, _)| kind)
-}
-
-pub fn infected(project: &Project) -> Vec<FunctionId> {
+pub fn infected(project: &Project) -> BTreeMap<FunctionId, Kind> {
     let functions = project.graph.functions().iter().enumerate();
-    let in_the_table = functions.filter(|(_, function)| {
+    let known_by_name = functions.filter(|(_, function)| {
         let place = function.place.as_ref();
-        place.is_none_or(|place| is_closed(&place.file)) && is_infected(&function.name)
+        place.is_none_or(|place| is_closed(&place.file))
     });
-    let with_a_copy_of_a_package = in_the_table.flat_map(|(row, function)| {
+    let in_the_table = known_by_name.filter_map(|(row, function)| {
+        let kind = kind_of(&function.name)?;
         let is_a_method = function.name.contains("::");
         let copy = (!is_a_method).then(|| project.find(&function.name));
-        [Some(FunctionId::new(row)), copy.flatten()]
+        let functions = [Some(FunctionId::new(row)), copy.flatten()];
+        Some(functions.into_iter().flatten().map(move |row| (row, kind)))
     });
-    let mut infected: Vec<_> = with_a_copy_of_a_package.flatten().collect();
-    infected.extend(&project.static_state);
-    infected.sort_unstable();
-    infected.dedup();
-    infected
+    let static_state = project.static_state.iter();
+    let static_state = static_state.map(|function| (*function, Kind::StaticState));
+    in_the_table.flatten().chain(static_state).collect()
 }
 
-fn is_infected(function: &str) -> bool {
-    let found = infection(function);
-    found.is_some_and(|(_, row)| !matches!(row.clean_with, Some(CleanWith::NotKnown(_))))
+fn kind_of(function: &str) -> Option<Kind> {
+    let (kind, row) = infection(function)?;
+    let is_infected = !matches!(row.clean_with, Some(CleanWith::NotKnown(_)));
+    is_infected.then_some(kind)
 }

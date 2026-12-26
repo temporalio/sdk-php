@@ -1,6 +1,6 @@
 use crate::check::Check;
 use crate::graph::{Called, FunctionId, Graph, Step};
-use crate::temporal::infected::{self, Kind};
+use crate::kind::Kind;
 
 #[derive(PartialEq, Eq)]
 pub struct Row {
@@ -14,7 +14,7 @@ pub fn rows(check: &Check, steps: &[Step]) -> Vec<Row> {
 }
 
 fn row(check: &Check, step: &Step) -> Row {
-    let project = check.project;
+    let program = check.program;
     let kind = match step.called {
         Called::Function { function, .. } => kind_of(check, function),
         Called::NotKnown(_) => None,
@@ -23,11 +23,11 @@ fn row(check: &Check, step: &Step) -> Row {
         Some(Kind::StaticState) => "reads",
         _ => "calls",
     };
-    let called = called(&project.graph, step) + &kind_in_brackets(kind);
+    let called = called(&program.graph, step) + &kind_in_brackets(kind);
     Row {
-        text: format!("{} {verb} {called}", start(&project.graph, step)),
+        text: format!("{} {verb} {called}", start(&program.graph, step)),
         called,
-        is_own: project.is_own(project.graph.call(step.call).caller),
+        is_own: program.is_own(program.graph.call(step.call).caller),
     }
 }
 
@@ -36,9 +36,7 @@ pub fn kind_in_brackets(kind: Option<Kind>) -> String {
 }
 
 pub fn kind_of(check: &Check, function: FunctionId) -> Option<Kind> {
-    let is_infected = check.infected.contains(&function);
-    let kind = is_infected.then(|| infected::kind_of(check.project, function));
-    kind.flatten()
+    check.program.infected.get(&function).copied()
 }
 
 fn start(graph: &Graph, step: &Step) -> String {

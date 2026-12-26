@@ -2,16 +2,13 @@ use crate::baseline::{ByHand, Entry, Review, by_hand, counted, review};
 use crate::graph::{CallId, Colour, FunctionId, RedWays, Undecided, Way, spread, spread_without};
 use crate::lines::Line;
 use crate::look::Look;
-use crate::php::Project;
-use crate::temporal::Workflows;
-use crate::texts::Texts;
+use crate::program::Program;
 use std::collections::BTreeSet;
 
 pub struct Check<'p> {
-    pub project: &'p Project,
-    pub workflows: Workflows,
+    pub program: &'p Program,
     pub look: Look<'p>,
-    pub infected: &'p [FunctionId],
+    infected: Vec<FunctionId>,
     red: Vec<Line>,
     valid: Vec<Entry>,
 }
@@ -36,15 +33,10 @@ pub struct RedLine<'l> {
 }
 
 impl<'p> Check<'p> {
-    pub fn new(
-        project: &'p Project,
-        workflows: Workflows,
-        infected: &'p [FunctionId],
-        texts: &Texts,
-        entries: &[Entry],
-    ) -> Self {
-        let graph = &project.graph;
-        let look = Look::new(project, &workflows, texts, spread(graph, infected));
+    pub fn new(program: &'p Program, entries: &[Entry]) -> Self {
+        let graph = &program.graph;
+        let infected = program.infected_functions();
+        let look = Look::new(program, spread(graph, &infected));
         let red = look.red.clone();
         let entries = entries.iter().filter(|entry| entry.is_by_hand());
         let by_hand = by_hand(&red, entries.cloned().collect());
@@ -53,12 +45,10 @@ impl<'p> Check<'p> {
         let look = if trusted.is_empty() {
             look
         } else {
-            let spread = spread_without(graph, infected, trusted);
-            Look::new(project, &workflows, texts, spread)
+            Look::new(program, spread_without(graph, &infected, trusted))
         };
         Self {
-            project,
-            workflows,
+            program,
             look,
             infected,
             red,
@@ -85,14 +75,14 @@ impl<'p> Check<'p> {
         let spread = &self.look.spread;
         let search = Undecided {
             spread,
-            is_own: |function| self.project.is_own(function),
+            is_own: |function| self.program.is_own(function),
         };
         let red_ways = RedWays {
             spread,
-            is_own: |function| self.project.is_own(function),
+            is_own: |function| self.program.is_own(function),
         };
-        let possible = search.possible_without(self.infected, &rows_of(&review.trusted));
-        let roots = self.workflows.roots.iter();
+        let possible = search.possible_without(&self.infected, &rows_of(&review.trusted));
+        let roots = self.program.workflows.roots.iter();
         let roots = roots.filter_map(|(function, rows)| {
             let colour = |row: &FunctionId| spread.colour_with(&possible, *row);
             let (colour, row) = rows.iter().map(|row| (colour(row), *row)).min()?;

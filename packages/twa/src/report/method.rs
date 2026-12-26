@@ -25,7 +25,7 @@ impl<'c, 'p> Methods<'c, 'p> {
 
     pub fn block(&mut self, root: &Root<'c>) -> String {
         let check = self.check;
-        let method = check.project.graph.function(root.function).name.as_str();
+        let method = check.program.graph.function(root.function).name.as_str();
         self.steps.start_a_method();
         let undecided = root.new.iter().map(|line| Shown::undecided(check, line));
         let undecided = undecided.collect();
@@ -50,7 +50,7 @@ impl<'c, 'p> Methods<'c, 'p> {
 
     fn path_of_a_package(&mut self, root: &Root) -> String {
         let proven = &self.check.look.spread.proven;
-        let steps = path(&self.check.project.graph, proven, root.row);
+        let steps = path(&self.check.program.graph, proven, root.row);
         indented("    ", &self.steps.steps(&rows(self.check, &steps)))
     }
 
