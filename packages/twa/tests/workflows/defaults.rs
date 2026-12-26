@@ -40,18 +40,15 @@ class Id { public function __construct() { uniqid(); } }
         calls DateTimeImmutable::__construct
             DateTimeImmutable::__construct (time)
         app.php:6 calls Letter::__construct
-        letter.php:5 calls DateTimeImmutable::__construct (time)
 
 Order::add is undecided
     app.php:10 $letter = new Letter(...$xs);
         calls Letter::__construct
             Letter::__construct
-        app.php:10 calls Letter::__construct
         letter.php:5 calls DateTimeImmutable::__construct (time)
     app.php:11 array_map($this->show(...), $xs);
         calls array_map
             Order::show
-        app.php:11 calls array_map
         array_map calls Order::show
         app.php:17 calls Id::__construct
         app.php:21 calls uniqid (identifiers)
@@ -86,7 +83,6 @@ class FastOrder extends Order {
         calls DateTimeImmutable::__construct
             DateTimeImmutable::__construct (time)
         app.php:4 calls Letter::__construct
-        letter.php:5 calls DateTimeImmutable::__construct (time)
 
 Order::run is red
     app.php:6 public function run(string $id, DateTimeImmutable $at = new DateTimeImmutable()) {

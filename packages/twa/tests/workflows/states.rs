@@ -127,13 +127,11 @@ fn a_line_that_is_red_now_is_a_failure() {
         calls uniqid
             uniqid (identifiers)
         app.php:6 calls Unique::next, 1 of 2
-        ids.php:3 calls uniqid (identifiers)
     ids.php:4 class Fixed implements Ids { public function next(): string { return time(); } }
         in function Fixed::next
         calls time
             time (time)
         app.php:6 calls Fixed::next, 1 of 2
-        ids.php:4 calls time (time)
 
 twa-baseline.toml trusts a red call: app.php Order::run
     return $ids->next();

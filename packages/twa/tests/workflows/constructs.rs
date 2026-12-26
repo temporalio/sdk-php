@@ -53,7 +53,7 @@ fn a_different_construct_is_clean() {
 }
 
 #[test]
-fn the_end_of_a_red_path_names_the_kind() {
+fn a_red_target_names_its_kind() {
     let app = "<?php
 #[Temporal\\Workflow\\WorkflowInterface]
 class Order {
@@ -85,7 +85,6 @@ Order::add is red
         calls $_ENV
             $_ENV (the host)
         app.php:10 calls Order::key
-        app.php:17 calls $_ENV (the host)
 
 Order::show is red
     app.php:14 return array_rand($items);

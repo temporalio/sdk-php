@@ -53,7 +53,6 @@ App\NewsletterWorkflow::send is red
         calls array_rand
             array_rand (random numbers)
         src/NewsletterWorkflow.php:28 calls App\Subjects::pick
-        src/Subjects.php:13 calls array_rand (random numbers)
     and has undecided lines
     src/NewsletterWorkflow.php:29 yield $this->mailer->send($list, $subject);
         calls mixed::send
@@ -63,10 +62,25 @@ Workflows: 1. Root functions: 1 red, 0 undecided, 1 green. Undecided lines: 1 ne
 ```
 
 A red line is the last line of your code before the infected function: it calls the infected function, reads static state, or calls a
-package. The report shows each red line of a method, with its function, its call and the targets of the call. Then it shows the path.
-Read the path from the top: the workflow calls `pick`, and `pick` calls `array_rand`. A path with one step is not there.
+package. The report shows each red line of a method, with its function, its call and the targets of the call. Then it shows the path
+from the method to the line: the workflow calls `pick`. When the target is in a package, the steps in the package come next.
 
 The correction: `$subject = yield Workflow::sideEffect(static fn(): string => (new Subjects())->pick());`
+
+The report tells each fact one time:
+
+- Lines with the same call, the same targets and the same path come together and have one description.
+- A line that a second method also reaches has its description in the first method. The second method shows the line and the name of
+  the first method. For a red line it also shows the path to the line.
+- The steps in a package are shown the first time, and the path to a function one time in a method. Later, `as above to is_file (files)`
+  replaces the steps: the same steps are above, and they end at `is_file`.
+
+```
+App\NewsletterWorkflow::preview is red
+    1 red line, described in App\NewsletterWorkflow::send
+        src/Subjects.php:13 return self::ALL[array_rand(self::ALL)];
+        src/NewsletterWorkflow.php:35 calls App\Subjects::pick
+```
 
 ## Colours
 
@@ -89,7 +103,6 @@ A function of your project that reads changeable static state is infected too:
         calls App\Registry::$items
             App\Registry::$items (static state)
         src/NewsletterWorkflow.php:28 calls App\Registry::get
-        src/Registry.php:17 reads App\Registry::$items (static state)
 ```
 
 One PHP process runs all workflows of a worker. A static property keeps the values of other workflows, and a new process starts
@@ -211,22 +224,22 @@ App\NewsletterWorkflow::send is red
         calls time
             time (time)
         src/NewsletterWorkflow.php:29 calls App\Deadline::isReached
-        src/Deadline.php:13 calls time (time)
     and has undecided lines
     src/Deadline.php:13 $now = $this->clock !== null ? ($this->clock)() : time();
         calls $this->clock
             the called value is not known
 ```
 
-`--generate-baseline` never writes a red line. Write the entry by hand. The report has all values:
+`--generate-baseline` never writes a red line. Write an entry for each red line by hand. The report has all values in the description of
+the line:
 
 | Value | Text in the report |
 |---|---|
-| `file` and `line` | The first line of the red line: the file is before the line number, and the code is after it |
+| `file` and `line` | The place and the code of the red line: the file is before the line number, and the code is after it |
 | `function` | The text after `in function`. Without this text, the method that `is red` |
 | `calls` | The text after `calls` |
 | `red` | Each line below `calls`, without the kind in brackets |
-| `count` | The number after `count`. Without this text, 1 |
+| `count` | The number after `count`. Without this text, 1. Equal code in two lines of one function is one entry: add the numbers |
 
 ```toml
 [[trusted]]

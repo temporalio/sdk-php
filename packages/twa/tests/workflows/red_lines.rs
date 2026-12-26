@@ -51,15 +51,9 @@ const FILES: [(&str, &str); 3] = [
 fn a_red_root_shows_each_red_line_one_time() {
     let expected = "App\\Order::run is red
     src/Order.php:13 $time = \"it's \\\\ \" . Watch::zone(5);
-        calls Lib\\Clock::zone
-            Lib\\Clock::zone
-        src/Order.php:13 calls Lib\\Clock::zone
-        vendor/lib/clock/Clock.php:5 calls Lib\\Clock::read
-        vendor/lib/clock/Clock.php:6 calls time (time)
     src/Order.php:15 return $shop->visit() . $watch->zone(6) . rand();
         calls Lib\\Clock::zone
             Lib\\Clock::zone
-        src/Order.php:15 calls Lib\\Clock::zone
         vendor/lib/clock/Clock.php:5 calls Lib\\Clock::read
         vendor/lib/clock/Clock.php:6 calls time (time)
     src/Order.php:15 return $shop->visit() . $watch->zone(6) . rand();
@@ -71,24 +65,18 @@ fn a_red_root_shows_each_red_line_one_time() {
             uniqid (identifiers)
         src/Order.php:12 calls array_map
         array_map calls {closure:App\\Order::run:12}
-        src/Order.php:12 calls uniqid (identifiers)
     src/Order.php:18 return $this->key() . Registry::$keys . Registry::$keys;
         in function App\\Order::key
         calls App\\Registry::$keys
             App\\Registry::$keys (static state)
         count 2
         src/Order.php:11 calls App\\Order::key
-        src/Order.php:18 reads App\\Registry::$keys (static state)
     and has undecided lines
     src/Order.php:14 $shop->visit();
-        calls App\\Shop::visit
-            App\\OpenShop::visit
-        src/Order.php:14 calls App\\OpenShop::visit, 1 of 2
-        src/Shop.php:5 calls time (time)
     src/Order.php:15 return $shop->visit() . $watch->zone(6) . rand();
         calls App\\Shop::visit
             App\\OpenShop::visit
-        src/Order.php:15 calls App\\OpenShop::visit, 1 of 2
+        src/Order.php:14 calls App\\OpenShop::visit, 1 of 2
         src/Shop.php:5 calls time (time)
 
 Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 2 new, 0 trusted. Red lines: 6 new, 0 trusted. Outdated entries: 0.
@@ -160,25 +148,22 @@ class Order {
 }
 function key_of($x) { return uniqid(); }
 ";
-    let line = "    app.php:9 function key_of($x) { return uniqid(); }
+    let expected = "Order::run is red
+    app.php:9 function key_of($x) { return uniqid(); }
         in function key_of
         calls uniqid
             uniqid (identifiers)
-";
-    let expected = format!(
-        "Order::run is red
-{line}        app.php:5 calls key_of
-        app.php:9 calls uniqid (identifiers)
+        app.php:5 calls key_of
 
 Order::show is red
-{line}        app.php:7 calls key_of
-        app.php:9 calls uniqid (identifiers)
+    1 red line, described in Order::run
+        app.php:9 function key_of($x) { return uniqid(); }
+        app.php:7 calls key_of
 
 Workflows: 1. Root functions: 2 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
-"
-    );
+";
     let folder = Folder::with(&[("app.php", app)]);
-    assert_eq!(folder.check(), failure(&expected));
+    assert_eq!(folder.check(), failure(expected));
 }
 
 #[test]

@@ -37,7 +37,6 @@ fn each_workflow_calls_its_own_method() {
             time (time)
         app.php:7 calls Order::step
         app.php:10 calls SlowOrder::show
-        app.php:14 calls time (time)
 
 Workflows: 2. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
 ";

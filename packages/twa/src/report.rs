@@ -1,12 +1,17 @@
-mod red;
+mod groups;
+mod line;
+mod method;
+mod steps;
+mod told;
 
 use crate::baseline::{ByHand, Entry, FILE, Incomplete, Outdated};
 use crate::check::{Answers, Check, Root};
-use crate::graph::{Called, Colour, FunctionId, Graph, Step, path_through};
+use crate::graph::{Colour, path_through};
 use crate::lines::Line;
-use crate::temporal::infected::{self, Kind};
-use red::red_root;
+use method::Methods;
 use std::collections::BTreeSet;
+use steps::rows;
+use told::ToldSteps;
 
 pub fn report(check: &Check, answers: &Answers) -> String {
     let Answers {
@@ -16,9 +21,11 @@ pub fn report(check: &Check, answers: &Answers) -> String {
     } = answers;
     let red = roots.iter().filter(|root| root.colour == Colour::Red);
     let undecided = roots.iter().filter(|root| is_undecided(root));
-    let mut blocks: Vec<_> = red.map(|root| red_root(check, root)).collect();
-    blocks.extend(undecided.map(|root| undecided_root(check, root)));
-    blocks.extend(review.wrong.iter().map(|line| wrong(check, line)));
+    let mut methods = Methods::new(check);
+    let roots = red.chain(undecided);
+    let mut blocks: Vec<_> = roots.map(|root| methods.block(root)).collect();
+    let wrong_lines = review.wrong.iter();
+    blocks.extend(wrong_lines.map(|line| wrong(check, &mut methods.steps, line)));
     blocks.extend(by_hand.incomplete.iter().map(incomplete));
     let wrong_calls = by_hand.outdated.iter();
     blocks.extend(wrong_calls.map(|old| outdated(old) + &calls_of_line(&old.entry, by_hand)));
@@ -31,46 +38,14 @@ fn is_undecided(root: &Root) -> bool {
     matches!(root.colour, Colour::PossiblyRed | Colour::NotKnown)
 }
 
-fn undecided_root(check: &Check, root: &Root) -> String {
-    let name = &check.project.graph.function(root.function).name;
-    format!("{name} is undecided\n{}", undecided_lines(check, root))
-}
-
-fn undecided_lines(check: &Check, root: &Root) -> String {
-    let lines = root.new.iter();
-    lines.map(|line| undecided_line(check, line)).collect()
-}
-
-fn undecided_line(check: &Check, line: &Line) -> String {
-    let graph = &check.project.graph;
-    let steps = path_through(graph, &check.look.spread.possible, &line.causes);
-    let steps = match steps.as_slice() {
-        [step] if matches!(step.called, Called::NotKnown(_)) => &[],
-        steps => steps,
-    };
-    let steps = steps_of(check, "        ", steps);
-    shown(line, "", &line.entry.possible, &steps)
-}
-
-fn shown(line: &Line, function: &str, called: &[String], below: &str) -> String {
-    let entry = &line.entry;
-    format!(
-        "    {}:{} {}\n{function}        calls {}\n{}{below}",
-        line.place.file,
-        line.place.line,
-        entry.line,
-        entry.calls,
-        targets(called)
-    )
-}
-
-fn wrong(check: &Check, line: &Line) -> String {
+fn wrong(check: &Check, told: &mut ToldSteps, line: &Line) -> String {
     let graph = &check.project.graph;
     let steps = path_through(graph, &check.look.spread.proven, &line.causes);
+    let steps = told.steps(&rows(check, &steps));
     format!(
         "{FILE} trusts a red call: {}{}",
         place_of(&line.entry),
-        steps_of(check, "    ", &steps)
+        indented("    ", &steps)
     )
 }
 
@@ -108,9 +83,13 @@ fn place_of(entry: &Entry) -> String {
 }
 
 fn targets(targets: &[impl AsRef<str>]) -> String {
-    let targets = targets.iter();
-    targets
-        .map(|target| format!("            {}\n", target.as_ref()))
+    indented("            ", targets)
+}
+
+fn indented(indent: &str, lines: &[impl AsRef<str>]) -> String {
+    let lines = lines.iter();
+    lines
+        .map(|line| format!("{indent}{}\n", line.as_ref()))
         .collect()
 }
 
@@ -137,54 +116,4 @@ fn numbers(check: &Check, answers: &Answers) -> String {
         by_hand.trusted.len(),
         by_hand.outdated.len() + review.outdated.len()
     )
-}
-
-fn steps_of(check: &Check, indent: &str, steps: &[Step]) -> String {
-    let graph = &check.project.graph;
-    let lines = steps.iter().map(|step| {
-        let kind = match step.called {
-            Called::Function { function, .. } => kind_of(check, function),
-            Called::NotKnown(_) => None,
-        };
-        let verb = match kind {
-            Some(Kind::StaticState) => "reads",
-            _ => "calls",
-        };
-        let kind = kind_in_brackets(kind);
-        format!("{indent}{}{kind}\n", line(graph, step, verb))
-    });
-    lines.collect()
-}
-
-fn kind_in_brackets(kind: Option<Kind>) -> String {
-    kind.map_or(String::new(), |kind| format!(" ({})", kind.name()))
-}
-
-fn kind_of(check: &Check, function: FunctionId) -> Option<Kind> {
-    let is_infected = check.infected.contains(&function);
-    let kind = is_infected.then(|| infected::kind_of(check.project, function));
-    kind.flatten()
-}
-
-fn line(graph: &Graph, step: &Step, verb: &str) -> String {
-    let call = graph.call(step.call);
-    let caller = graph.function(call.caller);
-    let place = match &caller.place {
-        Some(place) => format!("{}:{}", place.file, call.line),
-        None => caller.name.clone(),
-    };
-    match step.called {
-        Called::Function { function, choices } => {
-            let choice = if choices > 1 {
-                format!(", 1 of {choices}")
-            } else {
-                String::new()
-            };
-            format!("{place} {verb} {}{choice}", graph.function(function).name)
-        }
-        Called::NotKnown(reason) if call.name.is_empty() => {
-            format!("{place} calls a function: {reason}")
-        }
-        Called::NotKnown(reason) => format!("{place} calls {}: {reason}", call.name),
-    }
 }

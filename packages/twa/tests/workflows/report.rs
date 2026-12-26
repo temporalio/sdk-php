@@ -41,7 +41,6 @@ class Order {
             uniqid (identifiers)
         app.php:7 calls array_map
         array_map calls {closure:Order::run:8}
-        app.php:8 calls uniqid (identifiers)
 
 Order::show is red
     app.php:12 return $clock->now();
@@ -58,7 +57,6 @@ Order::add is red
             time (time)
         app.php:16 calls Temporal\\Workflow::async
         vendor/temporal/sdk/src/Workflow.php:8 calls {closure:Order::add:16}
-        app.php:16 calls time (time)
 
 Workflows: 1. Root functions: 3 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 3 new, 0 trusted. Outdated entries: 0.
 ";
@@ -102,12 +100,10 @@ class Order { public $other;
     app.php:9 $text->show($any);
         calls Text::show
             Text::show: the type is mixed
-        app.php:9 calls Text::show
         vendor/text/text.php:3 calls mixed::run: the type is mixed
     app.php:11 array_map($this->other, []);
         calls array_map
             the type is mixed
-        app.php:11 calls array_map
         array_map calls $callback: the type is mixed
     app.php:15 ->next();
         calls Ids::next

@@ -33,6 +33,14 @@ The dependency goes in one direction: `temporal` → `php` → `graph`.
 - A set of marks only grows, so a cycle needs no special code.
 - Do not search from the workflow down with saved answers. In a cycle this gives a false green.
 
+## Report
+
+- `method.rs` makes the text of one root. The order of the roots is the order of the report, and `Methods` keeps what is told already.
+- `line.rs` divides the path of a line into the way from the root to the line and the steps from the line to the infected function.
+- `groups.rs` puts the lines with one description together, and the lines that a root before described.
+- `told.rs` keeps the steps. The steps in the code of the project are always there. Equal steps in a package are there one time in the
+  report. The way to a function is there one time in a root.
+
 ## PHP
 
 - Mago gives the classes, the functions and the type of each expression. `callee.rs` makes the target of a call from the type.

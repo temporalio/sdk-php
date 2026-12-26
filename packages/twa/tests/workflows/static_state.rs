@@ -400,14 +400,13 @@ count = 1
 ";
 
 #[test]
-fn a_red_path_names_the_property() {
+fn a_red_target_names_the_property() {
     let expected = "Order::run is red
     src/Registry.php:9 return self::$items[$id];
         in function App\\Registry::get
         calls App\\Registry::$items
             App\\Registry::$items (static state)
         src/Order.php:6 calls App\\Registry::get
-        src/Registry.php:9 reads App\\Registry::$items (static state)
 
 Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
 ";
@@ -415,7 +414,7 @@ Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 ne
 }
 
 #[test]
-fn a_red_path_names_the_static_variable() {
+fn a_red_target_names_the_static_variable() {
     let folder = folder("static $calls = 0; return ++$calls;");
     let expected = "Order::run is red
     src/Registry.php:9 static $calls = 0; return ++$calls;
@@ -423,7 +422,6 @@ fn a_red_path_names_the_static_variable() {
         calls $calls
             $calls (static state)
         src/Order.php:6 calls App\\Registry::get
-        src/Registry.php:9 reads $calls (static state)
 
 Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
 ";
@@ -449,7 +447,6 @@ fn a_changed_read_is_an_error_again() {
         calls App\\Registry::$items
             App\\Registry::$items (static state)
         src/Order.php:6 calls App\\Registry::get
-        src/Registry.php:9 reads App\\Registry::$items (static state)
 
 twa-baseline.toml has an outdated entry: src/Registry.php App\\Registry::get
     return self::$items[$id];

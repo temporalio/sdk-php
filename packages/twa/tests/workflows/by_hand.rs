@@ -85,13 +85,11 @@ fn a_red_line_with_one_more_red_target_is_an_error_again() {
         calls uniqid
             uniqid (identifiers)
         app.php:6 calls Unique::next, 1 of 2
-        ids.php:3 calls uniqid (identifiers)
     ids.php:4 class Clock implements Ids { public function next(): string { return time(); } }
         in function Clock::next
         calls time
             time (time)
         app.php:6 calls Clock::next, 1 of 2
-        ids.php:4 calls time (time)
 
 twa-baseline.toml does not name each red target: app.php Order::run
     return $ids->next();
