@@ -21,6 +21,7 @@ impl<'arena> Body<'_, 'arena> {
                 self.static_method(call.class, &call.method),
             ),
         };
+        self.implicit_of_arguments(&target, call.get_argument_list());
         let arguments = self.arguments(&target, call.get_argument_list());
         self.record(at, |body| body.name_of_call(call), target, arguments);
     }
@@ -43,6 +44,9 @@ impl<'arena> Body<'_, 'arena> {
         });
         let target = any_answer(answers).unwrap_or_else(Callees::unknown);
         let target = self.of_caller(self.owner_of_caller(new.class), Member::Constructor, target);
+        if let Some(list) = &new.argument_list {
+            self.implicit_of_arguments(&target, list);
+        }
         let arguments = new.argument_list.as_ref();
         let arguments =
             arguments.map_or_else(Arguments::default, |list| self.arguments(&target, list));

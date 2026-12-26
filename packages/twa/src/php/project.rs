@@ -114,7 +114,8 @@ fn sites_of_file(
         classes.codebase,
         &plugins,
         settings.clone(),
-    );
+    )
+    .with_editor_artifacts();
     let mut result = AnalysisResult::new(SymbolReferences::new());
     let artifacts = analyzer.analyze_with_artifacts(program, &mut result)?;
     let mut body = Body::new(classes, &names, &artifacts, file);

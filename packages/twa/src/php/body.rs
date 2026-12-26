@@ -1,6 +1,7 @@
 use super::callees::Callees;
 use super::classes::Classes;
 use super::functions::Name;
+use super::implicit::Uses;
 use super::reason::ANY_CALLABLE;
 use super::scope::Scope;
 use super::site::{Given, Site};
@@ -20,6 +21,8 @@ use mago_word::{Word, ascii_lowercase_word, empty_word};
 pub struct Body<'c, 'arena> {
     pub(super) classes: Classes<'c>,
     pub(super) names: &'c ResolvedNames<'arena>,
+    pub(super) uses: Uses,
+    pub(super) is_strict: bool,
     artifacts: &'c AnalysisArtifacts,
     file: &'c File,
     inside: Vec<Word>,
@@ -39,6 +42,8 @@ impl<'c, 'arena> Body<'c, 'arena> {
         Self {
             classes,
             names,
+            uses: Uses::default(),
+            is_strict: false,
             artifacts,
             file,
             inside: vec![],
@@ -56,6 +61,7 @@ impl<'c, 'arena> Body<'c, 'arena> {
         if self.file.file_type.is_host() {
             self.static_access(node);
         }
+        self.implicit(node);
         match node {
             Node::AttributeList(_) => {}
             Node::Class(class) => {

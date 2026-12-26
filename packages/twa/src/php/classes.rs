@@ -205,7 +205,7 @@ impl<'c> Classes<'c> {
         Err(NO_METHOD)
     }
 
-    fn lacks_a_parent(&self, class: &ClassLikeMetadata) -> bool {
+    pub(super) fn lacks_a_parent(&self, class: &ClassLikeMetadata) -> bool {
         let parents = class
             .all_parent_classes
             .iter()

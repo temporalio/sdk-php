@@ -132,7 +132,8 @@ impl Functions {
         for (name, metadata) in &codebase.function_likes {
             if let Some(id) = self.starts.get(&start(metadata.span)) {
                 self.ids.insert(*name, *id);
-                self.names.insert(*id, *name);
+                let kept = self.names.entry(*id).or_insert(*name);
+                *kept = (*kept).max(*name);
             }
         }
     }

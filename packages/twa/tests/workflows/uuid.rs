@@ -24,7 +24,7 @@ function v8(string $bytes): string { return uniqid(); }
         "<?php
 namespace Ramsey\\Uuid;
 
-interface UuidInterface
+interface UuidInterface extends \\JsonSerializable, \\Stringable
 {
     public function toString(): string;
     public function equals(?object $other): bool;
@@ -39,6 +39,8 @@ namespace Ramsey\\Uuid;
 
 class Uuid implements UuidInterface
 {
+    public function __toString(): string { return ini_get('precision'); }
+    public function jsonSerialize(): string { return ini_get('precision'); }
     public function toString(): string { return ini_get('precision'); }
     public function equals(?object $other): bool { return time() > 5; }
     public function getDateTime(): \\DateTimeInterface { return new \\DateTimeImmutable(); }
@@ -190,6 +192,8 @@ fn a_method_of_an_identifier_is_clean() {
         Green,
         &[
             "return $id->toString();",
+            "return \"order-$id\";",
+            "return json_encode(['id' => $id]);",
             "return $id->equals($id);",
             "return $id->getDateTime();",
         ],

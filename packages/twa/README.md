@@ -109,6 +109,17 @@ SDK is infected too. Use `Workflow::uuid7()`.
 The client of the SDK sends requests to the server, so it is infected in a workflow: `WorkflowClient::start()`,
 `WorkflowClient::newWorkflowStub()`, `ScheduleHandle::trigger()`. Use `Workflow::newChildWorkflowStub()` or an activity.
 
+PHP runs some functions without a call in the source. `twa` follows them as calls:
+
+| Code | Function |
+|---|---|
+| `"$id"`, `'order-' . $id`, `(string) $id`, `implode(',', [$id])` | `__toString()` |
+| `foreach ($items as $item)`, `yield from $items`, `[...$items]`, `iterator_to_array($items)` | `getIterator()`, or the methods of `Iterator` |
+| `$bag['key']`, `isset($bag['key'])`, `$bag[] = $item`, `unset($bag['key'])` | `offsetGet()` and the other methods of `ArrayAccess` |
+| `$row->name`, when the class has no visible property with this name | `__get()`, `__set()`, `__isset()`, `__unset()` |
+| `$row->name`, when the property has a hook | the hook |
+| `count($bag)`, `json_encode($view)`, `serialize($state)`, `clone $order` | `count()`, `jsonSerialize()`, `__serialize()`, `__clone()` |
+
 The infection stops at these places:
 
 - a call of an activity or of a different workflow through its stub
@@ -186,12 +197,13 @@ The exit code is `1` when a root function is red or when an undecided line is no
 - `twa` does not follow values. It does not know which branch runs, or which class a container gives.
 - A property without a type is `mixed`. A call on it is undecided.
 - The path of a red function shows the shortest way to an infected function. A different way can be the real reason.
-- A property of Carbon that reads the clock, for example `$date->age`, is not a call. `twa` does not find it.
+- A property of Carbon that reads the clock, for example `$date->age`, is not in the table. `twa` does not find it.
 - A static property that always gets the same value, for example `self::$map ??= self::build()`, is red. Use a constant, or trust
   the line with a `red` entry.
 - `$class::$items` and `$$name` do not give a name. `twa` does not see a read or a write there.
-- PHP runs some functions without a call in the source: `__toString`, `__get`, `foreach` over an object, `$object['key']`.
-  `twa` does not follow them.
+- A value with the type `\Stringable`, `\Traversable`, `\ArrayAccess` or a different interface of PHP does not give a class. `twa` does
+  not know which `__toString()` or `getIterator()` runs, and it says nothing. Use your own interface or a class as the type.
+- `twa` does not follow `__destruct()`, an autoloader, and `print`, `exit`, `<` or `var_dump()` with an object.
 - `.blade.php` files and packages that are symbolic links are not read.
 
 `docs/development.md` tells how the tool works.

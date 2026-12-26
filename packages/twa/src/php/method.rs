@@ -162,7 +162,12 @@ impl<'c, 'arena> Body<'c, 'arena> {
         self.method_of_known(class, name, self.classes.is_exact(class))
     }
 
-    fn method_of_known(&self, class: &'c ClassLikeMetadata, name: Word, is_exact: bool) -> Answer {
+    pub(super) fn method_of_known(
+        &self,
+        class: &'c ClassLikeMetadata,
+        name: Word,
+        is_exact: bool,
+    ) -> Answer {
         let around = self.class().filter(|around| {
             class.name == around.name || class.all_parent_classes.contains(&around.name)
         });

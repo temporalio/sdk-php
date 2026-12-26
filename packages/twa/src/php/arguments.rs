@@ -1,6 +1,6 @@
 use super::body::Body;
 use super::callees::Callees;
-use super::parameter::{takes_a_closure, takes_a_function};
+use super::parameter::{position, takes_a_closure, takes_a_function};
 use super::reason::UNPACKED;
 use super::site::Given;
 use super::types::atoms;
@@ -17,7 +17,7 @@ enum Passed<'a> {
     Named(&'a NamedArgument<'a>),
 }
 
-impl<'arena> Body<'_, 'arena> {
+impl<'c, 'arena> Body<'c, 'arena> {
     pub(super) fn arguments(
         &self,
         target: &Callees,
@@ -61,7 +61,7 @@ impl<'arena> Body<'_, 'arena> {
                     );
                 }
                 Passed::Positional(argument) => {
-                    let position = variadic(parameters).map_or(index, |last| last.min(index));
+                    let position = position(parameters, index, None).unwrap_or(index);
                     arguments.push(given(
                         position,
                         self.given_value(target, position, argument.value),
@@ -69,15 +69,8 @@ impl<'arena> Body<'_, 'arena> {
                     written.add(position, self.content(self.kind(argument.value)));
                 }
                 Passed::Named(argument) => {
-                    let name = argument.name.value;
-                    let is_named = |parameter: &FunctionLikeParameterMetadata| {
-                        parameter.name.0.as_bytes().strip_prefix(b"$") == Some(name)
-                    };
-                    if let Some(position) = parameters
-                        .iter()
-                        .position(is_named)
-                        .or(variadic(parameters))
-                    {
+                    let name = Some(argument.name.value);
+                    if let Some(position) = position(parameters, index, name) {
                         arguments.push(given(
                             position,
                             self.given_value(target, position, argument.value),
@@ -129,7 +122,7 @@ impl<'arena> Body<'_, 'arena> {
         })
     }
 
-    fn parameters(&self, target: &Callees) -> &[FunctionLikeParameterMetadata] {
+    pub(super) fn parameters(&self, target: &Callees) -> &'c [FunctionLikeParameterMetadata] {
         let name = target
             .first()
             .and_then(|function| self.classes.functions.name_of(function));
@@ -143,12 +136,4 @@ fn given(position: usize, value: Callees) -> Given {
         position: position as u32,
         value,
     }
-}
-
-fn variadic(parameters: &[FunctionLikeParameterMetadata]) -> Option<usize> {
-    parameters
-        .last()?
-        .flags
-        .is_variadic()
-        .then(|| parameters.len() - 1)
 }

@@ -44,6 +44,14 @@ The dependency goes in one direction: `temporal` → `php` → `graph`.
 - `static_access.rs` collects each read and each write of a static property or a static variable in the code of the project.
   `static_state.rs` makes a function without a body for each one with a write, and a call of it for each read. The class that
   declares the property gives the name. A static variable of a closure is not shared, because each closure object has its own.
+- `implicit` makes a call for each function that PHP runs without a call in the source. `mod.rs` maps the syntax to the function,
+  `magic.rs` has the names, `value.rs` finds the target from the type.
+  - `steps.rs` keeps how the code uses `$object['key']` and `$object->name`: exists, read, write or remove. The outer expression
+    comes first, so it tells the use of the inner one.
+  - `magic_of_items` in `arguments.rs` has the built-in functions that convert the items of an array. The declared type of the
+    parameter gives the other conversions, for example `count()` and `strlen()`.
+  - A walk calls all methods of `Iterator`, also `key()` without a key in the source.
+  - `print`, `exit`, `<`, `var_dump()`, `__sleep()` and `Serializable` are not there: 48 real projects have at most 13 calls of each.
 - Do not follow values: no value of a property, no return value, no branch.
 - Do not write a rule for one framework or for one project. Carbon, Ramsey UUID and `React\Promise` are the exceptions, because the
   SDK installs them.

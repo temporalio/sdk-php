@@ -78,7 +78,7 @@ impl<'c> Classes<'c> {
         self.is_development || !self.development.has(class.span.file_id)
     }
 
-    fn creatable(
+    pub(super) fn creatable(
         &self,
         class: &'c ClassLikeMetadata,
     ) -> impl Iterator<Item = &'c ClassLikeMetadata> + Clone + use<'c> {

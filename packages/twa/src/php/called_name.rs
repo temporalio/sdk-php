@@ -35,15 +35,18 @@ impl<'arena> Body<'_, 'arena> {
         let Some(kind) = self.kind(object) else {
             return self.text(method);
         };
-        let atoms = atoms(kind).into_iter();
-        let classes = atoms.filter_map(|atomic| match atomic {
+        let classes = self.names_of_classes(&atoms(kind));
+        let owner = classes.unwrap_or_else(|| kind.get_id().to_string());
+        member(&owner, self, method)
+    }
+
+    pub(super) fn names_of_classes(&self, atoms: &[&TAtomic]) -> Option<String> {
+        let classes = atoms.iter().filter_map(|atomic| match atomic {
             TAtomic::Object(object) => object.get_name(),
             TAtomic::Reference(TReference::Symbol { name, .. }) => Some(*name),
             _ => None,
         });
-        let classes = joined(classes.map(|class| self.original_name(class.as_bytes())));
-        let owner = classes.unwrap_or_else(|| kind.get_id().to_string());
-        member(&owner, self, method)
+        joined(classes.map(|class| self.original_name(class.as_bytes())))
     }
 
     fn names_of_owners(&self, class: &'arena Expression<'arena>) -> String {
