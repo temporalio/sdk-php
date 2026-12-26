@@ -109,6 +109,9 @@ SDK is infected too. Use `Workflow::uuid7()`.
 The client of the SDK sends requests to the server, so it is infected in a workflow: `WorkflowClient::start()`,
 `WorkflowClient::newWorkflowStub()`, `ScheduleHandle::trigger()`. Use `Workflow::newChildWorkflowStub()` or an activity.
 
+`Workflow::isReplaying()` is undecided, because its answer is different in a replay. A log below `if (!Workflow::isReplaying())` is
+correct, and an activity there is an error. `twa` does not follow the branch, so read the line.
+
 PHP runs some functions without a call in the source. `twa` follows them as calls:
 
 | Code | Function |

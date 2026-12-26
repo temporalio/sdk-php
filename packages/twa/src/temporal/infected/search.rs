@@ -1,5 +1,6 @@
 use super::carbon::infection_of_carbon;
 use super::client::infection_of_the_client;
+use super::replay::infection_of_the_replay;
 use super::row::{Row, covers, is_a_group};
 use super::uuid::infection_of_an_uuid;
 use super::{Kind, rows};
@@ -35,6 +36,7 @@ pub fn infection(name: &str) -> Option<(Kind, &'static Row)> {
         infection_of_carbon(name)
             .or_else(|| infection_of_the_client(name))
             .or_else(|| infection_of_an_uuid(name))
+            .or_else(|| infection_of_the_replay(name))
     };
     function.or_else(of_a_package)
 }

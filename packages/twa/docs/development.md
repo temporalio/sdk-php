@@ -97,6 +97,9 @@ names with Ramsey UUID.
 test reads the public functions of the clients in `src/Client`: a new function must go into the table or into the list of the clean
 functions in the test.
 
+`replay.rs` has the functions of the SDK that tell if the workflow runs again from its history. Each call is undecided. The property
+`$isReplaying` of the inputs of an interceptor is not a call, so `twa` does not find it.
+
 ## Tests
 
 ```bash

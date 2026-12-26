@@ -9,6 +9,7 @@ mod network;
 mod output;
 mod process;
 mod random;
+mod replay;
 mod row;
 mod search;
 mod shared_state;

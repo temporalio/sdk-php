@@ -13,6 +13,7 @@ mod implicit;
 mod logger;
 mod promises;
 mod real_sdk;
+mod replay;
 mod report;
 mod roots;
 mod rows;
