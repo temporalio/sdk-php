@@ -6,6 +6,7 @@ mod given;
 mod handlers;
 mod paths;
 mod projects;
+mod races;
 mod reactions;
 mod values;
 mod waits;

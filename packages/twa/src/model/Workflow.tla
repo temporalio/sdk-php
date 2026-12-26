@@ -1,7 +1,7 @@
 ---- MODULE Workflow ----
 EXTENDS Integers, Sequences, TLC
 
-CONSTANTS Steps, Tasks, Operations, Conditions, Closed, Largest
+CONSTANTS Steps, Tasks, Operations, Conditions, Closed, Largest, IsCertain
 
 VARIABLES at, turn, cancelled, interrupted, open, seen, done, failed, touched, answers
 
@@ -89,8 +89,11 @@ Wait(t) ==
         broken == Broken(step)
         goes == broken = {} \/ (step.mode # "all" /\ OneIsDone(step))
         breaks == step.mode # "any" \/ ~OneIsDone(step)
-    IN  /\ \/ goes /\ Go(t, step.to)
+        isEmpty == step.mode # "all" /\ broken = {} /\ ~OneIsDone(step)
+    IN  /\ isEmpty => ~IsCertain
+        /\ \/ goes /\ Go(t, step.to)
            \/ breaks /\ \E k \in broken : Go(t, step.raises[failed[k]])
+           \/ isEmpty /\ step.mode = "any" /\ Go(t, step.raises.cancel)
         /\ Forget(step.operations \ step.again)
         /\ seen' = [k \in OperationIds |-> k \in step.again \/ (seen[k] /\ k \notin step.operations)]
         /\ UNCHANGED <<cancelled, interrupted, memory>>

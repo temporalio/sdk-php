@@ -32,8 +32,10 @@ pub fn configuration(table: &Table, invariants: &[&str], largest: usize) -> Stri
          Closed <- TheClosed\n\
          Conditions = {}\n\
          Largest = {largest}\n\
+         IsCertain = {}\n\
          INVARIANTS {}\n",
         table.memory.conditions(),
+        boolean(table.certainty == Certainty::Certain),
         invariants.join(" "),
     )
 }

@@ -184,6 +184,8 @@ numbers. `tree.rs` has three modes of a wait: for all, for the first success (`P
 
 - A scope runs until its first wait before the code after it continues. No other step runs between two waits, so the model does not
   look for more orders there.
+- A race for the first success has its own error when no operation succeeds, also after a cancel. A race can have no operations,
+  because the code gives a value or an empty list to it. Then the first search looks at each result, and the second search stops.
 - `WaitForUnknown` ends at any time in the first search and never in the second one. When the workflow can come to it, a lost
   operation is never certain.
 - The scope of `then()` is a reaction. It waits for an operation, but an operation is lost when only such a scope waits for it and
