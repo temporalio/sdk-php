@@ -6,7 +6,7 @@ func TestFixedCalls(t *testing.T) {
 	expectRecords(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- order/run.go --
 package order
 
@@ -59,7 +59,7 @@ func TestClosures(t *testing.T) {
 	expectRecords(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- order/run.go --
 package order
 
@@ -102,7 +102,7 @@ func TestConstructsAndPackageVariables(t *testing.T) {
 	expectRecords(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- order/run.go --
 package order
 
@@ -180,7 +180,7 @@ func TestIgnoredCalls(t *testing.T) {
 	expectRecords(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- order/run.go --
 package order
 
@@ -230,12 +230,12 @@ func TestOnlyReachableFunctions(t *testing.T) {
 	expectRecords(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 require example.org/lib v0.0.0
 replace example.org/lib => ./lib
 -- lib/go.mod --
 module example.org/lib
-go 1.24
+go 1.23
 -- lib/lib.go --
 package lib
 

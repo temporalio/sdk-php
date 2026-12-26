@@ -19,19 +19,15 @@ func (w *walker) value(expression ast.Expr) value {
 		if isFunction(w.typeOf(expression.X)) {
 			return w.value(expression.X)
 		}
-		return notKnown("element")
+		return w.element(expression.X)
 	case *ast.IndexListExpr:
 		return w.value(expression.X)
+	case *ast.SliceExpr:
+		return w.value(expression.X)
+	case *ast.CompositeLit:
+		return w.elements(expression)
 	case *ast.CallExpr:
-		if !w.info.Types[expression.Fun].IsType() {
-			return w.result(expression, 0)
-		}
-		if len(expression.Args) == 0 {
-			break
-		}
-		if isFunction(w.typeOf(expression.Args[0])) || w.info.Types[expression.Args[0]].IsNil() {
-			return w.value(expression.Args[0])
-		}
+		return w.called(expression)
 	case *ast.UnaryExpr:
 		if expression.Op == token.ARROW {
 			return notKnown("channel")
@@ -40,8 +36,20 @@ func (w *walker) value(expression ast.Expr) value {
 	return notKnown("value")
 }
 
+func (w *walker) called(node *ast.CallExpr) value {
+	switch function := w.info.Types[node.Fun]; {
+	case function.IsBuiltin():
+		return w.valueOfBuiltin(node)
+	case !function.IsType():
+		return w.result(node, 0)
+	case len(node.Args) == 1 && (holdsFunctions(w.typeOf(node.Args[0])) || w.info.Types[node.Args[0]].IsNil()):
+		return w.value(node.Args[0])
+	}
+	return notKnown("value")
+}
+
 func (w *walker) result(node *ast.CallExpr, position int) value {
-	if !w.isDirect(node.Fun) || w.info.Types[node.Fun].IsBuiltin() {
+	if !w.isDirect(node.Fun) {
 		return notKnown("result")
 	}
 	called := w.value(node.Fun)
@@ -59,6 +67,9 @@ func (w *walker) named(name *ast.Ident) value {
 			return aFunction(declared)
 		}
 	case *types.Var:
+		if isMap(object.Type()) {
+			w.unit.hold(object, notKnown("element"))
+		}
 		return value{variables: []*types.Var{object}}
 	case *types.Nil:
 		return value{}
@@ -75,6 +86,7 @@ func (w *walker) selected(selector *ast.SelectorExpr) value {
 	if object == nil {
 		return notKnown("field")
 	}
+	w.giveReceiver(selector.X, object)
 	if !isInterface(object.Signature().Recv().Type()) {
 		return w.named(selector.Sel)
 	}
@@ -91,18 +103,4 @@ func holder(selection *types.Selection) types.Type {
 		}
 	}
 	return pointed(holder)
-}
-
-func pointed(t types.Type) types.Type {
-	if pointer, _ := t.Underlying().(*types.Pointer); pointer != nil {
-		return pointer.Elem()
-	}
-	return t
-}
-
-func underlying(t types.Type) types.Type {
-	if t == nil {
-		return nil
-	}
-	return t.Underlying()
 }

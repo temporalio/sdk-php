@@ -1,10 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"go/ast"
 	"go/token"
 	"go/types"
-	"strings"
 )
 
 const longestText = 1000
@@ -54,7 +54,7 @@ func (w *walker) Visit(node ast.Node) ast.Visitor {
 	case *ast.ReturnStmt:
 		w.results(node)
 	case *ast.CaseClause:
-		if variable, _ := w.info.Implicits[node].(*types.Var); variable != nil && isFunction(variable.Type()) {
+		if variable, _ := w.info.Implicits[node].(*types.Var); variable != nil && holdsFunctions(variable.Type()) {
 			w.unit.hold(variable, notKnown("value"))
 		}
 	case *ast.GoStmt:
@@ -110,8 +110,8 @@ func (w *walker) row(position token.Pos) row {
 	if w.unit.origin == own {
 		file := w.unit.files.File(position)
 		start := file.Offset(file.LineStart(line))
-		text, _, _ := strings.Cut(string(w.source.text[start:min(start+longestText, len(w.source.text))]), "\n")
-		found.text = strings.TrimSpace(text)
+		text, _, _ := bytes.Cut(w.source.text[start:min(start+longestText, len(w.source.text))], []byte("\n"))
+		found.text = string(bytes.TrimSpace(text))
 	}
 	return found
 }
@@ -141,11 +141,7 @@ func (w *walker) call(node *ast.CallExpr) {
 		}
 		return
 	case called.IsBuiltin():
-		if name := lastName(node.Fun); name != nil && name.Name == "append" {
-			for _, argument := range node.Args {
-				w.store(argument, "element", nil)
-			}
-		}
+		w.callBuiltin(node)
 		return
 	}
 	added := call{row: w.row(callPosition(node.Fun)), target: w.value(node.Fun)}
@@ -166,7 +162,7 @@ func (w *walker) arguments(node *ast.CallExpr, signature *types.Signature) []arg
 		}
 	}
 	for i, expression := range node.Args {
-		if i < first || !isFunction(w.typeOf(expression)) {
+		if i < first || !holdsFunctions(w.typeOf(expression)) {
 			continue
 		}
 		position := i

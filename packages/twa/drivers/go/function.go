@@ -59,8 +59,13 @@ type call struct {
 type stored struct {
 	row
 	into     string
+	path     string
 	position int
 	value    value
+}
+
+func (s *stored) isKept(hasFunction bool) bool {
+	return hasFunction || s.into == "result"
 }
 
 func (f *function) isInside(outer *function) bool {

@@ -6,7 +6,7 @@ func TestInterfaceMethods(t *testing.T) {
 	expectRecords(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- order/store.go --
 package order
 
@@ -67,7 +67,7 @@ func TestGenericInterfaces(t *testing.T) {
 	expectRecords(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- order/store.go --
 package order
 
@@ -110,7 +110,7 @@ func TestLocalTypesAndTypesWithoutAName(t *testing.T) {
 	expectRecords(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- order/run.go --
 package order
 

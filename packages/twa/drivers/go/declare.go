@@ -38,7 +38,7 @@ func (u *unit) add(f *function) *function {
 	f.path, f.origin = u.listed.ImportPath, u.origin
 	if f.signature != nil {
 		for position := range f.signature.Params().Len() {
-			if variable := f.signature.Params().At(position); isFunction(variable.Type()) {
+			if variable := f.signature.Params().At(position); holdsFunctions(variable.Type()) {
 				u.parameters[variable] = parameter{f, position}
 			}
 		}
@@ -61,7 +61,7 @@ func (u *unit) walk(source source, info *types.Info) {
 				continue
 			}
 			w.function = u.functions[object]
-			if receiver := object.Signature().Recv(); receiver != nil && isFunction(receiver.Type()) {
+			if receiver := object.Signature().Recv(); receiver != nil && holdsFunctions(receiver.Type()) {
 				u.hold(receiver, notKnown("value"))
 			}
 			ast.Walk(&w, declaration)
@@ -85,16 +85,4 @@ func (w *walker) walkDeclaration(declaration *ast.GenDecl) {
 		}
 		ast.Walk(&inner, spec)
 	}
-}
-
-func isFunction(t types.Type) bool {
-	if t == nil {
-		return false
-	}
-	_, is := t.Underlying().(*types.Signature)
-	return is
-}
-
-func isInterface(t types.Type) bool {
-	return t != nil && types.IsInterface(t)
 }

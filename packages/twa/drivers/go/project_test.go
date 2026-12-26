@@ -142,6 +142,9 @@ func (d *description) call(call *callRecord) {
 
 func (d *description) stored(stored *storedRecord) {
 	fmt.Fprintf(&d.text, "    %d stored into %s", stored.Line, stored.Into)
+	if stored.Package != "" {
+		fmt.Fprintf(&d.text, " of %s", stored.Package)
+	}
 	if stored.Position > 0 {
 		fmt.Fprintf(&d.text, " %d", stored.Position)
 	}

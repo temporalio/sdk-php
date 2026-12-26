@@ -9,7 +9,7 @@ func TestPackagesWithAnError(t *testing.T) {
 	enterProject(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- broken/run.go --
 package broken
 
@@ -58,6 +58,43 @@ own example/syntax.Run syntax/run.go:5
 `)
 }
 
+func TestATypeThatIsNotKnownHasOnlyItsOwnMethods(t *testing.T) {
+	expectRecords(t, `
+-- go.mod --
+module example
+go 1.23
+-- order/run.go --
+package order
+
+type Store interface {
+	Load()
+	Save()
+}
+
+type Broken undefined.Store
+
+func (Broken) Load() {}
+
+type File struct{}
+
+func (File) Save() {}
+
+type Memory struct{}
+
+func (Memory) Save() {}
+
+func Run(store Store) { store.Save() }
+`, `
+error example/order order/run.go:8 undefined: undefined
+own (example/order.Broken).Load order/run.go:10
+own (example/order.File).Save order/run.go:14
+own (example/order.Memory).Save order/run.go:18
+own example/order.Run order/run.go:20 <example/order.Store>
+    20 (example/order.Store).Save -> [(example/order.Store).Save] | func Run(store Store) { store.Save() }
+own (example/order.Store).Save order/run.go:5 of example/order.Store is []
+`)
+}
+
 func TestProjectsThatGoCannotRead(t *testing.T) {
 	expectFailure(t, `
 -- go.mod --
@@ -66,7 +103,7 @@ modul example
 	expectFailure(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 `, `go list finds no Go package: go: warning: "./..." matched no packages`)
 }
 
@@ -82,19 +119,19 @@ func expectFailure(t *testing.T, project, message string) {
 func TestWorkspaceWithoutAModuleInItsFolder(t *testing.T) {
 	enterProject(t, `
 -- go.work --
-go 1.24
+go 1.23
 use ./order
 use ./shop
 -- order/go.mod --
 module example/order
-go 1.24
+go 1.23
 -- order/run.go --
 package order
 
 func Run() {}
 -- shop/go.mod --
 module example/shop
-go 1.24
+go 1.23
 -- shop/deep/run.go --
 package deep
 
@@ -103,7 +140,7 @@ import "example/order"
 func Run() { order.Run() }
 -- other/go.mod --
 module example/other
-go 1.24
+go 1.23
 -- other/run.go --
 package other
 `)

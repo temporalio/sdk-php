@@ -121,11 +121,13 @@ The IR is JSON Lines. The first line is `{"ir":1,"language":"go"}`. Each other l
 | `function` | `name`, `package`, `origin` (`own`, `standard`, `module`), `file`, `line`, `container` for a closure, `parameters` for an own function: the names of each type with all steps of its aliases |
 | `function` for a method of an interface | also `interface` and `implementations`: all methods that a value of this interface can have |
 | `call` | `caller`, `name`, `line`, `text` in own functions, `target`, `arguments`, `ignored` |
-| `stored` | `caller`, `into`, `position`, `line`, `text`, `value`, `ignored`: the function puts a function where the driver does not follow it |
+| `stored` | `caller`, `into`, `package`, `position`, `line`, `text`, `value`, `ignored`: the function puts a function where the driver does not follow it |
 | `error` | `package`, `file`, `line`, `text`: the first error of a package. The other records of the package are there |
 
 - The number of a function is the number of its `function` record, from 0. A record can name a function that comes later.
-- A target, an argument and a stored value have the same form. Empty is a nil function.
+- A target, an argument and a stored value have the same form. Empty is a nil function or an empty list.
+- A list, an array or a map of functions has the value of all its elements. `option()` for an element of the parameter `options` has the
+  target `parameters`, and all variadic arguments have the position of the last parameter.
 
   | Field | The value is |
   |---|---|
@@ -135,6 +137,9 @@ The IR is JSON Lines. The first line is `{"ir":1,"language":"go"}`. Each other l
   | `unknown` | Not known: from a `field`, an `element`, a `channel`, a `result` of a function that is not known, or a different `value` |
 
 - `into` is `field`, `element`, `channel`, `result` with its `position`, `interface` when the place has an interface type, or `value`.
+  When the place is a field, `package` is the package that declares it.
+- Each `return` of a function or a list of functions has a `stored` record with `into` `result`, also when the value is empty or not known.
+  A function without such a record has no body, never returns, or has a result of a different type: its result is not known.
 - `go statement`, `channel send`, `channel receive`, `channel range` and `map range` are calls of functions with these names.
 - A read of a package variable is a call of a function with the name of the variable. The arguments of the driver are the names.
 - `ignored` tells that the call is below a comment `//workflowcheck:ignore`.

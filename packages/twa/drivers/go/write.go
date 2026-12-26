@@ -44,6 +44,7 @@ type callRecord struct {
 type storedRecord struct {
 	Caller   int         `json:"caller"`
 	Into     string      `json:"into"`
+	Package  string      `json:"package,omitempty"`
 	Position int         `json:"position,omitempty"`
 	Line     int         `json:"line"`
 	Text     string      `json:"text,omitempty"`
@@ -155,10 +156,10 @@ func (w *writer) function(number int, f *function) error {
 	}
 	for _, stored := range f.stored {
 		value := w.value(stored.value, f)
-		if len(value.Functions)+len(value.Parameters)+len(value.Results) == 0 {
+		if !stored.isKept(len(value.Functions)+len(value.Parameters)+len(value.Results) > 0) {
 			continue
 		}
-		if err := w.record("stored", storedRecord{number, stored.into, stored.position, stored.line, stored.text, value, stored.ignored}); err != nil {
+		if err := w.record("stored", storedRecord{number, stored.into, stored.path, stored.position, stored.line, stored.text, value, stored.ignored}); err != nil {
 			return err
 		}
 	}
