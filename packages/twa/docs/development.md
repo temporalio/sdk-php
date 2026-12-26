@@ -25,6 +25,7 @@ language of the project.
 | `src/model` | Finds the errors that need a special order of events. It knows nothing about PHP and uses no other folder. |
 | `src/temporal/steps` | Makes the model of a workflow from the trees of its functions. |
 | `src/orders` | The command `twa model`: the answers for each workflow and their text. |
+| `drivers/go` | A Go program that reads a Go project and writes the IR. |
 | `src/check.rs`, `src/lines.rs`, `src/report.rs`, `src/report`, `src/run.rs` | One run, from the folder to the text. |
 
 ## Graph
@@ -114,14 +115,72 @@ found, and it finds them with the place of their text. So the two duties are in 
 - Do not write a rule for one framework or for one project. Carbon, Ramsey UUID and `React\Promise` are the exceptions, because the
   SDK installs them.
 
-## Go
+## IR
 
-A driver reads the Go code and writes records, the IR. `twa` reads only the records. The driver has no rule: it does not know Temporal,
-and it does not know which function is infected. All rules are in `src/temporal/go`.
+A driver reads the code of one language and writes the IR: the functions and the calls of a project. The core reads the IR and never
+the code. A driver has no rule: it does not know Temporal, and it does not know which function is infected.
 
-- `src/ir/read.rs` reads JSON Lines: one record in one line. A wrong record is an error with the number of its line.
-- A function has the number of its record, from 0. A value has functions, parameters, results of functions, and a code for a part
-  that is not known. `value.rs` has the sentence for each code.
+The IR is JSON Lines. The first line is `{"ir":1,"language":"go"}`. Each other line has one record:
+
+| Record | Fields |
+|---|---|
+| `function` | `name`, `package`, `origin` (`own`, `standard`, `module`), `file`, `line`, `container` for a closure, `parameters` for an own function: the names of each type with all steps of its aliases |
+| `function` for a method of an interface | also `interface` and `implementations`: all methods that a value of this interface can have |
+| `call` | `caller`, `name`, `line`, `text` in own functions, `target`, `arguments`, `ignored` |
+| `stored` | `caller`, `into`, `position`, `line`, `text`, `value`, `ignored`: the function puts a function where the driver does not follow it |
+| `error` | `package`, `file`, `line`, `text`: the first error of a package. The other records of the package are there |
+
+- The number of a function is the number of its `function` record, from 0. A record can name a function that comes later.
+- A target, an argument and a stored value have the same form. Empty is a nil function.
+
+  | Field | The value is |
+  |---|---|
+  | `functions` | One of these functions |
+  | `parameters` | `[[1,2]]`: the parameter 2 of the function 1, which is the caller or contains it |
+  | `results` | `[[1,2]]`: the result 2 of a call of the function 1 |
+  | `unknown` | Not known: from a `field`, an `element`, a `channel`, a `result` of a function that is not known, or a different `value` |
+
+- `into` is `field`, `element`, `channel`, `result` with its `position`, `interface` when the place has an interface type, or `value`.
+- `go statement`, `channel send`, `channel receive`, `channel range` and `map range` are calls of functions with these names.
+- A read of a package variable is a call of a function with the name of the variable. The arguments of the driver are the names.
+- `ignored` tells that the call is below a comment `//workflowcheck:ignore`.
+
+## The driver for Go
+
+`drivers/go` uses only the standard library of Go. It runs in the folder of the project:
+
+```bash
+cd drivers/go && GOWORK=off CGO_ENABLED=0 go build -o /tmp/twa-go-driver .
+cd <project> && /tmp/twa-go-driver os.Stdout crypto/rand.Reader > project.ir
+```
+
+| File | Duty |
+|---|---|
+| `list.go` | `go list` gives the packages, also with `go.work`, `replace`, `vendor` and `GOFLAGS` |
+| `program.go`, `unit.go` | Reads and checks each package after its imports, many at the same time. The syntax trees go away after the walk |
+| `declare.go`, `walk.go` | The functions and the calls of one package |
+| `value.go`, `store.go`, `construct.go` | Which functions an expression can be, where the code puts a function, the constructs |
+| `interfaces.go`, `alike.go` | The methods for each interface |
+| `write.go` | Goes from the own functions to all functions that they can reach, and writes the records |
+
+- A name has all functions that the code of the program puts into it. This is true for local names and for package variables. After
+  `&name` the value is also not known.
+- The methods of an interface come from the type of the value: `(io.Writer).Write` of a `hash.Hash` has only the types with all
+  methods of `hash.Hash`. A type with an embedded interface gives the methods of this interface.
+- A generic function is there one time. A type parameter agrees with each type, so a generic interface can have too many methods.
+- The start value of a package variable is a function with the name of the variable.
+- `ast.NewCommentMap` decides which code an ignore comment is for, as in `workflowcheck`.
+- The output is the same in each run: the own functions in the order of `go list`, then each function that is new.
+- A function without a body, for example one in assembly or from `//go:linkname`, has no calls.
+
+`go test` in `drivers/go` runs the tests. `described` writes the records as a short text. `testdata/workflowcheck` has the test data of
+`workflowcheck`: a small judge in `workflowcheck_test.go` finds the bad functions from the records and compares the reasons.
+
+## The rules for Go
+
+`src/ir` reads the records. A wrong record is an error with the number of its line. `value.rs` has the sentence for each code of a value
+that is not known. All rules are in `src/temporal/go`:
+
 - `graph/value.rs`: an interface method becomes the list of its methods. An interface method of a closed package and a clean one stay
   as they are. An interface without a type is not known. A result of a closed package is clean, for example `cancel` from
   `workflow.WithCancel(ctx)`. Each other result is not known.
@@ -131,8 +190,9 @@ and it does not know which function is infected. All rules are in `src/temporal/
   nothing": it is possible and never proven. A function in an interface value has no row, because activities go to the SDK as `any`.
 - Each function of a package that Go does not compile has a row that is not known, because some of its calls can be absent.
 - `graph/given.rs`: a closed or clean function calls the functions that it gets, except those in `does_not_run`.
-- `go statement`, `channel send`, `channel receive`, `channel range`, `map range`, and the variables in `VARIABLES` are functions
-  without a body. The driver writes a call for each use.
+- `driver` puts the text of the driver into the program `twa`, builds it with the Go of the project and starts it. The finished driver
+  is in the build cache of Go (`go env GOCACHE`), in the folder `twa`. The version of Go and a hash of the text are its name. A new
+  file of the driver needs a new name in `build.rs`.
 - `roots.rs`: the roots are the own functions and methods whose first parameter is `workflow.Context`, also through an alias. The
   code does not tell which of them is registered as a workflow.
 
@@ -286,6 +346,7 @@ missing step can make a wrong green. When one of several ways runs, `one_of` wri
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
+cd drivers/go && GOWORK=off go test .
 ```
 
 | File | Tests |
@@ -296,6 +357,7 @@ cargo fmt --check
 | `tests/workflows` | Small projects, the whole output of the program |
 | `tests/workflows/orders` | Small workflows with the source of the SDK, the answers of `twa model` |
 | `tests/infected.rs` | The table of infected functions |
+| `drivers/go/*_test.go` | The records of the Go driver |
 | `tests/ir.rs` | One record of each kind, and the errors |
 | `tests/go_rules` | The rules for Go, with records that are written by hand |
 | `tests/model` | The model: the answers and the paths of 15 workflows, and one test for each kind of step |
