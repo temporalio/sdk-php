@@ -30,7 +30,7 @@ func listPackages() ([]*listedPackage, error) {
 	if err != nil {
 		return nil, err
 	}
-	output, message, err := goList(append([]string{"-e", "-deps", listedFields}, patterns...)...)
+	output, message, err := goList(append([]string{"-e", "-deps", "-pgo=off", listedFields}, patterns...)...)
 	if err != nil {
 		return nil, err
 	}
