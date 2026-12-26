@@ -10,7 +10,7 @@ pub use step::{Act, Ending, Step, StepId, TaskId};
 pub use task::{MAIN, Task, TaskKind};
 pub use writer::{IDLE, end};
 
-use crate::model::tree::{ErrorId, ErrorKind, ScopeId, Workflow};
+use crate::model::tree::{ErrorId, ErrorKind, HandlerKind, ScopeId, Workflow};
 use writer::Writer;
 
 pub struct Code<'w> {
@@ -36,6 +36,15 @@ impl<'w> Code<'w> {
 
     pub fn root_of(&self, step: StepId) -> TaskId {
         self.tasks[self.steps[step].task].root
+    }
+
+    pub fn is_of_signal(&self, task: TaskId) -> bool {
+        match self.tasks[self.tasks[task].root].kind {
+            TaskKind::Handler { handler, .. } => {
+                self.workflow.handlers[handler].kind == HandlerKind::Signal
+            }
+            _ => false,
+        }
     }
 
     pub fn task_of(&self, root: TaskId, scope: ScopeId) -> Option<TaskId> {

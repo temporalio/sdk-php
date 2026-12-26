@@ -12,6 +12,10 @@ pub fn silent_way(table: &Table, task: TaskId, before: &State, after: &State) ->
 
 fn exits(table: &Table, task: TaskId, step: StepId, before: &State) -> Vec<StepId> {
     let step_of_code = &table.code.steps[step];
+    if is_empty_race(table, step, before) {
+        let error = step_of_code.raises[&ErrorKind::Cancel];
+        return [step_of_code.to.as_slice(), &[error]].concat();
+    }
     let kinds = raised(table, task, step, before);
     if kinds.is_empty() {
         return step_of_code.to.clone();
@@ -24,6 +28,13 @@ fn exits(table: &Table, task: TaskId, step: StepId, before: &State) -> Vec<StepI
         .iter()
         .filter_map(|kind| step_of_code.raises.get(kind));
     raises.chain(others).copied().collect()
+}
+
+fn is_empty_race(table: &Table, step: StepId, before: &State) -> bool {
+    let waited = table.operations.waited_by(table.code, step);
+    let mut waited = waited.iter().map(|number| number - 1);
+    matches!(table.code.steps[step].act, Act::Wait(Mode::Any(_), _))
+        && waited.all(|index| !before.done[index] && before.failed[index] == "no")
 }
 
 fn raised(table: &Table, task: TaskId, step: StepId, before: &State) -> BTreeSet<ErrorKind> {

@@ -363,6 +363,9 @@ What it does not find:
 
 - An error that needs two messages of one handler. Each handler gets one message.
 - A scope that nobody waits for: in `Workflow::async(function () { yield $this->desk->close(); });` the scope waits for its activity.
+- An activity that starts directly after `Workflow::async()`. The SDK gives it to the new scope until the next `yield`, so a cancel of
+  the scope cancels it too.
+- An activity that one place in the code starts in two scopes. A wait for the first start covers the second one.
 - A handler that the code registers with `Workflow::registerSignal()`. When it has steps, the workflow is undecided.
 - `Workflow::await()` without `yield`, a wait that never ends, and an error in the values.
 - A race of scopes, `Promise::some()`, `await()` with a condition and a promise, and a function that calls itself are not in the model.

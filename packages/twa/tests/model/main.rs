@@ -1,3 +1,5 @@
+mod batches;
+mod cleanups;
 mod colours;
 mod control;
 mod errors;
@@ -6,6 +8,7 @@ mod given;
 mod handlers;
 mod paths;
 mod projects;
+mod races;
 mod reactions;
 mod values;
 mod waits;

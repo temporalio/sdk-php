@@ -100,16 +100,17 @@ impl<'w> Writer<'w> {
             Action::Wait(mode, operations) => {
                 let act = Act::Wait(*mode, operations.clone());
                 let step = self.add(task, place, act, vec![next]);
-                self.raises(step, &[ErrorKind::Cancel], inside);
-                for operation in operations {
-                    let error = self.code.workflow.operations[operation.0].error;
+                let errors = operations
+                    .iter()
+                    .map(|operation| self.code.workflow.operations[operation.0].error);
+                let errors: Vec<_> = errors.map(ErrorKind::Error).collect();
+                for error in [ErrorKind::Cancel].into_iter().chain(errors) {
                     let raised = match mode {
-                        Mode::Any(error) => *error,
+                        Mode::Any(own) => ErrorKind::Error(*own),
                         Mode::All | Mode::First => error,
                     };
-                    let target = self.raise(ErrorKind::Error(raised), inside);
-                    let raises = &mut self.code.steps[step].raises;
-                    raises.insert(ErrorKind::Error(error), target);
+                    let target = self.raise(raised, inside);
+                    self.code.steps[step].raises.insert(error, target);
                 }
                 step
             }

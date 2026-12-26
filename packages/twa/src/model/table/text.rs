@@ -32,8 +32,10 @@ pub fn configuration(table: &Table, invariants: &[&str], largest: usize) -> Stri
          Closed <- TheClosed\n\
          Conditions = {}\n\
          Largest = {largest}\n\
+         IsCertain = {}\n\
          INVARIANTS {}\n",
         table.memory.conditions(),
+        boolean(table.certainty == Certainty::Certain),
         invariants.join(" "),
     )
 }
@@ -47,6 +49,8 @@ impl Table<'_> {
         };
         record(&[
             ("handler", boolean(self.code.tasks[task].is_handler())),
+            ("signal", boolean(self.code.is_of_signal(task))),
+            ("root", (self.code.tasks[task].root + 1).to_string()),
             ("abandoned", boolean(self.is_abandoned(task))),
             ("detached", boolean(self.code.tasks[task].is_detached())),
             ("reaction", boolean(self.code.tasks[task].is_reaction())),
