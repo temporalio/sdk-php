@@ -48,14 +48,23 @@ final class NewsletterWorkflow
 
 ```
 App\NewsletterWorkflow::send is red
-    src/NewsletterWorkflow.php:28 calls App\Subjects::pick
-    src/Subjects.php:13 calls array_rand (random numbers)
+    src/Subjects.php:13 return self::ALL[array_rand(self::ALL)];
+        in function App\Subjects::pick
+        calls array_rand
+            array_rand (random numbers)
+        src/NewsletterWorkflow.php:28 calls App\Subjects::pick
+        src/Subjects.php:13 calls array_rand (random numbers)
+    and has undecided lines
+    src/NewsletterWorkflow.php:29 yield $this->mailer->send($list, $subject);
+        calls mixed::send
+            the type is mixed
 
-Workflows: 1. Root functions: 1 red, 0 undecided, 1 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 1 red, 0 undecided, 1 green. Undecided lines: 1 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
 ```
 
-Read the path from the top: the workflow calls `pick`, and `pick` calls `array_rand`.
-The undecided lines of a red function are only counted. Correct the red call first.
+A red line is the last line of your code before the infected function: it calls the infected function, reads static state, or calls a
+package. The report shows each red line of a method, with its function, its call and the targets of the call. Then it shows the path.
+Read the path from the top: the workflow calls `pick`, and `pick` calls `array_rand`. A path with one step is not there.
 
 The correction: `$subject = yield Workflow::sideEffect(static fn(): string => (new Subjects())->pick());`
 
@@ -75,7 +84,12 @@ identifiers, the host, files, the network, databases, processes, waiting, shared
 A function of your project that reads changeable static state is infected too:
 
 ```
-    src/Registry.php:16 reads App\Registry::$items (static state)
+    src/Registry.php:17 return self::$items[$id] ?? null;
+        in function App\Registry::get
+        calls App\Registry::$items
+            App\Registry::$items (static state)
+        src/NewsletterWorkflow.php:28 calls App\Registry::get
+        src/Registry.php:17 reads App\Registry::$items (static state)
 ```
 
 One PHP process runs all workflows of a worker. A static property keeps the values of other workflows, and a new process starts
@@ -190,7 +204,29 @@ Red means that the call is in the code. It does not mean that the line runs. Her
 $now = $this->clock !== null ? ($this->clock)() : time();
 ```
 
-`--generate-baseline` never writes a red line. Write the entry by hand, with `red` in place of `possible`:
+```
+App\NewsletterWorkflow::send is red
+    src/Deadline.php:13 $now = $this->clock !== null ? ($this->clock)() : time();
+        in function App\Deadline::isReached
+        calls time
+            time (time)
+        src/NewsletterWorkflow.php:29 calls App\Deadline::isReached
+        src/Deadline.php:13 calls time (time)
+    and has undecided lines
+    src/Deadline.php:13 $now = $this->clock !== null ? ($this->clock)() : time();
+        calls $this->clock
+            the called value is not known
+```
+
+`--generate-baseline` never writes a red line. Write the entry by hand. The report has all values:
+
+| Value | Text in the report |
+|---|---|
+| `file` and `line` | The first line of the red line: the file is before the line number, and the code is after it |
+| `function` | The text after `in function`. Without this text, the method that `is red` |
+| `calls` | The text after `calls` |
+| `red` | Each line below `calls`, without the kind in brackets |
+| `count` | The number after `count`. Without this text, 1 |
 
 ```toml
 [[trusted]]
@@ -201,6 +237,9 @@ calls = "time"
 red = ["time"]
 count = 1
 ```
+
+Use single quotes for a value with `\` or `"`, and `'''` for a value with both kinds of quotes. When `calls` or `red` is wrong, the next
+run tells the correct value.
 
 The same line also calls `$this->clock`, and its target is not known. `--generate-baseline` adds an entry for it and keeps your
 `red` entry.
@@ -213,7 +252,7 @@ The exit code is `1` when a root function is red or when an undecided line is no
 
 - `twa` does not follow values. It does not know which branch runs, or which class a container gives.
 - A property without a type is `mixed`. A call on it is undecided.
-- The path of a red function shows the shortest way to an infected function. A different way can be the real reason.
+- A red line has one path, the shortest way. A different way can be the real reason.
 - A property of Carbon that reads the clock, for example `$date->age`, is not in the table. `twa` does not find it.
 - A static property that always gets the same value, for example `self::$map ??= self::build()`, is red. Use a constant, or trust
   the line with a `red` entry.

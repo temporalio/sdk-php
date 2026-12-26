@@ -1,7 +1,7 @@
 use crate::sdk::SDK;
 use std::fs;
 use std::path::PathBuf;
-use std::process;
+use std::process::{self, Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 use twa::baseline::FILE;
 use twa::graph::FunctionId;
@@ -47,6 +47,11 @@ impl Folder {
             project.rows_of(function)
         };
         run_with(&self.0, rows, false).expect("an answer")
+    }
+
+    pub fn program(&self) -> Output {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_twa"));
+        program.arg(&self.0).output().expect("the program runs")
     }
 
     pub fn generate(&self) -> Answer {

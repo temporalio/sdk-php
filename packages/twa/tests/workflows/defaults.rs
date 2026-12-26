@@ -35,8 +35,12 @@ class Id { public function __construct() { uniqid(); } }
 ";
     let folder = Folder::with(&[("app.php", app), ("letter.php", LETTER)]);
     let expected = "Order::run is red
-    app.php:6 calls Letter::__construct
-    letter.php:5 calls DateTimeImmutable::__construct (time)
+    letter.php:5 public DateTimeImmutable $at = new DateTimeImmutable(),
+        in function Letter::__construct
+        calls DateTimeImmutable::__construct
+            DateTimeImmutable::__construct (time)
+        app.php:6 calls Letter::__construct
+        letter.php:5 calls DateTimeImmutable::__construct (time)
 
 Order::add is undecided
     app.php:10 $letter = new Letter(...$xs);
@@ -52,7 +56,7 @@ Order::add is undecided
         app.php:17 calls Id::__construct
         app.php:21 calls uniqid (identifiers)
 
-Workflows: 1. Root functions: 1 red, 1 undecided, 1 green. Undecided lines: 2 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 1 red, 1 undecided, 1 green. Undecided lines: 2 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), failure(expected));
 }
@@ -77,13 +81,19 @@ class FastOrder extends Order {
 ";
     let folder = Folder::with(&[("app.php", app), ("letter.php", LETTER)]);
     let expected = "Order::__construct is red
-    app.php:4 calls Letter::__construct
-    letter.php:5 calls DateTimeImmutable::__construct (time)
+    letter.php:5 public DateTimeImmutable $at = new DateTimeImmutable(),
+        in function Letter::__construct
+        calls DateTimeImmutable::__construct
+            DateTimeImmutable::__construct (time)
+        app.php:4 calls Letter::__construct
+        letter.php:5 calls DateTimeImmutable::__construct (time)
 
 Order::run is red
-    app.php:6 calls DateTimeImmutable::__construct (time)
+    app.php:6 public function run(string $id, DateTimeImmutable $at = new DateTimeImmutable()) {
+        calls DateTimeImmutable::__construct
+            DateTimeImmutable::__construct (time)
 
-Workflows: 1. Root functions: 2 red, 0 undecided, 1 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 2 red, 0 undecided, 1 green. Undecided lines: 0 new, 0 trusted. Red lines: 2 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), failure(expected));
 }

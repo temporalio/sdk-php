@@ -237,10 +237,14 @@ class Order {
 ";
     let files = [FILES.as_slice(), &[("app.php", app)]].concat();
     let expected = "Order::run is red
-    app.php:6 calls Order::id
-    app.php:9 calls Ramsey\\Uuid\\Uuid::uuid7 (identifiers)
+    app.php:9 return Ramsey\\Uuid\\Uuid::uuid7()->toString();
+        in function Order::id
+        calls Ramsey\\Uuid\\Uuid::uuid7
+            Ramsey\\Uuid\\Uuid::uuid7 (identifiers)
+        app.php:6 calls Order::id
+        app.php:9 calls Ramsey\\Uuid\\Uuid::uuid7 (identifiers)
 
-Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(Folder::with(&files).check(), failure(expected));
 }

@@ -402,10 +402,14 @@ count = 1
 #[test]
 fn a_red_path_names_the_property() {
     let expected = "Order::run is red
-    src/Order.php:6 calls App\\Registry::get
-    src/Registry.php:9 reads App\\Registry::$items (static state)
+    src/Registry.php:9 return self::$items[$id];
+        in function App\\Registry::get
+        calls App\\Registry::$items
+            App\\Registry::$items (static state)
+        src/Order.php:6 calls App\\Registry::get
+        src/Registry.php:9 reads App\\Registry::$items (static state)
 
-Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder(LINE).check(), failure(expected));
 }
@@ -414,10 +418,14 @@ Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 ne
 fn a_red_path_names_the_static_variable() {
     let folder = folder("static $calls = 0; return ++$calls;");
     let expected = "Order::run is red
-    src/Order.php:6 calls App\\Registry::get
-    src/Registry.php:9 reads $calls (static state)
+    src/Registry.php:9 static $calls = 0; return ++$calls;
+        in function App\\Registry::get
+        calls $calls
+            $calls (static state)
+        src/Order.php:6 calls App\\Registry::get
+        src/Registry.php:9 reads $calls (static state)
 
-Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), failure(expected));
 }
@@ -426,7 +434,7 @@ Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 ne
 fn a_read_that_the_user_trusts_is_silent() {
     let folder = folder(LINE);
     folder.trust(ENTRY);
-    let expected = "Workflows: 1. Root functions: 0 red, 0 undecided, 1 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 trusted. Outdated entries: 0.
+    let expected = "Workflows: 1. Root functions: 0 red, 0 undecided, 1 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 new, 1 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), success(expected));
 }
@@ -436,15 +444,19 @@ fn a_changed_read_is_an_error_again() {
     let folder = folder("return self::$items[$id] ?? null;");
     folder.trust(ENTRY);
     let expected = "Order::run is red
-    src/Order.php:6 calls App\\Registry::get
-    src/Registry.php:9 reads App\\Registry::$items (static state)
+    src/Registry.php:9 return self::$items[$id] ?? null;
+        in function App\\Registry::get
+        calls App\\Registry::$items
+            App\\Registry::$items (static state)
+        src/Order.php:6 calls App\\Registry::get
+        src/Registry.php:9 reads App\\Registry::$items (static state)
 
 twa-baseline.toml has an outdated entry: src/Registry.php App\\Registry::get
     return self::$items[$id];
         calls App\\Registry::$items
         count 1, now 0
 
-Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 1.
+Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 1.
 ";
     assert_eq!(folder.check(), failure(expected));
 }

@@ -75,7 +75,7 @@ class Order {
         calls Temporal\\Workflow::isReplaying
             the answer is different in a replay: only a log can depend on it
 
-Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(Folder::with(&[("app.php", app)]).check(), failure(expected));
 }

@@ -1,8 +1,12 @@
-use crate::baseline::{Entry, FILE, Incomplete, Outdated};
+mod red;
+
+use crate::baseline::{ByHand, Entry, FILE, Incomplete, Outdated};
 use crate::check::{Answers, Check, Root};
-use crate::graph::{Called, Colour, Graph, Step, path, path_through};
+use crate::graph::{Called, Colour, FunctionId, Graph, Step, path_through};
 use crate::lines::Line;
 use crate::temporal::infected::{self, Kind};
+use red::red_root;
+use std::collections::BTreeSet;
 
 pub fn report(check: &Check, answers: &Answers) -> String {
     let Answers {
@@ -16,8 +20,9 @@ pub fn report(check: &Check, answers: &Answers) -> String {
     blocks.extend(undecided.map(|root| undecided_root(check, root)));
     blocks.extend(review.wrong.iter().map(|line| wrong(check, line)));
     blocks.extend(by_hand.incomplete.iter().map(incomplete));
-    let old = by_hand.outdated.iter().chain(&review.outdated);
-    blocks.extend(old.map(outdated));
+    let wrong_calls = by_hand.outdated.iter();
+    blocks.extend(wrong_calls.map(|old| outdated(old) + &calls_of_line(&old.entry, by_hand)));
+    blocks.extend(review.outdated.iter().map(outdated));
     blocks.push(numbers(check, answers));
     blocks.join("\n")
 }
@@ -26,21 +31,14 @@ fn is_undecided(root: &Root) -> bool {
     matches!(root.colour, Colour::PossiblyRed | Colour::NotKnown)
 }
 
-fn red_root(check: &Check, root: &Root) -> String {
-    let graph = &check.project.graph;
-    let steps = path(graph, &check.look.spread.proven, root.row);
-    format!(
-        "{} is red\n{}",
-        graph.function(root.function).name,
-        steps_of(check, "    ", &steps)
-    )
-}
-
 fn undecided_root(check: &Check, root: &Root) -> String {
     let name = &check.project.graph.function(root.function).name;
+    format!("{name} is undecided\n{}", undecided_lines(check, root))
+}
+
+fn undecided_lines(check: &Check, root: &Root) -> String {
     let lines = root.new.iter();
-    let lines: String = lines.map(|line| undecided_line(check, line)).collect();
-    format!("{name} is undecided\n{lines}")
+    lines.map(|line| undecided_line(check, line)).collect()
 }
 
 fn undecided_line(check: &Check, line: &Line) -> String {
@@ -50,15 +48,19 @@ fn undecided_line(check: &Check, line: &Line) -> String {
         [step] if matches!(step.called, Called::NotKnown(_)) => &[],
         steps => steps,
     };
+    let steps = steps_of(check, "        ", steps);
+    shown(line, "", &line.entry.possible, &steps)
+}
+
+fn shown(line: &Line, function: &str, called: &[String], below: &str) -> String {
     let entry = &line.entry;
     format!(
-        "    {}:{} {}\n        calls {}\n{}{}",
+        "    {}:{} {}\n{function}        calls {}\n{}{below}",
         line.place.file,
         line.place.line,
         entry.line,
         entry.calls,
-        targets(&entry.possible),
-        steps_of(check, "        ", steps)
+        targets(called)
     )
 }
 
@@ -93,6 +95,14 @@ fn outdated(outdated: &Outdated) -> String {
     )
 }
 
+fn calls_of_line(entry: &Entry, by_hand: &ByHand) -> String {
+    let lines = by_hand.without_an_entry.iter();
+    let lines = lines.filter(|line| line.entry.has_the_line_of(entry));
+    lines
+        .map(|line| format!("        the line calls {}\n", line.entry.calls))
+        .collect()
+}
+
 fn place_of(entry: &Entry) -> String {
     format!("{} {}\n    {}\n", entry.file, entry.function, entry.line)
 }
@@ -115,12 +125,15 @@ fn numbers(check: &Check, answers: &Answers) -> String {
         red.count(),
         roots.iter().filter(|root| is_undecided(root)).count(),
     );
+    let red_lines = roots.iter().flat_map(|root| &root.red);
+    let red_lines: BTreeSet<_> = red_lines.map(|red| &red.line.rows).collect();
     format!(
-        "Workflows: {}. Root functions: {red} red, {undecided} undecided, {} green. Undecided lines: {} new, {} trusted. Red lines: {} trusted. Outdated entries: {}.\n",
+        "Workflows: {}. Root functions: {red} red, {undecided} undecided, {} green. Undecided lines: {} new, {} trusted. Red lines: {} new, {} trusted. Outdated entries: {}.\n",
         check.workflows.count,
         roots.len() - red - undecided,
         review.new.len(),
         review.trusted.len(),
+        red_lines.len(),
         by_hand.trusted.len(),
         by_hand.outdated.len() + review.outdated.len()
     )
@@ -129,21 +142,25 @@ fn numbers(check: &Check, answers: &Answers) -> String {
 fn steps_of(check: &Check, indent: &str, steps: &[Step]) -> String {
     let graph = &check.project.graph;
     let lines = steps.iter().map(|step| {
-        let kind = kind_of(check, step);
+        let kind = match step.called {
+            Called::Function { function, .. } => kind_of(check, function),
+            Called::NotKnown(_) => None,
+        };
         let verb = match kind {
             Some(Kind::StaticState) => "reads",
             _ => "calls",
         };
-        let kind = kind.map_or(String::new(), |kind| format!(" ({})", kind.name()));
+        let kind = kind_in_brackets(kind);
         format!("{indent}{}{kind}\n", line(graph, step, verb))
     });
     lines.collect()
 }
 
-fn kind_of(check: &Check, step: &Step) -> Option<Kind> {
-    let Called::Function { function, .. } = step.called else {
-        return None;
-    };
+fn kind_in_brackets(kind: Option<Kind>) -> String {
+    kind.map_or(String::new(), |kind| format!(" ({})", kind.name()))
+}
+
+fn kind_of(check: &Check, function: FunctionId) -> Option<Kind> {
     let is_infected = check.infected.contains(&function);
     let kind = is_infected.then(|| infected::kind_of(check.project, function));
     kind.flatten()

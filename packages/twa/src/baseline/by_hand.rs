@@ -7,6 +7,7 @@ pub struct ByHand<'l> {
     pub valid: Vec<Entry>,
     pub incomplete: Vec<Incomplete<'l>>,
     pub outdated: Vec<Outdated>,
+    pub without_an_entry: Vec<&'l Line>,
 }
 
 pub struct Incomplete<'l> {
@@ -19,6 +20,7 @@ pub fn by_hand<'l>(red: &'l [Line], entries: Vec<Entry>) -> ByHand<'l> {
     let (trusted, others) = entries.trusted_and_others(red);
     let valid = entries.taken();
     let mut incomplete = vec![];
+    let mut without_an_entry = vec![];
     for line in others {
         if let Some(entry) = entries.take(line, |_| true) {
             let absent = line.red_targets.iter();
@@ -27,6 +29,8 @@ pub fn by_hand<'l>(red: &'l [Line], entries: Vec<Entry>) -> ByHand<'l> {
                 line,
                 absent: absent.map(String::as_str).collect(),
             });
+        } else {
+            without_an_entry.push(line);
         }
     }
     ByHand {
@@ -34,5 +38,6 @@ pub fn by_hand<'l>(red: &'l [Line], entries: Vec<Entry>) -> ByHand<'l> {
         valid,
         incomplete,
         outdated: entries.outdated(),
+        without_an_entry,
     }
 }

@@ -240,14 +240,16 @@ class Order {
 ";
     let files = [FILES.as_slice(), &[("app.php", app)]].concat();
     let expected = "Order::run is red
-    app.php:6 calls Carbon\\Carbon::isCurrentMonth (time)
+    app.php:6 return Carbon\\Carbon::createFromTimestamp($time)->isCurrentMonth();
+        calls Carbon\\Carbon::isCurrentMonth
+            Carbon\\Carbon::isCurrentMonth (time)
 
 Order::move is undecided
     app.php:10 return Carbon\\Carbon::createFromTimestamp($time)->toClock();
         calls Carbon\\Carbon::toClock
             the class does not have the method, it can be a macro
 
-Workflows: 1. Root functions: 1 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 1 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(Folder::with(&files).check(), failure(expected));
 }

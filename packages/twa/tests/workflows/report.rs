@@ -35,20 +35,32 @@ class Order {
 ";
     let folder = Folder::with(&[("app.php", app), ("vendor/clock/clock.php", clocks)]);
     let expected = "Order::run is red
-    app.php:7 calls array_map
-    array_map calls {closure:Order::run:8}
-    app.php:8 calls uniqid (identifiers)
+    app.php:8 fn($v) => uniqid(), $x);
+        in function {closure:Order::run}
+        calls uniqid
+            uniqid (identifiers)
+        app.php:7 calls array_map
+        array_map calls {closure:Order::run:8}
+        app.php:8 calls uniqid (identifiers)
 
 Order::show is red
-    app.php:12 calls SystemClock::now, 1 of 2
-    vendor/clock/clock.php:3 calls time (time)
+    app.php:12 return $clock->now();
+        calls Clock::now
+            SystemClock::now
+            ZoneClock::now
+        app.php:12 calls SystemClock::now, 1 of 2
+        vendor/clock/clock.php:3 calls time (time)
 
 Order::add is red
-    app.php:16 calls Temporal\\Workflow::async
-    vendor/temporal/sdk/src/Workflow.php:8 calls {closure:Order::add:16}
-    app.php:16 calls time (time)
+    app.php:16 Workflow::async(fn() => time());
+        in function {closure:Order::add}
+        calls time
+            time (time)
+        app.php:16 calls Temporal\\Workflow::async
+        vendor/temporal/sdk/src/Workflow.php:8 calls {closure:Order::add:16}
+        app.php:16 calls time (time)
 
-Workflows: 1. Root functions: 3 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 3 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 3 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), failure(expected));
 }
@@ -103,7 +115,7 @@ class Order { public $other;
         app.php:15 calls Unique::next, 1 of 2
         vendor/text/text.php:7 calls uniqid (identifiers)
 
-Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 4 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 4 new, 0 trusted. Red lines: 0 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), failure(expected));
 }
@@ -120,7 +132,7 @@ abstract class Base { public $any;
     let folder = Folder::with(&[("app.php", app), ("vendor/base/base.php", package)]);
     let expected = "Base::run is undecided
 
-Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), failure(expected));
 }

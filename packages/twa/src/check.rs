@@ -1,5 +1,5 @@
 use crate::baseline::{ByHand, Entry, Review, by_hand, counted, review};
-use crate::graph::{CallId, Colour, FunctionId, Undecided, spread, spread_without};
+use crate::graph::{CallId, Colour, FunctionId, RedWays, Undecided, Way, spread, spread_without};
 use crate::lines::Line;
 use crate::look::Look;
 use crate::php::Project;
@@ -27,6 +27,12 @@ pub struct Root<'l> {
     pub row: FunctionId,
     pub colour: Colour,
     pub new: Vec<&'l Line>,
+    pub red: Vec<RedLine<'l>>,
+}
+
+pub struct RedLine<'l> {
+    pub line: &'l Line,
+    pub way: Way,
 }
 
 impl<'p> Check<'p> {
@@ -75,9 +81,13 @@ impl<'p> Check<'p> {
         }
     }
 
-    fn roots<'l>(&self, review: &Review<'l>) -> Vec<Root<'l>> {
+    fn roots<'l>(&'l self, review: &Review<'l>) -> Vec<Root<'l>> {
         let spread = &self.look.spread;
         let search = Undecided {
+            spread,
+            is_own: |function| self.project.is_own(function),
+        };
+        let red_ways = RedWays {
             spread,
             is_own: |function| self.project.is_own(function),
         };
@@ -88,11 +98,18 @@ impl<'p> Check<'p> {
             let (colour, row) = rows.iter().map(|row| (colour(row), *row)).min()?;
             let below = &self.look.below[function];
             let is_below = |line: &&Line| line.rows.iter().any(|call| below.contains(call));
+            let ways = red_ways.to_last_calls(rows);
+            let red = self.red.iter().filter_map(|line| {
+                let ways = line.rows.iter().filter_map(|call| ways.get(call));
+                let way = ways.min_by_key(|way| way.len())?.clone();
+                Some(RedLine { line, way })
+            });
             Some(Root {
                 function: *function,
                 row,
                 colour,
                 new: review.new.iter().copied().filter(is_below).collect(),
+                red: red.collect(),
             })
         });
         roots.collect()

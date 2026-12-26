@@ -15,7 +15,7 @@ The dependency goes in one direction: `temporal` → `php` → `graph`.
 | `src/php` | Reads the project with the crates of Mago and fills the tables. |
 | `src/temporal` | Data about Temporal: the workflows, the borders, the table of infected functions. |
 | `src/baseline` | Reads, writes and compares `twa-baseline.toml`. |
-| `src/check.rs`, `src/lines.rs`, `src/report.rs`, `src/run.rs` | One run, from the folder to the text. |
+| `src/check.rs`, `src/lines.rs`, `src/report.rs`, `src/report`, `src/run.rs` | One run, from the folder to the text. |
 
 ## Graph
 
@@ -27,6 +27,9 @@ The dependency goes in one direction: `temporal` → `php` → `graph`.
   gives a red function.
 - `proof.rs` finds the red marks. A call is red when each of its targets is red.
 - `walk.rs` finds the shortest path for the proven and for the possible marks. Each mark keeps the call that brought it.
+- `red.rs` finds the red lines of a root. It goes from the root through the red calls into the functions of the project, the nearest
+  first. A red call with a target that is not a red function of the project, or that is infected itself, is a red line. The way keeps the
+  causes, and `path_along` makes the steps from them. A red root of a package can have no red line, then the report shows its path.
 - A set of marks only grows, so a cycle needs no special code.
 - Do not search from the workflow down with saved answers. In a cycle this gives a false green.
 

@@ -75,16 +75,24 @@ class Order {
 }
 ";
     let expected = "Order::run is red
-    app.php:6 calls echo (output)
+    app.php:6 echo 5;
+        calls echo
+            echo (output)
 
 Order::add is red
-    app.php:10 calls Order::key
-    app.php:17 calls $_ENV (the host)
+    app.php:17 return $_ENV['KEY'];
+        in function Order::key
+        calls $_ENV
+            $_ENV (the host)
+        app.php:10 calls Order::key
+        app.php:17 calls $_ENV (the host)
 
 Order::show is red
-    app.php:14 calls array_rand (random numbers)
+    app.php:14 return array_rand($items);
+        calls array_rand
+            array_rand (random numbers)
 
-Workflows: 1. Root functions: 3 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 3 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 3 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(Folder::with(&[("app.php", app)]).check(), failure(expected));
 }

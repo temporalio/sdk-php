@@ -28,10 +28,11 @@ impl Entry {
     }
 
     pub fn has_the_place_of(&self, other: &Self) -> bool {
-        self.file == other.file
-            && self.function == other.function
-            && self.line == other.line
-            && self.calls == other.calls
+        self.has_the_line_of(other) && self.calls == other.calls
+    }
+
+    pub fn has_the_line_of(&self, other: &Self) -> bool {
+        self.file == other.file && self.function == other.function && self.line == other.line
     }
 }
 

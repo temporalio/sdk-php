@@ -227,7 +227,7 @@ class Order {
         calls DateTimeImmutable::__construct
             the text of the date is not known
 
-Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(Folder::with(&[("app.php", app)]).check(), failure(expected));
 }

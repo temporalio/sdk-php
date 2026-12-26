@@ -13,6 +13,10 @@ pub struct Line {
 }
 
 impl Line {
+    pub fn is_equal(&self, other: &Self) -> bool {
+        self.place == other.place && self.entry == other.entry
+    }
+
     pub fn has_only_red_targets_of(&self, entry: &Entry) -> bool {
         let mut targets = self.red_targets.iter();
         targets.all(|target| entry.names().contains(target))

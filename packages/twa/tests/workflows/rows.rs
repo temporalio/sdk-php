@@ -31,11 +31,15 @@ fn each_workflow_calls_its_own_method() {
         "protected function show() { return time(); }",
     );
     let expected = "Order::run is red
-    app.php:7 calls Order::step
-    app.php:10 calls SlowOrder::show
-    app.php:14 calls time (time)
+    app.php:14 class SlowOrder extends Order { protected function show() { return time(); } }
+        in function SlowOrder::show
+        calls time
+            time (time)
+        app.php:7 calls Order::step
+        app.php:10 calls SlowOrder::show
+        app.php:14 calls time (time)
 
-Workflows: 2. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 2. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(
         Folder::with(&[("app.php", &app)]).check(),
@@ -57,7 +61,7 @@ fn an_inherited_line_of_two_workflows_appears_once() {
         app.php:10 calls Unique::next, 1 of 2
         app.php:16 calls uniqid (identifiers)
 
-Workflows: 2. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 2. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(
         Folder::with(&[("app.php", &app)]).check(),
@@ -82,7 +86,7 @@ calls = \"Ids::next\"
 possible = [\"Unique::next\"]
 count = 1
 ";
-    let expected = "Workflows: 2. Root functions: 0 red, 0 undecided, 1 green. Undecided lines: 0 new, 1 trusted. Red lines: 0 trusted. Outdated entries: 0.
+    let expected = "Workflows: 2. Root functions: 0 red, 0 undecided, 1 green. Undecided lines: 0 new, 1 trusted. Red lines: 0 new, 0 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.baseline(), baseline);
     assert_eq!(folder.check(), success(expected));
@@ -106,7 +110,7 @@ red = [\"time\"]
 count = 1
 ",
     );
-    let expected = "Workflows: 2. Root functions: 0 red, 0 undecided, 1 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 trusted. Outdated entries: 0.
+    let expected = "Workflows: 2. Root functions: 0 red, 0 undecided, 1 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 new, 1 trusted. Outdated entries: 0.
 ";
     assert_eq!(folder.check(), success(expected));
 }
@@ -126,7 +130,7 @@ trait Slow { protected function show() { return $this->ids->last(); } }
         app.php:10 calls Fast::show
         vendor/show/show.php:2 calls mixed::next: the type is mixed
 
-Workflows: 2. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 2. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 1 new, 0 trusted. Red lines: 0 new, 0 trusted. Outdated entries: 0.
 ";
     let folder = Folder::with(&[("app.php", &app), ("vendor/show/show.php", package)]);
     assert_eq!(folder.check(), failure(expected));
@@ -140,9 +144,11 @@ fn an_infected_method_is_infected_for_each_workflow() {
         "protected function show() { return 2; }",
     );
     let expected = "Order::run is red
-    app.php:7 calls Order::step
+    app.php:7 $this->step($ids);
+        calls Order::step
+            Order::step
 
-Workflows: 2. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 0 trusted. Outdated entries: 0.
+Workflows: 2. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
 ";
     let folder = Folder::with(&[("app.php", &app)]);
     assert_eq!(folder.check_with("Order::step"), failure(expected));

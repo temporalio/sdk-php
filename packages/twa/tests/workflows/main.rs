@@ -1,3 +1,4 @@
+mod baseline_file;
 mod borders;
 mod by_hand;
 mod carbon;
@@ -13,6 +14,7 @@ mod implicit;
 mod logger;
 mod promises;
 mod real_sdk;
+mod red_lines;
 mod replay;
 mod report;
 mod roots;

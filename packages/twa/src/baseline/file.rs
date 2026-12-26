@@ -8,7 +8,7 @@ pub const FILE: &str = "twa-baseline.toml";
 
 #[derive(Default, Serialize, Deserialize)]
 struct Baseline {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     trusted: Vec<Entry>,
 }
 
@@ -17,8 +17,21 @@ pub fn read(folder: &Path) -> Result<Vec<Entry>, Box<dyn Error>> {
     if !path.exists() {
         return Ok(vec![]);
     }
-    let baseline: Baseline = toml::from_str(&fs::read_to_string(path)?)?;
+    let text = fs::read_to_string(path)?;
+    let baseline: Baseline = toml::from_str(&text).map_err(|error| not_correct(&text, &error))?;
     Ok(baseline.trusted)
+}
+
+fn not_correct(text: &str, error: &toml::de::Error) -> String {
+    let start = error.span().map_or(0, |span| span.start);
+    let line = text
+        .bytes()
+        .take(start)
+        .filter(|byte| *byte == b'\n')
+        .count()
+        + 1;
+    let reason = error.message();
+    format!("{FILE} is not correct at line {line}: {reason}")
 }
 
 pub fn write(folder: &Path, trusted: &[Entry]) -> Result<(), Box<dyn Error>> {

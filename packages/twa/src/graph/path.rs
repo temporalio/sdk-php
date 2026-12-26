@@ -25,6 +25,19 @@ pub fn path(graph: &Graph, marks: &Marks, function: FunctionId) -> Vec<Step> {
     steps_of(graph, marks, marks.cause(red))
 }
 
+pub fn path_along(graph: &Graph, marks: &Marks, way: &[Cause]) -> Vec<Step> {
+    let mut path = Path {
+        graph,
+        marks,
+        steps: vec![],
+    };
+    if let Some((last, before)) = way.split_last() {
+        before.iter().for_each(|cause| path.arrive(*cause));
+        path.follow(Some(*last), None);
+    }
+    path.steps
+}
+
 pub fn path_through(graph: &Graph, marks: &Marks, causes: &[Cause]) -> Vec<Step> {
     let causes = causes.iter().copied();
     let nearest =
@@ -61,15 +74,25 @@ impl Path<'_> {
                 let end = end.or_else(|| self.value_not_known(call, called));
                 self.follow(self.marks.cause(called), end);
             }
-            Some(Cause::Given {
+            Some(cause @ Cause::Given { given, .. }) => {
+                self.arrive(cause);
+                self.follow(self.marks.cause(given), end);
+            }
+        }
+    }
+
+    fn arrive(&mut self, cause: Cause) {
+        match cause {
+            Cause::Infected | Cause::Here(_) => {}
+            Cause::Called(call, called) => self.enter(call, called),
+            Cause::Given {
                 call,
                 called,
                 given,
-            }) => {
+            } => {
                 self.enter(call, called);
                 let last = self.given(call, called, given);
                 self.follow(self.marks.cause(called), Some(last));
-                self.follow(self.marks.cause(given), end);
             }
         }
     }
