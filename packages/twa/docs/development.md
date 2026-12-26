@@ -388,6 +388,7 @@ cd drivers/go && GOWORK=off go test .
 | `drivers/go/*_test.go` | The records of the Go driver |
 | `tests/ir.rs` | One record of each kind, and the errors |
 | `tests/go_rules` | The rules for Go, with records that are written by hand |
+| `tests/go_projects` | Small Go projects, the whole output of the program. These tests need the command `go` |
 | `tests/model` | The model: the answers and the paths of 15 workflows, and one test for each kind of step |
 
 Write the test first. Give each new form of a call one red and one green function.
