@@ -1,13 +1,12 @@
 use crate::given::*;
 use twa::model::Answer;
-use twa::model::tree::{Action, ErrorKind, Mode};
+use twa::model::tree::{Action, Mode};
 
 const GREEN: [&str; 3] = ["none", "none", "none"];
-const FAILURE: [ErrorKind; 1] = [ErrorKind::Failure];
 
 #[test]
 fn a_jump_back_starts_the_activity_again() {
-    let again = vec![catch(&FAILURE, jump(5, 0))];
+    let again = vec![catch(&[FAILURE], jump(5, 0))];
     let body = block([label(2, 0), guarded(3, call(4, 0), again, vec![])]);
     assert_eq!(colours(&workflow(&["print"], body)), GREEN);
 }
@@ -22,7 +21,7 @@ fn a_jump_over_the_wait_loses_the_activity() {
     ]);
     let expected = path(&[
         (2, "starts print"),
-        (2, "completes"),
+        (2, "the workflow completes"),
         (2, "nobody waits for print"),
     ]);
     let found = answers(&workflow(&["print"], body)).lost_operation;
@@ -42,7 +41,7 @@ fn a_jump_out_of_a_try_runs_its_finally() {
         (5, "starts print"),
         (8, "starts bind"),
         (8, "bind completes"),
-        (8, "completes"),
+        (8, "the workflow completes"),
         (5, "nobody waits for print"),
     ]);
     let found = answers(&workflow(&["print", "bind"], body)).lost_operation;
@@ -92,7 +91,7 @@ fn a_return_runs_the_finally_first() {
         (3, "starts print"),
         (3, "print completes"),
         (5, "starts bind"),
-        (5, "completes"),
+        (5, "the workflow completes"),
         (5, "nobody waits for bind"),
     ]);
     let found = answers(&workflow(&["print", "bind"], body)).lost_operation;
@@ -107,15 +106,15 @@ fn a_return_in_a_finally_hides_the_failure() {
         (3, "starts print"),
         (4, "starts bind"),
         (4, "bind fails"),
-        (5, "completes"),
+        (5, "the workflow completes"),
         (3, "nobody waits for print"),
     ]);
-    let throws = block([start(3, 0), node(4, Action::Throw)]);
+    let throws = block([start(3, 0), node(4, THROW)]);
     let throws = guarded(2, throws, vec![], node(5, Action::Return));
     let after_a_throw = path(&[
         (3, "starts print"),
-        (4, "throws"),
-        (5, "completes"),
+        (4, "the code throws an error"),
+        (5, "the workflow completes"),
         (3, "nobody waits for print"),
     ]);
     let found = |body| answers(&workflow(&["print", "bind"], body)).lost_operation;

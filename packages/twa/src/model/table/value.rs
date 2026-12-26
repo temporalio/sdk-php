@@ -18,7 +18,7 @@ pub fn sequence<T: Display>(items: impl IntoIterator<Item = T>) -> String {
     format!("<<{}>>", joined(items, ",\n    "))
 }
 
-pub fn record(fields: &[Field]) -> String {
+pub fn record(fields: &[(&str, String)]) -> String {
     let fields = fields.iter();
     let fields = fields.map(|(name, value)| format!("{name} |-> {value}"));
     format!("[{}]", joined(fields, ", "))

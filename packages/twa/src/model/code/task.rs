@@ -1,5 +1,5 @@
 use super::{StepId, TaskId};
-use crate::model::tree::ScopeId;
+use crate::model::tree::{ScopeId, ScopeKind};
 
 pub const MAIN: TaskId = 0;
 
@@ -20,7 +20,7 @@ pub enum TaskKind {
     Scope {
         scope: ScopeId,
         parent: TaskId,
-        is_detached: bool,
+        kind: ScopeKind,
     },
 }
 
@@ -36,8 +36,18 @@ impl Task {
     pub fn is_detached(&self) -> bool {
         match self.kind {
             TaskKind::Main | TaskKind::Handler { .. } => true,
-            TaskKind::Scope { is_detached, .. } => is_detached,
+            TaskKind::Scope { kind, .. } => kind == ScopeKind::Detached,
         }
+    }
+
+    pub fn is_reaction(&self) -> bool {
+        matches!(
+            self.kind,
+            TaskKind::Scope {
+                kind: ScopeKind::Reaction,
+                ..
+            }
+        )
     }
 
     pub fn is_scope(&self, scope: ScopeId) -> bool {

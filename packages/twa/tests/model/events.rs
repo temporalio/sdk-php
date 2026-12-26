@@ -1,5 +1,5 @@
 use crate::given::*;
-use twa::model::tree::{Action, ErrorKind, Handler, Mode, ScopeId, Workflow};
+use twa::model::tree::{Action, ErrorKind, Handler, ScopeId, Workflow};
 use twa::model::{Answer, Checker};
 
 const GREEN: [&str; 3] = ["none", "none", "none"];
@@ -15,13 +15,13 @@ fn two_handlers_of_one_kind_run_at_the_same_time() {
         }
     };
     let expected = path(&[
-        (10, "the handler `stop` starts"),
+        (10, "the signal stop comes"),
         (11, "starts save"),
-        (10, "the handler `stop` starts"),
+        (10, "the signal stop comes"),
         (11, "starts save"),
         (11, "save fails"),
-        (10, "the error of the handler `stop` ends the workflow"),
-        (11, "the handler `stop` still runs"),
+        (10, "the error of the signal handler stop ends the workflow"),
+        (11, "the signal handler stop still runs"),
     ]);
     assert_eq!(colours(&with_messages(1)), GREEN);
     let found = answers(&with_messages(2)).running_handler;
@@ -30,7 +30,7 @@ fn two_handlers_of_one_kind_run_at_the_same_time() {
 
 #[test]
 fn an_error_in_an_update_does_not_end_the_workflow() {
-    let throws = || block([call(11, 0), node(12, Action::Throw)]);
+    let throws = || block([call(11, 0), node(12, THROW)]);
     let workflow = Workflow {
         handlers: vec![
             update(10, "change", throws()),
@@ -49,7 +49,7 @@ fn an_open_timer_at_the_end_is_not_lost() {
 
 #[test]
 fn an_operation_that_lost_a_race_is_not_lost() {
-    let race = || block([start(2, 0), start(3, 1), wait(4, Mode::Any, &[0, 1])]);
+    let race = || block([start(2, 0), start(3, 1), wait(4, ANY, &[0, 1])]);
     let operations = ["print", "timer", "bind"];
     assert_eq!(colours(&workflow(&operations, race())), GREEN);
     let again = block([race(), start(5, 0)]);
@@ -58,7 +58,7 @@ fn an_operation_that_lost_a_race_is_not_lost() {
         (3, "starts timer"),
         (2, "print completes"),
         (5, "starts print"),
-        (5, "completes"),
+        (5, "the workflow completes"),
         (5, "nobody waits for print"),
     ]);
     let found = answers(&workflow(&operations, again)).lost_operation;
@@ -78,7 +78,7 @@ fn the_code_cancels_a_scope_with_a_cleanup() {
     };
     let expected = path(&[
         (4, "starts print"),
-        (6, "cancels the scope"),
+        (6, "the code cancels the scope"),
         (7, "starts bind"),
         (5, "cannot start erase: the scope is cancelled"),
     ]);
@@ -103,7 +103,7 @@ fn a_new_run_loses_the_open_activity() {
     let body = block([start(2, 0), node(3, Action::ContinueAsNew)]);
     let expected = path(&[
         (2, "starts print"),
-        (3, "continues as new"),
+        (3, "the workflow continues as new"),
         (2, "nobody waits for print"),
     ]);
     let found = answers(&workflow(&["print"], body)).lost_operation;
@@ -113,7 +113,8 @@ fn a_new_run_loses_the_open_activity() {
 #[test]
 fn an_unknown_wait_makes_a_lost_operation_uncertain() {
     let with_wait = |last| {
-        let body = block([start(2, 0), until(3, &["isReady"]), last]);
+        let is_ready = write(3, &["isReady"]);
+        let body = block([start(2, 0), is_ready, until(3, &["isReady"]), last]);
         colours(&workflow(&["print"], body))[0]
     };
     assert_eq!(with_wait(vec![]), "certain");

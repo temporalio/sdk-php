@@ -1,6 +1,6 @@
 use crate::model::code::{Act, Ending, StepId, TaskId, end};
 use crate::model::run::State;
-use crate::model::table::Table;
+use crate::model::table::{Table, name_of};
 use crate::model::tree::{ErrorKind, Mode};
 use std::collections::BTreeSet;
 
@@ -16,10 +16,14 @@ fn exits(table: &Table, task: TaskId, step: StepId, before: &State) -> Vec<StepI
     if kinds.is_empty() {
         return step_of_code.to.clone();
     }
+    let others = match step_of_code.act {
+        Act::Wait(Mode::First, _) => step_of_code.to.as_slice(),
+        _ => &[],
+    };
     let raises = kinds
         .iter()
         .filter_map(|kind| step_of_code.raises.get(kind));
-    raises.copied().collect()
+    raises.chain(others).copied().collect()
 }
 
 fn raised(table: &Table, task: TaskId, step: StepId, before: &State) -> BTreeSet<ErrorKind> {
@@ -34,26 +38,23 @@ fn raised(table: &Table, task: TaskId, step: StepId, before: &State) -> BTreeSet
         Act::Join(scope) => {
             let scope = table.task_of(step, *scope);
             let end_of_scope = scope.map(|scope| table.step_of(before.at[scope]));
-            let kinds = [ErrorKind::Failure, ErrorKind::Cancel, ErrorKind::Own];
-            let kinds = kinds.into_iter();
+            let kinds = table.code.kinds();
             kinds
                 .filter(|kind| end_of_scope == Some(end(Ending::Raised(*kind))))
                 .collect()
         }
         Act::Wait(mode, _) => {
             let waited = table.operations.waited_by(table.code, step);
-            if *mode == Mode::Any && waited.iter().any(|number| before.done[number - 1]) {
+            if matches!(mode, Mode::Any(_)) && waited.iter().any(|number| before.done[number - 1]) {
                 return BTreeSet::new();
             }
-            let kinds = waited
-                .iter()
-                .map(|number| before.failed[number - 1].as_str());
-            let kinds = kinds.filter_map(|kind| match kind {
-                "failure" => Some(ErrorKind::Failure),
-                "cancel" => Some(ErrorKind::Cancel),
-                _ => None,
-            });
-            kinds.collect()
+            let is_raised = |kind: &ErrorKind| {
+                let name = name_of(*kind);
+                waited
+                    .iter()
+                    .any(|number| before.failed[number - 1] == name)
+            };
+            table.code.kinds().filter(is_raised).collect()
         }
         _ => BTreeSet::new(),
     }

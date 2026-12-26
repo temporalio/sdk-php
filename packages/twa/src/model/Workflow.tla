@@ -1,7 +1,7 @@
 ---- MODULE Workflow ----
 EXTENDS Integers, Sequences, TLC
 
-CONSTANTS Steps, Tasks, Operations, Conditions, Largest
+CONSTANTS Steps, Tasks, Operations, Conditions, Closed, Largest
 
 VARIABLES at, turn, cancelled, interrupted, open, seen, done, failed, touched, answers
 
@@ -32,7 +32,7 @@ Init ==
     /\ seen = [k \in OperationIds |-> FALSE]
     /\ done = [k \in OperationIds |-> FALSE]
     /\ failed = [k \in OperationIds |-> "no"]
-    /\ touched = {}
+    /\ touched = Closed
     /\ answers = [c \in 1..Conditions |-> 0]
 
 Pausing(step) == step.op \in Pauses
@@ -81,23 +81,25 @@ OneIsDone(step) == \E k \in step.operations : done[k]
 
 WaitIsOver(step) ==
     \/ AllAreClosed(step)
-    \/ IF step.all THEN Broken(step) # {} ELSE OneIsDone(step)
+    \/ step.mode # "all" /\ OneIsDone(step)
+    \/ step.mode # "any" /\ Broken(step) # {}
 
 Wait(t) ==
     LET step == Step(t)
         broken == Broken(step)
-    IN  /\ IF broken # {} /\ (step.all \/ ~OneIsDone(step))
-           THEN \E k \in broken : Go(t, step.raises[failed[k]])
-           ELSE Go(t, step.to)
+        goes == broken = {} \/ (step.mode # "all" /\ OneIsDone(step))
+        breaks == step.mode # "any" \/ ~OneIsDone(step)
+    IN  /\ \/ goes /\ Go(t, step.to)
+           \/ breaks /\ \E k \in broken : Go(t, step.raises[failed[k]])
         /\ Forget(step.operations \ step.again)
         /\ seen' = [k \in OperationIds |-> k \in step.again \/ (seen[k] /\ k \notin step.operations)]
         /\ UNCHANGED <<cancelled, interrupted, memory>>
 
 Until(t) ==
     LET step == Step(t)
-    IN  /\ step.reads \cap touched = {}
+    IN  /\ step.timed \/ step.reads \cap touched = {}
         /\ Go(t, step.to)
-        /\ touched' = touched \cup step.reads
+        /\ touched' = touched \cup step.reads \cup step.sees
         /\ Forget(step.closes)
         /\ UNCHANGED <<cancelled, interrupted, seen, answers>>
 
@@ -117,7 +119,7 @@ Choose(t) ==
 Write(t) ==
     LET step == Step(t)
     IN  /\ Go(t, step.to)
-        /\ touched' = touched \cup step.writes
+        /\ touched' = (touched \ step.learns) \cup step.writes
         /\ answers' = [c \in 1..Conditions |-> IF c \in step.changes THEN 0 ELSE answers[c]]
         /\ UNCHANGED <<cancelled, interrupted, operations>>
 
@@ -204,7 +206,7 @@ Answer(k) ==
     /\ \E left \in (IF open[k] = Many THEN {1, Many} ELSE {0}) : open' = [open EXCEPT ![k] = left]
     /\ \E outcome \in Operations[k].outcomes :
         /\ done' = [done EXCEPT ![k] = @ \/ outcome = "done"]
-        /\ failed' = [failed EXCEPT ![k] = IF @ = "no" /\ outcome = "failure" THEN "failure" ELSE @]
+        /\ failed' = [failed EXCEPT ![k] = IF @ = "no" /\ outcome \notin {"ok", "done"} THEN outcome ELSE @]
     /\ UNCHANGED <<at, turn, cancelled, interrupted, seen, memory>>
 
 Message(h) ==
@@ -228,14 +230,26 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-IsAwaited(k) == \E t \in TaskIds : Step(t).op = "wait" /\ k \in Step(t).operations
+RECURSIVE IsWanted(_)
+IsWanted(t) ==
+    \/ ~Tasks[t].reaction
+    \/ \E u \in TaskIds : Step(u).op = "join" /\ Step(u).task = t /\ IsWanted(u)
+
+IsAwaited(k) == \E t \in TaskIds : Step(t).op = "wait" /\ k \in Step(t).operations /\ IsWanted(t)
 
 NoOperationIsLost ==
     HasEnded /\ Step(Main).result = "completed" =>
         \A k \in OperationIds : Operations[k].matters /\ open[k] > 0 => seen[k] \/ IsAwaited(k)
 
+RECURSIVE CanBeOver(_)
+CanBeOver(t) ==
+    LET step == Step(t)
+    IN  \/ step.op = "until" /\ step.over
+        \/ step.op = "join" /\ step.over /\ CanBeOver(step.task)
+
 NoHandlerRuns ==
-    HasEnded /\ Step(Main).result # "cancel" => \A h \in Handlers : ~IsActive(h)
+    HasEnded /\ Step(Main).result # "cancel" =>
+        \A h \in Handlers : Tasks[h].abandoned \/ ~IsActive(h) \/ CanBeOver(h)
 
 EachCleanupStarts ==
     turn \in cancelled => Step(turn).op # "start" \/ ~Step(turn).cleans

@@ -1,8 +1,30 @@
 use super::Table;
+use super::memory::Memory;
 use crate::model::code::{Act, Ending, StepId, TaskId, end};
 use std::collections::{BTreeSet, VecDeque};
 
 impl Table<'_> {
+    pub fn remember(&mut self) {
+        let choices = self.reached.iter().copied();
+        let choices = choices.filter(|step| matches!(self.code.steps[*step].act, Act::Choose(_)));
+        self.idle_choices = choices.collect();
+        loop {
+            self.memory = Memory::of(self.code, &self.reached, &self.idle_choices);
+            let choices = self.idle_choices.iter().copied();
+            let busy = choices.filter(|step| self.has_two_ends(*step));
+            let busy: Vec<_> = busy.collect();
+            if busy.is_empty() {
+                return;
+            }
+            self.idle_choices.retain(|step| !busy.contains(step));
+        }
+    }
+
+    fn has_two_ends(&self, choice: StepId) -> bool {
+        let task = self.code.steps[choice].task;
+        self.visible_from(task, choice).len() > 1
+    }
+
     pub fn visible_from(&self, task: TaskId, step: StepId) -> BTreeSet<StepId> {
         let mut left = vec![step];
         let mut passed = BTreeSet::new();
@@ -45,11 +67,14 @@ impl Table<'_> {
     fn is_silent(&self, step: StepId) -> bool {
         match &self.code.steps[step].act {
             Act::Pass | Act::Return | Act::Throw | Act::ContinueAsNew => true,
+            Act::Choose(_) if self.idle_choices.contains(&step) => true,
             Act::Choose(condition) => {
                 self.memory.condition(&condition.key).is_none()
                     && self.memory.names(&condition.names).is_empty()
             }
-            Act::Write(names) => self.memory.names(names).is_empty(),
+            Act::Write(names) | Act::Learn(names) => {
+                self.memory.names(names).is_empty() && self.memory.opened_by(step).is_empty()
+            }
             Act::Look(scope) | Act::Join(scope) => self.task_of(step, *scope).is_none(),
             Act::Cancel(scope) => {
                 let task = self.task_of(step, *scope);

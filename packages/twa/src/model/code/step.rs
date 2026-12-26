@@ -30,6 +30,7 @@ pub enum Act {
     ContinueAsNew,
     Choose(Condition),
     Write(Vec<String>),
+    Learn(Vec<String>),
     Start {
         operation: OperationId,
         is_cleanup: bool,

@@ -1,12 +1,13 @@
 mod memory;
 mod operations;
+mod over;
 mod silent;
 mod text;
 mod value;
 
-pub use text::{MODULE, configuration, module};
+pub use text::{MODULE, configuration, module, name_of};
 
-use super::code::{Act, Code, Ending, IDLE, MAIN, StepId, TaskId, end};
+use super::code::{Act, Code, IDLE, MAIN, StepId, TaskId, end};
 use super::tree::{ErrorKind, ScopeId};
 use memory::Memory;
 use operations::Operations;
@@ -27,6 +28,7 @@ pub struct Table<'c> {
     memory: Memory,
     reached: BTreeSet<StepId>,
     joined: BTreeSet<TaskId>,
+    idle_choices: BTreeSet<StepId>,
     numbers: BTreeMap<StepId, usize>,
 }
 
@@ -39,29 +41,28 @@ pub struct Row {
 impl<'c> Table<'c> {
     pub fn of(code: &'c Code<'c>, certainty: Certainty) -> Self {
         let reached = code.reachable();
-        let memory = match certainty {
-            Certainty::Possible => Memory::default(),
-            Certainty::Certain => Memory::of(code, &reached),
-        };
         let mut table = Self {
             code,
             rows: vec![],
             entries: vec![],
             operations: Operations::of(code, &reached),
             certainty,
-            memory,
+            memory: Memory::default(),
             joined: joined(code, &reached),
             reached,
+            idle_choices: BTreeSet::new(),
             numbers: BTreeMap::new(),
         };
+        if certainty == Certainty::Certain {
+            table.remember();
+        }
         table.fill();
         table
     }
 
     fn fill(&mut self) {
         self.number(IDLE);
-        let main_ends = [ErrorKind::Failure, ErrorKind::Cancel, ErrorKind::Own].map(Ending::Raised);
-        for ending in [Ending::Completed].into_iter().chain(main_ends) {
+        for ending in self.code.endings() {
             self.number(end(ending));
         }
         for task in 0..self.code.tasks.len() {

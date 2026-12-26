@@ -3,18 +3,12 @@ use super::inside::{CopyId, Frame, FrameId, FrameKind, Guard, GuardId, Inside};
 use super::jumps::{Jump, Landing};
 use super::{Act, Code, Ending, MAIN, Step, StepId, Task, TaskId, TaskKind};
 use crate::model::tree::{
-    Action, Block, ErrorKind, HandlerKind, Node, OperationId, OperationKind, Place, ScopeId,
-    Workflow,
+    Action, Block, ErrorId, ErrorKind, HandlerKind, Mode, Node, OperationId, OperationKind, Place,
+    ScopeId, ScopeKind, Workflow,
 };
 use std::collections::{BTreeMap, HashMap};
 
 pub const IDLE: StepId = 0;
-const ENDS: [Ending; 4] = [
-    Ending::Completed,
-    Ending::Raised(ErrorKind::Failure),
-    Ending::Raised(ErrorKind::Cancel),
-    Ending::Raised(ErrorKind::Own),
-];
 
 pub struct Writer<'w> {
     pub code: Code<'w>,
@@ -45,8 +39,8 @@ impl<'w> Writer<'w> {
             finals: HashMap::new(),
             failed_handlers: HashMap::new(),
         };
-        let acts = ENDS.map(Act::End);
-        for act in [Act::Idle].into_iter().chain(acts) {
+        let ends = writer.code.endings().map(Act::End).collect::<Vec<_>>();
+        for act in [Act::Idle].into_iter().chain(ends) {
             writer.add(MAIN, workflow.place, act, vec![]);
         }
         writer
@@ -79,7 +73,7 @@ impl<'w> Writer<'w> {
             task,
             frame: None,
             copy: self.copy(None),
-            caught: ErrorKind::Own,
+            caught: ErrorKind::Cancel,
             is_cleanup: false,
         };
         let entry = self.write_block(body, end(Ending::Completed), inside);
@@ -106,7 +100,18 @@ impl<'w> Writer<'w> {
             Action::Wait(mode, operations) => {
                 let act = Act::Wait(*mode, operations.clone());
                 let step = self.add(task, place, act, vec![next]);
-                self.raises(step, &[ErrorKind::Failure, ErrorKind::Cancel], inside)
+                self.raises(step, &[ErrorKind::Cancel], inside);
+                for operation in operations {
+                    let error = self.code.workflow.operations[operation.0].error;
+                    let raised = match mode {
+                        Mode::Any(error) => *error,
+                        Mode::All | Mode::First => error,
+                    };
+                    let target = self.raise(ErrorKind::Error(raised), inside);
+                    let raises = &mut self.code.steps[step].raises;
+                    raises.insert(ErrorKind::Error(error), target);
+                }
+                step
             }
             Action::WaitUntil { names, timer } => {
                 let act = Act::Until {
@@ -122,21 +127,18 @@ impl<'w> Writer<'w> {
             }
             Action::WaitForUnknown => {
                 let step = self.add(task, place, Act::WaitForUnknown, vec![next]);
-                self.raises(step, &[ErrorKind::Failure, ErrorKind::Cancel], inside)
+                let kinds = self.code.kinds().collect::<Vec<_>>();
+                self.raises(step, &kinds, inside)
             }
             Action::WaitForScope(scope) => {
                 let join = self.add(task, place, Act::Join(*scope), vec![next]);
-                let kinds = [ErrorKind::Failure, ErrorKind::Cancel, ErrorKind::Own];
+                let kinds = self.code.kinds().collect::<Vec<_>>();
                 let join = self.raises(join, &kinds, inside);
                 let look = self.add(task, place, Act::Look(*scope), vec![join]);
                 self.raises(look, &[ErrorKind::Cancel], inside)
             }
-            Action::Fork {
-                scope,
-                is_detached,
-                body,
-            } => {
-                self.write_scope(*scope, *is_detached, body, task);
+            Action::Fork { scope, kind, body } => {
+                self.write_scope(*scope, *kind, body, task);
                 self.add(task, place, Act::Fork(*scope), vec![next])
             }
             Action::CancelScope(scope) => self.add(task, place, Act::Cancel(*scope), vec![next]),
@@ -204,8 +206,8 @@ impl<'w> Writer<'w> {
                 };
                 self.add(task, place, act, vec![end(Ending::Completed)])
             }
-            Action::Throw => {
-                let target = self.raise(ErrorKind::Own, inside);
+            Action::Throw(kind) => {
+                let target = self.raise(*kind, inside);
                 self.add(task, place, Act::Throw, vec![target])
             }
             Action::ThrowAgain => {
@@ -224,6 +226,7 @@ impl<'w> Writer<'w> {
                 self.write_block(&node.body, after, Inside { frame, ..inside })
             }
             Action::Write(names) => self.add(task, place, Act::Write(names.clone()), vec![next]),
+            Action::Learn(names) => self.add(task, place, Act::Learn(names.clone()), vec![next]),
         }
     }
 
@@ -238,14 +241,14 @@ impl<'w> Writer<'w> {
         self.write_block(body, again, Inside { frame, ..inside })
     }
 
-    fn write_scope(&mut self, scope: ScopeId, is_detached: bool, body: &'w Block, parent: TaskId) {
+    fn write_scope(&mut self, scope: ScopeId, kind: ScopeKind, body: &'w Block, parent: TaskId) {
         let root = self.code.tasks[parent].root;
         let mut tasks = self.code.tasks.iter();
         if !tasks.any(|task| task.root == root && task.is_scope(scope)) {
             let kind = TaskKind::Scope {
                 scope,
                 parent,
-                is_detached,
+                kind,
             };
             self.write_task(kind, body);
         }
@@ -306,8 +309,7 @@ impl<'w> Writer<'w> {
 pub fn end(ending: Ending) -> StepId {
     match ending {
         Ending::Completed => 1,
-        Ending::Raised(ErrorKind::Failure) => 2,
-        Ending::Raised(ErrorKind::Cancel) => 3,
-        Ending::Raised(ErrorKind::Own) => 4,
+        Ending::Raised(ErrorKind::Cancel) => 2,
+        Ending::Raised(ErrorKind::Error(ErrorId(error))) => 3 + error,
     }
 }

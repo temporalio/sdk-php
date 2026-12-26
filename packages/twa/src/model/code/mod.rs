@@ -10,7 +10,7 @@ pub use step::{Act, Ending, Step, StepId, TaskId};
 pub use task::{MAIN, Task, TaskKind};
 pub use writer::{IDLE, end};
 
-use crate::model::tree::{ScopeId, Workflow};
+use crate::model::tree::{ErrorId, ErrorKind, ScopeId, Workflow};
 use writer::Writer;
 
 pub struct Code<'w> {
@@ -22,6 +22,16 @@ pub struct Code<'w> {
 impl<'w> Code<'w> {
     pub fn of(workflow: &'w Workflow) -> Self {
         Writer::new(workflow).write_all()
+    }
+
+    pub fn kinds(&self) -> impl Iterator<Item = ErrorKind> + use<> {
+        let errors = (0..self.workflow.errors).map(|error| ErrorKind::Error(ErrorId(error)));
+        [ErrorKind::Cancel].into_iter().chain(errors)
+    }
+
+    pub fn endings(&self) -> impl Iterator<Item = Ending> + use<> {
+        let raised = self.kinds().map(Ending::Raised);
+        [Ending::Completed].into_iter().chain(raised)
     }
 
     pub fn root_of(&self, step: StepId) -> TaskId {

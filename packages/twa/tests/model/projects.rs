@@ -1,5 +1,5 @@
 use crate::given::*;
-use twa::model::tree::{Action, ErrorKind, Handler, Mode, Workflow};
+use twa::model::tree::{Action, Handler, Mode, Workflow};
 
 pub fn review(is_repaired: bool) -> Workflow {
     const TIMER: usize = 0;
@@ -158,7 +158,7 @@ pub fn catalog() -> Workflow {
     );
     let body = block([endless(3, block([call(4, READ), choose])), call(7, FINISH)]);
     let caught = block([call(9, FAIL), node(10, Action::ThrowAgain)]);
-    let catches = vec![catch(&[ErrorKind::Failure], caught)];
+    let catches = vec![catch(&[FAILURE], caught)];
     workflow(
         &["readPage", "finish", "fail"],
         guarded(2, body, catches, vec![]),
@@ -194,7 +194,7 @@ pub fn party(is_repaired: bool) -> Workflow {
 }
 
 pub fn race() -> Workflow {
-    let body = block([start(2, 0), start(3, 1), wait(4, Mode::Any, &[0, 1])]);
+    let body = block([start(2, 0), start(3, 1), wait(4, ANY, &[0, 1])]);
     workflow(&["first", "second"], body)
 }
 
@@ -214,7 +214,11 @@ pub fn cluster(is_repaired: bool) -> Workflow {
         vec![]
     };
     let attach = block([until(21, &["isStarted"]), call(22, ATTACH)]);
-    let handlers: Vec<Handler> = vec![update(20, "attach", attach)];
+    let handlers: Vec<Handler> = vec![
+        update(20, "attach", attach),
+        signal(30, "start", write(31, &["isStarted"])),
+        signal(40, "stop", write(41, &["isDown"])),
+    ];
     Workflow {
         handlers,
         ..workflow(

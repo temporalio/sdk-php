@@ -1,5 +1,5 @@
 use crate::model::code::{Act, Code, StepId, TaskId};
-use crate::model::tree::{Mode, OperationId, OperationKind};
+use crate::model::tree::{ErrorKind, Mode, Operation, OperationId};
 use std::collections::BTreeSet;
 
 pub struct Operations {
@@ -13,6 +13,7 @@ pub struct Use {
     pub matters: bool,
     pub is_waited: bool,
     pub is_raced: bool,
+    pub error: Option<ErrorKind>,
 }
 
 impl Operations {
@@ -28,7 +29,7 @@ impl Operations {
                 for number in all.numbers(code.root_of(*step), operations) {
                     let found = &mut all.uses[number - 1];
                     found.is_waited = true;
-                    found.is_raced |= *mode == Mode::Any;
+                    found.is_raced |= *mode != Mode::All;
                 }
             }
         }
@@ -39,6 +40,7 @@ impl Operations {
     fn add(&mut self, code: &Code, step: StepId, operation: OperationId) {
         let root = code.root_of(step);
         let task = code.steps[step].task;
+        let Operation { kind, error, .. } = code.workflow.operations[operation.0];
         let mut uses = self.uses.iter_mut();
         match uses.find(|found| found.root == root && found.operation == operation) {
             Some(found) => {
@@ -48,7 +50,8 @@ impl Operations {
                 root,
                 operation,
                 tasks: BTreeSet::from([task]),
-                matters: code.workflow.operations[operation.0].kind != OperationKind::Timer,
+                matters: kind.is_lost_at_the_end(),
+                error: kind.can_fail().then_some(ErrorKind::Error(error)),
                 is_waited: false,
                 is_raced: false,
             }),

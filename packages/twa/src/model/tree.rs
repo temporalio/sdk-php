@@ -12,12 +12,16 @@ pub struct ScopeId(pub usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LabelId(pub usize);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ErrorId(pub usize);
+
 #[derive(Clone, Debug)]
 pub struct Workflow {
     pub place: Place,
     pub body: Block,
     pub handlers: Vec<Handler>,
     pub operations: Vec<Operation>,
+    pub errors: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -26,6 +30,7 @@ pub struct Handler {
     pub place: Place,
     pub kind: HandlerKind,
     pub messages: usize,
+    pub is_abandoned: bool,
     pub body: Block,
 }
 
@@ -39,26 +44,45 @@ pub enum HandlerKind {
 pub struct Operation {
     pub name: String,
     pub kind: OperationKind,
+    pub error: ErrorId,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OperationKind {
     Activity,
     ChildWorkflow,
+    Message,
     Timer,
+}
+
+impl OperationKind {
+    pub fn is_lost_at_the_end(self) -> bool {
+        matches!(self, Self::Activity | Self::ChildWorkflow)
+    }
+
+    pub fn can_fail(self) -> bool {
+        self != Self::Timer
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ErrorKind {
-    Failure,
     Cancel,
-    Own,
+    Error(ErrorId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     All,
-    Any,
+    Any(ErrorId),
+    First,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScopeKind {
+    Attached,
+    Detached,
+    Reaction,
 }
 
 #[derive(Clone, Debug)]
@@ -80,7 +104,7 @@ pub enum Action {
     WaitForScope(ScopeId),
     Fork {
         scope: ScopeId,
-        is_detached: bool,
+        kind: ScopeKind,
         body: Block,
     },
     CancelScope(ScopeId),
@@ -99,10 +123,11 @@ pub enum Action {
     Jump(LabelId),
     Return,
     ContinueAsNew,
-    Throw,
+    Throw(ErrorKind),
     ThrowAgain,
     Try(Try),
     Write(Vec<String>),
+    Learn(Vec<String>),
 }
 
 #[derive(Clone, Debug)]

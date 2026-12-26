@@ -1,10 +1,16 @@
 use twa::model::tree::{
-    Action, Block, Catch, Condition, ErrorKind, Handler, HandlerKind, LabelId, Mode, Node,
-    Operation, OperationId, OperationKind, Place, ScopeId, Try, Workflow,
+    Action, Block, Catch, Condition, ErrorId, ErrorKind, Handler, HandlerKind, LabelId, Mode, Node,
+    Operation, OperationId, OperationKind, Place, ScopeId, ScopeKind, Try, Workflow,
 };
 use twa::model::{Answer, Answers, Checker, PathStep};
 
-pub const EACH_KIND: [ErrorKind; 3] = [ErrorKind::Failure, ErrorKind::Cancel, ErrorKind::Own];
+pub const FIRST: ErrorId = ErrorId(0);
+pub const SECOND: ErrorId = ErrorId(1);
+pub const FAILURE: ErrorKind = ErrorKind::Error(FIRST);
+pub const OWN: ErrorKind = ErrorKind::Error(SECOND);
+pub const EACH_KIND: [ErrorKind; 3] = [FAILURE, ErrorKind::Cancel, OWN];
+pub const ANY: Mode = Mode::Any(SECOND);
+pub const THROW: Action = Action::Throw(OWN);
 
 pub fn node(line: usize, action: Action) -> Block {
     vec![Node {
@@ -90,7 +96,11 @@ pub fn catch(kinds: &[ErrorKind], body: Block) -> Catch {
 pub fn fork(line: usize, scope: usize, is_detached: bool, body: Block) -> Block {
     let action = Action::Fork {
         scope: ScopeId(scope),
-        is_detached,
+        kind: if is_detached {
+            ScopeKind::Detached
+        } else {
+            ScopeKind::Attached
+        },
         body,
     };
     node(line, action)
@@ -114,6 +124,7 @@ pub fn update(line: usize, name: &str, body: Block) -> Handler {
         place: Place(line),
         kind: HandlerKind::Update,
         messages: 1,
+        is_abandoned: false,
         body,
     }
 }
@@ -133,12 +144,14 @@ pub fn workflow(operations: &[&str], body: Block) -> Workflow {
         } else {
             OperationKind::Activity
         },
+        error: FIRST,
     });
     Workflow {
         place: Place(1),
         body,
         handlers: vec![],
         operations: operations.collect(),
+        errors: 2,
     }
 }
 

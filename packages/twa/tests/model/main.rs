@@ -1,6 +1,11 @@
 mod colours;
 mod control;
+mod errors;
 mod events;
 mod given;
+mod handlers;
 mod paths;
 mod projects;
+mod reactions;
+mod values;
+mod waits;
