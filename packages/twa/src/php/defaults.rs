@@ -1,6 +1,7 @@
 use super::filled::Filled;
 use super::functions::Functions;
 use super::site::Site;
+use crate::flow::Tree;
 use crate::graph::{Argument, Call, FunctionId, Target};
 use foldhash::HashMap;
 use mago_word::Word;
@@ -16,16 +17,28 @@ pub struct DefaultValue {
 pub struct FoundDefault {
     pub of: DefaultValue,
     pub sites: Vec<Site>,
+    pub tree: Option<Tree>,
 }
 
 #[derive(Default)]
 pub struct Defaults(HashMap<FunctionId, Vec<DefaultValue>>);
 
 impl Defaults {
-    pub fn new(functions: &mut Functions, found: Vec<FoundDefault>, sites: &mut Vec<Site>) -> Self {
+    pub fn new(
+        functions: &mut Functions,
+        found: Vec<FoundDefault>,
+        sites: &mut Vec<Site>,
+        trees: &mut Vec<(FunctionId, Tree)>,
+    ) -> Self {
         let mut defaults = Self::default();
-        for FoundDefault { of, sites: inside } in found {
+        for found in found {
+            let FoundDefault {
+                of,
+                sites: inside,
+                tree,
+            } = found;
             let function = functions.add_default_value(of.function);
+            trees.extend(tree.map(|tree| (function, tree)));
             defaults.add(of.function, DefaultValue { function, ..of });
             sites.extend(inside.into_iter().map(|site| {
                 let is_direct = site.caller == of.function;

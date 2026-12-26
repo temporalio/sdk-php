@@ -122,6 +122,16 @@ impl Graph {
         self.calls_of.of(function)
     }
 
+    pub fn calls_at(&self, function: FunctionId, site: u32) -> &[CallId] {
+        let calls = self.calls_of(function);
+        let Some(first) = calls.first().map(|call| self.call(*call).site) else {
+            return &[];
+        };
+        let start = calls.partition_point(|call| self.call(*call).site - first < site);
+        let end = calls.partition_point(|call| self.call(*call).site - first <= site);
+        &calls[start..end]
+    }
+
     pub fn callers_of(&self, function: FunctionId) -> &[CallId] {
         self.callers_of.of(function)
     }

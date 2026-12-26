@@ -18,6 +18,7 @@ mod defaults;
 mod descent;
 mod development;
 mod filled;
+mod flow;
 mod functions;
 mod implicit;
 mod method;

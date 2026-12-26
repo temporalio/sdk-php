@@ -1,6 +1,7 @@
 use super::constructs::CONSTRUCTS;
 use super::project::Project;
 use super::rows::Linked;
+use crate::flow::Tree;
 use crate::graph::{Function, FunctionId, Graph, Place};
 use foldhash::HashMap;
 use mago_codex::metadata::CodebaseMetadata;
@@ -169,7 +170,7 @@ impl Functions {
         self.rows.len()
     }
 
-    pub fn into_project(mut self, linked: Linked) -> Project {
+    pub fn into_project(mut self, linked: Linked, trees: Vec<(FunctionId, Tree)>) -> Project {
         self.rows.extend(linked.exact);
         let graph = Graph::new(self.rows, linked.calls);
         let with_code = self
@@ -186,6 +187,7 @@ impl Functions {
             general: linked.general,
             ids: self.ids,
             static_state: self.static_state,
+            trees: trees.into_iter().collect(),
         }
     }
 

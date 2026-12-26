@@ -7,12 +7,13 @@ infection go from the callee to the caller until nothing changes. The quality of
 
 ## Parts
 
-The dependency goes in one direction: `temporal` → `php` → `graph`.
+The dependency goes in one direction: `temporal` → `php` → `flow` → `graph`.
 
 | Folder | Duty |
 |---|---|
 | `src/graph` | Functions, calls, marks. The spread, the path, the undecided calls. It knows nothing about PHP or Temporal. |
-| `src/php` | Reads the project with the crates of Mago and fills the tables. |
+| `src/flow` | The control flow of a function as a tree. It knows nothing about PHP or Temporal. |
+| `src/php` | Reads the project with the crates of Mago and fills the tables. `src/php/flow` makes the trees. |
 | `src/temporal` | Data about Temporal: the workflows, the borders, the table of infected functions. |
 | `src/baseline` | Reads, writes and compares `twa-baseline.toml`. |
 | `src/model` | Finds the errors that need a special order of events. It knows nothing about PHP and uses no other folder. The program does not call it yet. |
@@ -33,6 +34,34 @@ The dependency goes in one direction: `temporal` → `php` → `graph`.
   causes, and `path_along` makes the steps from them. A red root of a package can have no red line, then the report shows its path.
 - A set of marks only grows, so a cycle needs no special code.
 - Do not search from the workflow down with saved answers. In a cycle this gives a false green.
+
+## Flow
+
+The graph tells which function calls which function. The tree of a function tells the order. `Project::tree` gives the tree of each
+function of the project, not of the packages. The report does not use the trees yet.
+
+- A step has a line and an action: call, yield, write, choice, switch, loop, `try`, return, throw, break, continue, label, jump or
+  not known. The steps are in the order in which PHP runs them.
+- A call has the number of its site in the function. `Graph::calls_at(function, site)` gives the rows of this site: first the rows of
+  the default values, then the call itself. A method has one tree and can have several rows for its exact classes. The number is the
+  same for each of them, so give the row that you examine, and the targets are those of its class.
+- A value is a link: the result of a call or of a yield, a name, an item of a value, a list, a function, plain or not known. Plain is a
+  number, a text, a truth value or null: it can never be an operation. There is no data in a value.
+- A write gives a name a new value, or it adds an item. `$x->next = a()` adds an item to `$x`, so `$x->next` is an item of `$x`.
+- When the branches of `?:`, `??` or `match` give different values, each branch writes its value into a made name.
+- A question of a choice has a key, the names and the calls that it reads, and the answer that makes the test true. The key of
+  `$x`, `!$x` and `empty($x)` is `$x`. The key of `isset($x)`, `$x ?? ...`, `$x?->...` and `$x !== null` is `$x === null`.
+- A test keeps `&&` and `||`, because the second part runs only after the first one. The steps of the second part are in its check.
+- A switch falls from one case into the next one. A break and a continue count the loops and the switches. A `continue` that PHP
+  uses as a break of a switch is a break.
+- `throw $e` in the catch that got `$e` is the caught error, until the code writes `$e`. The number tells how many catches it is away.
+- After a call with a reference the name is not known. A function of PHP that takes a list by reference, for example `sort()`, keeps
+  the items.
+- A step that is not known has a reason. It is there for `eval`, `exit`, a reference with a second name, a name that is a value, and a
+  call that has no place in the tree.
+
+`src/php/flow` goes one more time over each function of the project, directly after `body.rs`. It needs the calls that `body.rs`
+found, and it finds them with the place of their text. So the two duties are in two files.
 
 ## Report
 
@@ -158,6 +187,7 @@ cargo fmt --check
 |---|---|
 | `tests/graph.rs`, `tests/undecided.rs` | The graph without PHP |
 | `tests/php` | One test for each form of a call |
+| `tests/flow` | One tree for each construct. `text.rs` writes a tree as a text. |
 | `tests/workflows` | Small projects, the whole output of the program |
 | `tests/infected.rs` | The table of infected functions |
 | `tests/model` | The model: the answers and the paths of 15 workflows, and one test for each kind of step |

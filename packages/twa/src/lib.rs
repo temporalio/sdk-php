@@ -1,5 +1,6 @@
 pub mod baseline;
 pub mod check;
+pub mod flow;
 pub mod graph;
 pub mod lines;
 pub mod look;

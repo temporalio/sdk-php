@@ -62,7 +62,7 @@ impl<'arena> Body<'_, 'arena> {
         })
     }
 
-    fn original_name(&self, class: &[u8]) -> String {
+    pub(super) fn original_name(&self, class: &[u8]) -> String {
         match self.classes.find(class) {
             Some(class) => class.original_name.to_string(),
             None => String::from_utf8_lossy(class).into_owned(),

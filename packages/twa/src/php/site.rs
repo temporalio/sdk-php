@@ -8,10 +8,13 @@ pub struct Given {
     pub value: Callees,
 }
 
+pub type Range = (u32, u32);
+
 pub struct Site {
     pub caller: FunctionId,
     pub name: String,
     pub line: u32,
+    pub range: Range,
     pub target: Callees,
     pub arguments: Vec<Given>,
     pub written: Written,

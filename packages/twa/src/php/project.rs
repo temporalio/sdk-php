@@ -10,6 +10,7 @@ use super::native::calls_of_parameters;
 use super::rows::{Start, link};
 use super::source::{Source, is_of_composer};
 use super::static_state::reads_of_static_state;
+use crate::flow::Tree;
 use crate::graph::{FunctionId, Graph};
 use foldhash::HashMap;
 use mago_allocator::LocalArena;
@@ -35,6 +36,7 @@ pub struct Project {
     pub(super) general: HashMap<FunctionId, FunctionId>,
     pub(super) ids: HashMap<Name, FunctionId>,
     pub static_state: Vec<FunctionId>,
+    pub(super) trees: HashMap<FunctionId, Tree>,
 }
 
 impl Project {
@@ -49,6 +51,11 @@ impl Project {
     pub fn is_own(&self, function: FunctionId) -> bool {
         let general = self.general.get(&function).unwrap_or(&function);
         self.own.binary_search(general).is_ok()
+    }
+
+    pub fn tree(&self, function: FunctionId) -> Option<&Tree> {
+        let general = self.general.get(&function).unwrap_or(&function);
+        self.trees.get(general)
     }
 
     pub fn rows_of(&self, function: FunctionId) -> Vec<FunctionId> {
@@ -80,13 +87,14 @@ fn analyze(sources: Vec<Source>, borders: Borders) -> Result<Project, AnalysisEr
         .into_par_iter()
         .filter(|file| !(borders.is_closed)(&String::from_utf8_lossy(&file.name)))
         .map(|file| found_in(&file, classes.seen_from(file.id), &settings));
-    let (mut accesses, mut defaults) = (vec![], vec![]);
+    let (mut accesses, mut defaults, mut trees) = (vec![], vec![], vec![]);
     for found in of_files.collect::<Result<Vec<_>, _>>()? {
         sites.extend(found.sites);
         accesses.extend(found.accesses);
         defaults.extend(found.defaults);
+        trees.extend(found.trees);
     }
-    let defaults = Defaults::new(&mut functions, defaults, &mut sites);
+    let defaults = Defaults::new(&mut functions, defaults, &mut sites, &mut trees);
     sites.extend(reads_of_static_state(&codebase, &mut functions, &accesses));
     let classes = Classes::new(&codebase, &functions, &development, borders);
     let starts = (borders.methods_of_start)(&codebase).into_iter();
@@ -97,7 +105,7 @@ fn analyze(sources: Vec<Source>, borders: Borders) -> Result<Project, AnalysisEr
     let clean_calls = CleanCalls::new(&functions, borders);
     let linked = link(classes, &clean_calls, defaults, sites, starts.collect());
     drop(codebase);
-    Ok(functions.into_project(linked))
+    Ok(functions.into_project(linked, trees))
 }
 
 fn found_in(file: &File, classes: Classes, settings: &Settings) -> Result<Found, AnalysisError> {
@@ -116,7 +124,7 @@ fn found_in(file: &File, classes: Classes, settings: &Settings) -> Result<Found,
     .with_editor_artifacts();
     let mut result = AnalysisResult::new(SymbolReferences::new());
     let artifacts = analyzer.analyze_with_artifacts(program, &mut result)?;
-    let mut body = Body::new(classes, &names, &artifacts, file);
+    let mut body = Body::new(classes, &names, &artifacts, &result, file);
     body.walk(Node::Program(program));
     Ok(body.into_found())
 }

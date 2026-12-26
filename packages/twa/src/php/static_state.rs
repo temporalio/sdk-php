@@ -24,6 +24,7 @@ pub fn reads_of_static_state(
             caller: access.caller,
             name: name_of(codebase, access.state),
             line: access.line,
+            range: (0, 0),
             target: Callee::ForAnyClass(*function).into(),
             arguments: vec![],
             written: Written::default(),

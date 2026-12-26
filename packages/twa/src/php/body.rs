@@ -1,6 +1,7 @@
 use super::callees::Callees;
 use super::classes::Classes;
 use super::defaults::{DefaultValue, FoundDefault};
+use super::flow::incomplete_matches;
 use super::functions::Name;
 use super::implicit::Uses;
 use super::reason::ANY_CALLABLE;
@@ -8,7 +9,10 @@ use super::scope::Scope;
 use super::site::{Given, Site};
 use super::static_access::{Access, Accesses};
 use super::written::Arguments;
+use crate::flow::Tree;
 use crate::graph::FunctionId;
+use foldhash::HashSet;
+use mago_analyzer::analysis_result::AnalysisResult;
 use mago_analyzer::artifacts::AnalysisArtifacts;
 use mago_codex::get_anonymous_class_name;
 use mago_codex::metadata::class_like::ClassLikeMetadata;
@@ -27,18 +31,21 @@ pub struct Body<'c, 'arena> {
     pub(super) names: &'c ResolvedNames<'arena>,
     pub(super) uses: Uses,
     pub(super) is_strict: bool,
+    pub(super) incomplete_matches: HashSet<Span>,
     artifacts: &'c AnalysisArtifacts,
     file: &'c File,
     inside: Vec<Word>,
     scopes: Vec<Scope<'arena>>,
     sites: Vec<Site>,
     defaults: Vec<FoundDefault>,
+    trees: Vec<(FunctionId, Tree)>,
     pub(super) accesses: Accesses,
 }
 
 pub struct Found {
     pub sites: Vec<Site>,
     pub defaults: Vec<FoundDefault>,
+    pub trees: Vec<(FunctionId, Tree)>,
     pub accesses: Vec<Access>,
 }
 
@@ -47,6 +54,7 @@ impl<'c, 'arena> Body<'c, 'arena> {
         classes: Classes<'c>,
         names: &'c ResolvedNames<'arena>,
         artifacts: &'c AnalysisArtifacts,
+        result: &AnalysisResult,
         file: &'c File,
     ) -> Self {
         let scopes = vec![Scope::new(classes.functions.main_of(file))];
@@ -55,12 +63,14 @@ impl<'c, 'arena> Body<'c, 'arena> {
             names,
             uses: Uses::default(),
             is_strict: false,
+            incomplete_matches: incomplete_matches(result),
             artifacts,
             file,
             inside: vec![],
             scopes,
             sites: vec![],
             defaults: vec![],
+            trees: vec![],
             accesses: Accesses::default(),
         }
     }
@@ -69,6 +79,7 @@ impl<'c, 'arena> Body<'c, 'arena> {
         Found {
             sites: self.sites,
             defaults: self.defaults,
+            trees: self.trees,
             accesses: self.accesses.found,
         }
     }
@@ -80,6 +91,7 @@ impl<'c, 'arena> Body<'c, 'arena> {
         self.implicit(node);
         match node {
             Node::AttributeList(_) => {}
+            Node::Program(_) => self.walk_scope(Scope::new(self.scope().function), node),
             Node::Class(class) => {
                 self.walk_class(ascii_lowercase_word(self.names.get(&class.name)), node)
             }
@@ -193,6 +205,7 @@ impl<'c, 'arena> Body<'c, 'arena> {
                 String::new()
             },
             line,
+            range: (at.start.offset, at.end.offset),
             target,
             arguments: given,
             written,
@@ -298,14 +311,22 @@ impl<'c, 'arena> Body<'c, 'arena> {
                     parameter: word(name.strip_prefix(b"$").unwrap_or(name)),
                 };
                 let sites = self.sites.split_off(first);
-                self.defaults.push(FoundDefault { of, sites });
+                let is_own = self.file.file_type.is_host();
+                let tree = is_own.then(|| self.tree(child, &[], &sites));
+                self.defaults.push(FoundDefault { of, sites, tree });
             }
         });
     }
 
     fn walk_scope(&mut self, scope: Scope<'arena>, node: Node<'arena, 'arena>) {
+        let function = scope.function;
+        let first = self.sites.len();
         self.scopes.push(scope);
         self.walk_children(node);
+        if self.file.file_type.is_host() {
+            let (before, sites) = self.sites.split_at(first);
+            self.trees.push((function, self.tree(node, before, sites)));
+        }
         self.scopes.pop();
     }
 

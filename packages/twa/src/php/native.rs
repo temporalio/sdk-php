@@ -35,6 +35,7 @@ pub fn calls_of_parameters(
                     caller: function,
                     name: parameter.name.0.to_string(),
                     line: place.map_or(0, |place| place.line),
+                    range: (0, 0),
                     target: Callees::parameter(ParameterId {
                         function,
                         position: position as u32,
