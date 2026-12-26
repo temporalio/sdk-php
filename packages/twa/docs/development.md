@@ -187,12 +187,14 @@ cd <project> && /tmp/twa-go-driver os.Stdout crypto/rand.Reader > project.ir
 that is not known. All rules are in `src/temporal/go`:
 
 - `graph/value.rs`: an interface method becomes the list of its methods. An interface method of a closed package and a clean one stay
-  as they are. An interface without a type is not known. A result of a closed package is clean, for example `cancel` from
-  `workflow.WithCancel(ctx)`. Each other result is not known.
+  as they are. An interface without a type is not known.
+- `graph/returned.rs`: a result becomes all functions that the called function returns there. A result of a closed package is clean, for
+  example `cancel` from `workflow.WithCancel(ctx)`. A returned parameter is not known.
 - `graph/calls.rs`: a call in a closed package, in a clean function or below `//workflowcheck:ignore` has no row. In the standard
   library, a call with more than one target or with an unknown target has no row, because a user cannot do anything with it.
-- A function that the code puts into a field, a list, a map or a channel, or returns, is a row with the target "this function or
-  nothing": it is possible and never proven. A function in an interface value has no row, because activities go to the SDK as `any`.
+- A function that the code puts into a field, a list, a map or a channel has no row. The call that takes it from there is not known, so
+  the line is undecided at the call. A field of the SDK is different: the SDK runs the function, for example the `Validator` of
+  `workflow.UpdateHandlerOptions`, so the row is a call.
 - Each function of a package that Go does not compile has a row that is not known, because some of its calls can be absent.
 - `graph/given.rs`: a closed or clean function calls the functions that it gets, except those in `does_not_run`.
 - `driver` puts the text of the driver into the program `twa`, builds it with the Go of the project and starts it. The finished driver
@@ -216,11 +218,14 @@ that is not known. All rules are in `src/temporal/go`:
 | Functions | Reason |
 |---|---|
 | `fmt.Sprintf`, `fmt.Errorf`, ... | They call `Error()` and `String()` of each type, so nearly all code is red. `workflowcheck` has the same rule. |
-| `(error).Error` | It has hundreds of methods, and it makes a text. |
+| `(error).Error`, `(fmt.Stringer).String` | They have hundreds of methods, and they make a text. |
 | `(reflect.Value).Interface` | It takes a lock. The result does not depend on it. |
+| `(*sync.Pool).pinSlow` | It asks for the number of processors to divide the memory. |
 | `(*internal/godebug.Setting).Value` | The standard library asks for a setting that selects an old behaviour. |
 | `json.Marshal`, `(url.Values).Encode`, `pem.Encode` | They sort the keys of a map. `encoding/json/v2.Marshal` does not, so it is red. |
-| `json.Unmarshal`, `maps.Copy`, `maps.Equal`, `(*template.Template).Parse`, ... | They walk over a map, and the result is the same for each order. |
+| `RangeFields` and `RangeEntries` in `protobuf/internal/order` | They sort the fields and the keys. `proto.Marshal` does not use them, so it is not clean. |
+| `slices.Sorted`, `slices.SortedFunc` | They sort what they get, so `slices.Sorted(maps.Keys(m))` is green and `slices.Collect(maps.Keys(m))` is red. |
+| `json.Unmarshal`, `maps.Copy`, `maps.Equal`, `proto.Clone`, `structpb.NewStruct`, `(*template.Template).Parse`, ... | They walk over a map, and the result is the same for each order. |
 
 The table in `src/temporal/go/infected` starts with the names of `workflowcheck` of the Go SDK: `time.Now`, `time.Sleep`,
 `math/rand.globalRand`, `crypto/rand.Reader`, `os.Stdin`, `os.Stdout`, `os.Stderr`. These are the additions:
@@ -229,6 +234,8 @@ The table in `src/temporal/go/infected` starts with the names of `workflowcheck`
 |---|---|
 | `math/rand/v2` | Its random numbers come from the runtime, not from `globalRand` of `math/rand`. |
 | `github.com/google/uuid` | Its reader is a variable of its own. The package is a dependency of the SDK. |
+| `maphash.String`, `maphash.Bytes`, ... | Each process has a different seed, and a seed cannot go into the history. |
+| `runtime.NumCPU`, `runtime.GOMAXPROCS`, `(time.Time).Local` | The answer depends on the host. |
 | `os.Getenv`, `os.ReadFile`, `time.After`, ... | They go to the runtime or to the system, and `workflowcheck` says nothing. |
 | `net/http.Get`, `(*database/sql.DB).QueryContext`, `(*os/exec.Cmd).Run`, `log.Println`, ... | They are infected without the table through a goroutine or a lock. The table gives them the correct kind. |
 | `client`, `activity` and `worker` of the SDK | They are closed, and a workflow must not use them. |

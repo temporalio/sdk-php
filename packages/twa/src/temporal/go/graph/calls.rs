@@ -1,7 +1,8 @@
 use super::id;
 use super::value::Values;
 use crate::graph::{Argument, Call, Target};
-use crate::ir::{self, Ir, Origin, Place, Stored};
+use crate::ir::{self, Ir, Origin, Stored};
+use crate::temporal::go::is_closed;
 use std::collections::HashSet;
 
 const DOES_NOT_COMPILE: &str = "its package has an error, and Go does not compile it";
@@ -19,12 +20,23 @@ pub fn calls(ir: &Ir, values: &Values) -> Vec<Call> {
             is_one_function(&call.target).then_some(call)
         }
     });
-    let stored = ir.stored.iter().filter(|stored| {
-        let is_own = ir.functions[stored.caller as usize].origin == Origin::Own;
-        is_own && has_rows(stored.caller, stored.ignored)
+    let given = ir.stored.iter().filter(|stored| {
+        let package = stored.package.as_deref();
+        package.is_some_and(is_closed) && has_rows(stored.caller, stored.ignored)
     });
-    let stored = stored.filter_map(|stored| row_of_stored(stored, values));
-    calls.chain(stored).chain(rows_of_errors(ir)).collect()
+    let given = given.map(|stored| call_of_a_field(stored, values));
+    calls.chain(given).chain(rows_of_errors(ir)).collect()
+}
+
+fn call_of_a_field(stored: &Stored, values: &Values) -> Call {
+    Call {
+        caller: id(stored.caller),
+        site: 0,
+        name: "a function that it gives to the SDK".to_string(),
+        line: stored.line,
+        target: values.target(&stored.value),
+        arguments: vec![],
+    }
 }
 
 fn call_with(call: &ir::Call, values: &Values, is_followed: fn(&Target) -> bool) -> Call {
@@ -44,28 +56,6 @@ fn call_with(call: &ir::Call, values: &Values, is_followed: fn(&Target) -> bool)
 
 fn is_one_function(target: &Target) -> bool {
     target.unknown.is_none() && target.functions.len() + target.parameters.len() == 1
-}
-
-fn row_of_stored(stored: &Stored, values: &Values) -> Option<Call> {
-    let name = match stored.into {
-        Place::Field => "a function that it puts into a field",
-        Place::Element => "a function that it puts into a list or a map",
-        Place::Channel => "a function that it sends to a channel",
-        Place::Result => "a function that it returns",
-        Place::Value => "a function that it puts behind a pointer",
-        Place::Interface => return None,
-    };
-    Some(Call {
-        caller: id(stored.caller),
-        site: 0,
-        name: name.to_string(),
-        line: stored.line,
-        target: Target {
-            functions: values.target(&stored.value).functions,
-            ..Target::nothing()
-        },
-        arguments: vec![],
-    })
 }
 
 fn rows_of_errors(ir: &Ir) -> impl Iterator<Item = Call> {

@@ -135,19 +135,55 @@ fn a_call_that_is_not_known_inside_the_standard_library_is_no_undecided_line() {
 }
 
 #[test]
-fn a_stored_function_is_possible_and_never_proven() {
-    let colour_of = |into: &str, value: &str| {
+fn a_stored_function_is_no_line() {
+    let places = ["field", "element", "channel", "interface", "value"];
+    let colours = places.map(|place| {
         colour_with(&format!(
-            r#"{{"stored":{{"caller":0,"into":"{into}","line":9,"value":{value}}}}}"#
+            r#"{{"stored":{{"caller":0,"into":"{place}","line":9,"value":{{"functions":[2]}}}}}}"#
+        ))
+    });
+    assert_eq!(colours, [Green; 5]);
+}
+
+#[test]
+fn the_sdk_runs_a_function_in_a_field_of_its_own() {
+    let colour_of = |into: &str, package: &str| {
+        colour_with(&format!(
+            r#"{{"stored":{{"caller":0,"into":"{into}","package":"{package}","line":9,"value":{{"functions":[2]}}}}}}"#
         ))
     };
-    let places = ["field", "element", "channel", "result", "value"];
-    let red = places.map(|place| colour_of(place, r#"{"functions":[2]}"#));
-    let clean = places.map(|place| colour_of(place, r#"{"functions":[3]}"#));
-    assert_eq!(red, [PossiblyRed; 5]);
-    assert_eq!(clean, [Green; 5]);
-    assert_eq!(colour_of("field", r#"{"unknown":"value"}"#), Green);
-    assert_eq!(colour_of("interface", r#"{"functions":[2]}"#), Green);
+    assert_eq!(colour_of("field", "go.temporal.io/sdk/internal"), Red);
+    assert_eq!(colour_of("interface", "go.temporal.io/sdk/internal"), Red);
+    assert_eq!(colour_of("field", "app"), Green);
+}
+
+#[test]
+fn a_result_is_all_that_the_function_returns() {
+    let colour_of = |values: &[&str]| {
+        let call = r#"{"call":{"caller":0,"name":"f","line":9,"target":{"results":[[8,1]]}}}"#;
+        let returned = values.iter().map(|value| {
+            format!(
+                r#"{{"stored":{{"caller":8,"into":"result","position":1,"line":3,"value":{value}}}}}"#
+            )
+        });
+        let records: Vec<_> = returned.chain([call.to_string()]).collect();
+        colour_with(&records.join("\n"))
+    };
+    let (red, clean) = (r#"{"functions":[2]}"#, r#"{"functions":[3]}"#);
+    assert_eq!(colour_of(&[]), NotKnown);
+    assert_eq!(colour_of(&[red]), Red);
+    assert_eq!(colour_of(&[clean, "{}"]), Green);
+    assert_eq!(colour_of(&[clean, red]), PossiblyRed);
+    assert_eq!(colour_of(&[clean, r#"{"unknown":"field"}"#]), NotKnown);
+    assert_eq!(colour_of(&[clean, r#"{"parameters":[[8,0]]}"#]), NotKnown);
+    assert_eq!(colour_of(&[clean, r#"{"results":[[8,1]]}"#]), Green);
+}
+
+#[test]
+fn a_function_that_sorts_does_not_depend_on_the_order() {
+    let sorted = r#"{"function":{"name":"slices.Sorted","package":"slices","origin":"standard","file":"iter.go","line":1}}"#;
+    let call = r#"{"call":{"caller":0,"name":"f","line":9,"target":{"functions":[21]},"arguments":[{"position":0,"functions":[2]}]}}"#;
+    assert_eq!(colour_with(&[sorted, call].join("\n")), Green);
 }
 
 #[test]

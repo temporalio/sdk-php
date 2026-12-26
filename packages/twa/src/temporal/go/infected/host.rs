@@ -7,5 +7,9 @@ pub const ROWS: &[(&str, Row)] = &[
         row("Args Environ Executable ExpandEnv Get* Hostname LookupEnv TempDir User*"),
     ),
     ("os/user", row("Current Lookup*")),
-    ("runtime", row("NumCPU NumGoroutine ReadMemStats")),
+    (
+        "runtime",
+        row("GOMAXPROCS NumCPU NumGoroutine ReadMemStats"),
+    ),
+    ("time.Time", row("Local")),
 ];

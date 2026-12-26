@@ -117,7 +117,7 @@ fn the_stored_functions_and_the_errors() {
     let ir = read_lines(&[
         HEADER,
         MAIN,
-        r#"{"stored":{"caller":0,"into":"result","position":1,"line":19,"text":"s.now = now","value":{"functions":[0]}}}"#,
+        r#"{"stored":{"caller":0,"into":"result","position":1,"package":"app","line":19,"text":"s.now = now","value":{"functions":[0]}}}"#,
         r#"{"error":{"package":"app","file":"main.go","line":30,"text":"undefined: price"}}"#,
         r#"{"error":{"package":"app","text":"no files"}}"#,
     ]);
@@ -126,6 +126,7 @@ fn the_stored_functions_and_the_errors() {
         caller: 0,
         into: Place::Result,
         position: 1,
+        package: Some("app".to_string()),
         line: 19,
         text: Some("s.now = now".to_string()),
         value: to(&[0]),
@@ -170,7 +171,7 @@ fn a_wrong_record_is_an_error_with_its_line() {
     );
     assert_eq!(
         error(&[HEADER, MAIN, MAIN, &MAIN[..20]]),
-        "line 4 of the IR: EOF while parsing a string at line 1 column 20"
+        "line 4 of the IR: EOF while parsing a value at line 1 column 20"
     );
 }
 

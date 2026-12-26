@@ -78,6 +78,7 @@ pub struct Stored {
     pub into: Place,
     #[serde(default)]
     pub position: u32,
+    pub package: Option<String>,
     pub line: u32,
     pub text: Option<String>,
     pub value: Value,

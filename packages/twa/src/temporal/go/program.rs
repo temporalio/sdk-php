@@ -1,8 +1,9 @@
+use super::driver;
 use super::graph::graph;
 use super::infected::infection;
 use super::roots::workflows;
 use crate::graph::{FunctionId, Place};
-use crate::ir::{Ir, Origin};
+use crate::ir::{Ir, Origin, PackageError};
 use crate::program::Program;
 use crate::texts::Texts;
 use std::error::Error;
@@ -14,8 +15,22 @@ pub fn is_go(folder: &Path) -> bool {
     (has("go.mod") || has("go.work")) && !has("composer.json")
 }
 
-pub fn program(_: &Path) -> Result<Program, Box<dyn Error + Send + Sync>> {
-    Err("twa does not read Go projects yet".into())
+pub fn program(folder: &Path) -> Result<Program, Box<dyn Error + Send + Sync>> {
+    let ir = driver::ir(folder)?;
+    let program = program_of(&ir);
+    match ir.errors.first() {
+        Some(error) if program.workflows.count == 0 => Err(sentence(error).into()),
+        _ => Ok(program),
+    }
+}
+
+fn sentence(error: &PackageError) -> String {
+    let file = error.file.as_deref().unwrap_or(&error.package);
+    let line = error.line.map_or(String::new(), |line| format!(":{line}"));
+    format!(
+        "Go does not compile the project: {file}{line}: {}",
+        error.text
+    )
 }
 
 pub fn program_of(ir: &Ir) -> Program {
@@ -36,10 +51,12 @@ pub fn program_of(ir: &Ir) -> Program {
 
 fn texts(ir: &Ir) -> Texts {
     let mut texts = Texts::default();
-    for call in &ir.calls {
-        let file = ir.functions[call.caller as usize].file.as_deref();
-        if let (Some(file), Some(text)) = (file, &call.text) {
-            let (file, line) = (Arc::from(file), call.line);
+    let calls = ir.calls.iter().map(|it| (it.caller, it.line, &it.text));
+    let stored = ir.stored.iter().map(|it| (it.caller, it.line, &it.text));
+    for (caller, line, text) in calls.chain(stored) {
+        let file = ir.functions[caller as usize].file.as_deref();
+        if let (Some(file), Some(text)) = (file, text) {
+            let file = Arc::from(file);
             texts.add_line(&Place { file, line }, text);
         }
     }

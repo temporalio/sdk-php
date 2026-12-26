@@ -13,16 +13,23 @@ const FORMAT_TEXT: &[&str] = &[
 
 const HAVE_NO_EFFECT_ON_THE_RESULT: &[&str] = &[
     "(error).Error",
+    "(fmt.Stringer).String",
     "(reflect.Value).Interface",
     "(*internal/godebug.Setting).Value",
+    "(*sync.Pool).pinSlow",
 ];
 
 const SORT_THE_KEYS: &[&str] = &[
+    "slices.Sorted",
+    "slices.SortedFunc",
+    "slices.SortedStableFunc",
     "encoding/json.Marshal",
     "encoding/json.MarshalIndent",
     "(*encoding/json.Encoder).Encode",
     "encoding/pem.Encode",
     "(net/url.Values).Encode",
+    "google.golang.org/protobuf/internal/order.RangeEntries",
+    "google.golang.org/protobuf/internal/order.RangeFields",
 ];
 
 const GIVE_THE_SAME_RESULT_IN_EACH_ORDER: &[&str] = &[
@@ -39,7 +46,18 @@ const GIVE_THE_SAME_RESULT_IN_EACH_ORDER: &[&str] = &[
     "(*text/template.Template).Clone",
     "(*text/template.Template).Funcs",
     "(*text/template.Template).Parse",
+    "(*html/template.escaper).arbitraryTemplate",
     "(*html/template.escaper).commit",
+    "google.golang.org/protobuf/proto.CheckInitialized",
+    "google.golang.org/protobuf/proto.checkInitialized",
+    "google.golang.org/protobuf/proto.Clone",
+    "google.golang.org/protobuf/proto.CloneOf",
+    "google.golang.org/protobuf/proto.Equal",
+    "google.golang.org/protobuf/proto.Merge",
+    "google.golang.org/protobuf/proto.Size",
+    "google.golang.org/protobuf/proto.Unmarshal",
+    "google.golang.org/protobuf/types/known/structpb.NewStruct",
+    "(*google.golang.org/protobuf/types/known/structpb.Struct).AsMap",
 ];
 
 const CLEAN: [&[&str]; 4] = [

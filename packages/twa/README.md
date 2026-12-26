@@ -1,6 +1,7 @@
 # twa: Temporal Workflow Analyzer
 
-`twa` finds nondeterministic code in PHP workflows. It reads the source of a project and its `vendor` folder. It never runs PHP.
+`twa` finds nondeterministic code in PHP and Go workflows. It reads the source of a project and of its packages. It never runs the code
+of the project. The examples are in PHP, and [Go](#go) has its own section.
 
 A workflow runs again from its history. When its code reads the clock, a random number or a configuration, the second run can take
 a different way, and the workflow fails. `twa` finds such a call also when it is ten functions below the workflow.
@@ -367,7 +368,98 @@ What it does not find:
 - A race of scopes, `Promise::some()`, `await()` with a condition and a promise, and a function that calls itself are not in the model.
   The workflow is undecided.
 
+## Go
+
+`twa <project folder>` reads the folder as a Go project when it has a `go.mod` or a `go.work` file and no `composer.json`. The colours,
+the report, the baseline and the exit code are the same as for PHP. `twa model` reads only PHP projects.
+
+You need the Go of the project and its packages (`go mod download`). The first run builds a small program with this Go and keeps it in
+the build cache of Go. The program reads the project with the types of the Go compiler. It never runs the code of the project.
+
+Example. This workflow takes a random subject:
+
+```go
+func Newsletter(ctx workflow.Context, list string) error {
+	options := workflow.ActivityOptions{StartToCloseTimeout: time.Minute}
+	ctx = workflow.WithActivityOptions(ctx, options)
+	subject := PickSubject()
+	return workflow.ExecuteActivity(ctx, Send, list, subject).Get(ctx, nil)
+}
+```
+
+```
+example.com/news/app.Newsletter is red
+    app/subjects.go:8 return subjects[rand.Intn(len(subjects))]
+        in function example.com/news/app.PickSubject
+        calls math/rand.Intn
+            math/rand.Intn
+        app/newsletter.go:12 calls example.com/news/app.PickSubject
+        app/subjects.go:8 calls math/rand.Intn
+        math/rand/rand.go:464 calls math/rand.globalRand (random numbers)
+
+Workflows: 1. Root functions: 1 red, 0 undecided, 0 green. Undecided lines: 0 new, 0 trusted. Red lines: 1 new, 0 trusted. Outdated entries: 0.
+```
+
+The correction:
+
+```go
+var subject string
+pick := func(ctx workflow.Context) any { return PickSubject() }
+if err := workflow.SideEffect(ctx, pick).Get(&subject); err != nil {
+	return err
+}
+```
+
+The root functions are the functions and the methods of the project whose first parameter is `workflow.Context`. A helper with this
+parameter has its own answer.
+
+| Red code | In the report | Use |
+|---|---|---|
+| `go f()`, `<-ch`, `ch <- x`, `range ch` | the Go scheduler | `workflow.Go()`, `workflow.NewChannel()`, `workflow.NewSelector()` |
+| `range` over a map, `slices.Collect(maps.Keys(m))` | random order | `workflow.DeterministicKeys(m)`, `slices.Sorted(maps.Keys(m))` |
+| `time.Now()`, `time.After(d)` | time | `workflow.Now(ctx)`, `workflow.NewTimer(ctx, d)` |
+| `time.Sleep(d)` | waiting | `workflow.Sleep(ctx, d)` |
+| `rand.Intn(n)`, `uuid.New()` | random numbers, identifiers | `workflow.SideEffect()` |
+| `log.Println()`, `fmt.Println()`, `os.Stdout` | output | `workflow.GetLogger(ctx)` |
+| `os.Getenv()`, `os.ReadFile()`, `http.Get()`, `sql.Open()` | the host, files, the network, databases | an activity, or an argument of the workflow |
+| `os.Exit()`, `(*exec.Cmd).Run()`, `os.Setenv()` | processes, shared state | an activity |
+| `client.Client` of the SDK | the network | `workflow.ExecuteChildWorkflow()`, `workflow.SignalExternalWorkflow()` |
+| The packages `activity` and `worker` of the SDK | not for workflows | the package `workflow` |
+
+A call is red also when these functions are deep in a package, for example a goroutine in an HTTP client.
+
+| Call | Colour |
+|---|---|
+| `store.Load()`, when each type with this interface has an infected `Load()` | Red |
+| `store.Load()`, when some types have an infected `Load()` and others do not | Undecided |
+| `s.now()`, when `now` is a field with a function | Undecided |
+| `workflow.IsReplaying(ctx)` | Undecided |
+| `workflow.Go(ctx, func(ctx workflow.Context) { time.Sleep(d) })` | Red |
+| `err.Error()`, `fmt.Sprintf()`, `json.Marshal()`, `slices.Sorted(maps.Keys(m))` | Green |
+
+The infection stops at these places:
+
+- the activity in `workflow.ExecuteActivity()` and the workflow in `workflow.ExecuteChildWorkflow()`
+- the function in `workflow.SideEffect()` and `workflow.MutableSideEffect()`
+- the other functions of the SDK. A function that you give to them is called
+- a line, a block or a function with the comment `//workflowcheck:ignore` above it or at its end. `workflowcheck` of the Go SDK has the
+  same comment
+
+What it does not find:
+
+- A read of a package variable that your code changes, and the first value of a package variable, for example `var start = time.Now()`.
+- A call through an interface or a value inside the standard library. `twa` says nothing about it.
+- The method `String()` that `fmt.Sprintf()` calls, and the methods that `json.Marshal()` calls.
+- The address of a pointer in the text of `fmt.Sprintf("%v", value)`.
+- A query handler or an update validator that changes the state of the workflow, and a function in `workflow.SideEffect()` that
+  writes into a variable of the workflow.
+- Files for a different system or with a build tag, `_test.go` files, and files with `import "C"`.
+
+A `range` over a map is red also when the code sorts the keys after it. Use `workflow.DeterministicKeys(m)`, or write the comment.
+
 ## Limits
+
+These are the limits for PHP. The limits for Go are in [Go](#go).
 
 - `twa` does not follow values. It does not know which branch runs, or which class a container gives.
 - A property without a type is `mixed`. A call on it is undecided.

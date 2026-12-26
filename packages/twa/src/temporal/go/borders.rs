@@ -24,6 +24,9 @@ const DOES_NOT_RUN: &[&str] = &[
     "go.temporal.io/sdk/workflow.SignalWithStartWorkflow",
     "runtime.AddCleanup",
     "runtime.SetFinalizer",
+    "slices.Sorted",
+    "slices.SortedFunc",
+    "slices.SortedStableFunc",
 ];
 
 pub fn is_closed(package: &str) -> bool {
