@@ -1,3 +1,4 @@
+mod cleanups;
 mod colours;
 mod control;
 mod errors;

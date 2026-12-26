@@ -21,7 +21,8 @@ Pauses == {"idle", "wait", "join", "until", "handlers", "end"}
 
 Step(t) == Steps[at[t]]
 IsActive(t) == Step(t).op \notin {"idle", "end"}
-HasEnded == turn = Nobody /\ Step(Main).op = "end"
+IsOver == Step(Main).op = "end"
+HasEnded == turn = Nobody /\ IsOver
 
 Init ==
     /\ \E entry \in Tasks[Main].entries : at = [t \in TaskIds |-> IF t = Main THEN entry ELSE NotStarted]
@@ -129,7 +130,7 @@ Write(t) ==
 Fork(t) ==
     LET step == Step(t)
         scope == step.task
-    IN  /\ IF IsActive(scope)
+    IN  /\ IF IsActive(scope) \/ (IsOver /\ t \in cancelled)
            THEN Go(t, step.to) /\ UNCHANGED cancelled
            ELSE \E next \in step.to, entry \in Tasks[scope].entries :
                     /\ at' = [at EXCEPT ![t] = next, ![scope] = entry]
@@ -183,9 +184,13 @@ MustRun(t) ==
           [] step.op = "join" -> ~IsActive(step.task)
           [] OTHER -> TRUE
 
+CanRun(t) ==
+    CASE turn # Nobody -> turn = t
+      [] MustRun(t) -> ~IsOver \/ t \in cancelled
+      [] OTHER -> ~IsOver /\ Step(t).op = "until"
+
 Run(t) ==
-    /\ ~HasEnded
-    /\ turn = t \/ (turn = Nobody /\ (MustRun(t) \/ Step(t).op = "until"))
+    /\ CanRun(t)
     /\ LET op == Step(t).op
        IN  CASE t \in interrupted -> Interrupt(t)
              [] op = "start" -> IF t \in cancelled THEN StartIsRefused(t) ELSE Start(t)
@@ -200,7 +205,7 @@ Run(t) ==
              [] op = "cancel" -> CancelScope(t)
              [] op = "finish" -> Finish(t)
 
-IsQuiet == ~HasEnded /\ turn = Nobody /\ \A t \in TaskIds : ~MustRun(t)
+IsQuiet == ~IsOver /\ turn = Nobody /\ \A t \in TaskIds : ~MustRun(t)
 
 Answer(k) ==
     /\ open[k] > 0
