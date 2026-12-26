@@ -3,9 +3,10 @@ use std::error::Error;
 use std::path::Path;
 use std::process::ExitCode;
 use twa::model::{CHECK_ONE_MODEL, check_one_model};
-use twa::run::{Answer, run};
+use twa::run::{Answer, run, run_model};
 
 const GENERATE_BASELINE: &str = "--generate-baseline";
+const MODEL: &str = "model";
 
 fn main() -> ExitCode {
     if let [_, option, folder] = env::args().collect::<Vec<_>>().as_slice()
@@ -32,11 +33,20 @@ fn main() -> ExitCode {
 }
 
 fn answer() -> Result<Answer, Box<dyn Error>> {
+    if let [_, command, folder] = env::args().collect::<Vec<_>>().as_slice()
+        && command == MODEL
+    {
+        let answer = run_model(Path::new(folder), &env::current_exe()?);
+        return answer.map_err(|error| -> Box<dyn Error> { error });
+    }
     let (options, arguments): (Vec<_>, Vec<_>) = env::args()
         .skip(1)
         .partition(|argument| argument == GENERATE_BASELINE);
     let [folder] = arguments.as_slice() else {
-        return Err(format!("usage: twa <project folder> [{GENERATE_BASELINE}]").into());
+        let usage = format!(
+            "usage: twa <project folder> [{GENERATE_BASELINE}]\n       twa {MODEL} <project folder>"
+        );
+        return Err(usage.into());
     };
     run(Path::new(folder), !options.is_empty())
 }

@@ -1,4 +1,5 @@
 use super::constructs::CONSTRUCTS;
+use super::families::Families;
 use super::project::Project;
 use super::rows::Linked;
 use crate::flow::Tree;
@@ -170,7 +171,12 @@ impl Functions {
         self.rows.len()
     }
 
-    pub fn into_project(mut self, linked: Linked, trees: Vec<(FunctionId, Tree)>) -> Project {
+    pub fn into_project(
+        mut self,
+        linked: Linked,
+        trees: Vec<(FunctionId, Tree)>,
+        families: Families,
+    ) -> Project {
         self.rows.extend(linked.exact);
         let graph = Graph::new(self.rows, linked.calls);
         let with_code = self
@@ -187,6 +193,7 @@ impl Functions {
             general: linked.general,
             ids: self.ids,
             static_state: self.static_state,
+            families,
             trees: trees.into_iter().collect(),
         }
     }

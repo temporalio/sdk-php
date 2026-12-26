@@ -2,6 +2,12 @@ use mago_codex::metadata::attribute::AttributeMetadata;
 
 pub const WORKFLOW: &[&str] = &["Temporal\\Workflow\\WorkflowInterface"];
 pub const WORKFLOW_METHOD: &[&str] = &["Temporal\\Workflow\\WorkflowMethod"];
+pub const SIGNAL_METHOD: &str = "Temporal\\Workflow\\SignalMethod";
+pub const UPDATE_METHOD: &str = "Temporal\\Workflow\\UpdateMethod";
+pub const ACTIVITY: &[&str] = &[
+    "Temporal\\Activity\\ActivityInterface",
+    "Temporal\\Activity\\LocalActivityInterface",
+];
 pub const HANDLERS: &[&str] = &[
     "Temporal\\Workflow\\WorkflowMethod",
     "Temporal\\Workflow\\SignalMethod",

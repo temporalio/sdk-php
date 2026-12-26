@@ -261,6 +261,112 @@ The same line also calls `$this->clock`, and its target is not known. `--generat
 
 The exit code is `1` when a root function is red or when an undecided line is not in the baseline. Otherwise it is `0`.
 
+## The order of events
+
+```bash
+twa model <project folder>
+```
+
+A workflow can be correct in each step and wrong in one order of events: an activity fails while an update handler runs, or a client
+cancels the workflow before its cleanup. `twa model` looks at all orders for each workflow and answers three questions:
+
+| Red when | Correction |
+|---|---|
+| The workflow completes or continues as new while an activity, a child workflow or a Nexus operation runs, and no code waits for it | `yield` the promise, or put it into `Promise::all()` |
+| The workflow ends while a signal or an update handler runs | `yield Workflow::await(fn() => Workflow::allHandlersFinished())` on each way to the end, also after an error |
+| The code of a `catch` or a `finally` starts an activity after a cancel. The SDK refuses it, because the scope is cancelled | Start it in `Workflow::asyncDetached()` |
+
+Example. This workflow closes the desk after each review:
+
+```php
+#[WorkflowInterface]
+final class ReviewWorkflow
+{
+    private $desk;
+
+    public function __construct()
+    {
+        $this->desk = Workflow::newActivityStub(
+            Desk::class,
+            ActivityOptions::new()->withStartToCloseTimeout(60),
+        );
+    }
+
+    #[WorkflowMethod]
+    public function review(string $text)
+    {
+        try {
+            yield $this->desk->inspect($text);
+        } finally {
+            yield $this->desk->close();
+        }
+    }
+
+    #[UpdateMethod]
+    public function accept(string $name)
+    {
+        yield $this->desk->tell($name);
+    }
+}
+```
+
+```
+App\ReviewWorkflow::review is red
+    the workflow ends while the update handler accept still runs
+        1. src/ReviewWorkflow.php:26 starts inspect
+               yield $this->desk->inspect($text);
+        2. src/ReviewWorkflow.php:26 inspect fails
+        3. src/ReviewWorkflow.php:28 starts close
+               yield $this->desk->close();
+        4. src/ReviewWorkflow.php:33 the update accept comes
+               public function accept(string $name)
+        5. src/ReviewWorkflow.php:35 starts tell
+               yield $this->desk->tell($name);
+        6. src/ReviewWorkflow.php:28 close fails
+               yield $this->desk->close();
+        7. src/ReviewWorkflow.php:28 the workflow fails with this error
+        8. src/ReviewWorkflow.php:35 the update handler accept still runs
+               yield $this->desk->tell($name);
+    the cleanup after a cancel cannot start, because its scope is cancelled
+        1. src/ReviewWorkflow.php:26 starts inspect
+               yield $this->desk->inspect($text);
+        2. src/ReviewWorkflow.php:26 the workflow is cancelled
+        3. src/ReviewWorkflow.php:28 cannot start close: the scope is cancelled
+               yield $this->desk->close();
+
+Workflows: 1. 1 red, 0 undecided, 0 green.
+```
+
+Each error is one sentence and the shortest order of events that ends with it. Read the events from the first to the last. A line with
+code belongs to each event with the same place. This `finally` makes the workflow green:
+
+```php
+yield Workflow::asyncDetached(function () {
+    try {
+        yield $this->desk->close();
+    } finally {
+        yield Workflow::await(fn() => Workflow::allHandlersFinished());
+    }
+});
+```
+
+| Colour | Meaning |
+|---|---|
+| Red | The order of events can occur, and it needs no guess about a value. |
+| Undecided | `maybe`: the order needs a value that `twa` does not know, for example the answer of an `if` after the code wrote its name. Or `twa` does not know a step, and it shows the line with the reason. Or the workflow has too many orders of events. |
+| Green | No order of events gives one of the three errors. |
+
+The exit code is `0` only when each workflow is green. The baseline has no effect on this command.
+
+What it does not find:
+
+- An error that needs two messages of one handler. Each handler gets one message.
+- A scope that nobody waits for: in `Workflow::async(function () { yield $this->desk->close(); });` the scope waits for its activity.
+- A handler that the code registers with `Workflow::registerSignal()`. When it has steps, the workflow is undecided.
+- `Workflow::await()` without `yield`, a wait that never ends, and an error in the values.
+- A race of scopes, `Promise::some()`, `await()` with a condition and a promise, and a function that calls itself are not in the model.
+  The workflow is undecided.
+
 ## Limits
 
 - `twa` does not follow values. It does not know which branch runs, or which class a container gives.

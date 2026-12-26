@@ -1,6 +1,7 @@
 use crate::baseline::{read, write};
 use crate::check::{Answers, Check};
 use crate::graph::{Colour, FunctionId};
+use crate::orders::{self, Order, orders};
 use crate::php::{Project, sources};
 use crate::report::report;
 use crate::temporal::infected::infected;
@@ -19,6 +20,28 @@ pub fn run(folder: &Path, generates_a_baseline: bool) -> Result<Answer, Box<dyn 
     run_with(folder, infected, generates_a_baseline)
 }
 
+pub fn run_model(folder: &Path, program: &Path) -> Result<Answer, Box<dyn Error + Send + Sync>> {
+    let sources = sources(folder)?;
+    let texts = Texts::of(&sources);
+    let project = Project::read(sources, BORDERS)?;
+    let orders = orders(&project, program)?;
+    if orders.is_empty() {
+        return Ok(without_workflows());
+    }
+    let is_green = |order: &Order| order.colour() == Colour::Green;
+    Ok(Answer {
+        text: orders::report(&orders, &texts),
+        is_success: orders.iter().all(is_green),
+    })
+}
+
+fn without_workflows() -> Answer {
+    Answer {
+        text: "The project has no workflows.\n".to_string(),
+        is_success: true,
+    }
+}
+
 pub fn run_with(
     folder: &Path,
     infected: impl FnOnce(&Project) -> Vec<FunctionId>,
@@ -30,10 +53,7 @@ pub fn run_with(
     let infected = infected(&project);
     let workflows = workflows(&project);
     if workflows.count == 0 {
-        return Ok(Answer {
-            text: "The project has no workflows.\n".to_string(),
-            is_success: true,
-        });
+        return Ok(without_workflows());
     }
     let mut entries = read(folder)?;
     let check = Check::new(&project, workflows, &infected, &texts, &entries);

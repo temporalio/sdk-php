@@ -5,6 +5,7 @@ use super::clean_calls::CleanCalls;
 use super::codebase::scan;
 use super::defaults::Defaults;
 use super::development::Development;
+use super::families::Families;
 use super::functions::{Name, name_of};
 use super::native::calls_of_parameters;
 use super::rows::{Start, link};
@@ -36,6 +37,7 @@ pub struct Project {
     pub(super) general: HashMap<FunctionId, FunctionId>,
     pub(super) ids: HashMap<Name, FunctionId>,
     pub static_state: Vec<FunctionId>,
+    pub families: Families,
     pub(super) trees: HashMap<FunctionId, Tree>,
 }
 
@@ -49,8 +51,11 @@ impl Project {
     }
 
     pub fn is_own(&self, function: FunctionId) -> bool {
-        let general = self.general.get(&function).unwrap_or(&function);
-        self.own.binary_search(general).is_ok()
+        self.own.binary_search(&self.general(function)).is_ok()
+    }
+
+    pub fn general(&self, function: FunctionId) -> FunctionId {
+        *self.general.get(&function).unwrap_or(&function)
     }
 
     pub fn tree(&self, function: FunctionId) -> Option<&Tree> {
@@ -104,8 +109,9 @@ fn analyze(sources: Vec<Source>, borders: Borders) -> Result<Project, AnalysisEr
     });
     let clean_calls = CleanCalls::new(&functions, borders);
     let linked = link(classes, &clean_calls, defaults, sites, starts.collect());
+    let families = Families::of(&codebase);
     drop(codebase);
-    Ok(functions.into_project(linked, trees))
+    Ok(functions.into_project(linked, trees, families))
 }
 
 fn found_in(file: &File, classes: Classes, settings: &Settings) -> Result<Found, AnalysisError> {

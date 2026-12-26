@@ -7,7 +7,7 @@ infection go from the callee to the caller until nothing changes. The quality of
 
 ## Parts
 
-The dependency goes in one direction: `temporal` → `php` → `flow` → `graph`.
+The dependency goes in one direction: `temporal` → `php` → `flow` → `graph`. Only `src/temporal/steps` and `src/orders` use `model`.
 
 | Folder | Duty |
 |---|---|
@@ -16,7 +16,9 @@ The dependency goes in one direction: `temporal` → `php` → `flow` → `graph
 | `src/php` | Reads the project with the crates of Mago and fills the tables. `src/php/flow` makes the trees. |
 | `src/temporal` | Data about Temporal: the workflows, the borders, the table of infected functions. |
 | `src/baseline` | Reads, writes and compares `twa-baseline.toml`. |
-| `src/model` | Finds the errors that need a special order of events. It knows nothing about PHP and uses no other folder. The program does not call it yet. |
+| `src/model` | Finds the errors that need a special order of events. It knows nothing about PHP and uses no other folder. |
+| `src/temporal/steps` | Makes the model of a workflow from the trees of its functions. |
+| `src/orders` | The command `twa model`: the answers for each workflow and their text. |
 | `src/check.rs`, `src/lines.rs`, `src/report.rs`, `src/report`, `src/run.rs` | One run, from the folder to the text. |
 
 ## Graph
@@ -38,7 +40,7 @@ The dependency goes in one direction: `temporal` → `php` → `flow` → `graph
 ## Flow
 
 The graph tells which function calls which function. The tree of a function tells the order. `Project::tree` gives the tree of each
-function of the project, not of the packages. The report does not use the trees yet.
+function of the project, not of the packages. Only `twa model` uses the trees.
 
 - A step has a line and an action: call, yield, write, choice, switch, loop, `try`, return, throw, break, continue, label, jump or
   not known. The steps are in the order in which PHP runs them.
@@ -168,12 +170,46 @@ The first search has no names: a condition can have each answer at any time. An 
 looks only for these errors. In it, a condition gives its answer one time, and the path does not use a name again that a step
 changed or a condition read. An error of this search is certain: the path makes no guess about a value.
 
+The second search has these rules too:
+
+- `Learn` gives a name a new value from outside, for example the result of an activity. The next condition can have each answer.
+- A wait for a condition ends after the only write of its names, or after a `Learn`. With no write or with writes in two places, the
+  wait ends only in the first search. A wait with a timer ends always.
+- A choice is no guess when each of its ways comes to the same step. `table/silent.rs` finds these choices.
+- A handler that waits for a condition is not certain to run when it can end directly after this wait: the condition can be true at
+  once.
+
+An operation has a class of errors, because `catch (ActivityFailure)` does not take the error of a child workflow. The classes are
+numbers. `tree.rs` has three modes of a wait: for all, for the first success (`Promise::any`), for the first end (`Promise::race`).
+
 - A scope runs until its first wait before the code after it continues. No other step runs between two waits, so the model does not
   look for more orders there.
 - `WaitForUnknown` ends at any time in the first search and never in the second one. When the workflow can come to it, a lost
   operation is never certain.
+- The scope of `then()` is a reaction. It waits for an operation, but an operation is lost when only such a scope waits for it and
+  nobody waits for the scope.
 - One `ScopeId` has one task. When a loop starts a scope that still runs, the model ignores the second start.
 - When you make the model smaller, compare its answers with the answers of the larger one on many random trees.
+
+## Steps
+
+`src/temporal/steps` walks through the trees of a workflow and writes the steps of the model:
+
+- `workflow.rs`: one model for one workflow method, with the constructor before it and one message for each signal and update handler.
+- `reach.rs`: a function is in the model when it reaches a step of the SDK. It is the spread of `src/graph` with other sources. A
+  function that reaches no step gives only the names that it reads and writes.
+- `meaning.rs`, `stubs.rs`: the tables of the SDK. To add a function of `Temporal\Workflow`, read its source and add it to a row or to
+  `NO_STEP`. A test compares the names with the SDK.
+- `link.rs`, `memory.rs`: a link is what a name can hold: an operation, a scope, a function, a stub, an object. A name holds all links
+  that the code puts into it, in no order. The walk starts again until no name gets a new link.
+- `frame.rs`: each call of a function has its own local names. A property belongs to its object. All objects of one class are one
+  object.
+- `calls.rs`, `sdk_calls.rs`, `objects.rs`: what a call does. An own function goes inline, and `yield` of a generator makes a scope.
+- `waits.rs`: what `yield` waits for. `choices.rs`, `statements.rs`: the control flow.
+- `errors.rs`: which `catch` takes which class. Two classes that each `catch` of the workflow handles equally are one number.
+
+A place that the walk does not understand becomes `WaitForUnknown` and a reason in the report. Never return an empty block for it: a
+missing step can make a wrong green. When one of several ways runs, `one_of` writes a name and reads it, so the way is never certain.
 
 ## Tests
 
@@ -189,6 +225,7 @@ cargo fmt --check
 | `tests/php` | One test for each form of a call |
 | `tests/flow` | One tree for each construct. `text.rs` writes a tree as a text. |
 | `tests/workflows` | Small projects, the whole output of the program |
+| `tests/workflows/orders` | Small workflows with the source of the SDK, the answers of `twa model` |
 | `tests/infected.rs` | The table of infected functions |
 | `tests/model` | The model: the answers and the paths of 15 workflows, and one test for each kind of step |
 

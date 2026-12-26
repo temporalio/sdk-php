@@ -1,6 +1,6 @@
 use crate::sdk::SDK;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 use twa::baseline::FILE;
@@ -27,6 +27,10 @@ impl Folder {
         let path = self.0.join(name);
         fs::create_dir_all(path.parent().expect("a file has a folder")).expect("a new folder");
         fs::write(path, text).expect("a new file");
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
     }
 
     pub fn trust(&self, entries: &str) {
