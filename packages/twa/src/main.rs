@@ -2,11 +2,19 @@ use std::env;
 use std::error::Error;
 use std::path::Path;
 use std::process::ExitCode;
+use twa::model::{CHECK_ONE_MODEL, check_one_model};
 use twa::run::{Answer, run};
 
 const GENERATE_BASELINE: &str = "--generate-baseline";
 
 fn main() -> ExitCode {
+    if let [_, option, folder] = env::args().collect::<Vec<_>>().as_slice()
+        && option == CHECK_ONE_MODEL
+    {
+        let Err(error) = check_one_model(folder);
+        eprintln!("{error}");
+        return ExitCode::FAILURE;
+    }
     match answer() {
         Ok(answer) => {
             print!("{}", answer.text);

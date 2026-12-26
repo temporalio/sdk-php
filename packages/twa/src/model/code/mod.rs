@@ -1,0 +1,36 @@
+mod exits;
+mod inside;
+mod jumps;
+mod reach;
+mod step;
+mod task;
+mod writer;
+
+pub use step::{Act, Ending, Step, StepId, TaskId};
+pub use task::{MAIN, Task, TaskKind};
+pub use writer::{IDLE, end};
+
+use crate::model::tree::{ScopeId, Workflow};
+use writer::Writer;
+
+pub struct Code<'w> {
+    pub workflow: &'w Workflow,
+    pub steps: Vec<Step>,
+    pub tasks: Vec<Task>,
+}
+
+impl<'w> Code<'w> {
+    pub fn of(workflow: &'w Workflow) -> Self {
+        Writer::new(workflow).write_all()
+    }
+
+    pub fn root_of(&self, step: StepId) -> TaskId {
+        self.tasks[self.steps[step].task].root
+    }
+
+    pub fn task_of(&self, root: TaskId, scope: ScopeId) -> Option<TaskId> {
+        let mut tasks = (0..self.tasks.len()).filter(|task| self.tasks[*task].is_scope(scope));
+        let first = tasks.clone().next();
+        tasks.find(|task| self.tasks[*task].root == root).or(first)
+    }
+}

@@ -3,6 +3,7 @@ pub mod check;
 pub mod graph;
 pub mod lines;
 pub mod look;
+pub mod model;
 pub mod names;
 pub mod php;
 pub mod report;

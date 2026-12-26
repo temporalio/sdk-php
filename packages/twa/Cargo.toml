@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+everystate = "=0.4.14"
 foldhash = "0.2"
 mago-allocator = "=1.69.1"
 mago-analyzer = "=1.69.1"

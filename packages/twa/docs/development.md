@@ -15,6 +15,7 @@ The dependency goes in one direction: `temporal` → `php` → `graph`.
 | `src/php` | Reads the project with the crates of Mago and fills the tables. |
 | `src/temporal` | Data about Temporal: the workflows, the borders, the table of infected functions. |
 | `src/baseline` | Reads, writes and compares `twa-baseline.toml`. |
+| `src/model` | Finds the errors that need a special order of events. It knows nothing about PHP and uses no other folder. The program does not call it yet. |
 | `src/check.rs`, `src/lines.rs`, `src/report.rs`, `src/report`, `src/run.rs` | One run, from the folder to the text. |
 
 ## Graph
@@ -111,6 +112,40 @@ functions in the test.
 `replay.rs` has the functions of the SDK that tell if the workflow runs again from its history. Each call is undecided. The property
 `$isReplaying` of the inputs of an interceptor is not a call, so `twa` does not find it.
 
+## Model
+
+The input is a `Workflow` from `tree.rs`: the steps of the workflow and of its handlers. Each step has a `Place`, a number that the
+model gives back and does not read. `Checker::answers` gives an answer to three questions:
+
+| Question | Error |
+|---|---|
+| `lost_operation` | The workflow completes, and an activity or a child workflow that nobody waits for is open. |
+| `running_handler` | The workflow completes or fails, and a handler still runs. |
+| `cancelled_cleanup` | A cleanup cannot start its activity, because the scope is cancelled. |
+
+An answer is "none", "possible" or "certain", or "too large" when the search finds more than `Checker::largest` states. "Too large"
+is not "none". A possible and a certain answer have the path: the shortest list of places and events that ends with the error.
+
+- `Workflow.tla` has the rules of the SDK. It is the same for each workflow. The crate `everystate` examines all orders of the
+  events: an operation ends, a handler starts, a client cancels the workflow.
+- `code` makes the steps from the tree. An error, `return`, `break` and `goto` go through `finally`, so the code of `catch` and
+  `finally` has one copy for each kind of error. A handler has one task for each message that can come at the same time.
+- `table` writes the steps as TLA+. It removes the steps, the names, the keys and the operations that cannot change an answer.
+- `run` starts the search. `everystate` permits one search in a process, so the program starts itself with the hidden argument
+  `--check-one-model`. `everystate` reads its modules only from files, so there is a temporary folder.
+- `path` changes the states of `everystate` into events.
+
+The first search has no names: a condition can have each answer at any time. An error of this search is possible. The second search
+looks only for these errors. In it, a condition gives its answer one time, and the path does not use a name again that a step
+changed or a condition read. An error of this search is certain: the path makes no guess about a value.
+
+- A scope runs until its first wait before the code after it continues. No other step runs between two waits, so the model does not
+  look for more orders there.
+- `WaitForUnknown` ends at any time in the first search and never in the second one. When the workflow can come to it, a lost
+  operation is never certain.
+- One `ScopeId` has one task. When a loop starts a scope that still runs, the model ignores the second start.
+- When you make the model smaller, compare its answers with the answers of the larger one on many random trees.
+
 ## Tests
 
 ```bash
@@ -125,5 +160,6 @@ cargo fmt --check
 | `tests/php` | One test for each form of a call |
 | `tests/workflows` | Small projects, the whole output of the program |
 | `tests/infected.rs` | The table of infected functions |
+| `tests/model` | The model: the answers and the paths of 15 workflows, and one test for each kind of step |
 
 Write the test first. Give each new form of a call one red and one green function.
