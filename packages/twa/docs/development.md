@@ -19,6 +19,7 @@ The dependency goes in one direction: `temporal` → `php` → `flow` → `graph
 | `src/model` | Finds the errors that need a special order of events. It knows nothing about PHP and uses no other folder. |
 | `src/temporal/steps` | Makes the model of a workflow from the trees of its functions. |
 | `src/orders` | The command `twa model`: the answers for each workflow and their text. |
+| `drivers/go` | A Go program that reads a Go project and writes the IR. |
 | `src/check.rs`, `src/lines.rs`, `src/report.rs`, `src/report`, `src/run.rs` | One run, from the folder to the text. |
 
 ## Graph
@@ -107,6 +108,67 @@ found, and it finds them with the place of their text. So the two duties are in 
 - Do not follow values: no value of a property, no return value, no branch.
 - Do not write a rule for one framework or for one project. Carbon, Ramsey UUID and `React\Promise` are the exceptions, because the
   SDK installs them.
+
+## IR
+
+A driver reads the code of one language and writes the IR: the functions and the calls of a project. The core reads the IR and never
+the code. A driver has no rule: it does not know Temporal, and it does not know which function is infected.
+
+The IR is JSON Lines. The first line is `{"ir":1,"language":"go"}`. Each other line has one record:
+
+| Record | Fields |
+|---|---|
+| `function` | `name`, `package`, `origin` (`own`, `standard`, `module`), `file`, `line`, `container` for a closure, `parameters` for an own function: the names of each type with all steps of its aliases |
+| `function` for a method of an interface | also `interface` and `implementations`: all methods that a value of this interface can have |
+| `call` | `caller`, `name`, `line`, `text` in own functions, `target`, `arguments`, `ignored` |
+| `stored` | `caller`, `into`, `position`, `line`, `text`, `value`, `ignored`: the function puts a function where the driver does not follow it |
+| `error` | `package`, `file`, `line`, `text`: the first error of a package. The other records of the package are there |
+
+- The number of a function is the number of its `function` record, from 0. A record can name a function that comes later.
+- A target, an argument and a stored value have the same form. Empty is a nil function.
+
+  | Field | The value is |
+  |---|---|
+  | `functions` | One of these functions |
+  | `parameters` | `[[1,2]]`: the parameter 2 of the function 1, which is the caller or contains it |
+  | `results` | `[[1,2]]`: the result 2 of a call of the function 1 |
+  | `unknown` | Not known: from a `field`, an `element`, a `channel`, a `result` of a function that is not known, or a different `value` |
+
+- `into` is `field`, `element`, `channel`, `result` with its `position`, `interface` when the place has an interface type, or `value`.
+- `go statement`, `channel send`, `channel receive`, `channel range` and `map range` are calls of functions with these names.
+- A read of a package variable is a call of a function with the name of the variable. The arguments of the driver are the names.
+- `ignored` tells that the call is below a comment `//workflowcheck:ignore`.
+
+## The driver for Go
+
+`drivers/go` uses only the standard library of Go. It runs in the folder of the project:
+
+```bash
+cd drivers/go && GOWORK=off CGO_ENABLED=0 go build -o /tmp/twa-go-driver .
+cd <project> && /tmp/twa-go-driver os.Stdout crypto/rand.Reader > project.ir
+```
+
+| File | Duty |
+|---|---|
+| `list.go` | `go list` gives the packages, also with `go.work`, `replace`, `vendor` and `GOFLAGS` |
+| `program.go`, `unit.go` | Reads and checks each package after its imports, many at the same time. The syntax trees go away after the walk |
+| `declare.go`, `walk.go` | The functions and the calls of one package |
+| `value.go`, `store.go`, `construct.go` | Which functions an expression can be, where the code puts a function, the constructs |
+| `interfaces.go`, `alike.go` | The methods for each interface |
+| `write.go` | Goes from the own functions to all functions that they can reach, and writes the records |
+
+- A name has all functions that the code of the program puts into it. This is true for local names and for package variables. After
+  `&name` the value is also not known.
+- The methods of an interface come from the type of the value: `(io.Writer).Write` of a `hash.Hash` has only the types with all
+  methods of `hash.Hash`. A type with an embedded interface gives the methods of this interface.
+- A generic function is there one time. A type parameter agrees with each type, so a generic interface can have too many methods.
+- The start value of a package variable is a function with the name of the variable.
+- `ast.NewCommentMap` decides which code an ignore comment is for, as in `workflowcheck`.
+- The output is the same in each run: the own functions in the order of `go list`, then each function that is new.
+- A function without a body, for example one in assembly or from `//go:linkname`, has no calls.
+
+`go test` in `drivers/go` runs the tests. `described` writes the records as a short text. `testdata/workflowcheck` has the test data of
+`workflowcheck`: a small judge in `workflowcheck_test.go` finds the bad functions from the records and compares the reasons.
 
 ## Infected functions
 
@@ -217,6 +279,7 @@ missing step can make a wrong green. When one of several ways runs, `one_of` wri
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
+cd drivers/go && GOWORK=off go test .
 ```
 
 | File | Tests |
@@ -227,6 +290,7 @@ cargo fmt --check
 | `tests/workflows` | Small projects, the whole output of the program |
 | `tests/workflows/orders` | Small workflows with the source of the SDK, the answers of `twa model` |
 | `tests/infected.rs` | The table of infected functions |
+| `drivers/go/*_test.go` | The records of the Go driver |
 | `tests/model` | The model: the answers and the paths of 15 workflows, and one test for each kind of step |
 
 Write the test first. Give each new form of a call one red and one green function.
