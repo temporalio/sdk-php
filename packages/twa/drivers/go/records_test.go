@@ -76,3 +76,36 @@ func main() { http.ListenAndServe("", nil) }
 		}
 	}
 }
+
+func TestAProjectWithAProfileHasEachPackageOneTime(t *testing.T) {
+	enterProject(t, `
+-- go.mod --
+module example
+go 1.23
+-- default.pgo --
+profile
+-- main.go --
+package main
+
+import "example/order"
+
+func main() { order.Run() }
+-- other/main.go --
+package main
+
+import "example/order"
+
+func main() { order.Run() }
+-- order/run.go --
+package order
+
+func Run() {}
+`)
+	expectText(t, output(t), `{"ir":1,"language":"go"}
+{"function":{"name":"example/order.Run","package":"example/order","origin":"own","file":"order/run.go","line":3}}
+{"function":{"name":"example.main","package":"example","origin":"own","file":"main.go","line":5}}
+{"call":{"caller":1,"name":"example/order.Run","line":5,"text":"func main() { order.Run() }","target":{"functions":[0]}}}
+{"function":{"name":"example/other.main","package":"example/other","origin":"own","file":"other/main.go","line":5}}
+{"call":{"caller":2,"name":"example/order.Run","line":5,"text":"func main() { order.Run() }","target":{"functions":[0]}}}
+`)
+}
