@@ -187,7 +187,7 @@ cd <project> && /tmp/twa-go-driver os.Stdout crypto/rand.Reader > project.ir
 that is not known. All rules are in `src/temporal/go`:
 
 - `graph/value.rs`: an interface method becomes the list of its methods. An interface method of a closed package and a clean one stay
-  as they are. An interface without a type is not known.
+  as they are. An interface without a type is not known in own code. In a module such a call cannot occur, so it is clean.
 - `graph/returned.rs`: a result becomes all functions that the called function returns there. A result of a closed package is clean, for
   example `cancel` from `workflow.WithCancel(ctx)`. A returned parameter is not known.
 - `graph/calls.rs`: a call in a closed package, in a clean function or below `//workflowcheck:ignore` has no row. In the standard
@@ -195,6 +195,9 @@ that is not known. All rules are in `src/temporal/go`:
 - A function that the code puts into a field, a list, a map or a channel has no row. The call that takes it from there is not known, so
   the line is undecided at the call. A field of the SDK is different: the SDK runs the function, for example the `Validator` of
   `workflow.UpdateHandlerOptions`, so the row is a call.
+- `graph/library.rs`: a construct and a function with the kind `random order` or `the Go scheduler` is red only in own code. In a module
+  it is not known, and in the standard library it has no row. Of 77 workflows that `workflowcheck` makes bad, 55 are correct, and the
+  usual reason is such a line in `encoding/json`, `reflect` or a template. The result of these packages does not depend on it.
 - Each function of a package that Go does not compile has a row that is not known, because some of its calls can be absent.
 - `graph/given.rs`: a closed or clean function calls the functions that it gets, except those in `does_not_run`.
 - `driver` puts the text of the driver into the program `twa`, builds it with the Go of the project and starts it. The finished driver
@@ -208,24 +211,20 @@ that is not known. All rules are in `src/temporal/go`:
 | Border | Reason |
 |---|---|
 | `go.temporal.io/sdk/...` without `contrib` is closed | The SDK uses goroutines and locks in a deterministic way. |
-| `runtime` is closed | The collector of memory starts goroutines. Without this border, 163 functions of `reflect`, `net/url`, `net/netip` and others are red. |
 | `SideEffect`, `MutableSideEffect` do not run their function | The result goes into the history. |
 | `ExecuteActivity`, `ExecuteLocalActivity`, `ExecuteChildWorkflow`, `SignalWithStartWorkflow`, `NewContinueAsNewError` do not run their function | It runs in a different place, or it is a workflow and a root. |
-| `runtime.SetFinalizer`, `runtime.AddCleanup` do not run their function | The collector of memory runs it later. |
 
 `clean.rs` has the functions that are infected in their code and clean in their result:
 
 | Functions | Reason |
 |---|---|
-| `fmt.Sprintf`, `fmt.Errorf`, ... | They call `Error()` and `String()` of each type, so nearly all code is red. `workflowcheck` has the same rule. |
 | `(error).Error`, `(fmt.Stringer).String` | They have hundreds of methods, and they make a text. |
-| `(reflect.Value).Interface` | It takes a lock. The result does not depend on it. |
+| `slices.Sorted`, `slices.SortedFunc`, `slices.SortedStableFunc` | They sort what they get, so `slices.Sorted(maps.Keys(m))` is green and `slices.Collect(maps.Keys(m))` is red. |
+| `proto.Clone` of protobuf | It goes over a map, and the result is the same for each order. |
 | `(*sync.Pool).pinSlow` | It asks for the number of processors to divide the memory. |
-| `(*internal/godebug.Setting).Value` | The standard library asks for a setting that selects an old behaviour. |
-| `json.Marshal`, `(url.Values).Encode`, `pem.Encode` | They sort the keys of a map. `encoding/json/v2.Marshal` does not, so it is red. |
-| `RangeFields` and `RangeEntries` in `protobuf/internal/order` | They sort the fields and the keys. `proto.Marshal` does not use them, so it is not clean. |
-| `slices.Sorted`, `slices.SortedFunc` | They sort what they get, so `slices.Sorted(maps.Keys(m))` is green and `slices.Collect(maps.Keys(m))` is red. |
-| `json.Unmarshal`, `maps.Copy`, `maps.Equal`, `proto.Clone`, `structpb.NewStruct`, `(*template.Template).Parse`, ... | They walk over a map, and the result is the same for each order. |
+
+`fmt.Sprintf`, `json.Marshal` and templates have no row: their loops and locks are in the standard library. A new row needs a real
+project with a different colour or many more undecided lines without it.
 
 The table in `src/temporal/go/infected` starts with the names of `workflowcheck` of the Go SDK: `time.Now`, `time.Sleep`,
 `math/rand.globalRand`, `crypto/rand.Reader`, `os.Stdin`, `os.Stdout`, `os.Stderr`. These are the additions:
@@ -237,7 +236,10 @@ The table in `src/temporal/go/infected` starts with the names of `workflowcheck`
 | `maphash.String`, `maphash.Bytes`, ... | Each process has a different seed, and a seed cannot go into the history. |
 | `runtime.NumCPU`, `runtime.GOMAXPROCS`, `(time.Time).Local` | The answer depends on the host. |
 | `os.Getenv`, `os.ReadFile`, `time.After`, ... | They go to the runtime or to the system, and `workflowcheck` says nothing. |
-| `net/http.Get`, `(*database/sql.DB).QueryContext`, `(*os/exec.Cmd).Run`, `log.Println`, ... | They are infected without the table through a goroutine or a lock. The table gives them the correct kind. |
+| `net/http.Get`, `(*database/sql.DB).QueryContext`, `(*os/exec.Cmd).Run`, `log.Println`, ... | Some of them are infected only through a goroutine in the standard library, and others through `time.Now`. The table gives them the correct kind. |
+| `(*errgroup.Group).Go` of `golang.org/x/sync` | A package that is a dependency of the SDK, and its duty is to start a goroutine. |
+| `(*sync.WaitGroup).Go`, `(*sync.Map).Range`, `(reflect.Value).MapRange`, `json/v2.Marshal`, ... | The construct is inside the standard library, so only the table tells it. |
+| The closures in `maps.Keys`, `maps.Values`, `maps.All` | `maps.Keys(m)` does nothing. The loop over its result has a random order. |
 | `client`, `activity` and `worker` of the SDK | They are closed, and a workflow must not use them. |
 
 The name of a function is the name that `types.Func.FullName()` gives. To add a function, add its name to the row of its package or type:
@@ -246,8 +248,7 @@ The name of a function is the name that `types.Func.FullName()` gives. To add a 
 ("database/sql.Stmt", row("Exec* Query*")),
 ```
 
-`runtime.GOMAXPROCS` is not in the table: `sync.Pool` asks for it, so `regexp` and `math/big` become red. A test makes sure that no
-name has two rows and that no infected function is clean.
+A test makes sure that no name has two rows and that no infected function is clean.
 
 ## Infected functions
 

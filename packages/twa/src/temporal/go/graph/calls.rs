@@ -1,7 +1,8 @@
 use super::id;
+use super::library::Library;
 use super::value::Values;
 use crate::graph::{Argument, Call, Target};
-use crate::ir::{self, Ir, Origin, Stored};
+use crate::ir::{self, Ir, Origin, Stored, Value};
 use crate::temporal::go::is_closed;
 use std::collections::HashSet;
 
@@ -13,11 +14,15 @@ pub fn calls(ir: &Ir, values: &Values) -> Vec<Call> {
         .calls
         .iter()
         .filter(|call| has_rows(call.caller, call.ignored));
-    let calls = calls.filter_map(|call| match ir.functions[call.caller as usize].origin {
-        Origin::Own | Origin::Module => Some(call_with(call, values, |_| true)),
-        Origin::Standard => {
-            let call = call_with(call, values, is_one_function);
-            is_one_function(&call.target).then_some(call)
+    let library = Library::new(ir);
+    let calls = calls.filter_map(|call| {
+        let origin = ir.functions[call.caller as usize].origin;
+        let call = call_with(call, |value| {
+            library.target_in(origin, values.target(value))
+        });
+        match origin {
+            Origin::Own | Origin::Module => Some(call),
+            Origin::Standard => in_the_standard_library(call),
         }
     });
     let given = ir.stored.iter().filter(|stored| {
@@ -39,19 +44,24 @@ fn call_of_a_field(stored: &Stored, values: &Values) -> Call {
     }
 }
 
-fn call_with(call: &ir::Call, values: &Values, is_followed: fn(&Target) -> bool) -> Call {
+fn call_with(call: &ir::Call, target: impl Fn(&Value) -> Target) -> Call {
     let arguments = call.arguments.iter().map(|argument| Argument {
         position: argument.position,
-        value: values.target(&argument.value),
+        value: target(&argument.value),
     });
     Call {
         caller: id(call.caller),
         site: 0,
         name: call.name.clone(),
         line: call.line,
-        target: values.target(&call.target),
-        arguments: arguments.filter(|it| is_followed(&it.value)).collect(),
+        target: target(&call.target),
+        arguments: arguments.collect(),
     }
+}
+
+fn in_the_standard_library(mut call: Call) -> Option<Call> {
+    call.arguments.retain(|it| is_one_function(&it.value));
+    is_one_function(&call.target).then_some(call)
 }
 
 fn is_one_function(target: &Target) -> bool {

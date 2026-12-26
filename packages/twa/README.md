@@ -426,13 +426,16 @@ parameter has its own answer.
 | `client.Client` of the SDK | the network | `workflow.ExecuteChildWorkflow()`, `workflow.SignalExternalWorkflow()` |
 | The packages `activity` and `worker` of the SDK | not for workflows | the package `workflow` |
 
-A call is red also when these functions are deep in a package, for example a goroutine in an HTTP client.
+A call is red also when these functions are deep in a package, for example `time.Now()` in a logger. A goroutine, a channel and a `range`
+over a map are different: they are red only in your code. In a package they are undecided, and in the standard library `twa` says
+nothing.
 
 | Call | Colour |
 |---|---|
 | `store.Load()`, when each type with this interface has an infected `Load()` | Red |
 | `store.Load()`, when some types have an infected `Load()` and others do not | Undecided |
 | `s.now()`, when `now` is a field with a function | Undecided |
+| `queue.Send()`, when this package starts a goroutine | Undecided |
 | `workflow.IsReplaying(ctx)` | Undecided |
 | `workflow.Go(ctx, func(ctx workflow.Context) { time.Sleep(d) })` | Red |
 | `err.Error()`, `fmt.Sprintf()`, `json.Marshal()`, `slices.Sorted(maps.Keys(m))` | Green |
@@ -448,7 +451,7 @@ The infection stops at these places:
 What it does not find:
 
 - A read of a package variable that your code changes, and the first value of a package variable, for example `var start = time.Now()`.
-- A call through an interface or a value inside the standard library. `twa` says nothing about it.
+- A goroutine, a random order, and a call through an interface or a value inside the standard library.
 - The method `String()` that `fmt.Sprintf()` calls, and the methods that `json.Marshal()` calls.
 - The address of a pointer in the text of `fmt.Sprintf("%v", value)`.
 - A query handler or an update validator that changes the state of the workflow, and a function in `workflow.SideEffect()` that

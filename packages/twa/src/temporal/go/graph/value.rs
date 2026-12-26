@@ -6,7 +6,7 @@ use crate::temporal::go::replay::reason_not_known;
 use crate::temporal::go::{is_clean, is_closed};
 use std::collections::BTreeSet;
 
-const NO_TYPE: &str = "no type has the methods of the interface";
+pub const NO_TYPE: &str = "no type has the methods of the interface";
 
 pub struct Values<'i> {
     ir: &'i Ir,

@@ -17,6 +17,22 @@ const PROJECT: [&str; 12] = [
     r#"{"call":{"caller":1,"name":"time.Now","line":17,"text":"\treturn time.Now().String()","target":{"functions":[5]}}}"#,
 ];
 
+const LIBRARY: [&str; 8] = [
+    r#"{"function":{"name":"go statement","package":"","origin":"standard"}}"#,
+    r#"{"function":{"name":"channel send","package":"","origin":"standard"}}"#,
+    r#"{"function":{"name":"queue.Send","package":"queue","origin":"module","file":"queue.go","line":1}}"#,
+    r#"{"function":{"name":"queue.Wait","package":"queue","origin":"module","file":"queue.go","line":5}}"#,
+    r#"{"function":{"name":"queue.Names","package":"queue","origin":"module","file":"queue.go","line":9}}"#,
+    r#"{"call":{"caller":0,"name":"queue.Send","line":21,"text":"queue.Send()","target":{"functions":[4]}}}"#,
+    r#"{"call":{"caller":0,"name":"queue.Wait","line":22,"text":"queue.Wait()","target":{"functions":[5]}}}"#,
+    r#"{"call":{"caller":0,"name":"queue.Names","line":23,"text":"queue.Names()","target":{"functions":[6]}}}"#,
+];
+const LIBRARY_CALLS: [&str; 3] = [
+    r#"{"call":{"caller":4,"name":"go statement","line":2,"target":{"functions":[2]}}}"#,
+    r#"{"call":{"caller":5,"name":"channel send","line":6,"target":{"functions":[3]}}}"#,
+    r#"{"call":{"caller":6,"name":"map range","line":10,"target":{"functions":[1]}}}"#,
+];
+
 fn answer(records: &[&str]) -> Answer {
     let folder = Path::new("a folder without a baseline");
     check(folder, &program(records), false).expect("an answer")
@@ -62,4 +78,33 @@ Workflows: 2. Root functions: 1 red, 0 undecided, 1 green. Undecided lines: 1 ne
         is_success: false,
     };
     assert_eq!(answer(&PROJECT), expected);
+}
+
+#[test]
+fn the_report_tells_what_a_library_does() {
+    let text = "\
+news/app.Preview is undecided
+    app/newsletter.go:21 queue.Send()
+        calls queue.Send
+            queue.Send: a library starts a goroutine here
+        queue.go:2 calls go statement: a library starts a goroutine here
+    app/newsletter.go:22 queue.Wait()
+        calls queue.Wait
+            queue.Wait: a library uses a channel here
+        queue.go:6 calls channel send: a library uses a channel here
+    app/newsletter.go:23 queue.Names()
+        calls queue.Names
+            queue.Names: a library goes over a map in random order here
+        queue.go:10 calls map range: a library goes over a map in random order here
+
+Workflows: 1. Root functions: 0 red, 1 undecided, 0 green. Undecided lines: 3 new, 0 trusted. Red lines: 0 new, 0 trusted. Outdated entries: 0.
+";
+    let expected = Answer {
+        text: text.to_string(),
+        is_success: false,
+    };
+    assert_eq!(
+        answer(&[&PROJECT[2..4], &LIBRARY, &LIBRARY_CALLS].concat()),
+        expected
+    );
 }

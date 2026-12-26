@@ -6,9 +6,11 @@ mod host;
 mod identifier;
 mod network;
 mod not_for_workflows;
+mod order;
 mod output;
 mod process;
 mod random;
+mod scheduler;
 mod shared_state;
 mod time;
 mod wait;
@@ -34,6 +36,8 @@ const INFECTED: &[(Kind, Rows)] = &[
     (Kind::Wait, wait::ROWS),
     (Kind::SharedState, shared_state::ROWS),
     (Kind::Output, output::ROWS),
+    (Kind::Scheduler, scheduler::ROWS),
+    (Kind::Order, order::ROWS),
     (Kind::NotForWorkflows, not_for_workflows::ROWS),
 ];
 

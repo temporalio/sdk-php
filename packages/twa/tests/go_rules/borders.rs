@@ -1,22 +1,6 @@
 use twa::temporal::go::{VARIABLES, does_not_run, is_clean, is_closed};
 use twa::temporal::go::{infection, reason_not_known, rows};
 
-const CLEAN_IN_WORKFLOWCHECK: [&str; 13] = [
-    "(reflect.Value).Interface",
-    "(*internal/godebug.Setting).Value",
-    "fmt.Append",
-    "fmt.Appendf",
-    "fmt.Appendln",
-    "fmt.Errorf",
-    "fmt.Sprintf",
-    "fmt.Sprint",
-    "fmt.Sprintln",
-    "fmt.Sscan",
-    "fmt.Sscanf",
-    "fmt.Sscanln",
-    "(error).Error",
-];
-
 fn those<'a>(names: &[&'a str], has: fn(&str) -> bool) -> Vec<&'a str> {
     names.iter().copied().filter(|name| has(name)).collect()
 }
@@ -29,7 +13,6 @@ fn the_packages_of_the_sdk_are_closed() {
         "go.temporal.io/sdk/internal/common/metrics",
         "go.temporal.io/sdk/converter",
         "go.temporal.io/sdk/log",
-        "runtime",
     ];
     assert_eq!(those(&packages, is_closed), packages);
 }
@@ -39,6 +22,7 @@ fn the_other_packages_are_open() {
     let packages = [
         "go.temporal.io/sdk/contrib/opentelemetry",
         "go.temporal.io/api/common/v1",
+        "runtime",
         "runtime/debug",
         "time",
         "example.com/news/app",
@@ -47,17 +31,14 @@ fn the_other_packages_are_open() {
 }
 
 #[test]
-fn a_function_that_workflowcheck_trusts_is_clean() {
-    assert_eq!(
-        those(&CLEAN_IN_WORKFLOWCHECK, is_clean),
-        CLEAN_IN_WORKFLOWCHECK
-    );
-}
-
-#[test]
-fn a_function_that_sorts_the_keys_of_a_map_is_clean() {
-    assert!(is_clean("encoding/json.Marshal"));
-    assert!(is_clean("(net/url.Values).Encode"));
+fn a_function_with_a_result_that_does_not_depend_on_its_code_is_clean() {
+    let names = [
+        "(error).Error",
+        "(fmt.Stringer).String",
+        "slices.Sorted",
+        "google.golang.org/protobuf/proto.Clone",
+    ];
+    assert_eq!(those(&names, is_clean), names);
 }
 
 #[test]

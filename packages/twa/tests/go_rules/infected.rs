@@ -33,6 +33,9 @@ fn a_construct_with_a_random_result_is_infected() {
     assert_eq!(infection("channel receive"), of_a_construct(Scheduler));
     assert_eq!(infection("channel range"), of_a_construct(Scheduler));
     assert_eq!(infection("map range"), of_a_construct(Order));
+    assert_eq!(infection("maps.Keys:12.9"), of_a_construct(Order));
+    assert_eq!(infection("maps.Values:20.9"), of_a_construct(Order));
+    assert_eq!(infection("maps.All:3.9"), of_a_construct(Order));
 }
 
 #[test]
@@ -47,6 +50,12 @@ fn a_function_that_workflowcheck_does_not_know_is_infected() {
         "os.Exit",
         "net/http.Get",
         "database/sql.Open",
+        "(*sync.WaitGroup).Go",
+        "(*golang.org/x/sync/errgroup.Group).Go",
+        "(*sync.Map).Range",
+        "(reflect.Value).MapRange",
+        "(reflect.Value).MapKeys",
+        "encoding/json/v2.Marshal",
     ];
     let expected = [
         Random,
@@ -58,6 +67,12 @@ fn a_function_that_workflowcheck_does_not_know_is_infected() {
         Process,
         Network,
         Database,
+        Scheduler,
+        Scheduler,
+        Order,
+        Order,
+        Order,
+        Order,
     ];
     assert_eq!(kinds(&names), expected.map(Some));
 }
