@@ -17,7 +17,8 @@ mod uuid;
 mod wait;
 
 pub use crate::kind::Kind;
-pub use row::{Row, covers, is_a_group};
+pub use replay::DIFFERENT_IN_A_REPLAY;
+pub use row::{Row, covers, is_a_group, row};
 pub use search::{clean_with, infected, infection};
 
 pub const INFECTED: &[(Kind, &[Row])] = &[

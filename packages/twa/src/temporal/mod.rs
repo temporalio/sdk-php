@@ -1,6 +1,7 @@
 mod attributes;
 mod borders;
 mod closed;
+pub mod go;
 mod handlers;
 pub mod infected;
 mod program;

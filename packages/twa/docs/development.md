@@ -17,7 +17,9 @@ language of the project.
 | `src/graph` | Functions, calls, marks. The spread, the path, the undecided calls. It knows nothing about PHP or Temporal. |
 | `src/flow` | The control flow of a function as a tree. It knows nothing about PHP or Temporal. |
 | `src/php` | Reads the project with the crates of Mago and fills the tables. `src/php/flow` makes the trees. |
+| `src/ir` | The records of a driver and their reader. It knows nothing about a language or Temporal. |
 | `src/temporal` | Data about Temporal: the workflows, the borders, the table of infected functions. |
+| `src/temporal/go` | The same data for Go, and the way from the records to a `Program`. |
 | `src/program.rs`, `src/kind.rs` | The input of a check: the graph, the own functions, the workflows, the infected functions with their kind, the lines of the source. |
 | `src/baseline` | Reads, writes and compares `twa-baseline.toml`. |
 | `src/model` | Finds the errors that need a special order of events. It knows nothing about PHP and uses no other folder. |
@@ -112,9 +114,72 @@ found, and it finds them with the place of their text. So the two duties are in 
 - Do not write a rule for one framework or for one project. Carbon, Ramsey UUID and `React\Promise` are the exceptions, because the
   SDK installs them.
 
+## Go
+
+A driver reads the Go code and writes records, the IR. `twa` reads only the records. The driver has no rule: it does not know Temporal,
+and it does not know which function is infected. All rules are in `src/temporal/go`.
+
+- `src/ir/read.rs` reads JSON Lines: one record in one line. A wrong record is an error with the number of its line.
+- A function has the number of its record, from 0. A value has functions, parameters, results of functions, and a code for a part
+  that is not known. `value.rs` has the sentence for each code.
+- `graph/value.rs`: an interface method becomes the list of its methods. An interface method of a closed package and a clean one stay
+  as they are. An interface without a type is not known. A result of a closed package is clean, for example `cancel` from
+  `workflow.WithCancel(ctx)`. Each other result is not known.
+- `graph/calls.rs`: a call in a closed package, in a clean function or below `//workflowcheck:ignore` has no row. In the standard
+  library, a call with more than one target or with an unknown target has no row, because a user cannot do anything with it.
+- A function that the code puts into a field, a list, a map or a channel, or returns, is a row with the target "this function or
+  nothing": it is possible and never proven. A function in an interface value has no row, because activities go to the SDK as `any`.
+- Each function of a package that Go does not compile has a row that is not known, because some of its calls can be absent.
+- `graph/given.rs`: a closed or clean function calls the functions that it gets, except those in `does_not_run`.
+- `go statement`, `channel send`, `channel receive`, `channel range`, `map range`, and the variables in `VARIABLES` are functions
+  without a body. The driver writes a call for each use.
+- `roots.rs`: the roots are the own functions and methods whose first parameter is `workflow.Context`, also through an alias. The
+  code does not tell which of them is registered as a workflow.
+
+### The borders of Go
+
+| Border | Reason |
+|---|---|
+| `go.temporal.io/sdk/...` without `contrib` is closed | The SDK uses goroutines and locks in a deterministic way. |
+| `runtime` is closed | The collector of memory starts goroutines. Without this border, 163 functions of `reflect`, `net/url`, `net/netip` and others are red. |
+| `SideEffect`, `MutableSideEffect` do not run their function | The result goes into the history. |
+| `ExecuteActivity`, `ExecuteLocalActivity`, `ExecuteChildWorkflow`, `SignalWithStartWorkflow`, `NewContinueAsNewError` do not run their function | It runs in a different place, or it is a workflow and a root. |
+| `runtime.SetFinalizer`, `runtime.AddCleanup` do not run their function | The collector of memory runs it later. |
+
+`clean.rs` has the functions that are infected in their code and clean in their result:
+
+| Functions | Reason |
+|---|---|
+| `fmt.Sprintf`, `fmt.Errorf`, ... | They call `Error()` and `String()` of each type, so nearly all code is red. `workflowcheck` has the same rule. |
+| `(error).Error` | It has hundreds of methods, and it makes a text. |
+| `(reflect.Value).Interface` | It takes a lock. The result does not depend on it. |
+| `(*internal/godebug.Setting).Value` | The standard library asks for a setting that selects an old behaviour. |
+| `json.Marshal`, `(url.Values).Encode`, `pem.Encode` | They sort the keys of a map. `encoding/json/v2.Marshal` does not, so it is red. |
+| `json.Unmarshal`, `maps.Copy`, `maps.Equal`, `(*template.Template).Parse`, ... | They walk over a map, and the result is the same for each order. |
+
+The table in `src/temporal/go/infected` starts with the names of `workflowcheck` of the Go SDK: `time.Now`, `time.Sleep`,
+`math/rand.globalRand`, `crypto/rand.Reader`, `os.Stdin`, `os.Stdout`, `os.Stderr`. These are the additions:
+
+| Additions | Reason |
+|---|---|
+| `math/rand/v2` | Its random numbers come from the runtime, not from `globalRand` of `math/rand`. |
+| `github.com/google/uuid` | Its reader is a variable of its own. The package is a dependency of the SDK. |
+| `os.Getenv`, `os.ReadFile`, `time.After`, ... | They go to the runtime or to the system, and `workflowcheck` says nothing. |
+| `net/http.Get`, `(*database/sql.DB).QueryContext`, `(*os/exec.Cmd).Run`, `log.Println`, ... | They are infected without the table through a goroutine or a lock. The table gives them the correct kind. |
+| `client`, `activity` and `worker` of the SDK | They are closed, and a workflow must not use them. |
+
+The name of a function is the name that `types.Func.FullName()` gives. To add a function, add its name to the row of its package or type:
+
+```rust
+("database/sql.Stmt", row("Exec* Query*")),
+```
+
+`runtime.GOMAXPROCS` is not in the table: `sync.Pool` asks for it, so `regexp` and `math/big` become red. A test makes sure that no
+name has two rows and that no infected function is clean.
+
 ## Infected functions
 
-Static state is infected without a table. The table is in `src/temporal/infected`, one file for each different kind. To add a function, add its name to a row:
+Static state is infected without a table. The table for PHP is in `src/temporal/infected`, one file for each different kind. To add a function, add its name to a row:
 
 ```rust
 row("date gmdate idate").clean_with(Argument(1)),
@@ -231,6 +296,8 @@ cargo fmt --check
 | `tests/workflows` | Small projects, the whole output of the program |
 | `tests/workflows/orders` | Small workflows with the source of the SDK, the answers of `twa model` |
 | `tests/infected.rs` | The table of infected functions |
+| `tests/ir.rs` | One record of each kind, and the errors |
+| `tests/go_rules` | The rules for Go, with records that are written by hand |
 | `tests/model` | The model: the answers and the paths of 15 workflows, and one test for each kind of step |
 
 Write the test first. Give each new form of a call one red and one green function.

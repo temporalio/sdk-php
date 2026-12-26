@@ -1,5 +1,5 @@
 use crate::graph::{FunctionId, Graph};
-use crate::kind::Kind;
+use crate::kind::Infection;
 use crate::texts::Texts;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -7,7 +7,7 @@ pub struct Program {
     pub graph: Graph,
     pub own: Vec<FunctionId>,
     pub workflows: Workflows,
-    pub infected: BTreeMap<FunctionId, Kind>,
+    pub infected: BTreeMap<FunctionId, Infection>,
     pub texts: Texts,
 }
 

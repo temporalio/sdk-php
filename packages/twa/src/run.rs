@@ -4,6 +4,7 @@ use crate::graph::Colour;
 use crate::orders::{self, Order, orders};
 use crate::program::Program;
 use crate::report::report;
+use crate::temporal::go::is_go;
 use crate::temporal::{program, project};
 use std::error::Error;
 use std::path::Path;
@@ -22,6 +23,9 @@ pub fn run(
 }
 
 pub fn run_model(folder: &Path, program: &Path) -> Result<Answer, Box<dyn Error + Send + Sync>> {
+    if is_go(folder) {
+        return Err("twa model reads only PHP projects".into());
+    }
     let (project, texts) = project(folder)?;
     let orders = orders(&project, program)?;
     if orders.is_empty() {

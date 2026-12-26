@@ -15,14 +15,12 @@ pub fn rows(check: &Check, steps: &[Step]) -> Vec<Row> {
 
 fn row(check: &Check, step: &Step) -> Row {
     let program = check.program;
-    let kind = match step.called {
-        Called::Function { function, .. } => kind_of(check, function),
+    let infection = match step.called {
+        Called::Function { function, .. } => program.infected.get(&function),
         Called::NotKnown(_) => None,
     };
-    let verb = match kind {
-        Some(Kind::StaticState) => "reads",
-        _ => "calls",
-    };
+    let verb = infection.map_or("calls", |infection| infection.verb);
+    let kind = infection.map(|infection| infection.kind);
     let called = called(&program.graph, step) + &kind_in_brackets(kind);
     Row {
         text: format!("{} {verb} {called}", start(&program.graph, step)),
@@ -36,7 +34,8 @@ pub fn kind_in_brackets(kind: Option<Kind>) -> String {
 }
 
 pub fn kind_of(check: &Check, function: FunctionId) -> Option<Kind> {
-    check.program.infected.get(&function).copied()
+    let infection = check.program.infected.get(&function);
+    infection.map(|infection| infection.kind)
 }
 
 fn start(graph: &Graph, step: &Step) -> String {

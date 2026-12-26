@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 use twa::baseline::FILE;
-use twa::kind::Kind;
+use twa::kind::{Infection, Kind};
 use twa::program::Program;
 use twa::run::{Answer, check, run};
 use twa::temporal::{program_of, project};
@@ -50,8 +50,9 @@ impl Folder {
         let (project, texts) = project(&self.0).expect("Mago reads the project");
         let function = project.find(infected).expect("a function");
         let rows = project.rows_of(function).into_iter();
+        let infection = Infection::of_a_call(Kind::Time);
         let program = Program {
-            infected: rows.map(|row| (row, Kind::Time)).collect(),
+            infected: rows.map(|row| (row, infection)).collect(),
             ..program_of(project, texts)
         };
         check(&self.0, &program, false).expect("an answer")

@@ -1,5 +1,5 @@
 use super::infected::infected;
-use super::{BORDERS, workflows};
+use super::{BORDERS, go, workflows};
 use crate::graph::FunctionId;
 use crate::php::{Project, sources};
 use crate::program::Program;
@@ -8,6 +8,9 @@ use std::error::Error;
 use std::path::Path;
 
 pub fn program(folder: &Path) -> Result<Program, Box<dyn Error + Send + Sync>> {
+    if go::is_go(folder) {
+        return go::program(folder);
+    }
     let (project, texts) = project(folder)?;
     Ok(program_of(project, texts))
 }

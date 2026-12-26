@@ -5,6 +5,7 @@ use super::row::{Row, covers, is_a_group};
 use super::uuid::infection_of_an_uuid;
 use super::{Kind, rows};
 use crate::graph::FunctionId;
+use crate::kind::Infection;
 use crate::php::{CleanWith, Project};
 use crate::temporal::closed::is_closed;
 use std::collections::{BTreeMap, HashMap};
@@ -45,21 +46,27 @@ pub fn clean_with(function: &str) -> Option<CleanWith> {
     infection(function)?.1.clean_with
 }
 
-pub fn infected(project: &Project) -> BTreeMap<FunctionId, Kind> {
+pub fn infected(project: &Project) -> BTreeMap<FunctionId, Infection> {
     let functions = project.graph.functions().iter().enumerate();
     let known_by_name = functions.filter(|(_, function)| {
         let place = function.place.as_ref();
         place.is_none_or(|place| is_closed(&place.file))
     });
     let in_the_table = known_by_name.filter_map(|(row, function)| {
-        let kind = kind_of(&function.name)?;
+        let infection = Infection::of_a_call(kind_of(&function.name)?);
         let is_a_method = function.name.contains("::");
         let copy = (!is_a_method).then(|| project.find(&function.name));
         let functions = [Some(FunctionId::new(row)), copy.flatten()];
-        Some(functions.into_iter().flatten().map(move |row| (row, kind)))
+        Some(
+            functions
+                .into_iter()
+                .flatten()
+                .map(move |row| (row, infection)),
+        )
     });
     let static_state = project.static_state.iter();
-    let static_state = static_state.map(|function| (*function, Kind::StaticState));
+    let infection = Infection::of_a_variable(Kind::StaticState);
+    let static_state = static_state.map(|function| (*function, infection));
     in_the_table.flatten().chain(static_state).collect()
 }
 
