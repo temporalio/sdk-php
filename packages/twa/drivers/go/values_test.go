@@ -6,7 +6,7 @@ func TestALocalNameHasAllFunctionsThatTheCodePutsIntoIt(t *testing.T) {
 	expectRecords(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- order/run.go --
 package order
 
@@ -110,7 +110,7 @@ func TestValuesThatAreNotKnown(t *testing.T) {
 	expectRecords(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- order/run.go --
 package order
 
@@ -142,12 +142,14 @@ func Run(job Job, all []func(), byName map[string]func(), queue chan func(), any
 }
 `, `
 own example/order.cancel order/run.go:5
+    5 stored into result 1 nothing | func cancel() (int, func()) { return 0, nil }
 own example/order.get order/run.go:6
+    6 stored into result nothing | func get() func()           { return nil }
 own example/order.Run order/run.go:8 <example/order.Job> <[]func()> <map[string]func()> <chan func()> <interface{}>
     9 job.run -> unknown field | job.run()
-    10 all[0] -> unknown element | all[0]()
-    11 byName["a"] -> unknown element | byName["a"]()
-    13 each -> unknown element | each()
+    10 all[0] -> parameter 1 of example/order.Run | all[0]()
+    11 byName["a"] -> parameter 2 of example/order.Run | byName["a"]()
+    13 each -> parameter 1 of example/order.Run | each()
     15 (<-queue) -> unknown channel | (<-queue)()
     15 channel receive -> [channel receive] | (<-queue)()
     16 channel range -> [channel range] | for next := range queue {
@@ -159,7 +161,7 @@ own example/order.Run order/run.go:8 <example/order.Job> <[]func()> <map[string]
     22 example/order.get -> [example/order.get] | get()()
     24 made() -> unknown result | made()()
     24 made -> [example/order.get] | made()()
-    26 found -> unknown element | found()
+    26 found -> parameter 2 of example/order.Run | found()
 `)
 }
 
@@ -167,7 +169,7 @@ func TestGivenFunctions(t *testing.T) {
 	expectRecords(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- order/run.go --
 package order
 
@@ -222,26 +224,27 @@ func TestStoredFunctions(t *testing.T) {
 	expectRecords(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- order/run.go --
 package order
 
 type Options struct {
 	Run  func()
 	Data any
+	All  []func()
 }
 
 func a() {}
 
 func Run(given func(), queue chan func(), options *Options) (int, func()) {
 	_ = Options{Run: a, Data: a}
-	_ = Options{a, nil}
-	_ = []func(){a, given}
-	_ = map[string]func(){"a": func() {}}
+	_ = Options{a, nil, nil}
+	_ = [][]func(){{a, given}}
+	_ = []any{func() {}}
 	options.Run = a
-	var list []func()
-	list = append(list, a)
-	list[0] = a
+	options.All = append(options.All, a)
+	options.All[0] = a
+	_ = append([]any{}, a)
 	queue <- a
 	var data any = a
 	_ = any(a)
@@ -250,6 +253,9 @@ func Run(given func(), queue chan func(), options *Options) (int, func()) {
 	options.Run = options.Run
 	if data != nil {
 		return 0, a
+	}
+	if options == nil {
+		return 2, nil
 	}
 	return 1, func() {}
 }
@@ -270,38 +276,40 @@ func made() func() { return nil }
 
 func panics() { panic(a) }
 `, `
-own example/order.a order/run.go:8
-own example/order.Run order/run.go:10 <func()> <chan func()> <*example/order.Options>
-    19 channel send -> [channel send] | queue <- a
-    11 stored into field [example/order.a] | _ = Options{Run: a, Data: a}
-    11 stored into interface [example/order.a] | _ = Options{Run: a, Data: a}
-    12 stored into field [example/order.a] | _ = Options{a, nil}
-    13 stored into element [example/order.a] | _ = []func(){a, given}
-    13 stored into element parameter 0 of example/order.Run + unknown value | _ = []func(){a, given}
-    14 stored into element [example/order.Run:14] | _ = map[string]func(){"a": func() {}}
-    15 stored into field [example/order.a] | options.Run = a
-    17 stored into element [example/order.a] | list = append(list, a)
-    18 stored into element [example/order.a] | list[0] = a
-    19 stored into channel [example/order.a] | queue <- a
-    20 stored into interface [example/order.a] | var data any = a
-    21 stored into interface [example/order.a] | _ = any(a)
-    22 stored into value parameter 0 of example/order.Run + unknown value | pointer := &given
-    23 stored into value [example/order.a] | *pointer = a
-    26 stored into result 1 [example/order.a] | return 0, a
-    28 stored into result 1 [example/order.Run:28] | return 1, func() {}
-own example/order.Named order/run.go:31
-    33 stored into result 1 [example/order.a] | return
-own example/order.AsAny order/run.go:36
-    36 stored into interface [example/order.a] | func AsAny() any { return a }
-own example/order.Again order/run.go:38
-    39 example/order.made -> [example/order.made] | _ = Options{Run: made()}
-    40 example/order.Run -> [example/order.Run] | return Run(nil, nil, nil)
-    39 stored into field result 0 of example/order.made | _ = Options{Run: made()}
-    40 stored into result 1 result 1 of example/order.Run | return Run(nil, nil, nil)
-own example/order.made order/run.go:43
-own example/order.panics order/run.go:45
-    45 stored into value [example/order.a] | func panics() { panic(a) }
-own example/order.Run:14 order/run.go:14 in example/order.Run
-own example/order.Run:28 order/run.go:28 in example/order.Run
+own example/order.a order/run.go:9
+own example/order.Run order/run.go:11 <func()> <chan func()> <*example/order.Options>
+    20 channel send -> [channel send] | queue <- a
+    12 stored into field of example/order [example/order.a] | _ = Options{Run: a, Data: a}
+    12 stored into interface of example/order [example/order.a] | _ = Options{Run: a, Data: a}
+    13 stored into field of example/order [example/order.a] | _ = Options{a, nil, nil}
+    14 stored into element [example/order.a] + parameter 0 of example/order.Run + unknown value | _ = [][]func(){{a, given}}
+    15 stored into interface [example/order.Run:15] | _ = []any{func() {}}
+    16 stored into field of example/order [example/order.a] | options.Run = a
+    17 stored into field of example/order [example/order.a] + unknown field | options.All = append(options.All, a)
+    18 stored into element [example/order.a] | options.All[0] = a
+    19 stored into interface [example/order.a] | _ = append([]any{}, a)
+    20 stored into channel [example/order.a] | queue <- a
+    21 stored into interface [example/order.a] | var data any = a
+    22 stored into interface [example/order.a] | _ = any(a)
+    23 stored into value parameter 0 of example/order.Run + unknown value | pointer := &given
+    24 stored into value [example/order.a] | *pointer = a
+    27 stored into result 1 [example/order.a] | return 0, a
+    30 stored into result 1 nothing | return 2, nil
+    32 stored into result 1 [example/order.Run:32] | return 1, func() {}
+own example/order.Named order/run.go:35
+    37 stored into result 1 [example/order.a] | return
+own example/order.AsAny order/run.go:40
+    40 stored into interface [example/order.a] | func AsAny() any { return a }
+own example/order.Again order/run.go:42
+    43 example/order.made -> [example/order.made] | _ = Options{Run: made()}
+    44 example/order.Run -> [example/order.Run] | return Run(nil, nil, nil)
+    43 stored into field of example/order result 0 of example/order.made | _ = Options{Run: made()}
+    44 stored into result 1 result 1 of example/order.Run | return Run(nil, nil, nil)
+own example/order.made order/run.go:47
+    47 stored into result nothing | func made() func() { return nil }
+own example/order.panics order/run.go:49
+    49 stored into value [example/order.a] | func panics() { panic(a) }
+own example/order.Run:15 order/run.go:15 in example/order.Run
+own example/order.Run:32 order/run.go:32 in example/order.Run
 `)
 }

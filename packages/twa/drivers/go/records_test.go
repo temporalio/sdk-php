@@ -5,7 +5,7 @@ import "testing"
 const allKinds = `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- order/run.go --
 package order
 
@@ -25,6 +25,7 @@ func Run(ctx Context, store Store, id string) (error, func()) {
 	_, stop := Run(ctx, store, "<&>")
 	stop()
 	go undefined()
+	_ = File{helper}
 	return nil, helper
 }
 
@@ -41,8 +42,9 @@ const recordsOfAllKinds = `{"ir":1,"language":"go"}
 {"call":{"caller":1,"name":"example/order.Run","line":16,"text":"_, stop := Run(ctx, store, \"<&>\")","target":{"functions":[1]}}}
 {"call":{"caller":1,"name":"stop","line":17,"text":"stop()","target":{"results":[[1,1]]}}}
 {"call":{"caller":1,"name":"go statement","line":18,"text":"go undefined()","target":{"functions":[5]}}}
-{"stored":{"caller":1,"into":"result","position":1,"line":19,"text":"return nil, helper","value":{"functions":[2]}}}
-{"function":{"name":"example/order.helper","package":"example/order","origin":"own","file":"order/run.go","line":22}}
+{"stored":{"caller":1,"into":"field","package":"example/order","line":19,"text":"_ = File{helper}","value":{"functions":[2]}}}
+{"stored":{"caller":1,"into":"result","position":1,"line":20,"text":"return nil, helper","value":{"functions":[2]}}}
+{"function":{"name":"example/order.helper","package":"example/order","origin":"own","file":"order/run.go","line":23}}
 {"function":{"name":"example/order.Run:13","package":"example/order","origin":"own","file":"order/run.go","line":13,"container":1}}
 {"call":{"caller":3,"name":"(example/order.Base).Done","line":13,"text":"store.Load(func() { ctx.Done() })","target":{"functions":[6]}}}
 {"function":{"name":"(example/order.Store).Load","package":"example/order","origin":"own","file":"order/run.go","line":6,"interface":"example/order.Store","implementations":[0]}}
@@ -59,7 +61,7 @@ func TestTheOutputIsTheSameInEachRun(t *testing.T) {
 	enterProject(t, `
 -- go.mod --
 module example
-go 1.24
+go 1.23
 -- run.go --
 package main
 

@@ -28,12 +28,12 @@ func (w *walker) iterate(node *ast.RangeStmt) {
 	if name := rangeConstruct(t); name != "" {
 		w.construct(name, node.Pos())
 	}
-	element := "element"
+	element := w.element
 	switch t.Underlying().(type) {
 	case *types.Chan:
-		element = "channel"
+		element = func(ast.Expr) value { return notKnown("channel") }
 	case *types.Signature:
-		element = "value"
+		element = func(ast.Expr) value { return notKnown("value") }
 		w.addCall(call{row: w.row(node.X.Pos()), name: types.ExprString(node.X), target: w.value(node.X)})
 	}
 	for _, place := range []ast.Expr{node.Key, node.Value} {
@@ -41,7 +41,7 @@ func (w *walker) iterate(node *ast.RangeStmt) {
 			continue
 		}
 		if variable := w.variable(place); variable != nil {
-			w.unit.hold(variable, notKnown(element))
+			w.unit.hold(variable, element(node.X))
 		}
 	}
 }

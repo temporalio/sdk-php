@@ -12,19 +12,13 @@ type interfaceMethod struct {
 
 type interfaces struct {
 	methods map[string][]*function
-	byName  map[string][]*candidate
+	byName  map[string][]*types.MethodSet
 	fitting map[string][]fitting
-}
-
-type candidate struct {
-	value   types.Type
-	pointer types.Type
-	methods *types.MethodSet
 }
 
 type fitting struct {
 	of         types.Type
-	candidates []*candidate
+	candidates []*types.MethodSet
 }
 
 func newInterfaceMethod(of types.Type, object *types.Func) *function {
@@ -71,7 +65,7 @@ func (p *program) link(method *interfaceMethod) {
 	}
 	method.isLinked = true
 	for _, candidate := range p.candidates(method.of) {
-		selection := candidate.methods.Lookup(method.object.Pkg(), method.object.Name())
+		selection := candidate.Lookup(method.object.Pkg(), method.object.Name())
 		object := selection.Obj().(*types.Func)
 		if isInterface(object.Signature().Recv().Type()) {
 			method.embedded = append(method.embedded, p.interfaces.first(newInterfaceMethod(holder(selection), object)))
@@ -81,7 +75,7 @@ func (p *program) link(method *interfaceMethod) {
 	}
 }
 
-func (p *program) candidates(of types.Type) []*candidate {
+func (p *program) candidates(of types.Type) []*types.MethodSet {
 	if p.interfaces.byName == nil {
 		p.interfaces.byName = p.candidatesByMethod()
 	}
@@ -94,7 +88,7 @@ func (p *program) candidates(of types.Type) []*candidate {
 	found := fitting{of: of}
 	wanted, _ := of.Underlying().(*types.Interface)
 	for _, candidate := range p.interfaces.rarest(wanted) {
-		if candidate.fits(wanted) {
+		if hasMethods(candidate, wanted) {
 			found.candidates = append(found.candidates, candidate)
 		}
 	}
@@ -102,25 +96,24 @@ func (p *program) candidates(of types.Type) []*candidate {
 	return found.candidates
 }
 
-func (p *program) candidatesByMethod() map[string][]*candidate {
-	byName := map[string][]*candidate{}
+func (p *program) candidatesByMethod() map[string][]*types.MethodSet {
+	byName := map[string][]*types.MethodSet{}
 	for _, u := range p.units {
 		for _, t := range u.concrete {
 			if t == nil || t == types.Typ[types.Invalid] {
 				continue
 			}
-			pointer := types.Type(types.NewPointer(t))
-			found := &candidate{value: t, pointer: pointer, methods: types.NewMethodSet(pointer)}
-			for i := range found.methods.Len() {
-				id := found.methods.At(i).Obj().Id()
-				byName[id] = append(byName[id], found)
+			methods := types.NewMethodSet(types.NewPointer(t))
+			for i := range methods.Len() {
+				id := methods.At(i).Obj().Id()
+				byName[id] = append(byName[id], methods)
 			}
 		}
 	}
 	return byName
 }
 
-func (i *interfaces) rarest(wanted *types.Interface) []*candidate {
+func (i *interfaces) rarest(wanted *types.Interface) []*types.MethodSet {
 	if wanted == nil || wanted.NumMethods() == 0 {
 		return nil
 	}
@@ -133,13 +126,10 @@ func (i *interfaces) rarest(wanted *types.Interface) []*candidate {
 	return rarest
 }
 
-func (c *candidate) fits(wanted *types.Interface) bool {
-	if types.Implements(c.pointer, wanted) || types.Implements(c.value, wanted) {
-		return true
-	}
+func hasMethods(candidate *types.MethodSet, wanted *types.Interface) bool {
 	for m := range wanted.NumMethods() {
 		method := wanted.Method(m)
-		selection := c.methods.Lookup(method.Pkg(), method.Name())
+		selection := candidate.Lookup(method.Pkg(), method.Name())
 		if selection == nil || !isAlike(selection.Type(), method.Type()) {
 			return false
 		}
