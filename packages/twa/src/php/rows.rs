@@ -1,6 +1,7 @@
 use super::callees::{Callee, Callees};
 use super::classes::Classes;
 use super::clean_calls::CleanCalls;
+use super::defaults::{DefaultValue, Defaults};
 use super::site::Site;
 use crate::graph::{Argument, Call, Function, FunctionId, ParameterId, Target};
 use foldhash::{HashMap, HashSet};
@@ -24,6 +25,7 @@ pub struct Start {
 pub fn link<'c>(
     classes: Classes<'c>,
     clean_calls: &'c CleanCalls,
+    defaults: Defaults,
     mut sites: Vec<Site>,
     starts: Vec<(&'c ClassLikeMetadata, FunctionId)>,
 ) -> Linked {
@@ -31,34 +33,33 @@ pub fn link<'c>(
     let mut rows = Rows {
         classes,
         clean_calls,
+        defaults,
         depend_on_class: depend_on_class(classes, &sites),
         ids: HashMap::default(),
         general: HashMap::default(),
         exact: vec![],
         waiting: VecDeque::new(),
+        calls: vec![],
     };
-    let general = sites.iter().enumerate().map(|(row, site)| {
-        let class = classes.exact_class_around(site.caller);
-        rows.call(row, site, class)
-    });
-    let mut calls: Vec<_> = general.collect();
-    let starts = starts.into_iter().map(|(class, method)| Start {
-        class: class.name,
-        method,
-        row: rows.row(method, Some(class)),
-    });
+    for (row, site) in sites.iter().enumerate() {
+        rows.add_calls(row, site, classes.exact_class_around(site.caller));
+    }
+    let starts = starts
+        .into_iter()
+        .flat_map(|(class, method)| rows.starts(class, method));
     let starts = starts.collect();
     while let Some((function, class)) = rows.waiting.pop_front() {
         let first = sites.partition_point(|site| site.caller < function);
         let sites = sites.iter().enumerate().skip(first);
-        let sites = sites.take_while(|(_, site)| site.caller == function);
-        calls.extend(sites.map(|(row, site)| rows.call(row, site, Some(class))));
+        for (row, site) in sites.take_while(|(_, site)| site.caller == function) {
+            rows.add_calls(row, site, Some(class));
+        }
     }
     Linked {
         exact: rows.exact,
         general: rows.general,
         starts,
-        calls,
+        calls: rows.calls,
     }
 }
 
@@ -88,29 +89,45 @@ type Class<'c> = Option<&'c ClassLikeMetadata>;
 struct Rows<'c> {
     classes: Classes<'c>,
     clean_calls: &'c CleanCalls,
+    defaults: Defaults,
     depend_on_class: HashSet<FunctionId>,
     ids: HashMap<(FunctionId, Word), FunctionId>,
     general: HashMap<FunctionId, FunctionId>,
     exact: Vec<Function>,
     waiting: VecDeque<(FunctionId, &'c ClassLikeMetadata)>,
+    calls: Vec<Call>,
 }
 
 impl<'c> Rows<'c> {
-    fn call(&mut self, row: usize, site: &Site, class: Class<'c>) -> Call {
+    fn starts(&mut self, class: &'c ClassLikeMetadata, method: FunctionId) -> Vec<Start> {
+        let row = self.row(method, Some(class));
+        let defaults = self.defaults.of(row).iter().map(|default| default.function);
+        let rows = std::iter::once(row).chain(defaults);
+        let starts = rows.map(|row| Start {
+            class: class.name,
+            method,
+            row,
+        });
+        starts.collect()
+    }
+
+    fn add_calls(&mut self, row: usize, site: &Site, class: Class<'c>) {
         let arguments = site.arguments.iter().map(|argument| Argument {
             position: argument.position,
             value: self.target(&argument.value, class),
         });
         let arguments = arguments.collect();
         let target = self.target(&site.target, class);
-        Call {
+        let call = Call {
             caller: self.row(site.caller, class),
             site: row as u32,
             name: site.name.clone(),
             line: site.line,
             target: self.clean_calls.examine(target, &site.written),
             arguments,
-        }
+        };
+        self.calls.extend(self.defaults.calls(&call, &site.filled));
+        self.calls.push(call);
     }
 
     fn target(&mut self, callees: &Callees, class: Class<'c>) -> Target {
@@ -166,6 +183,16 @@ impl<'c> Rows<'c> {
         self.ids.insert((function, class.name), row);
         self.general.insert(row, function);
         self.waiting.push_back((function, class));
+        for default in self.defaults.of(function).to_vec() {
+            let function = self.row(default.function, Some(class));
+            self.defaults.add(
+                row,
+                DefaultValue {
+                    function,
+                    ..default
+                },
+            );
+        }
         row
     }
 

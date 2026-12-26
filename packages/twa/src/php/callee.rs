@@ -21,8 +21,10 @@ impl<'arena> Body<'_, 'arena> {
                 self.static_method(call.class, &call.method),
             ),
         };
-        self.implicit_of_arguments(&target, call.get_argument_list());
-        let arguments = self.arguments(&target, call.get_argument_list());
+        let list = call.get_argument_list();
+        self.implicit_of_arguments(&target, list);
+        let objects = usize::from(self.gives_an_object_first(call, &target));
+        let arguments = self.arguments(&target, list.arguments.iter().skip(objects));
         self.record(at, |body| body.name_of_call(call), target, arguments);
     }
 
@@ -48,8 +50,9 @@ impl<'arena> Body<'_, 'arena> {
             self.implicit_of_arguments(&target, list);
         }
         let arguments = new.argument_list.as_ref();
-        let arguments =
-            arguments.map_or_else(Arguments::default, |list| self.arguments(&target, list));
+        let arguments = arguments.map_or_else(Arguments::default, |list| {
+            self.arguments(&target, list.arguments.iter())
+        });
         let name = |body: &Self| body.name_of_constructor(new.class);
         self.record(new.new.span(), name, target, arguments);
     }

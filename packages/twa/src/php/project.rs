@@ -1,15 +1,14 @@
-use super::body::Body;
+use super::body::{Body, Found};
 use super::borders::Borders;
 use super::classes::Classes;
 use super::clean_calls::CleanCalls;
 use super::codebase::scan;
+use super::defaults::Defaults;
 use super::development::Development;
 use super::functions::{Name, name_of};
 use super::native::calls_of_parameters;
 use super::rows::{Start, link};
-use super::site::Site;
 use super::source::{Source, is_of_composer};
-use super::static_access::Access;
 use super::static_state::reads_of_static_state;
 use crate::graph::{FunctionId, Graph};
 use foldhash::HashMap;
@@ -80,11 +79,14 @@ fn analyze(sources: Vec<Source>, borders: Borders) -> Result<Project, AnalysisEr
     let of_files = files
         .into_par_iter()
         .filter(|file| !(borders.is_closed)(&String::from_utf8_lossy(&file.name)))
-        .map(|file| sites_of_file(&file, classes.seen_from(file.id), &settings));
-    let of_files = of_files.collect::<Result<Vec<_>, _>>()?;
-    let (of_files, accesses): (Vec<_>, Vec<_>) = of_files.into_iter().unzip();
-    sites.extend(of_files.into_iter().flatten());
-    let accesses: Vec<_> = accesses.into_iter().flatten().collect();
+        .map(|file| found_in(&file, classes.seen_from(file.id), &settings));
+    let (mut accesses, mut defaults) = (vec![], vec![]);
+    for found in of_files.collect::<Result<Vec<_>, _>>()? {
+        sites.extend(found.sites);
+        accesses.extend(found.accesses);
+        defaults.extend(found.defaults);
+    }
+    let defaults = Defaults::new(&mut functions, defaults, &mut sites);
     sites.extend(reads_of_static_state(&codebase, &mut functions, &accesses));
     let classes = Classes::new(&codebase, &functions, &development, borders);
     let starts = (borders.methods_of_start)(&codebase).into_iter();
@@ -93,16 +95,12 @@ fn analyze(sources: Vec<Source>, borders: Borders) -> Result<Project, AnalysisEr
         Some((class, classes.method(class, name)?))
     });
     let clean_calls = CleanCalls::new(&functions, borders);
-    let linked = link(classes, &clean_calls, sites, starts.collect());
+    let linked = link(classes, &clean_calls, defaults, sites, starts.collect());
     drop(codebase);
     Ok(functions.into_project(linked))
 }
 
-fn sites_of_file(
-    file: &File,
-    classes: Classes,
-    settings: &Settings,
-) -> Result<(Vec<Site>, Vec<Access>), AnalysisError> {
+fn found_in(file: &File, classes: Classes, settings: &Settings) -> Result<Found, AnalysisError> {
     let arena = LocalArena::new();
     let program = parse_file(&arena, file);
     let names = NameResolver::new(&arena).resolve(program);

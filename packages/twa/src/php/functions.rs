@@ -195,6 +195,18 @@ impl Functions {
         id
     }
 
+    pub fn add_default_value(&mut self, of: FunctionId) -> FunctionId {
+        let id = FunctionId::new(self.rows.len());
+        self.rows.push(Function {
+            container: Some(of),
+            ..self.row(of).clone()
+        });
+        if self.own.binary_search(&of).is_ok() {
+            self.own.push(id);
+        }
+        id
+    }
+
     fn add_construct(&mut self, name: &str) {
         let id = self.add_without_a_place(name);
         self.ids.insert(name_of(name), id);

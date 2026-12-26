@@ -1,4 +1,5 @@
 use super::callees::Callee;
+use super::filled::Filled;
 use super::functions::Functions;
 use super::site::Site;
 use super::static_access::{Access, State};
@@ -26,6 +27,7 @@ pub fn reads_of_static_state(
             target: Callee::ForAnyClass(*function).into(),
             arguments: vec![],
             written: Written::default(),
+            filled: Filled::default(),
         })
     });
     sites.collect()

@@ -120,6 +120,20 @@ PHP runs some functions without a call in the source. `twa` follows them as call
 | `$row->name`, when the property has a hook | the hook |
 | `count($bag)`, `json_encode($view)`, `serialize($state)`, `clone $order` | `count()`, `jsonSerialize()`, `__serialize()`, `__clone()` |
 
+PHP runs the default value of a parameter only when the call does not give the argument. So the colour depends on the call:
+
+```php
+public function __construct(public string $text, public \DateTimeImmutable $at = new \DateTimeImmutable()) {}
+```
+
+| Call | Colour |
+|---|---|
+| `new Letter('')` | Red |
+| `new Letter('', $at)`, `new Letter('', at: $at)` | Green |
+| `new Letter(...$arguments)`, `array_map($this->show(...), $items)` when `show()` has such a parameter | Undecided |
+
+A root function with such a parameter is red, because the input of the workflow can have fewer arguments.
+
 The infection stops at these places:
 
 - a call of an activity or of a different workflow through its stub

@@ -1,5 +1,6 @@
 use super::borders::Borders;
 use super::callees::Callees;
+use super::filled::Filled;
 use super::functions::Functions;
 use super::parameter::{takes_a_closure, takes_a_function};
 use super::site::Site;
@@ -40,6 +41,7 @@ pub fn calls_of_parameters(
                     }),
                     arguments: vec![],
                     written: Written::default(),
+                    filled: Filled::default(),
                 });
             }
         }

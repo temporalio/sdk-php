@@ -1,5 +1,6 @@
 use super::callees::Callees;
 use super::classes::Classes;
+use super::defaults::{DefaultValue, FoundDefault};
 use super::functions::Name;
 use super::implicit::Uses;
 use super::reason::ANY_CALLABLE;
@@ -15,8 +16,11 @@ use mago_codex::ttype::union::TUnion;
 use mago_database::file::File;
 use mago_names::ResolvedNames;
 use mago_span::{HasSpan, Span};
-use mago_syntax::cst::{Expression, Foreach, ForeachTarget, FunctionLikeParameterList, Node, Pipe};
-use mago_word::{Word, ascii_lowercase_word, empty_word};
+use mago_syntax::cst::{
+    Expression, Foreach, ForeachTarget, FunctionLikeParameter, FunctionLikeParameterList, Node,
+    Pipe,
+};
+use mago_word::{Word, ascii_lowercase_word, empty_word, word};
 
 pub struct Body<'c, 'arena> {
     pub(super) classes: Classes<'c>,
@@ -28,7 +32,14 @@ pub struct Body<'c, 'arena> {
     inside: Vec<Word>,
     scopes: Vec<Scope<'arena>>,
     sites: Vec<Site>,
+    defaults: Vec<FoundDefault>,
     pub(super) accesses: Accesses,
+}
+
+pub struct Found {
+    pub sites: Vec<Site>,
+    pub defaults: Vec<FoundDefault>,
+    pub accesses: Vec<Access>,
 }
 
 impl<'c, 'arena> Body<'c, 'arena> {
@@ -49,12 +60,17 @@ impl<'c, 'arena> Body<'c, 'arena> {
             inside: vec![],
             scopes,
             sites: vec![],
+            defaults: vec![],
             accesses: Accesses::default(),
         }
     }
 
-    pub fn into_found(self) -> (Vec<Site>, Vec<Access>) {
-        (self.sites, self.accesses.found)
+    pub fn into_found(self) -> Found {
+        Found {
+            sites: self.sites,
+            defaults: self.defaults,
+            accesses: self.accesses.found,
+        }
     }
 
     pub fn walk(&mut self, node: Node<'arena, 'arena>) {
@@ -122,6 +138,11 @@ impl<'c, 'arena> Body<'c, 'arena> {
             Node::ArrowFunction(closure) => {
                 self.walk_closure(closure.span(), |_| true, &closure.parameter_list, node);
             }
+            Node::FunctionLikeParameterList(list) => {
+                for (position, parameter) in list.parameters.iter().enumerate() {
+                    self.walk_parameter(position, parameter);
+                }
+            }
             Node::Assignment(assignment) => {
                 self.walk_children(node);
                 self.assign(assignment.lhs, assignment.rhs);
@@ -156,7 +177,11 @@ impl<'c, 'arena> Body<'c, 'arena> {
         target: Callees,
         arguments: impl Into<Arguments>,
     ) {
-        let Arguments { given, written } = arguments.into();
+        let Arguments {
+            given,
+            written,
+            filled,
+        } = arguments.into();
         let line = self.line(at);
         let is_own = self.file.file_type.is_host();
         let has_a_name = is_own || !target.is_known() || !target.parameters.is_empty();
@@ -171,6 +196,7 @@ impl<'c, 'arena> Body<'c, 'arena> {
             target,
             arguments: given,
             written,
+            filled,
         });
     }
 
@@ -253,6 +279,28 @@ impl<'c, 'arena> Body<'c, 'arena> {
             scope = scope.with_statics_of(self.scope());
         }
         self.walk_scope(scope.with_parameters(parameters), node);
+    }
+
+    fn walk_parameter(
+        &mut self,
+        position: usize,
+        parameter: &'arena FunctionLikeParameter<'arena>,
+    ) {
+        Node::FunctionLikeParameter(parameter).visit_children(|child| {
+            let first = self.sites.len();
+            self.walk(child);
+            let is_the_default = matches!(child, Node::FunctionLikeParameterDefaultValue(_));
+            if is_the_default && self.sites.len() > first {
+                let name = parameter.variable.name;
+                let of = DefaultValue {
+                    function: self.scope().function,
+                    position: position as u32,
+                    parameter: word(name.strip_prefix(b"$").unwrap_or(name)),
+                };
+                let sites = self.sites.split_off(first);
+                self.defaults.push(FoundDefault { of, sites });
+            }
+        });
     }
 
     fn walk_scope(&mut self, scope: Scope<'arena>, node: Node<'arena, 'arena>) {

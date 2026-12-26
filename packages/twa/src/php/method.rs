@@ -10,10 +10,11 @@ use mago_codex::ttype::TType;
 use mago_codex::ttype::atomic::TAtomic;
 use mago_codex::ttype::atomic::object::TObject;
 use mago_codex::ttype::atomic::reference::TReference;
-use mago_syntax::cst::{ClassLikeMemberSelector, Expression};
+use mago_syntax::cst::{Call, ClassLikeMemberSelector, Expression};
 use mago_word::{Word, ascii_lowercase_word};
 
-const CALLS_OF_A_CLOSURE: [&str; 2] = ["__invoke", "call"];
+const CALL_WITH_AN_OBJECT: &str = "call";
+const CALLS_OF_A_CLOSURE: [&str; 2] = ["__invoke", CALL_WITH_AN_OBJECT];
 
 impl<'c, 'arena> Body<'c, 'arena> {
     pub(super) fn method(
@@ -60,6 +61,30 @@ impl<'c, 'arena> Body<'c, 'arena> {
             }
             _ => target,
         }
+    }
+
+    pub(super) fn gives_an_object_first(
+        &self,
+        call: &'arena Call<'arena>,
+        target: &Callees,
+    ) -> bool {
+        let selector = match call {
+            Call::Method(call) => &call.method,
+            Call::NullSafeMethod(call) => &call.method,
+            Call::Function(_) | Call::StaticMethod(_) => return false,
+        };
+        let is_with_an_object = matches!(
+            selector,
+            ClassLikeMemberSelector::Identifier(name)
+                if name.value.eq_ignore_ascii_case(CALL_WITH_AN_OBJECT.as_bytes())
+        );
+        let functions = self.classes.functions;
+        let called = target.first();
+        let called = called.and_then(|function| functions.name_of(function));
+        let first = call.get_argument_list().arguments.first();
+        is_with_an_object
+            && called.is_some_and(|(_, name)| name.as_bytes() != CALL_WITH_AN_OBJECT.as_bytes())
+            && first.is_some_and(|argument| !argument.is_unpacked())
     }
 
     pub(super) fn static_method(

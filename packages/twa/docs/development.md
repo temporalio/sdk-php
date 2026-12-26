@@ -19,7 +19,8 @@ The dependency goes in one direction: `temporal` → `php` → `graph`.
 
 ## Graph
 
-- A function has a name, a place and the function that contains it. A closure is a function.
+- A function has a name, a place and the function that contains it. A closure is a function. The default value of a parameter is a
+  function too.
 - A call has a caller, a line, a target and the functions that it gives as arguments. A target is a set of functions, a parameter of
   the caller, or not known with a reason. Two indexes on the same rows give the calls of a function and the callers of a function.
 - A mark is red, not known, or "calls its parameter N". A function such as `map` has the third mark: its caller becomes red when it
@@ -41,6 +42,14 @@ The dependency goes in one direction: `temporal` → `php` → `graph`.
   `callable`.
 - `clean_object.rs`: a method is clean when its object is directly the call of a function in `Borders::gives_a_clean_object`.
 - A `@method` line of a closed package is a function, so `$date->isCurrentMonth()` has a name in the table and not `__call`.
+- `defaults.rs`: PHP runs the default value of a parameter in the call that does not give the argument. So the calls in the default
+  value belong to a function of their own, with the name of the function that has the parameter. A call without the argument has a
+  second row with the same line. The target of this row is the default value, or the function itself when a target has no default
+  value at this position.
+  - `filled.rs` keeps the parameters that a call fills: the number of positions, the names, and an unpacked array.
+  - After an unpacked array, and for a function that is given as an argument, the default value can run. The row has the target
+    "the default value or nothing", so it is possible and never proven.
+  - The default values of a root function are rows of this root function, because the input of a workflow can have fewer arguments.
 - `static_access.rs` collects each read and each write of a static property or a static variable in the code of the project.
   `static_state.rs` makes a function without a body for each one with a write, and a call of it for each read. The class that
   declares the property gives the name. A static variable of a closure is not shared, because each closure object has its own.

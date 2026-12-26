@@ -1,3 +1,4 @@
+use super::filled::Filled;
 use super::site::Given;
 
 const POSITIONS: usize = 6;
@@ -43,11 +44,13 @@ impl Written {
 pub struct Arguments {
     pub given: Vec<Given>,
     pub written: Written,
+    pub filled: Filled,
 }
 
 impl From<Vec<Given>> for Arguments {
     fn from(given: Vec<Given>) -> Self {
         Self {
+            filled: Filled::positions(given.len()),
             given,
             written: Written::default(),
         }

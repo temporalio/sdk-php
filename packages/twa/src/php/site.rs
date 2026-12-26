@@ -1,4 +1,5 @@
 use super::callees::{Callee, Callees};
+use super::filled::Filled;
 use super::written::Written;
 use crate::graph::FunctionId;
 
@@ -14,6 +15,7 @@ pub struct Site {
     pub target: Callees,
     pub arguments: Vec<Given>,
     pub written: Written,
+    pub filled: Filled,
 }
 
 impl Site {
